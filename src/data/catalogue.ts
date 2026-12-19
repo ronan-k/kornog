@@ -41,7 +41,7 @@ export const MODELS: ModelInfo[] = [
   // Global, physics
   { id: 'ecmwf_ifs', label: 'ECMWF IFS HRES', short: 'ECMWF', provider: 'ECMWF', kind: 'atmosphere', domains: ['ecmwf_ifs025', 'ecmwf_ifs'], resolution: '0,25° sur la carte, 9 km au point', region: null, pointApi: 'ecmwf_ifs', featured: true },
   { id: 'ecmwf_ifs025', label: 'ECMWF IFS 0,25°', short: 'ECMWF 0,25°', provider: 'ECMWF', kind: 'atmosphere', domains: ['ecmwf_ifs025'], resolution: '0,25° (~25 km)', region: null, pointApi: 'ecmwf_ifs025', featured: true },
-  { id: 'gfs', label: 'NOAA GFS', short: 'GFS', provider: 'NOAA / NCEP', kind: 'atmosphere', domains: ['ncep_gfs013', 'ncep_gfs025'], resolution: '0,13° (~13 km)', region: null, pointApi: 'gfs_global', featured: true },
+  { id: 'gfs', label: 'NOAA GFS', short: 'GFS', provider: 'NOAA / NCEP', kind: 'atmosphere', domains: ['ncep_gfs025', 'ncep_gfs013'], resolution: '0,25° sur la carte, 13 km au point', region: null, pointApi: 'gfs_global', featured: true },
   { id: 'icon', label: 'DWD ICON', short: 'ICON', provider: 'DWD', kind: 'atmosphere', domains: ['dwd_icon'], resolution: '0,125° (~13 km)', region: null, pointApi: 'icon_global' },
   { id: 'arpege_world', label: 'Météo-France ARPEGE Monde', short: 'ARPEGE', provider: 'Météo-France', kind: 'atmosphere', domains: ['meteofrance_arpege_world025'], resolution: '0,25° (~25 km)', region: null, pointApi: 'meteofrance_arpege_world' },
   { id: 'ukmo_global', label: 'UK Met Office Global 10 km', short: 'UKMO', provider: 'UK Met Office', kind: 'atmosphere', domains: ['ukmo_global_deterministic_10km'], resolution: '10 km', region: null, pointApi: 'ukmo_global_deterministic_10km' },

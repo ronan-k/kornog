@@ -375,6 +375,12 @@ export class WeatherController {
     void this.render(true);
   }
 
+  /** Fade the forecast under observations (radar, satellite) so they stay readable. */
+  setBackdrop(dimmed: boolean): void {
+    this.field.setOpacity(dimmed ? 0.35 : 1);
+    this.flow.setOpacity(dimmed ? 0.35 : 1);
+  }
+
   dispose(): void {
     clearInterval(this.pollTimer);
     for (const u of this.unsubs) u();

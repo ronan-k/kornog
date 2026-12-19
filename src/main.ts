@@ -177,6 +177,10 @@ async function boot() {
     mapHost.append(split.el);
     attachProbe(ctx, controller, mapHost);
 
+    const dimForObs = (o: string) => controller.setBackdrop(o === 'radar' || o === 'satellite');
+    dimForObs(store.get().obs);
+    store.on(['obs'], (s) => dimForObs(s.obs));
+
     controller.subscribe((s) => {
       if (s.kind === 'error') notices.show({ id: 'layer-error', kind: 'error', text: s.reason ?? 'Erreur de chargement.', actions: [{ label: 'Réessayer', run: () => controller.retry() }] });
       else notices.dismiss('layer-error');
