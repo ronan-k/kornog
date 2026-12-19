@@ -53,18 +53,57 @@
   -webkit-backdrop-filter: var(--backdrop-blur);
   border: 1px solid var(--color-border);
   color: var(--color-text);
-  font-weight: var(--font-weight-bold);
-  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-md);
   text-decoration: none;
   white-space: nowrap;
 }
 .brand__mark {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 3px solid var(--color-accent);
-  border-right-color: transparent;
-  transform: rotate(-45deg);
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.brand__svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.brand__badge {
+  fill: var(--brand-ink);
+}
+.brand__stem,
+.brand__iso {
+  fill: none;
+  stroke: var(--brand-paper);
+  stroke-width: 40;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.brand__iso--gust {
+  stroke: var(--brand-accent);
+}
+.brand__name {
+  /* Chart-titling style, like the lettering on a SHOM or Admiralty paper chart */
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-md);
+  margin-right: -0.22em;
+}
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  color: var(--color-text);
+}
+.brand-lockup .brand__mark {
+  width: 48px;
+  height: 48px;
+}
+.brand-lockup .brand__name {
+  font-size: var(--font-size-lg);
 }
 .top-left > :last-child {
   flex: 1;
@@ -80,6 +119,20 @@
   flex-direction: column;
   align-items: flex-end;
   gap: var(--space-2);
+}
+/* Tools share the search bar's row on wide screens; below 1020 px they stack under it */
+@media (max-width: 1019px) {
+  .top-right {
+    top: calc(var(--space-3) + var(--touch-target) + var(--space-2));
+  }
+  .toolbar {
+    flex-direction: column;
+  }
+  .toolbar__gap {
+    width: auto;
+    height: 1px;
+    margin: var(--space-1) var(--space-2);
+  }
 }
 .toolbar {
   display: flex;
@@ -101,13 +154,15 @@
 }
 .model-chip {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
   min-height: var(--touch-target);
   padding: var(--space-1) var(--space-3);
   cursor: pointer;
-  text-align: right;
+  text-align: left;
   color: var(--color-text);
+  flex: none;
 }
 .model-chip:hover {
   background: var(--color-surface-hover);
@@ -165,7 +220,7 @@
   background: var(--color-accent-soft-solid);
 }
 .rail__text {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1.1;
   text-align: center;
   max-width: 100%;
@@ -245,7 +300,7 @@
 }
 .layer-item[aria-checked='true'] {
   background: var(--color-accent-soft-solid);
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-fill);
 }
 .layer-item__label {
   font-weight: var(--font-weight-medium);
@@ -294,7 +349,7 @@
   transition: transform var(--duration-fast) var(--easing-standard);
 }
 .switch input:checked + .switch__track {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
 }
 .switch input:checked + .switch__track::after {
   transform: translateX(16px);
@@ -340,12 +395,12 @@
   min-height: 48px;
   padding: 0;
   border-radius: 50%;
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--color-accent-fill);
+  border-color: var(--color-accent-fill);
   color: var(--color-accent-contrast);
 }
 .timeline__play:hover {
-  background: var(--color-accent-hover);
+  background: var(--color-accent-fill-hover);
 }
 .timeline__play .icon {
   width: 22px;
@@ -430,7 +485,7 @@
   stroke-width: 2.5;
 }
 .tl-thumb-head {
-  fill: var(--color-accent);
+  fill: var(--color-accent-fill);
 }
 .timeline.is-loading .tl-thumb-line {
   stroke-dasharray: 4 3;
@@ -764,7 +819,7 @@
 }
 .picker__row[aria-checked='true'] {
   background: var(--color-accent-soft-solid);
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-fill);
 }
 .picker__row.is-unavailable .picker__name {
   color: var(--color-text-muted);
@@ -830,17 +885,13 @@
   }
   .brand {
     padding: 0 var(--space-2);
-    font-size: 0;
     gap: 0;
   }
-  .top-right {
-    top: calc(var(--space-3) + var(--touch-target) + var(--space-2));
-  }
-  .toolbar {
-    flex-direction: column;
+  .brand__name {
+    display: none;
   }
   .model-chip {
-    max-width: 52vw;
+    justify-content: space-between;
   }
   .bottom {
     left: var(--space-3);
@@ -910,7 +961,7 @@
 .loadbar__fill {
   height: 100%;
   width: 100%;
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   transform-origin: left center;
 }
 .loadbar[data-mode='determinate'] .loadbar__fill {
@@ -953,4 +1004,90 @@
 }
 .drawer__hint {
   margin: calc(var(--space-1) * -1) 0 0;
+}
+
+
+/* ---------- Kornog refinements: clarity, elevation, focus ---------- */
+
+/* The model chip reads as a control: its text block, a chevron, a stronger edge on hover */
+.model-chip__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.model-chip .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-muted);
+}
+.model-chip:hover {
+  border-color: var(--color-border-strong);
+}
+
+/* Toolbar groups: my places and views | measuring and comparing | app */
+.toolbar__gap {
+  align-self: stretch;
+  flex: none;
+  width: 1px;
+  margin: var(--space-2) var(--space-1);
+  background: var(--color-border-strong);
+}
+@media (max-width: 767px) {
+  .toolbar__gap {
+    width: auto;
+    height: 1px;
+    margin: var(--space-1) var(--space-2);
+  }
+}
+
+/* Panels over the map are opaque (no map or toolbar ghosting through the text) and share one elevation */
+.tool.surface,
+.drawer.surface,
+.popover.surface {
+  background: var(--color-surface-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-overlay);
+}
+.point-panel {
+  box-shadow: var(--shadow-overlay);
+}
+
+/* Tabs of the point panel: on narrow screens the strip scrolls, an edge fade says there is more */
+@media (max-width: 767px) {
+  .point-panel__tabs {
+    -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--space-6)), transparent);
+    mask-image: linear-gradient(to right, black calc(100% - var(--space-6)), transparent);
+  }
+  /* The legend becomes a slim strip: title, bar and ticks, no model footnote (the chip says it) */
+  .legend__source {
+    display: none;
+  }
+}
+
+/* Wind first in the point forecast: the daily summary, then the wind, then the rest */
+.tab-charts {
+  display: flex;
+  flex-direction: column;
+}
+.tab-charts > .day-strip {
+  order: -2;
+}
+.tab-charts > [data-lead] {
+  order: -1;
+}
+
+/* Native file pickers follow the tokens */
+input[type='file']::file-selector-button {
+  min-height: var(--touch-target);
+  margin-right: var(--space-3);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-solid);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
 }

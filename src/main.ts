@@ -35,7 +35,7 @@ import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
 import { h, icon } from './ui/dom';
 import { LayerDrawer } from './ui/drawer';
-import { ICONS } from './ui/icons';
+import { ICONS, brandMarkElement } from './ui/icons';
 import { Legend } from './ui/legend';
 import { LoadingBar, LoadingTracker } from './ui/loading-bar';
 import { ModelPicker } from './ui/model-picker';
@@ -47,6 +47,9 @@ function applyTheme(settings: SettingsStore) {
   document.documentElement.dataset.theme = settings.dark() ? 'dark' : 'light';
   document.documentElement.dataset.motion = settings.reducedMotion() ? 'reduce' : 'full';
 }
+
+/** Thin rule between groups of tools in the toolbar (my places · measuring · app). */
+const toolGap = () => h('span.toolbar__gap', { role: 'separator', 'aria-orientation': 'vertical' });
 
 async function boot() {
   const settings = new SettingsStore();
@@ -171,7 +174,7 @@ async function boot() {
   }, icon(ICONS.star));
 
   const search = createSearch(ctx);
-  const brand = h('a.brand', { href: './', 'aria-label': 'Kornog, revenir à la vue par défaut' }, h('span.brand__mark', { 'aria-hidden': 'true' }), 'Kornog');
+  const brand = h('a.brand', { href: './', 'aria-label': 'Kornog, revenir à la vue par défaut' }, brandMarkElement(), h('span.brand__name', null, 'Kornog'));
 
   if (ctx.map) {
     const map = ctx.map;
@@ -215,9 +218,11 @@ async function boot() {
       favButton,
       liveControls.button,
       cockpit.button,
+      toolGap(),
       toolButton('measure', 'Mesurer une distance', 'ruler', startMeasure),
       toolButton('route', 'Météo sur un itinéraire', 'route', startRoute),
       splitButton,
+      toolGap(),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Kornog', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
@@ -237,11 +242,11 @@ async function boot() {
 
     chrome.append(
       h('div.top-left', null, brand, search),
-      h('div.top-right', null, picker.chip, picker.note, toolbar, favPopover),
+      h('div.top-right', null, toolbar, favPopover),
       drawer.rail,
       drawer.drawer,
       drawer.mobileButton,
-      h('div.bottom', null, liveControls.readout, observations.el, h('div.bottom__row', null, timeline.el, legend.el)),
+      h('div.bottom', null, liveControls.readout, observations.el, picker.note, h('div.bottom__row', null, timeline.el, picker.chip, legend.el)),
       toolHost,
       panel.el,
       picker.dialog,

@@ -32,7 +32,8 @@
   color: var(--color-text);
   border: 1px solid var(--color-warning);
   border-radius: var(--radius-md);
-  text-align: right;
+  text-align: left;
+  align-self: flex-start;
 }
 .model-note[hidden] {
   display: none;
@@ -56,7 +57,7 @@
   width: var(--space-5);
   height: var(--space-5);
   border-radius: var(--radius-pill);
-  border: 3px solid var(--color-accent);
+  border: 3px solid var(--color-accent-fill);
   background: transparent;
   box-shadow: 0 0 0 3px var(--color-surface-solid), 0 0 0 4px var(--color-border-strong), var(--shadow-md), inset 0 0 0 1px var(--color-surface-solid);
 }
@@ -65,7 +66,7 @@
   width: var(--space-2);
   height: var(--space-2);
   border-radius: var(--radius-pill);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   box-shadow: 0 0 0 2px var(--color-surface-solid);
 }
 .point-marker:focus-visible {
@@ -146,7 +147,7 @@
   gap: var(--space-2);
 }
 .live__btn[aria-pressed='true'] {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-accent-contrast);
 }
 
@@ -165,21 +166,21 @@
 .boat__accuracy {
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
-  border: 1px solid var(--color-accent);
+  border: 1px solid var(--color-accent-fill);
   box-sizing: border-box;
 }
 .boat__dot {
   width: var(--space-4);
   height: var(--space-4);
   border-radius: var(--radius-pill);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   box-shadow: 0 0 0 3px var(--color-surface-solid), var(--shadow-md);
 }
 .boat__arrow {
   display: none;
   width: var(--space-6);
   height: var(--space-6);
-  fill: var(--color-accent);
+  fill: var(--color-accent-fill);
   stroke: var(--color-surface-solid);
   stroke-width: 2;
   stroke-linejoin: round;

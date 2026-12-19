@@ -36,7 +36,7 @@ export class ModelPicker {
     this.chipMeta = h('span.model-chip__meta');
     // The accessible name is the visible text plus a hidden hint, so voice control can use what is shown
     this.chipHint = h('span.sr-only');
-    this.chip = h('button.model-chip.surface', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => this.openPicker() }, this.chipName, this.chipMeta, this.chipHint);
+    this.chip = h('button.model-chip.surface', { type: 'button', 'aria-haspopup': 'dialog', title: 'Changer de modèle de prévision', onclick: () => this.openPicker() }, h('span.model-chip__text', null, this.chipName, this.chipMeta), icon(ICONS.chevron), this.chipHint);
     this.note = h('p.model-note.surface', { hidden: true, role: 'status', 'data-testid': 'model-switch-note' });
     const titleId = uid('models');
     this.body = h('div.picker__body');

@@ -25,6 +25,8 @@ export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpe
   const coast = token('--map-coast');
   const label = token('--map-label');
   const halo = token('--map-halo');
+  const casing = token('--map-coast-casing');
+  const boundary = token('--map-boundary');
   const layers = style.layers.filter((l) => !/^(building|road_oneway)/.test(l.id));
   let firstAbove = layers.findIndex((l) => ABOVE_WEATHER.test(l.id) || l.type === 'symbol');
   if (firstAbove < 0) firstAbove = layers.length;
@@ -32,17 +34,32 @@ export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpe
 
   // An invisible anchor marks where weather layers go.
   const anchor: LayerSpecification = { id: WEATHER_ANCHOR, type: 'background', layout: { visibility: 'none' }, paint: {} };
-  const coastline: LayerSpecification = {
+  // The OpenFreeMap `water` layer is OSM's water polygons, full detail up to z14 (the only water source
+  // layer the tiles offer, so no separate high-zoom source is needed). Sea and ocean edges get the full
+  // line; lakes, rivers and docks a finer one. A pale (or dark, in the dark theme) casing underneath keeps
+  // the line readable over any weather colour.
+  const waterEdge = ['!=', ['get', 'class'], 'swimming_pool'] as const;
+  const isSea = ['in', ['get', 'class'], ['literal', ['ocean', 'sea']]];
+  const width = (sea: number[], inland: number[]) =>
+    ['interpolate', ['linear'], ['zoom'], 2, ['case', isSea, sea[0], inland[0]], 6, ['case', isSea, sea[1], inland[1]], 10, ['case', isSea, sea[2], inland[2]], 14, ['case', isSea, sea[3], inland[3]]];
+  const coastCasing = {
+    id: `${COASTLINE}-casing`,
+    type: 'line',
+    source: vectorSource,
+    'source-layer': 'water',
+    filter: waterEdge,
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': casing, 'line-blur': 0.6, 'line-width': width([1.6, 2.6, 3.6, 4.4], [1, 1.8, 2.6, 3.2]) }
+  } as unknown as LayerSpecification;
+  const coastline = {
     id: COASTLINE,
     type: 'line',
     source: vectorSource,
     'source-layer': 'water',
-    filter: ['!=', ['get', 'class'], 'swimming_pool'],
-    paint: {
-      'line-color': coast,
-      'line-width': ['interpolate', ['linear'], ['zoom'], 2, 0.5, 6, 0.9, 10, 1.2]
-    }
-  };
+    filter: waterEdge,
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': coast, 'line-width': width([0.6, 1, 1.5, 2], [0.4, 0.7, 1, 1.4]) }
+  } as unknown as LayerSpecification;
 
   const adjusted = layers.map((l): LayerSpecification => {
     if (l.type === 'symbol') {
@@ -57,7 +74,7 @@ export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpe
       } as LayerSpecification;
     }
     if (l.type === 'line' && l.id.startsWith('boundary')) {
-      return { ...l, paint: { ...(l.paint ?? {}), 'line-color': coast } } as LayerSpecification;
+      return { ...l, paint: { ...(l.paint ?? {}), 'line-color': boundary } } as LayerSpecification;
     }
     if (l.type === 'line' && /^(highway|tunnel|railway|bridge)/.test(l.id)) {
       // Roads stay as faint context on top of the field
@@ -68,7 +85,7 @@ export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpe
 
   return {
     ...style,
-    layers: [...adjusted.slice(0, firstAbove), anchor, coastline, ...adjusted.slice(firstAbove)]
+    layers: [...adjusted.slice(0, firstAbove), anchor, coastCasing, coastline, ...adjusted.slice(firstAbove)]
   };
 }
 
