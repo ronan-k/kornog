@@ -124,6 +124,8 @@ export class Navigator {
     if (this.live.state.fix) this.live.setFollowing(true);
     if (this.settings.wakeLock) void this.live.setWakeLock(true);
     this.applyHeadingUp();
+    // Phones: start with the essentials so the map stays visible
+    this.setCollapsed(matchMedia('(max-width: 899px)').matches);
     this.el.hidden = false;
     this.el.dataset.night = String(this.settings.night);
     document.documentElement.dataset.navigating = 'on';

@@ -16,6 +16,9 @@
   color: var(--cockpit-fg);
   font-family: var(--font-numeric);
   border-bottom: 2px solid var(--cockpit-line);
+  /* Smaller than the cockpit's: the map has to stay visible beside or under the HUD */
+  --cockpit-size-hero: clamp(2.25rem, 10vmin, 4rem);
+  --cockpit-size-big: clamp(1.25rem, 5.5vmin, 2rem);
 }
 .nav-hud[hidden] {
   display: none;
@@ -235,11 +238,9 @@
     border-bottom: 0;
     border-right: 2px solid var(--cockpit-line);
   }
-  .nav-hud__value {
-    font-size: var(--font-size-xl);
-  }
-  .nav-hud__tile--hero .nav-hud__value {
-    font-size: var(--cockpit-size-big);
+  .nav-hud {
+    --cockpit-size-hero: calc(var(--font-size-xl) * 1.6);
+    --cockpit-size-big: var(--font-size-xl);
   }
 }
 @media (prefers-reduced-motion: reduce) {
