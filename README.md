@@ -1,3 +1,5 @@
+<p align="center"><img src="public/icons/icon-192.png" width="96" height="96" alt="Logo Kornog"></p>
+
 # Kornog
 
 *Kornog*, c’est le vent d’ouest en breton : celui qui amène la météo sur la Bretagne.
