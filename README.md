@@ -9,6 +9,19 @@ Carte météo animée, libre et gratuite, qui fonctionne entièrement dans le na
 
 ## Ce que fait Zéphyr
 
+### Pour la voile
+
+Zéphyr est pensé d'abord pour les navigateurs :
+
+- **Nœuds par défaut** pour le vent (réglable : km/h, m/s, Beaufort, mph), milles nautiques sur les itinéraires en bateau.
+- **Bulletin pour la voile** (onglet Mer d'un point) : une ligne par jour avec le vent (direction, mini–maxi, force Beaufort), les rafales, la hauteur de mer et la houle la plus forte (hauteur, période, provenance). Les jours à force 7 ou plus sont signalés : c'est le seuil des bulletins météo spéciaux côtiers. Si la prévision de vent manque, le bulletin le dit au lieu d'annoncer « pas de force 7 ».
+- **Marée** : courbe de hauteur d'eau et heures des pleines et basses mers, calculées à partir du niveau de la mer d'Open-Meteo. C'est indicatif : ça ne remplace pas l'annuaire des marées du SHOM.
+- **Itinéraire en bateau** : vitesse en nœuds, heure de passage à chaque point, vent rencontré et allure (près, travers, largue, vent arrière) calculée sur le cap de chaque segment, avec un avertissement quand il faudra tirer des bords.
+- **Flèches de vent** sur la carte, en plus des particules, avec une épaisseur qui suit la force.
+- **Données périmées signalées** : une prévision servie depuis le cache (réseau coupé, quota atteint) porte toujours un bandeau avec sa date.
+
+### Toutes les fonctions
+
 - **Carte animée.** Le vent est dessiné en particules (GPU), avec une transition douce entre les heures. Environ 45 couches couvrent le vent, la température, la pluie et la neige, les nuages, les orages, la pression, la mer et la qualité de l'air. S'y ajoutent des niveaux d'altitude (de 925 à 200 hPa), des isolignes (pression, température, géopotentiel) et un globe 3D.
 - **Modèles.**
   - Mondiaux : ECMWF IFS 9 km, GFS, ARPEGE, UKMO, GEM, JMA, CMA.
@@ -82,7 +95,7 @@ npm run e2e
 - `npm run test` lance les tests unitaires (Vitest).
 - `npm run licenses` vérifie que toutes les dépendances livrées sont compatibles avec la GPL-2.0.
 - `npm run build` vérifie les types et produit le site statique dans `dist/`.
-- `npm run e2e` lance les tests de bout en bout (Playwright) sur le site construit. Ils interrogent les vrais services : il faut du réseau.
+- `npm run e2e` construit le site puis lance les tests de bout en bout (Playwright) dessus, y compris le bulletin pour la voile d'un point côtier. Ils interrogent les vrais services : il faut du réseau et une carte graphique (les options de lancement visent macOS : `--use-angle=metal`).
 
 La première fois, Playwright demande d'installer son navigateur :
 
@@ -98,7 +111,7 @@ Le dossier `dist/` est un site statique complet, aux chemins relatifs : il fonct
 2. Publier le contenu de `dist/` sur la branche servie par GitHub Pages, par exemple `gh-pages`. Le fichier `.nojekyll` est déjà inclus.
 3. Dans les réglages du dépôt, rubrique Pages, choisir cette branche comme source.
 
-Il n'y a rien à configurer côté serveur. GitHub Pages ne peut pas envoyer les en-têtes d'isolation inter-origines (COOP et COEP) ; le service worker (`public/sw.js`) les ajoute lui-même. La première visite recharge donc la page une fois.
+Il n'y a rien à configurer côté serveur. MapLibre lance un worker : le build le livre comme un fichier à part (`maplibre-gl-worker-*.mjs` dans `dist/assets/`) ; ce fichier doit être publié avec le reste. GitHub Pages ne peut pas envoyer les en-têtes d'isolation inter-origines (COOP et COEP) ; le service worker (`public/sw.js`) les ajoute lui-même. La première visite recharge donc la page une fois.
 
 ## Changer de design system
 
