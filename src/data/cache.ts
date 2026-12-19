@@ -14,11 +14,12 @@ export interface ResponseCache {
 /** In-memory cache, used in tests and when IndexedDB is unavailable (private mode). */
 export class MemoryCache implements ResponseCache {
   private map = new Map<string, CachedEntry>();
+  constructor(private now: () => number = Date.now) {}
   async get<T>(key: string) {
     return this.map.get(key) as CachedEntry<T> | undefined;
   }
   async set<T>(key: string, data: T) {
-    this.map.set(key, { key, savedAt: Date.now(), data });
+    this.map.set(key, { key, savedAt: this.now(), data });
   }
 }
 

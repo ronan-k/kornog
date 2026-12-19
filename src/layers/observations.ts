@@ -7,6 +7,7 @@
 import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import type { AppState } from '../state/store';
+import { withTimeout } from '../data/timeout';
 import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import '../styles/observations.css';
@@ -32,32 +33,42 @@ const TILE_ERRORS_BEFORE_FALLBACK = 8;
 
 const KIND_LABEL: Record<ObsKind, string> = { radar: 'radar', satellite: 'satellite' };
 
-const io: FrameIO = {
+/** A stalled availability document or probe must fail so the cached promise is dropped and the next source is tried. */
+const IO_TIMEOUT_MS = 10_000;
+/** How long a source's frame list is trusted before it is read again. */
+export const FRAME_CACHE_MS = 5 * 60_000;
+
+export const frameIO: FrameIO = {
   async fetchText(url) {
-    const r = await fetch(url);
+    const r = await fetch(url, { signal: withTimeout(undefined, IO_TIMEOUT_MS) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.text();
   },
   now: () => new Date(),
   async probe(url) {
     try {
-      return (await fetch(url, { method: 'HEAD' })).ok;
+      return (await fetch(url, { method: 'HEAD', signal: withTimeout(undefined, IO_TIMEOUT_MS) })).ok;
     } catch {
       return false;
     }
   }
 };
 
-/** Availability documents are read once per session and source; a failure is forgotten so a retry can work. */
-const frameCache = new Map<string, Promise<ObsFrame[]>>();
-function framesFor(source: ObsSource): Promise<ObsFrame[]> {
-  let p = frameCache.get(source.id);
-  if (!p) {
-    p = loadFrames(source, io);
-    frameCache.set(source.id, p);
-    p.catch(() => frameCache.delete(source.id));
-  }
-  return p;
+/** Availability documents are kept for FRAME_CACHE_MS per source; a failure is forgotten so a retry can work. */
+const frameCache = new Map<string, { at: number; promise: Promise<ObsFrame[]> }>();
+export function framesFor(
+  source: ObsSource,
+  loader: (s: ObsSource) => Promise<ObsFrame[]> = (s) => loadFrames(s, frameIO),
+  now: () => number = Date.now
+): Promise<ObsFrame[]> {
+  const hit = frameCache.get(source.id);
+  if (hit && now() - hit.at < FRAME_CACHE_MS) return hit.promise;
+  const entry = { at: now(), promise: loader(source) };
+  frameCache.set(source.id, entry);
+  entry.promise.catch(() => {
+    if (frameCache.get(source.id) === entry) frameCache.delete(source.id);
+  });
+  return entry.promise;
 }
 
 export class Observations {

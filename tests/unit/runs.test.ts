@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeRuns, nearestStepIndex, omFileUrl, parseRunMeta, previousMainRun, RunResolver, runSeams, stepHours } from '../../src/data/runs';
 
 function hours(ref: string, list: number[]) {
@@ -78,5 +78,46 @@ describe('RunResolver', () => {
     expect(r.get('d')?.latest.reference.toISOString()).toBe('2026-12-19T00:00:00.000Z');
     r.acceptPending(['d']);
     expect(r.get('d')?.latest.reference.toISOString()).toBe('2026-12-19T12:00:00.000Z');
+  });
+
+  describe('stalled network', () => {
+    afterEach(() => vi.useRealTimers());
+    const hang = (_u: string, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+
+    it('turns a stalled latest.json into unavailable after 10 s, and retry() can recover', async () => {
+      vi.useFakeTimers();
+      let stall = true;
+      const r = new RunResolver((u, i) => (stall ? hang(u, i) : json(ifs00)));
+      const p = r.resolve('d');
+      expect(r.state('d')?.status).toBe('loading');
+      await vi.advanceTimersByTimeAsync(10_001);
+      expect(await p).toBeNull();
+      expect(r.state('d')?.status).toBe('unavailable');
+      stall = false;
+      r.retry('d');
+      expect(await r.resolve('d')).not.toBeNull();
+    });
+
+    it('a caller abort still leaves the domain retryable, not unavailable', async () => {
+      const ctl = new AbortController();
+      const r = new RunResolver(hang);
+      const p = r.resolve('d', ctl.signal);
+      ctl.abort();
+      expect(await p).toBeNull();
+      expect(r.state('d')).toBeUndefined();
+    });
+
+    it('poll gives up silently on a stalled latest.json', async () => {
+      vi.useFakeTimers();
+      let stall = false;
+      const r = new RunResolver((u, i) => (stall ? hang(u, i) : json(ifs00)));
+      await r.resolve('d');
+      stall = true;
+      const p = r.poll(['d']);
+      await vi.advanceTimersByTimeAsync(10_001);
+      await expect(p).resolves.toBeUndefined();
+      expect(r.hasPending('d')).toBe(false);
+    });
   });
 });

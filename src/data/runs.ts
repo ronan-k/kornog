@@ -4,6 +4,8 @@
  * one (ECMWF 06Z/18Z stop at +144 h), the previous complete 00Z/12Z run extends the horizon.
  */
 
+import { withTimeout } from './timeout';
+
 export const S3_BASE = 'https://openmeteo.s3.amazonaws.com/data_spatial';
 
 export interface RunMeta {
@@ -117,8 +119,11 @@ export function stepHours(steps: Step[], i: number): number {
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
+/** A stalled S3 request must end as a failure, not leave a domain loading forever. */
+const FETCH_TIMEOUT_MS = 10_000;
+
 async function fetchJson(fetcher: Fetcher, url: string, signal?: AbortSignal): Promise<unknown> {
-  const r = await fetcher(url, { signal, cache: 'no-cache' });
+  const r = await fetcher(url, { signal: withTimeout(signal, FETCH_TIMEOUT_MS), cache: 'no-cache' });
   if (!r.ok) throw new RunMetaError(`HTTP ${r.status}`);
   return r.json();
 }
@@ -158,8 +163,8 @@ export class RunResolver {
       },
       (e: unknown) => {
         const reason = e instanceof Error ? e.message : String(e);
-        // Aborts must not poison the cache
-        if ((e as { name?: string })?.name === 'AbortError') this.states.delete(domain);
+        // A caller abort must not poison the cache; a timeout (the caller did not abort) is a real failure
+        if (signal?.aborted) this.states.delete(domain);
         else this.states.set(domain, { status: 'unavailable', reason });
         return null;
       }
@@ -219,16 +224,28 @@ export class RunResolver {
 
   /** Switch the given domains to their pending newer runs. */
   acceptPending(domains: string[]): void {
+    const accepted: string[] = [];
     for (const d of domains) {
       const fresh = this.pending.get(d);
       if (fresh) {
         this.states.set(d, { status: 'ready', runs: fresh });
         this.pending.delete(d);
+        accepted.push(d);
       }
     }
+    if (accepted.length) for (const l of this.acceptedListeners) l(accepted);
   }
 
   dismissPending(domains: string[]): void {
     for (const d of domains) this.pending.delete(d);
   }
+
+  private acceptedListeners = new Set<(domains: string[]) => void>();
+
+  /** Hear when pending runs were accepted, so every map showing those domains reloads. */
+  onAccepted(listener: (domains: string[]) => void): () => void {
+    this.acceptedListeners.add(listener);
+    return () => this.acceptedListeners.delete(listener);
+  }
 }
+

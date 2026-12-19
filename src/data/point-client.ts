@@ -7,6 +7,7 @@
  * honours `retry-after`, shares identical requests in flight and caches responses.
  */
 import type { ResponseCache } from './cache';
+import { withTimeout } from './timeout';
 
 export const API = {
   forecast: 'https://api.open-meteo.com/v1/forecast',
@@ -172,6 +173,8 @@ type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** Longest a request may wait in the queue for budget before failing with RateLimitedError. */
 const MAX_QUEUE_WAIT_S = 60;
+/** A request that has not answered after this long counts as a network failure. */
+const REQUEST_TIMEOUT_MS = 15_000;
 
 export class PointClient {
   readonly budget: Budget;
@@ -214,23 +217,40 @@ export class PointClient {
   }
 
   private async fetchAndStore<T>(url: string, { cost, signal }: GetOptions, staleData?: T, staleAt?: number): Promise<Result<T>> {
+    const stale = (): Result<T> | undefined => (staleData !== undefined ? { data: staleData, stale: true, fetchedAt: staleAt ?? 0 } : undefined);
     if (cost > 0) {
-      const wait = this.budget.waitFor(cost);
+      let wait = this.budget.waitFor(cost);
       if (wait > MAX_QUEUE_WAIT_S) {
         const err = new RateLimitedError(Number.isFinite(wait) ? wait : 3600, true);
-        if (staleData !== undefined) return { data: staleData, stale: true, fetchedAt: staleAt ?? 0 };
+        const s = stale();
+        if (s) return s;
         this.emit(err);
         throw err;
       }
-      if (wait > 0) await (this.opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(wait * 1000);
+      const sleep = this.opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
+      // Other requests may have spent the budget while we slept: re-check until it fits, then record
+      // synchronously so no other caller can slip in between the check and the record.
+      while (wait > 0) {
+        await sleep(wait * 1000);
+        wait = this.budget.waitFor(cost);
+        if (wait > MAX_QUEUE_WAIT_S) {
+          const s = stale();
+          if (s) return s;
+          const err = new RateLimitedError(Number.isFinite(wait) ? wait : 3600, true);
+          this.emit(err);
+          throw err;
+        }
+      }
       this.budget.record(cost);
     }
     let response: Response;
     try {
-      response = await (this.opts.fetcher ?? ((u, i) => fetch(u, i)))(url, { signal });
+      response = await (this.opts.fetcher ?? ((u, i) => fetch(u, i)))(url, { signal: withTimeout(signal, REQUEST_TIMEOUT_MS) });
     } catch (e) {
-      if ((e as { name?: string })?.name === 'AbortError') throw e;
-      if (staleData !== undefined) return { data: staleData, stale: true, fetchedAt: staleAt ?? 0 };
+      // A caller abort must surface; a timeout (our own signal fired, the caller's did not) is a network failure.
+      if (signal?.aborted) throw e;
+      const s = stale();
+      if (s) return s;
       throw new NetworkError('Connexion impossible');
     }
     if (response.status === 429) {
@@ -238,7 +258,8 @@ export class PointClient {
       this.budget.block(retry);
       const err = new RateLimitedError(retry);
       this.emit(err);
-      if (staleData !== undefined) return { data: staleData, stale: true, fetchedAt: staleAt ?? 0 };
+      const s = stale();
+      if (s) return s;
       throw err;
     }
     if (!response.ok) {
@@ -248,6 +269,10 @@ export class PointClient {
         if (body?.reason) reason = body.reason;
       } catch {
         // keep default reason
+      }
+      if (response.status >= 500) {
+        const s = stale();
+        if (s) return s;
       }
       throw new UpstreamError(response.status, reason);
     }

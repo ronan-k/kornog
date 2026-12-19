@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryCache } from '../../src/data/cache';
-import { Budget, buildUrl, CEILINGS, estimateCost, PointClient, RateLimitedError } from '../../src/data/point-client';
+import { Budget, buildUrl, CEILINGS, estimateCost, NetworkError, PointClient, RateLimitedError, UpstreamError } from '../../src/data/point-client';
 
 class MemStorage {
   m = new Map<string, string>();
@@ -81,6 +81,129 @@ describe('PointClient', () => {
   it('surfaces upstream errors with their reason', async () => {
     const { c } = client([() => new Response(JSON.stringify({ error: true, reason: 'Paramètre invalide' }), { status: 400 })]);
     await expect(c.get('https://x/d', { cost: 1 })).rejects.toThrow('Paramètre invalide');
+  });
+});
+
+describe('PointClient resilience', () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** A client whose cache already holds `data` for `url`, saved long enough ago to be past its TTL. */
+  async function staleClient(fetcher: (url: string, init?: RequestInit) => Promise<Response>, url: string, extra: { sleep?: (ms: number) => Promise<void> } = {}) {
+    const cache = new MemoryCache(() => 0);
+    await cache.set(url, { v: 'old' });
+    let calls = 0;
+    const c = new PointClient({
+      cache,
+      storage: new MemStorage(),
+      now: () => 10_000_000,
+      fetcher: (u, i) => (calls++, fetcher(u, i)),
+      sleep: extra.sleep ?? (async () => {})
+    });
+    return { c, calls: () => calls };
+  }
+  const ttl = { cost: 1, ttlMs: 1000 };
+
+  it('refuses locally over the ceiling without calling the network', async () => {
+    const { c, calls } = client([() => new Response('{}')]);
+    const err = await c.get('https://x/q', { cost: CEILINGS.day + 1 }).catch((e) => e);
+    expect(err).toBeInstanceOf(RateLimitedError);
+    expect((err as RateLimitedError).local).toBe(true);
+    expect(calls()).toBe(0);
+  });
+
+  it('serves the stale entry when the local quota refuses', async () => {
+    const { c, calls } = await staleClient(async () => new Response('{}'), 'https://x/q2');
+    const r = await c.get<{ v: string }>('https://x/q2', { cost: CEILINGS.day + 1, ttlMs: 1000 });
+    expect(r).toMatchObject({ data: { v: 'old' }, stale: true });
+    expect(calls()).toBe(0);
+  });
+
+  it('serves the stale entry on a network error, else throws NetworkError', async () => {
+    const boom = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const { c } = await staleClient(boom, 'https://x/n');
+    expect(await c.get('https://x/n', ttl)).toMatchObject({ data: { v: 'old' }, stale: true });
+    const fresh = new PointClient({ cache: new MemoryCache(), storage: new MemStorage(), fetcher: boom, sleep: async () => {} });
+    await expect(fresh.get('https://x/n', ttl)).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it('serves the stale entry on a 5xx, else throws UpstreamError', async () => {
+    const down = async () => new Response('oops', { status: 503 });
+    const { c } = await staleClient(down, 'https://x/5');
+    expect(await c.get('https://x/5', ttl)).toMatchObject({ data: { v: 'old' }, stale: true });
+    const fresh = new PointClient({ cache: new MemoryCache(), storage: new MemStorage(), fetcher: down, sleep: async () => {} });
+    await expect(fresh.get('https://x/5', ttl)).rejects.toBeInstanceOf(UpstreamError);
+  });
+
+  it('serves the stale entry when a 5xx body is not JSON', async () => {
+    const { c } = await staleClient(async () => new Response('<html>', { status: 502 }), 'https://x/5b');
+    expect(await c.get('https://x/5b', ttl)).toMatchObject({ stale: true });
+  });
+
+  it('refetches once the TTL has expired and keeps the fresh entry within it', async () => {
+    let now = 0;
+    let n = 0;
+    const c = new PointClient({
+      cache: new MemoryCache(() => now),
+      storage: new MemStorage(),
+      now: () => now,
+      fetcher: async () => new Response(JSON.stringify({ n: ++n })),
+      sleep: async () => {}
+    });
+    expect((await c.get<{ n: number }>('https://x/t', { cost: 1, ttlMs: 1000 })).data.n).toBe(1);
+    now = 999;
+    expect((await c.get<{ n: number }>('https://x/t', { cost: 1, ttlMs: 1000 })).data.n).toBe(1);
+    now = 1001;
+    expect((await c.get<{ n: number }>('https://x/t', { cost: 1, ttlMs: 1000 })).data.n).toBe(2);
+  });
+
+  it('lets a caller abort surface as AbortError, even with a stale entry', async () => {
+    const ctl = new AbortController();
+    const { c } = await staleClient(async () => {
+      ctl.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    }, 'https://x/a');
+    await expect(c.get('https://x/a', { ...ttl, signal: ctl.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  const hang = (_u: string, init?: RequestInit) =>
+    new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+
+  it('treats a stalled request as a network error after 15 s', async () => {
+    vi.useFakeTimers();
+    const c = new PointClient({ cache: new MemoryCache(), storage: new MemStorage(), fetcher: hang, sleep: async () => {} });
+    const p = c.get('https://x/h', { cost: 1 }).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(15_001);
+    expect(await p).toBeInstanceOf(NetworkError);
+  });
+
+  it('serves the stale entry when the request times out', async () => {
+    vi.useFakeTimers();
+    const { c } = await staleClient(hang, 'https://x/h2');
+    const p = c.get('https://x/h2', ttl);
+    await vi.advanceTimersByTimeAsync(15_001);
+    expect(await p).toMatchObject({ data: { v: 'old' }, stale: true });
+  });
+
+  it('keeps waiting for budget after a sleep that was not enough, then records', async () => {
+    let now = 1_000_000;
+    const storage = new MemStorage();
+    const c = new PointClient({
+      cache: new MemoryCache(),
+      storage,
+      now: () => now,
+      fetcher: async () => new Response('{}'),
+      sleep: async () => {
+        sleeps++;
+        now += sleeps === 1 ? 1000 : 61_000;
+      }
+    });
+    let sleeps = 0;
+    c.budget.record(CEILINGS.minute - 1);
+    await c.get('https://x/w', { cost: 5 });
+    expect(sleeps).toBe(2);
+    expect(c.budget.usage().minute).toBeLessThanOrEqual(CEILINGS.minute);
   });
 });
 

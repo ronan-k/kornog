@@ -30,16 +30,25 @@ function isolate(response) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
+/** With a cached copy at hand, a network that has not answered after this long loses the race. */
+const NETWORK_FIRST_TIMEOUT_MS = 4000;
+
 async function networkFirst(request) {
   const cache = await caches.open(SHELL);
+  const fallback = () => cache.match(request).then((hit) => hit || cache.match('./index.html'));
+  const cachedNow = await fallback();
+  const ctl = cachedNow ? new AbortController() : undefined;
+  const timer = ctl ? setTimeout(() => ctl.abort(), NETWORK_FIRST_TIMEOUT_MS) : undefined;
   try {
-    const response = await fetch(request);
+    const response = await fetch(request, ctl ? { signal: ctl.signal } : undefined);
     if (response.ok) cache.put(request, response.clone());
     return isolate(response);
   } catch {
-    const cached = (await cache.match(request)) || (await cache.match('./index.html'));
+    const cached = cachedNow || (await fallback());
     if (cached) return isolate(cached);
     throw new Error('offline');
+  } finally {
+    clearTimeout(timer);
   }
 }
 

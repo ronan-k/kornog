@@ -178,3 +178,40 @@ describe('Observations control', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('observations frame cache and io timeouts', () => {
+  it('re-reads availability after 5 minutes and shares it before', async () => {
+    const { framesFor, FRAME_CACHE_MS } = await import('../../src/layers/observations');
+    const source = { ...defaultSource('radar', LYON.lon, LYON.lat)!, id: 'frame-cache-test' };
+    let now = 1_000;
+    let loads = 0;
+    const loader = async () => {
+      loads++;
+      return [];
+    };
+    await framesFor(source, loader, () => now);
+    await framesFor(source, loader, () => now + FRAME_CACHE_MS - 1);
+    expect(loads).toBe(1);
+    await framesFor(source, loader, () => now + FRAME_CACHE_MS + 1);
+    expect(loads).toBe(2);
+    expect(FRAME_CACHE_MS).toBe(300_000);
+  });
+
+  it('gives up on a stalled availability document or probe after 10 s', async () => {
+    vi.useFakeTimers();
+    const hang = (_u: unknown, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+    vi.stubGlobal('fetch', hang);
+    try {
+      const { frameIO } = await import('../../src/layers/observations');
+      const text = frameIO.fetchText('https://x/caps.xml').catch((e) => e);
+      const probe = frameIO.probe('https://x/tile.png');
+      await vi.advanceTimersByTimeAsync(10_001);
+      expect(await text).toBeTruthy();
+      expect(await probe).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});

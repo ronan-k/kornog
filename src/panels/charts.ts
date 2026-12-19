@@ -105,7 +105,12 @@ export function hasData(values: Values | undefined): values is Values {
 let uplotPromise: Promise<typeof uPlot> | null = null;
 /** uPlot and its stylesheet, loaded the first time a chart is drawn. */
 export function loadUPlot(): Promise<typeof uPlot> {
-  uplotPromise ??= Promise.all([import('uplot'), import('uplot/dist/uPlot.min.css')]).then(([m]) => m.default);
+  uplotPromise ??= Promise.all([import('uplot'), import('uplot/dist/uPlot.min.css')])
+    .then(([m]) => m.default)
+    .catch((e: unknown) => {
+      uplotPromise = null; // a failed chunk load must not stick: the next call retries
+      throw e;
+    });
   return uplotPromise;
 }
 
