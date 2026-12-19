@@ -85,6 +85,8 @@ export class Navigator {
   private alerts = new Set<AlertKind>();
   private event = '';
   private audio: AudioContext | null = null;
+  /** True when this navigation started the GPS watch (so stopping it stops the watch too) */
+  private startedGps = false;
   private onStyle = () => this.addLayers();
   private r: Record<string, HTMLElement> = {};
   private collapsed = false;
@@ -120,7 +122,11 @@ export class Navigator {
     } catch {
       this.audio = null;
     }
-    if (this.live.state.status === 'off' || this.live.state.status === 'error') this.live.start();
+    this.startedGps = false;
+    if (this.live.state.status === 'off' || this.live.state.status === 'error') {
+      this.live.start();
+      this.startedGps = true;
+    }
     if (this.live.state.fix) this.live.setFollowing(true);
     if (this.settings.wakeLock) void this.live.setWakeLock(true);
     this.applyHeadingUp();
@@ -159,6 +165,10 @@ export class Navigator {
       this.live.mapBearing = null;
       if (map && map.getBearing() !== 0) map.easeTo({ bearing: 0, duration: this.ctx.settings.reducedMotion() ? 0 : 400 });
       if (this.settings.wakeLock) void this.live.setWakeLock(false);
+      if (this.startedGps) {
+        this.startedGps = false;
+        this.live.stop();
+      }
       this.el.hidden = true;
       delete document.documentElement.dataset.navigating;
     }

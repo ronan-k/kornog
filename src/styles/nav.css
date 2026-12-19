@@ -242,6 +242,10 @@
     --cockpit-size-hero: calc(var(--font-size-xl) * 1.6);
     --cockpit-size-big: var(--font-size-xl);
   }
+  /* Slide the map chrome (brand, search, controls, timeline) clear of the HUD column */
+  :root[data-navigating='on'] .chrome {
+    left: 26rem;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-hud__xte-marker {
