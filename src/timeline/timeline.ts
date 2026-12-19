@@ -344,6 +344,7 @@ export class Timeline {
   play(): void {
     if (this.steps.length < 2) return;
     this.playing = true;
+    this.ctx.playing = true;
     this.playBtn.replaceChildren(icon(ICONS.pause));
     this.playBtn.setAttribute('aria-label', 'Mettre l’animation en pause');
     this.el.classList.add('is-playing');
@@ -355,6 +356,7 @@ export class Timeline {
   pause(): void {
     if (!this.playing) return;
     this.playing = false;
+    this.ctx.playing = false;
     clearTimeout(this.timer);
     this.playBtn.replaceChildren(icon(ICONS.play));
     this.playBtn.setAttribute('aria-label', 'Lancer l’animation');

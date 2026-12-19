@@ -54,6 +54,17 @@ describe('WeatherLayer.show', () => {
     expect(h.setUrl).toHaveBeenCalledTimes(1);
   });
 
+  it('a forced show of the shown URL reloads it without clearing the layer (the old field stays visible)', async () => {
+    h.setUrl.mockResolvedValue(undefined);
+    const { layer, map } = make();
+    await layer.show('om://a');
+    await layer.show('om://a');
+    expect(h.setUrl).toHaveBeenCalledTimes(1);
+    await layer.show('om://a', true);
+    expect(h.setUrl).toHaveBeenCalledTimes(2);
+    expect(map.removeLayer).not.toHaveBeenCalled();
+  });
+
   it('a failed load is retried by the next show of the same URL', async () => {
     h.setUrl.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(undefined);
     const { layer } = make();

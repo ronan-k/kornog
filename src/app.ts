@@ -24,4 +24,6 @@ export interface AppContext {
    * Tools set this to their name and back to null when done.
    */
   activeTool: string | null;
+  /** The timeline is playing: the map prefetches ahead of the play head instead of around it. */
+  playing?: boolean;
 }

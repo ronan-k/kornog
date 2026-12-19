@@ -4,7 +4,7 @@
  * one status the timeline, model chip and legend all read.
  */
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { defaultOmProtocolSettings, variableHasDirections, variableUsesDeltaTime, type OmProtocolSettings } from '@openmeteo/weather-map-layer';
+import { defaultOmProtocolSettings, getProtocolInstance, variableHasDirections, variableUsesDeltaTime, type OmProtocolSettings } from '@openmeteo/weather-map-layer';
 import type { GpuArrowConfig, GpuContourStyle, GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
 import type { AppContext } from '../app';
 import { resolveSource, type ResolvedSource } from '../data/availability';
@@ -14,6 +14,7 @@ import type { AppState } from '../state/store';
 import { nearestStepIndex, omFileUrl, stepHours, type Step } from '../data/runs';
 import { omBlockCache } from './block-cache';
 import { LOAD_PRIORITY, LoadGate } from './load-priority';
+import { prefetchAllowed, StepPrefetcher, type PrefetchTarget } from './prefetch';
 import { colorScalesFor } from './palettes';
 import { getLayer, layerVariable, type LayerDef } from './registry';
 import { WeatherLayer } from './weather-layer';
@@ -89,6 +90,16 @@ export class WeatherController {
   private lastInputs: ProtocolInputs;
   /** Wind of the current step loads before the field, the field before isolines. */
   private gate = new LoadGate();
+  /** Reads the neighbouring steps into the block cache once the current one is shown. */
+  private prefetcher = new StepPrefetcher({
+    gate: this.gate,
+    allowed: () => prefetchAllowed(navigator as { connection?: { saveData?: boolean; effectiveType?: string } }, document),
+    settle: (signal) => this.settleMap(signal),
+    warm: (file, signal) => getProtocolInstance(this.protocol).omFileReader.prefetchVariable(file.url, file.variable, null, signal),
+    warn: (m, e) => console.warn(m, e)
+  });
+  /** Targets of the shown step, kept to start the prefetch again after a pause (hidden tab, panning). */
+  private prefetchPlan: (() => PrefetchTarget[]) | null = null;
 
   /**
    * Side 'b' is the right half of the split view: it shows the split model (and split time when
@@ -120,6 +131,10 @@ export class WeatherController {
       ctx.runs.onNewRun((domain) => this.offerNewRun(domain))
     );
     map.on('resize', () => this.applyParticles());
+    // Panning, zooming or leaving the tab frees the network for what the user is looking at
+    map.on('movestart', this.pausePrefetch);
+    map.on('moveend', this.resumePrefetch);
+    document.addEventListener('visibilitychange', this.onVisibility);
     if (side === 'a') {
       this.unsubs.push(
         ctx.store.on(['isolines', 'level', 'models', 'time'], () => void this.renderIsolines())
@@ -274,6 +289,10 @@ export class WeatherController {
 
   private async renderStep(force: boolean, endWind: () => void): Promise<'error' | void> {
     const seq = ++this.seq;
+    // A playing timeline keeps reading ahead (re-planned when the step is shown); anything else
+    // the user changes frees the network for the load that matters now
+    if (!this.ctx.playing) this.prefetcher.cancel();
+    this.prefetchPlan = null;
     const s = this.ctx.store.get();
     const layer = getLayer(s.layer)!;
     const chosen = this.modelFor(s);
@@ -339,8 +358,8 @@ export class WeatherController {
     try {
       if (!directional) await this.gate.wait(LOAD_PRIORITY.field);
       if (seq !== this.seq) return;
-      if (force && this.field.currentUrl === url) this.field.clear();
-      await this.field.show(url);
+      // A forced reload of the shown URL (new colours) keeps the old field on screen until the new one lands
+      await this.field.show(url, force);
       if (seq !== this.seq) return;
       this.emit({ kind: 'ready' });
     } catch (e) {
@@ -354,6 +373,56 @@ export class WeatherController {
     }
     if (directional) this.applyFlowForDirectional();
     else await wind;
+    if (seq === this.seq) this.planPrefetch(src, index, variable, directional);
+  }
+
+  private pausePrefetch = () => this.prefetcher.cancel();
+
+  private resumePrefetch = () => {
+    if (this.prefetchPlan) void this.prefetcher.run(this.prefetchPlan());
+  };
+
+  private onVisibility = () => {
+    if (document.visibilityState === 'hidden') this.prefetcher.cancel();
+    else this.resumePrefetch();
+  };
+
+  /** Resolves once the map has not been moving for a moment. */
+  private async settleMap(signal: AbortSignal) {
+    const sleep = (ms: number) => new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, ms);
+      signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+    });
+    await sleep(400);
+    while (!signal.aborted && this.map.isMoving()) await sleep(250);
+  }
+
+  /**
+   * Next steps (and the previous one) of the layer shown, then of its wind particles. While
+   * playing, only what is ahead matters and a little further.
+   */
+  private planPrefetch(src: ResolvedSource, index: number, variable: string, directional: boolean) {
+    const steps = src.runs.steps;
+    const layer = getLayer(this.ctx.store.get().layer)!;
+    const flow = directional ? null : this.flowSource;
+    const windVar = flow && layer.particleVariable ? layer.particleVariable(layer.levels?.includes(this.ctx.store.get().level) ? this.ctx.store.get().level : 'surface') : null;
+    const offsets = this.ctx.playing ? [1, 2, 3, 4] : [1, 2, 3, -1];
+    const plan = () => {
+      const targets: PrefetchTarget[] = [];
+      for (const o of offsets) {
+        const i = index + o;
+        if (i < 0 || i >= steps.length) continue;
+        const files = [{ url: omFileUrl(src.domain, steps[i].run, steps[i].time), variable }];
+        if (flow && windVar) {
+          const fi = nearestStepIndex(flow.runs.steps, steps[i].time);
+          files.push({ url: omFileUrl(flow.domain, flow.runs.steps[fi].run, flow.runs.steps[fi].time), variable: windVar });
+        }
+        targets.push({ key: `${src.domain}|${variable}|${steps[i].time.getTime()}`, files });
+      }
+      return targets;
+    };
+    this.prefetchPlan = plan;
+    void this.prefetcher.run(plan());
   }
 
   /** The chosen model, or the fallback that still covers `target` when the chosen one has stopped. */
@@ -594,6 +663,10 @@ export class WeatherController {
 
   dispose(): void {
     clearInterval(this.pollTimer);
+    this.prefetcher.cancel();
+    this.map.off('movestart', this.pausePrefetch);
+    this.map.off('moveend', this.resumePrefetch);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     for (const u of this.unsubs) u();
     this.listeners.clear();
     for (const l of [this.field, this.flow, this.iso]) l.remove();

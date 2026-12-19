@@ -53,9 +53,13 @@ export class WeatherLayer {
     return this.gpu === null;
   }
 
-  /** Load and show an om:// URL; resolves once visible. Newer calls supersede older ones. */
-  async show(url: string): Promise<void> {
-    if (url === this.url) return this.loading ?? undefined;
+  /**
+   * Load and show an om:// URL; resolves once visible. Newer calls supersede older ones. What is
+   * on screen stays until the new field has landed. `force` loads the URL again even when it is
+   * the one shown (new colour scales), still without blanking the layer.
+   */
+  async show(url: string, force = false): Promise<void> {
+    if (url === this.url && !force) return this.loading ?? undefined;
     this.url = url;
     this.abort?.abort();
     const abort = new AbortController();
