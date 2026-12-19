@@ -1,0 +1,334 @@
+/**
+ * Polar diagrams: boat speed as a function of true wind speed (TWS) and true wind angle (TWA).
+ *
+ * Pure functions (no DOM): bilinear interpolation on a table, the no-go zone, best VMG when
+ * beating or running (tacking and gybing), polar file parsing with French errors, three generic
+ * built-in profiles and the user's persisted choices. Speeds and wind are in knots, angles in
+ * degrees; the TWA is the angle between the heading and where the wind comes from.
+ */
+
+export interface Polar {
+  id: string;
+  label: string;
+  /** True wind angles, degrees, strictly ascending within 0-180. */
+  twa: number[];
+  /** True wind speeds, knots, strictly ascending. */
+  tws: number[];
+  /** Boat speed, knots: speeds[twaIndex][twsIndex]. */
+  speeds: number[][];
+}
+
+const rad = (d: number) => (d * Math.PI) / 180;
+
+/** TWA folded to 0-180: a wind from port reads like a wind from starboard. */
+function foldAngle(twa: number): number {
+  const a = ((twa % 360) + 360) % 360;
+  return a > 180 ? 360 - a : a;
+}
+
+/** Position of `x` in an ascending axis: lower index and the fraction toward the next one. */
+function locate(axis: number[], x: number): { i: number; f: number } {
+  if (x <= axis[0]) return { i: 0, f: 0 };
+  const last = axis.length - 1;
+  if (x >= axis[last]) return { i: last - 1, f: 1 };
+  let i = 0;
+  while (axis[i + 1] < x) i++;
+  return { i, f: (x - axis[i]) / (axis[i + 1] - axis[i]) };
+}
+
+/** Speed of one table row at `tws`: linear in TWS, fading to zero toward no wind, held above the last column. */
+function rowSpeed(polar: Polar, row: number[], tws: number): number {
+  if (tws <= 0) return 0;
+  if (tws < polar.tws[0]) return row[0] * (tws / polar.tws[0]);
+  const { i, f } = locate(polar.tws, tws);
+  return row[i] + (row[i + 1] - row[i]) * f;
+}
+
+/**
+ * Boat speed in knots at a TWA and TWS. Zero in the no-go zone (TWA under the table's smallest
+ * angle); beyond the largest TWA the last row holds, above the largest TWS the last column holds.
+ */
+export function polarSpeed(polar: Polar, twa: number, twsKn: number): number {
+  const a = foldAngle(twa);
+  if (a < polar.twa[0]) return 0;
+  const last = polar.twa.length - 1;
+  if (a >= polar.twa[last]) return rowSpeed(polar, polar.speeds[last], twsKn);
+  const { i, f } = locate(polar.twa, a);
+  const lo = rowSpeed(polar, polar.speeds[i], twsKn);
+  const hi = rowSpeed(polar, polar.speeds[i + 1], twsKn);
+  return lo + (hi - lo) * f;
+}
+
+export interface VmgPoint {
+  /** Angle to the wind to sail, degrees. */
+  twa: number;
+  /** Boat speed at that angle, knots. */
+  speed: number;
+  /** Speed made good along the wind axis, knots. */
+  vmg: number;
+}
+
+export interface BestVmg {
+  upwind: VmgPoint;
+  downwind: VmgPoint;
+}
+
+const SCAN_STEP = 0.25;
+
+/** Angles that give the best speed made good toward the wind (beating) and away from it (running). */
+export function bestVmg(polar: Polar, twsKn: number): BestVmg {
+  const first = polar.twa[0];
+  let up: VmgPoint = { twa: first, speed: 0, vmg: 0 };
+  let down: VmgPoint = { twa: 180, speed: 0, vmg: 0 };
+  for (let a = first; a <= 90 + 1e-9; a += SCAN_STEP) {
+    const speed = polarSpeed(polar, a, twsKn);
+    const vmg = speed * Math.cos(rad(a));
+    if (vmg > up.vmg + 1e-12) up = { twa: a, speed, vmg };
+  }
+  for (let a = 180; a >= 90 - 1e-9; a -= SCAN_STEP) {
+    const speed = polarSpeed(polar, a, twsKn);
+    const vmg = speed * -Math.cos(rad(a));
+    if (vmg > down.vmg + 1e-12) down = { twa: a, speed, vmg };
+  }
+  return { upwind: up, downwind: down };
+}
+
+export interface LegSpeed {
+  /** Speed through the water on the headings actually sailed (efficiency applied), knots. */
+  boatKn: number;
+  /** Speed made good along the leg's course, knots. */
+  alongKn: number;
+  /** 'direct' on the leg's own heading; 'tack' or 'gybe' when zig-zagging pays more. */
+  mode: 'direct' | 'tack' | 'gybe';
+}
+
+export const MIN_EFFICIENCY = 0.6;
+export const MAX_EFFICIENCY = 1.1;
+export const DEFAULT_EFFICIENCY = 0.85;
+
+export function clampEfficiency(v: number): number {
+  if (!Number.isFinite(v)) return DEFAULT_EFFICIENCY;
+  return Math.min(MAX_EFFICIENCY, Math.max(MIN_EFFICIENCY, v));
+}
+
+/**
+ * Speed along a leg whose course makes `twa` with the wind. Sailed direct, or, where the course is
+ * tighter than the best beating angle (or deeper than the best running angle), zig-zagging between
+ * the two best-VMG headings: the way made good along the course is then
+ * speed × cos(best angle) / cos(course angle), which is the best VMG itself head to wind.
+ * Whichever of the two is faster is used.
+ */
+export function legSpeed(polar: Polar, twa: number, twsKn: number, efficiency: number): LegSpeed {
+  const a = foldAngle(twa);
+  const eff = clampEfficiency(efficiency);
+  const direct = polarSpeed(polar, a, twsKn) * eff;
+  const { upwind, downwind } = bestVmg(polar, twsKn);
+  if (a < upwind.twa && upwind.vmg > 0) {
+    const along = (upwind.speed * eff * Math.cos(rad(upwind.twa))) / Math.cos(rad(a));
+    if (along > direct) return { boatKn: upwind.speed * eff, alongKn: along, mode: 'tack' };
+  }
+  if (a > downwind.twa && downwind.vmg > 0) {
+    const along = (downwind.speed * eff * Math.cos(rad(180 - downwind.twa))) / Math.cos(rad(180 - a));
+    if (along > direct) return { boatKn: downwind.speed * eff, alongKn: along, mode: 'gybe' };
+  }
+  return { boatKn: direct, alongKn: direct, mode: 'direct' };
+}
+
+/* ------------------------------------------------------------------ profiles */
+
+const GENERIC_TWS = [4, 6, 8, 10, 12, 14, 16, 20, 25];
+
+/** Invented generic numbers, in the shape of a cruising monohull of about 36 ft. */
+const CRUISER_36: [number, number[]][] = [
+  [40, [2.6, 3.8, 4.8, 5.4, 5.7, 5.8, 5.8, 5.6, 5.2]],
+  [45, [3.0, 4.3, 5.3, 5.9, 6.2, 6.3, 6.3, 6.1, 5.7]],
+  [52, [3.4, 4.8, 5.8, 6.3, 6.6, 6.7, 6.7, 6.6, 6.2]],
+  [60, [3.7, 5.1, 6.1, 6.6, 6.9, 7.0, 7.0, 7.0, 6.8]],
+  [75, [3.9, 5.4, 6.4, 6.9, 7.2, 7.3, 7.4, 7.5, 7.4]],
+  [90, [4.0, 5.5, 6.5, 7.0, 7.3, 7.5, 7.6, 7.9, 8.0]],
+  [110, [3.9, 5.4, 6.5, 7.1, 7.5, 7.8, 8.0, 8.4, 8.6]],
+  [120, [3.6, 5.1, 6.2, 6.9, 7.4, 7.8, 8.1, 8.7, 9.0]],
+  [135, [3.1, 4.4, 5.5, 6.3, 6.9, 7.4, 7.8, 8.5, 9.1]],
+  [150, [2.6, 3.7, 4.7, 5.5, 6.2, 6.7, 7.2, 8.0, 8.7]],
+  [165, [2.3, 3.3, 4.2, 5.0, 5.7, 6.2, 6.7, 7.5, 8.2]],
+  [180, [2.1, 3.0, 3.9, 4.6, 5.3, 5.8, 6.3, 7.1, 7.8]]
+];
+
+/** Invented generic numbers, in the shape of a light, fast 25 ft sport boat that planes downwind. */
+const SPORT_25: [number, number[]][] = [
+  [36, [3.0, 4.5, 5.6, 6.2, 6.5, 6.6, 6.6, 6.4, 6.0]],
+  [42, [3.4, 5.0, 6.1, 6.7, 7.0, 7.1, 7.1, 6.9, 6.5]],
+  [52, [3.8, 5.5, 6.7, 7.3, 7.7, 7.8, 7.9, 7.8, 7.4]],
+  [60, [4.1, 5.9, 7.1, 7.8, 8.2, 8.4, 8.5, 8.5, 8.2]],
+  [75, [4.3, 6.2, 7.6, 8.4, 9.0, 9.4, 9.7, 10.0, 10.0]],
+  [90, [4.4, 6.3, 7.8, 8.8, 9.6, 10.3, 10.9, 11.8, 12.2]],
+  [110, [4.3, 6.2, 7.8, 9.0, 10.2, 11.3, 12.2, 14.0, 15.0]],
+  [120, [4.0, 5.9, 7.5, 8.9, 10.2, 11.5, 12.6, 14.8, 16.2]],
+  [135, [3.5, 5.2, 6.7, 8.1, 9.5, 10.8, 12.0, 14.4, 16.0]],
+  [150, [3.0, 4.5, 5.8, 7.1, 8.4, 9.6, 10.8, 13.0, 14.8]],
+  [165, [2.6, 3.9, 5.1, 6.3, 7.5, 8.6, 9.7, 11.8, 13.5]],
+  [180, [2.4, 3.6, 4.7, 5.8, 6.9, 8.0, 9.1, 11.0, 12.7]]
+];
+
+function profile(id: string, label: string, rows: [number, number[]][], scale = 1): Polar {
+  return {
+    id,
+    label,
+    twa: rows.map(([a]) => a),
+    tws: GENERIC_TWS.slice(),
+    speeds: rows.map(([, v]) => v.map((x) => Math.round(x * scale * 100) / 100))
+  };
+}
+
+/** Three generic profiles. They are approximations, not measured polars of any boat. */
+export const BUILTIN_POLARS: Polar[] = [
+  profile('croiseur-30', 'Croiseur 30 pieds', CRUISER_36, 0.92),
+  profile('croiseur-36', 'Croiseur 36 pieds', CRUISER_36),
+  profile('sport-25', 'Voilier de sport 25 pieds', SPORT_25)
+];
+
+/* ------------------------------------------------------------------ file parsing */
+
+export type ParseResult = { ok: true; polar: Polar } | { ok: false; error: string };
+
+const MAX_BOAT_KNOTS = 60;
+const NUMBER = /^[+-]?(\d+([.,]\d+)?|[.,]\d+)$/;
+
+function splitCells(line: string): string[] {
+  const delimiter = line.includes('\t') ? /\t/ : line.includes(';') ? /;/ : line.includes(',') ? /,/ : /\s+/;
+  const cells = line.trim().split(delimiter).map((c) => c.trim());
+  while (cells.length > 1 && cells[cells.length - 1] === '') cells.pop();
+  return cells;
+}
+
+/**
+ * Reads a polar grid: first row = wind speeds (the first cell, « TWA\TWS » or « twa/tws », is
+ * ignored), first column = angles. Cells are separated by tabs, semicolons, commas or spaces;
+ * decimal commas are accepted unless commas are the separator.
+ */
+export function parsePolar(text: string, label: string): ParseResult {
+  const fail = (error: string): ParseResult => ({ ok: false, error });
+  const lines = text
+    .replace(/^﻿/, '')
+    .split(/\r\n|\r|\n/)
+    .map((raw, i) => ({ n: i + 1, raw }))
+    .filter((l) => l.raw.trim() !== '');
+  if (lines.length === 0) return fail('Le fichier est vide.');
+  const commaSeparated = !/[\t;]/.test(lines[0].raw) && lines[0].raw.includes(',');
+  const num = (c: string) => (NUMBER.test(c) && !(commaSeparated && c.includes(',')) ? Number(c.replace(',', '.')) : NaN);
+
+  const header = splitCells(lines[0].raw);
+  const tws: number[] = [];
+  for (const c of header.slice(1)) {
+    const v = num(c);
+    if (!Number.isFinite(v) || v < 0) return fail(`Ligne ${lines[0].n} : « ${c} » n’est pas une vitesse de vent valide.`);
+    tws.push(v);
+  }
+  if (tws.length < 2) return fail('Le tableau doit contenir au moins deux vitesses de vent (première ligne).');
+  if (tws.some((v, i) => i > 0 && v <= tws[i - 1])) return fail('Les vitesses de vent (première ligne) doivent être strictement croissantes.');
+
+  const twa: number[] = [];
+  const speeds: number[][] = [];
+  for (const { n, raw } of lines.slice(1)) {
+    const cells = splitCells(raw);
+    if (cells.length !== tws.length + 1) return fail(`Ligne ${n} : ${cells.length} colonnes au lieu de ${tws.length + 1}.`);
+    const angle = num(cells[0]);
+    if (!Number.isFinite(angle)) return fail(`Ligne ${n} : « ${cells[0]} » n’est pas un angle de vent valide.`);
+    if (angle < 0 || angle > 180) return fail(`Ligne ${n} : angle ${angle}° hors de l’intervalle entre 0 et 180°.`);
+    const row: number[] = [];
+    for (const c of cells.slice(1)) {
+      const v = num(c);
+      if (!Number.isFinite(v)) return fail(`Ligne ${n} : « ${c} » n’est pas un nombre.`);
+      if (v < 0) return fail(`Ligne ${n} : vitesse négative (${c}).`);
+      if (v > MAX_BOAT_KNOTS) return fail(`Ligne ${n} : vitesse invraisemblable (${v} nœuds).`);
+      row.push(v);
+    }
+    twa.push(angle);
+    speeds.push(row);
+  }
+  if (twa.length < 2) return fail('Le tableau doit contenir au moins deux angles de vent (première colonne).');
+  if (twa.some((v, i) => i > 0 && v <= twa[i - 1])) return fail('Les angles (première colonne) doivent être strictement croissants.');
+  if (!speeds.some((r) => r.some((v) => v > 0))) return fail('Le tableau ne contient aucune vitesse positive.');
+  return { ok: true, polar: { id: 'custom', label, twa, tws, speeds } };
+}
+
+/* ------------------------------------------------------------------ persisted choices */
+
+export type CalcMode = 'fixed' | 'polar' | 'isochrone';
+
+export interface PolarPrefs {
+  calc: CalcMode;
+  /** A built-in id, or 'custom' for the imported file. */
+  profile: string;
+  /** Safety factor applied to the polar, 0.6 to 1.1. */
+  efficiency: number;
+  /** Isochrone interval, minutes (30 to 180). */
+  stepMin: number;
+  custom: Polar | null;
+}
+
+export const POLAR_STORAGE_KEY = 'kornog.polar.v1';
+export const STEP_CHOICES_MIN = [30, 60, 120, 180];
+
+export const defaultPrefs = (): PolarPrefs => ({ calc: 'polar', profile: BUILTIN_POLARS[1].id, efficiency: DEFAULT_EFFICIENCY, stepMin: 60, custom: null });
+
+interface KeyValueStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function isPolar(x: unknown): x is Polar {
+  const p = x as Polar | null;
+  return (
+    !!p &&
+    Array.isArray(p.twa) &&
+    Array.isArray(p.tws) &&
+    Array.isArray(p.speeds) &&
+    p.twa.length >= 2 &&
+    p.tws.length >= 2 &&
+    p.speeds.length === p.twa.length &&
+    p.speeds.every((r) => Array.isArray(r) && r.length === p.tws.length && r.every((v) => typeof v === 'number' && Number.isFinite(v))) &&
+    [...p.twa, ...p.tws].every((v) => typeof v === 'number' && Number.isFinite(v))
+  );
+}
+
+function defaultStorage(): KeyValueStorage | undefined {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultStorage()): PolarPrefs {
+  const base = defaultPrefs();
+  try {
+    const raw = storage?.getItem(POLAR_STORAGE_KEY);
+    if (!raw) return base;
+    const s = JSON.parse(raw) as Partial<PolarPrefs>;
+    const custom = isPolar(s.custom) ? { ...s.custom, id: 'custom', label: String(s.custom.label ?? 'Polaire importée') } : null;
+    const knownProfile = typeof s.profile === 'string' && (BUILTIN_POLARS.some((p) => p.id === s.profile) || (s.profile === 'custom' && custom));
+    return {
+      calc: s.calc === 'fixed' || s.calc === 'polar' || s.calc === 'isochrone' ? s.calc : base.calc,
+      profile: knownProfile ? (s.profile as string) : base.profile,
+      efficiency: clampEfficiency(typeof s.efficiency === 'number' ? s.efficiency : base.efficiency),
+      stepMin: STEP_CHOICES_MIN.includes(Number(s.stepMin)) ? Number(s.stepMin) : base.stepMin,
+      custom
+    };
+  } catch {
+    return base;
+  }
+}
+
+export function savePolarPrefs(prefs: PolarPrefs, storage: KeyValueStorage | undefined = defaultStorage()): void {
+  try {
+    storage?.setItem(POLAR_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // storage full or blocked: the choice simply is not kept
+  }
+}
+
+export function resolvePolar(prefs: PolarPrefs): Polar {
+  if (prefs.profile === 'custom' && prefs.custom) return prefs.custom;
+  return BUILTIN_POLARS.find((p) => p.id === prefs.profile) ?? BUILTIN_POLARS[1];
+}

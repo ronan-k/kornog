@@ -269,6 +269,69 @@
 .route__cap {
   margin: 0;
 }
+/* Polars and optimised routing (boat mode) */
+.route__form [hidden],
+.route__results [hidden] {
+  display: none;
+}
+.route__polar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.route__polar input[type='range'] {
+  width: 100%;
+  min-height: var(--touch-target);
+  accent-color: var(--color-accent);
+}
+.route__file {
+  max-width: 100%;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}
+.route__eff-value {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+.route__import-error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-soft);
+  color: var(--color-text);
+}
+.route__caution {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+.route__caution svg {
+  flex: none;
+  margin-top: 2px;
+}
+.route__subheading {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.route__progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+}
+.route__progress progress {
+  width: 100%;
+  accent-color: var(--color-accent);
+}
+
 .route__results {
   display: flex;
   flex-direction: column;
@@ -311,6 +374,15 @@
 .route__table {
   width: 100%;
   overflow-x: auto;
+}
+/* Wide tables scroll sideways instead of crushing their columns */
+.route__table .data-table {
+  width: max-content;
+  min-width: 100%;
+}
+.route__table .data-table th,
+.route__table .data-table td {
+  white-space: nowrap;
 }
 
 @media (max-width: 767px) {
