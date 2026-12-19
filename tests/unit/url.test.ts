@@ -21,6 +21,7 @@ describe('URL codec', () => {
       isolines: 'pressure',
       palette: 'cvd',
       obs: 'radar',
+      seamarks: true,
       split: { model: 'ecmwf_ifs', time: null }
     };
     const back = decodeState(encodeState(s)).state;
@@ -68,5 +69,21 @@ describe('wind arrows in the URL', () => {
     expect(encodeState(s)).toContain('fleches=1');
     expect(decodeState(encodeState(s)).state.arrows).toBe(true);
     expect(decodeState('?c=47,-4,6').state.arrows).toBe(false);
+  });
+});
+
+describe('URL codec: seamarks and window tab', () => {
+  it('writes balises=1 only when the overlay is on, and reads it back', () => {
+    expect(encodeState(DEFAULT_STATE)).not.toContain('balises');
+    const on = { ...structuredClone(DEFAULT_STATE), seamarks: true };
+    expect(encodeState(on)).toContain('balises=1');
+    expect(decodeState('balises=1').state.seamarks).toBe(true);
+    expect(decodeState('').state.seamarks).toBe(false);
+  });
+
+  it('knows the window tab', () => {
+    const d = decodeState('pt=48.38,-4.49,window');
+    expect(d.invalid).toEqual([]);
+    expect(d.state.point?.tab).toBe('window');
   });
 });

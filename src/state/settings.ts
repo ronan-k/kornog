@@ -3,6 +3,7 @@
  * Stored in localStorage; changes notify subscribers.
  */
 import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
+import { DEFAULT_WINDOW_LIMITS, sanitizeLimits, type WindowLimits } from '../panels/window';
 
 export type ThemePref = 'auto' | 'light' | 'dark';
 export type MotionPref = 'auto' | 'reduce' | 'full';
@@ -18,6 +19,8 @@ export interface Settings {
   /** Ensemble threshold settings for probabilities. */
   windThresholdMs: number;
   rainThresholdMm: number;
+  /** Limits of the sailing weather window finder (Fenêtre tab), in base units. */
+  window: WindowLimits;
 }
 
 const KEY = 'kornog.settings.v1';
@@ -29,7 +32,8 @@ export const DEFAULT_SETTINGS: Settings = {
   particleDensity: 1,
   compareModels: [],
   windThresholdMs: 10.29, // 20 kt
-  rainThresholdMm: 1
+  rainThresholdMm: 1,
+  window: DEFAULT_WINDOW_LIMITS
 };
 
 export class SettingsStore {
@@ -43,7 +47,7 @@ export class SettingsStore {
     } catch {
       stored = {};
     }
-    this.value = { ...DEFAULT_SETTINGS, ...stored, units: { ...DEFAULT_UNITS, ...(stored.units ?? {}) } };
+    this.value = { ...DEFAULT_SETTINGS, ...stored, units: { ...DEFAULT_UNITS, ...(stored.units ?? {}) }, window: sanitizeLimits(stored.window) };
   }
 
   get(): Readonly<Settings> {
@@ -51,7 +55,7 @@ export class SettingsStore {
   }
 
   update(patch: Partial<Settings>): void {
-    this.value = { ...this.value, ...patch, units: { ...this.value.units, ...(patch.units ?? {}) } };
+    this.value = { ...this.value, ...patch, units: { ...this.value.units, ...(patch.units ?? {}) }, window: patch.window ? sanitizeLimits(patch.window) : this.value.window };
     try {
       this.storage?.setItem(KEY, JSON.stringify(this.value));
     } catch {

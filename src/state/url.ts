@@ -12,7 +12,7 @@ export interface Decoded {
   invalid: string[];
 }
 
-const TABS: PanelTab[] = ['forecast', 'models', 'ensembles', 'sounding', 'sea', 'air'];
+const TABS: PanelTab[] = ['forecast', 'models', 'ensembles', 'sounding', 'sea', 'window', 'air'];
 const ISOLINES: Isolines[] = ['none', 'pressure', 'temperature', 'geopotential'];
 const OBS: Observation[] = ['none', 'radar', 'satellite'];
 const PALETTES: PaletteMode[] = ['default', 'cvd'];
@@ -53,6 +53,7 @@ export function encodeState(s: AppState): string {
   if (s.isolines !== 'none') p.set('iso', s.isolines);
   if (s.palette !== 'default') p.set('palette', s.palette);
   if (s.obs !== 'none') p.set('obs', s.obs);
+  if (s.seamarks) p.set('balises', '1');
   if (s.split) p.set('cmp', s.split.time ? `${s.split.model}@${compactTime(s.split.time)}` : s.split.model);
   // Keep commas and @ readable
   return p.toString().replace(/%2C/g, ',').replace(/%40/g, '@').replace(/%3A/g, ':');
@@ -142,6 +143,8 @@ export function decodeState(search: string, base: AppState = DEFAULT_STATE): Dec
     if ((OBS as string[]).includes(obs)) s.obs = obs as Observation;
     else invalid.push('obs');
   }
+
+  if (p.get('balises') === '1') s.seamarks = true;
 
   const cmp = p.get('cmp');
   if (cmp !== null) {

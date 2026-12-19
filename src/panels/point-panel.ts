@@ -1,8 +1,8 @@
 /**
  * Point forecast panel: the detailed forecast for the place the user clicked.
  *
- * Six tabs, each fetched only when first shown (the free quota is shared by every visitor's IP):
- * Prévision, Modèles, Ensembles, Sondage, Mer, Air. Visible when `state.point` is set.
+ * Seven tabs, each fetched only when first shown (the free quota is shared by every visitor's IP):
+ * Prévision, Modèles, Ensembles, Sondage, Mer, Fenêtre, Air. Visible when `state.point` is set.
  */
 import type { AppContext } from '../app';
 import { API, buildUrl } from '../data/point-client';
@@ -16,6 +16,7 @@ import { createCompareTab } from './compare';
 import { createEnsembleTab } from './ensemble';
 import { createMarineTab } from './marine';
 import { createForecastTab, num } from './meteogram';
+import { createWindowTab } from './window-tab';
 
 export const PANEL_TABS: { id: PanelTab; label: string }[] = [
   { id: 'forecast', label: 'Prévision' },
@@ -23,6 +24,7 @@ export const PANEL_TABS: { id: PanelTab; label: string }[] = [
   { id: 'ensembles', label: 'Ensembles' },
   { id: 'sounding', label: 'Sondage' },
   { id: 'sea', label: 'Mer' },
+  { id: 'window', label: 'Fenêtre' },
   { id: 'air', label: 'Air' }
 ];
 
@@ -257,6 +259,8 @@ export class PointPanel {
         return createSoundingTab(this.ctx, place);
       case 'sea':
         return createMarineTab(this.ctx, place, cb);
+      case 'window':
+        return createWindowTab(this.ctx, place, cb);
       case 'air':
         return createAirTab(this.ctx, place, cb);
     }

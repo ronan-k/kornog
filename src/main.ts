@@ -15,6 +15,7 @@ import { PointClient } from './data/point-client';
 import { RunResolver } from './data/runs';
 import { WeatherController } from './layers/controller';
 import { Observations } from './layers/observations';
+import { bindSeamarks } from './layers/seamarks';
 import { WEATHER_ANCHOR, loadBasemap } from './map/basemap';
 import { createMap, webgl2Available } from './map/map';
 import { SplitView } from './map/split';
@@ -172,6 +173,7 @@ async function boot() {
     const map = ctx.map;
     const controller = new WeatherController(ctx, map, WEATHER_ANCHOR);
     const observations = new Observations(ctx, WEATHER_ANCHOR);
+    const seamarks = bindSeamarks(ctx, map, WEATHER_ANCHOR);
     const timeline = new Timeline(ctx, controller);
     const legend = new Legend(ctx, controller);
     const drawer = new LayerDrawer(ctx);
@@ -255,6 +257,8 @@ async function boot() {
         shown = target;
         notices.dismiss('basemap-swap');
         controller.rebuild();
+        // Seamarks went with the old style: add them back above the rebuilt weather layers
+        seamarks.rebuild();
         // Observation layers were dropped with the old style: re-add them
         const obs = store.get().obs;
         if (obs !== 'none') {

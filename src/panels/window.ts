@@ -1,0 +1,228 @@
+/**
+ * Sailing weather window finder: pure logic. Given hourly wind, gusts, sea state, rain and
+ * daylight, and the sailor's limits, it rates every hour and lists the best runs of good hours.
+ *
+ * All values are in base units (m/s, m, mm/h). A missing value never counts as within limits:
+ * an hour with a gap is a no-go, whatever the other values say.
+ */
+
+/** What can stop (or nearly stop) an hour. */
+export type Factor = 'windMin' | 'windMax' | 'gust' | 'wave' | 'rain' | 'night' | 'missing';
+export type HourStatus = 'ok' | 'marginal' | 'nogo';
+
+export interface WindowLimits {
+  /** Mean wind, m/s. */
+  windMin: number;
+  windMax: number;
+  /** Gusts, m/s. */
+  gustMax: number;
+  /** Significant wave height, m. */
+  waveMax: number;
+  /** Rain, mm/h. */
+  rainMax: number;
+  /** Length of an outing, hours. */
+  durationH: number;
+  daylightOnly: boolean;
+}
+
+/** 8 kt, 20 kt, 25 kt. */
+export const DEFAULT_WINDOW_LIMITS: WindowLimits = {
+  windMin: 8 / 1.943844,
+  windMax: 20 / 1.943844,
+  gustMax: 25 / 1.943844,
+  waveMax: 2,
+  rainMax: 1,
+  durationH: 4,
+  daylightOnly: true
+};
+
+export interface HourSample {
+  /** Start of the hour, unix seconds. */
+  t: number;
+  wind: number | null;
+  gust: number | null;
+  wave: number | null;
+  rain: number | null;
+  /** True by day, false by night, null when unknown. */
+  day: boolean | null;
+}
+
+export interface HourVerdict {
+  t: number;
+  status: HourStatus;
+  /** Limits crossed (or data missing); empty unless `status` is `nogo`. */
+  blockers: Factor[];
+  /** The factor closest to its limit (marginal), or the first blocker (no-go); null when comfortably ok. */
+  limiting: Factor | null;
+}
+
+export interface Window {
+  start: number;
+  /** End of the last hour, unix seconds. */
+  end: number;
+  /** 0 to 1: share of comfortable hours, marginal ones counting less. */
+  score: number;
+  hours: (HourVerdict & { sample: HourSample })[];
+}
+
+export interface Blocker {
+  factor: Factor;
+  hours: number;
+}
+
+export interface WindowResult {
+  windows: Window[];
+  /** Blocking hours per factor, most frequent first. */
+  blockers: Blocker[];
+}
+
+const HOUR = 3600;
+/** Within this share of a limit, an hour is "marginal". */
+const MARGIN = 0.1;
+const MARGINAL_QUALITY = 0.6;
+const ORDER: Factor[] = ['missing', 'night', 'windMin', 'windMax', 'gust', 'wave', 'rain'];
+
+const present = (v: number | null): v is number => typeof v === 'number' && Number.isFinite(v);
+
+export function classifyHour(s: HourSample, l: WindowLimits): HourVerdict {
+  const blockers: Factor[] = [];
+  /** Relative room left before a limit, smaller is tighter; only for values that pass. */
+  const tight: { factor: Factor; room: number }[] = [];
+
+  const upper = (v: number | null, max: number, factor: Factor) => {
+    if (!present(v)) return void (blockers.includes('missing') || blockers.push('missing'));
+    if (v > max) blockers.push(factor);
+    else if (v > max * (1 - MARGIN)) tight.push({ factor, room: max === 0 ? 0 : (max - v) / max });
+  };
+  if (!present(s.wind)) blockers.push('missing');
+  else if (s.wind < l.windMin) blockers.push('windMin');
+  else if (s.wind < l.windMin * (1 + MARGIN)) tight.push({ factor: 'windMin', room: (s.wind - l.windMin) / l.windMin });
+  if (present(s.wind)) upper(s.wind, l.windMax, 'windMax');
+  upper(s.gust, l.gustMax, 'gust');
+  upper(s.wave, l.waveMax, 'wave');
+  upper(s.rain, l.rainMax, 'rain');
+  if (l.daylightOnly) {
+    if (s.day === null) blockers.includes('missing') || blockers.push('missing');
+    else if (!s.day) blockers.push('night');
+  }
+
+  if (blockers.length) return { t: s.t, status: 'nogo', blockers: sortFactors(blockers), limiting: sortFactors(blockers)[0] };
+  if (tight.length) {
+    tight.sort((a, b) => a.room - b.room);
+    return { t: s.t, status: 'marginal', blockers: [], limiting: tight[0].factor };
+  }
+  return { t: s.t, status: 'ok', blockers: [], limiting: null };
+}
+
+function sortFactors(f: Factor[]): Factor[] {
+  return [...f].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+}
+
+/** Maximal runs of consecutive hours (no gap in time, none a no-go) at least `durationH` long, best first. */
+export function findWindows(samples: HourSample[], limits: WindowLimits): WindowResult {
+  const sorted = [...samples].sort((a, b) => a.t - b.t);
+  const verdicts = sorted.map((s) => ({ ...classifyHour(s, limits), sample: s }));
+
+  const counts = new Map<Factor, number>();
+  for (const v of verdicts) for (const f of v.blockers) counts.set(f, (counts.get(f) ?? 0) + 1);
+  const blockers = [...counts]
+    .map(([factor, hours]) => ({ factor, hours }))
+    .sort((a, b) => b.hours - a.hours || ORDER.indexOf(a.factor) - ORDER.indexOf(b.factor));
+
+  const windows: Window[] = [];
+  let run: typeof verdicts = [];
+  const flush = () => {
+    if (run.length >= Math.max(1, limits.durationH)) {
+      const quality = run.reduce((sum, v) => sum + (v.status === 'ok' ? 1 : MARGINAL_QUALITY), 0) / run.length;
+      windows.push({ start: run[0].t, end: run[run.length - 1].t + HOUR, score: quality, hours: run });
+    }
+    run = [];
+  };
+  for (const v of verdicts) {
+    // A no-go hour or a gap in time ends the run
+    if (v.status === 'nogo' || (run.length && v.t !== run[run.length - 1].t + HOUR)) flush();
+    if (v.status !== 'nogo') run.push(v);
+  }
+  flush();
+
+  windows.sort((a, b) => b.score - a.score || b.end - b.start - (a.end - a.start) || a.start - b.start);
+  return { windows, blockers };
+}
+
+export interface LimitFormatters {
+  speed: (ms: number) => string;
+  wave: (m: number) => string;
+  rain: (mmh: number) => string;
+}
+
+/** « Aucun créneau : les rafales dépassent 25 nd la plupart du temps. » */
+export function limitingFactorSummary(blockers: Blocker[], l: WindowLimits, totalHours: number, fmt: LimitFormatters): string {
+  const top = blockers[0];
+  if (!totalHours) return 'Aucun créneau : pas de prévision disponible.';
+  if (!top) return `Aucun créneau : les bonnes heures ne font jamais ${l.durationH} h d’affilée.`;
+  const what: Record<Factor, string> = {
+    windMin: `le vent moyen reste sous ${fmt.speed(l.windMin)}`,
+    windMax: `le vent moyen dépasse ${fmt.speed(l.windMax)}`,
+    gust: `les rafales dépassent ${fmt.speed(l.gustMax)}`,
+    wave: `la mer dépasse ${fmt.wave(l.waveMax)}`,
+    rain: `la pluie dépasse ${fmt.rain(l.rainMax)}`,
+    night: 'il fait nuit',
+    missing: 'des données manquent'
+  };
+  const often = top.hours / totalHours > 0.5 ? 'la plupart du temps' : 'le plus souvent';
+  return `Aucun créneau : ${what[top.factor]} ${often}.`;
+}
+
+/** Limits read back from storage: any missing or nonsensical field falls back to its default. */
+export function sanitizeLimits(raw: unknown): WindowLimits {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const num = (k: keyof WindowLimits, min: number, max: number): number => {
+    const v = r[k];
+    return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : (DEFAULT_WINDOW_LIMITS[k] as number);
+  };
+  return {
+    windMin: num('windMin', 0, 60),
+    windMax: num('windMax', 0, 60),
+    gustMax: num('gustMax', 0, 80),
+    waveMax: num('waveMax', 0, 30),
+    rainMax: num('rainMax', 0, 100),
+    durationH: Math.round(num('durationH', 1, 48)),
+    daylightOnly: typeof r.daylightOnly === 'boolean' ? r.daylightOnly : DEFAULT_WINDOW_LIMITS.daylightOnly
+  };
+}
+
+interface HourlyResponse {
+  hourly?: Record<string, (number | null)[] | undefined>;
+}
+
+/**
+ * Merge the forecast (wind, gusts, rain, daylight) and marine (waves) responses by timestamp and
+ * drop the hours already over at `nowSec`. A series that is absent or not a number is missing.
+ */
+export function samplesFromResponses(forecast: HourlyResponse, marine: HourlyResponse | null, nowSec: number): HourSample[] {
+  const time = (forecast.hourly?.time ?? []).map(Number);
+  const f = forecast.hourly ?? {};
+  const waveAt = new Map<number, number | null>();
+  const mt = marine?.hourly?.time ?? [];
+  const mw = marine?.hourly?.wave_height ?? [];
+  mt.forEach((x, i) => waveAt.set(Number(x), mw[i] ?? null));
+  const val = (series: (number | null)[] | undefined, i: number): number | null => {
+    const v = series?.[i];
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  };
+  const out: HourSample[] = [];
+  time.forEach((t, i) => {
+    if (t + HOUR <= nowSec) return;
+    const day = val(f.is_day, i);
+    const wave = waveAt.get(t);
+    out.push({
+      t,
+      wind: val(f.wind_speed_10m, i),
+      gust: val(f.wind_gusts_10m, i),
+      wave: typeof wave === 'number' && Number.isFinite(wave) ? wave : null,
+      rain: val(f.precipitation, i),
+      day: day === null ? null : day > 0
+    });
+  });
+  return out;
+}

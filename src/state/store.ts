@@ -5,7 +5,7 @@
 import { DEFAULT_MODEL_BY_KIND, type ModelKind } from '../data/catalogue';
 
 export type Projection = 'mercator' | 'globe';
-export type PanelTab = 'forecast' | 'models' | 'ensembles' | 'sounding' | 'sea' | 'air';
+export type PanelTab = 'forecast' | 'models' | 'ensembles' | 'sounding' | 'sea' | 'window' | 'air';
 export type Isolines = 'none' | 'pressure' | 'temperature' | 'geopotential';
 export type Observation = 'none' | 'radar' | 'satellite';
 export type PaletteMode = 'default' | 'cvd';
@@ -43,6 +43,8 @@ export interface AppState {
   isolines: Isolines;
   palette: PaletteMode;
   obs: Observation;
+  /** OpenSeaMap seamarks overlay. */
+  seamarks: boolean;
   split: SplitState | null;
 }
 
@@ -63,6 +65,7 @@ export const DEFAULT_STATE: AppState = {
   isolines: 'none',
   palette: 'default',
   obs: 'none',
+  seamarks: false,
   split: null
 };
 

@@ -113,7 +113,9 @@ export class LayerDrawer {
       () => s().obs,
       (v) => ctx.store.update({ obs: v })
     );
-    this.syncers.push(particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync);
+    const seamarks = toggle('Balises et phares (OpenSeaMap)', () => s().seamarks, (v) => ctx.store.update({ seamarks: v }));
+    const seaNote = h('p.drawer__hint.small.muted', null, 'Visibles à partir du zoom 9.');
+    this.syncers.push(particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync);
 
     const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': 'Fermer le choix des couches', onclick: () => this.setOpen(false) }, icon(ICONS.close));
     this.drawer = h(
@@ -122,7 +124,7 @@ export class LayerDrawer {
       h('div.drawer__head', null, this.heading, close),
       this.list,
       this.levelField,
-      h('div.drawer__section', null, h('h3.drawer__subtitle', null, 'Sur la carte'), particles.el, arrows.el, iso.el, obs.el, h('h3.drawer__subtitle', null, 'Affichage'), cvd.el, globe.el)
+      h('div.drawer__section', null, h('h3.drawer__subtitle', null, 'Sur la carte'), particles.el, arrows.el, iso.el, obs.el, seamarks.el, seaNote, h('h3.drawer__subtitle', null, 'Affichage'), cvd.el, globe.el)
     );
     this.mobileButton = h('button.btn.layers-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.setOpen(!this.open) }, icon(ICONS.layers), 'Couches');
 

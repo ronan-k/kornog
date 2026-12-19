@@ -1,0 +1,378 @@
+/**
+ * Fenêtre tab: when can I go sailing? The sailor sets limits (wind range, gusts, sea, rain, length
+ * of the outing, daylight); the tab rates the next ten days hour by hour, lists the three best
+ * windows and says which limit blocks most when there is none.
+ *
+ * Data: one forecast call (wind, gusts, rain, daylight) and one marine call (waves), hourly over
+ * 10 days: about one weighted request each. The ensemble API is not used: 30 members would cost
+ * several times more than the rest of the tab.
+ */
+import type { AppContext } from '../app';
+import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
+import { dayKey } from '../data/day';
+import { convert, formatNumber, formatValue, toBase, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
+import { h, uid } from '../ui/dom';
+import { formatDay, reportZone, TabLoader, type OpenMeteoHourly, type PlaceCallbacks, type TabView } from './charts';
+import {
+  classifyHour,
+  findWindows,
+  limitingFactorSummary,
+  samplesFromResponses,
+  type Factor,
+  type HourStatus,
+  type HourVerdict,
+  type HourSample,
+  type Window,
+  type WindowLimits
+} from './window';
+
+const DAYS = 10;
+const FORECAST_VARIABLES = ['wind_speed_10m', 'wind_gusts_10m', 'precipitation', 'is_day'] as const;
+const MARINE_VARIABLES = ['wave_height'] as const;
+const TOP = 3;
+
+interface Hourly extends OpenMeteoHourly {
+  hourly: Record<string, (number | null)[]>;
+}
+interface WindowData {
+  forecast: Hourly;
+  marine: Hourly | null;
+}
+
+export const FACTOR_LABEL: Record<Factor, string> = {
+  windMin: 'vent trop faible',
+  windMax: 'vent trop fort',
+  gust: 'rafales',
+  wave: 'mer',
+  rain: 'pluie',
+  night: 'nuit',
+  missing: 'donnée manquante'
+};
+
+const STATUS_LABEL: Record<HourStatus, string> = { ok: 'Favorable', marginal: 'Limite', nogo: 'Impossible' };
+
+const clockFormats = new Map<string, Intl.DateTimeFormat>();
+function clock(t: number, tz: string): string {
+  let f = clockFormats.get(tz);
+  if (!f) {
+    try {
+      f = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz });
+    } catch {
+      f = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+    }
+    clockFormats.set(tz, f);
+  }
+  return f.format(t * 1000);
+}
+const localHour = (t: number, tz: string) => Number(clock(t, tz).slice(0, 2));
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** « Sam. 21, 10:00–14:00 », or both days when the window crosses midnight. */
+export function windowTitle(w: Pick<Window, 'start' | 'end'>, tz: string): string {
+  const day = (t: number) => capital(formatDay(t, tz));
+  // The window ends at the end of its last hour: 00:00 belongs to the day before
+  const lastHour = w.end - 3600;
+  if (dayKey(w.start, tz) === dayKey(lastHour, tz)) return `${day(w.start)}, ${clock(w.start, tz)}–${clock(w.end, tz)}`;
+  return `${day(w.start)}, ${clock(w.start, tz)} → ${day(lastHour)}, ${clock(w.end, tz)}`;
+}
+
+function windowFacts(w: Window, prefs: UnitPrefs): string {
+  const vals = (pick: (s: HourSample) => number | null) => w.hours.map((x) => pick(x.sample)).filter((v): v is number => v !== null);
+  const wind = vals((s) => s.wind);
+  const gust = vals((s) => s.gust);
+  const wave = vals((s) => s.wave);
+  const rain = vals((s) => s.rain);
+  const parts: string[] = [];
+  if (wind.length) {
+    const lo = Math.min(...wind);
+    const hi = Math.max(...wind);
+    parts.push(`vent ${formatNumber(lo, 'speed', prefs)}–${formatValue(hi, 'speed', prefs)}`);
+  }
+  if (gust.length) parts.push(`rafales ${formatValue(Math.max(...gust), 'speed', prefs)}`);
+  if (wave.length) parts.push(`mer ${formatValue(Math.max(...wave), 'waveHeight', prefs)}`);
+  if (rain.length && Math.max(...rain) > 0) parts.push(`pluie ${formatValue(Math.max(...rain), 'precipitation', prefs, true)}`);
+  return parts.join(' · ');
+}
+
+export function createWindowTab(ctx: AppContext, place: { lat: number; lon: number }, cb?: PlaceCallbacks): TabView {
+  const forecastUrl = buildUrl(API.forecast, {
+    latitude: place.lat.toFixed(4),
+    longitude: place.lon.toFixed(4),
+    hourly: [...FORECAST_VARIABLES],
+    forecast_days: DAYS,
+    timezone: 'auto',
+    wind_speed_unit: 'ms',
+    timeformat: 'unixtime'
+  });
+  const marineUrl = buildUrl(API.marine, {
+    latitude: place.lat.toFixed(4),
+    longitude: place.lon.toFixed(4),
+    hourly: [...MARINE_VARIABLES],
+    forecast_days: DAYS,
+    timezone: 'auto',
+    timeformat: 'unixtime'
+  });
+
+  const limits = () => ctx.settings.get().window;
+  const controls = createControls(ctx, () => loader.render());
+
+  const loader = new TabLoader<WindowData>(
+    ctx,
+    {
+      skeletonCount: 2,
+      fetch: async () => {
+        const [forecast, marine] = await Promise.all([
+          ctx.client.get<Hourly>(forecastUrl, { cost: estimateCost({ variables: FORECAST_VARIABLES.length, days: DAYS }), ttlMs: 60 * 60_000 }),
+          // An inland point is refused or empty: waves are then missing, and a missing value is never ok
+          ctx.client
+            .get<Hourly>(marineUrl, { cost: estimateCost({ variables: MARINE_VARIABLES.length, days: DAYS }), ttlMs: 60 * 60_000 })
+            .catch((err) => {
+              if (err instanceof UpstreamError && err.status >= 400 && err.status < 500) return null;
+              throw err;
+            })
+        ]);
+        return {
+          data: { forecast: forecast.data, marine: marine?.data ?? null },
+          stale: forecast.stale || (marine?.stale ?? false),
+          fetchedAt: Math.min(forecast.fetchedAt, marine?.fetchedAt ?? forecast.fetchedAt)
+        };
+      },
+      empty: (d) => (d.forecast?.hourly?.time?.length ? null : 'Pas de prévision pour ce point.'),
+      onLoaded: (d) => reportZone(cb, d.forecast),
+      draw: (d, body) => drawWindows(ctx, d, limits(), body)
+    },
+    controls.el
+  );
+  void loader.load();
+  return {
+    el: loader.el,
+    render: () => {
+      controls.sync();
+      loader.render();
+    },
+    destroy: () => loader.destroy()
+  };
+}
+
+interface FieldSpec {
+  key: 'windMin' | 'windMax' | 'gustMax' | 'waveMax' | 'rainMax';
+  label: string;
+  kind: UnitKind;
+  rate?: boolean;
+  step: (p: UnitPrefs) => string;
+}
+
+const FIELDS: FieldSpec[] = [
+  { key: 'windMin', label: 'Vent moyen min', kind: 'speed', step: (p) => (p.speed === 'ms' ? '0.5' : '1') },
+  { key: 'windMax', label: 'Vent moyen max', kind: 'speed', step: (p) => (p.speed === 'ms' ? '0.5' : '1') },
+  { key: 'gustMax', label: 'Rafales max', kind: 'speed', step: (p) => (p.speed === 'ms' ? '0.5' : '1') },
+  { key: 'waveMax', label: 'Mer max', kind: 'waveHeight', step: () => '0.1' },
+  { key: 'rainMax', label: 'Pluie max', kind: 'precipitation', rate: true, step: (p) => (p.precipitation === 'in' ? '0.01' : '0.1') }
+];
+
+/** The limits form, in the user's units, saved to the settings on every change. */
+function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElement; sync: () => void } {
+  const prefs = () => ctx.settings.get().units;
+  const inputs = new Map<string, { input: HTMLInputElement; unit: HTMLElement; spec: FieldSpec }>();
+  const note = h('p.small.muted.window-limits__note', { role: 'status' });
+
+  const save = (patch: Partial<WindowLimits>) => {
+    ctx.settings.update({ window: { ...limits(), ...patch } });
+    checkRange();
+    onChange();
+  };
+  const limits = () => ctx.settings.get().window;
+
+  const fields = FIELDS.map((spec) => {
+    const id = uid(`win-${spec.key}`);
+    const input = h('input.input.input--number', { id, type: 'number', min: '0', inputmode: 'decimal' });
+    const unit = h('span.field__unit');
+    input.addEventListener('change', () => {
+      const v = Number(input.value.replace(',', '.'));
+      if (!Number.isFinite(v) || v < 0) return sync();
+      save({ [spec.key]: toBase(v, spec.kind, prefs()) });
+    });
+    inputs.set(spec.key, { input, unit, spec });
+    return h('div.field', null, h('label', { for: id }, spec.label), h('div.field__row', null, input, unit));
+  });
+
+  const durationId = uid('win-duration');
+  const duration = h('input.input.input--number', { id: durationId, type: 'number', min: '1', max: '24', step: '1', inputmode: 'numeric' });
+  duration.addEventListener('change', () => {
+    const v = Math.round(Number(duration.value));
+    if (!Number.isFinite(v) || v < 1 || v > 24) return sync();
+    save({ durationH: v });
+  });
+  const day = h('input', { type: 'checkbox', role: 'switch', onchange: () => save({ daylightOnly: day.checked }) });
+
+  const checkRange = () => {
+    const l = limits();
+    note.textContent = l.windMin > l.windMax ? 'Le vent minimum dépasse le maximum : aucun créneau n’est possible.' : '';
+  };
+
+  const sync = () => {
+    const l = limits();
+    const p = prefs();
+    for (const { input, unit, spec } of inputs.values()) {
+      const v = convert(l[spec.key], spec.kind, p);
+      input.value = String(Math.round(v * 100) / 100);
+      input.step = spec.step(p);
+      unit.textContent = unitLabel(spec.kind, p, spec.rate);
+    }
+    duration.value = String(l.durationH);
+    day.checked = l.daylightOnly;
+    checkRange();
+  };
+  sync();
+
+  const el = h(
+    'form.window-limits',
+    { 'aria-label': 'Limites de la sortie', onsubmit: (e: Event) => e.preventDefault() },
+    h('div.window-limits__grid', null, ...fields, h('div.field', null, h('label', { for: durationId }, 'Durée de sortie'), h('div.field__row', null, duration, h('span.field__unit', null, 'h')))),
+    h('label.switch', null, day, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, 'Heures de jour uniquement')),
+    note
+  );
+  return { el, sync };
+}
+
+function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTMLElement): void {
+  const prefs = ctx.settings.get().units;
+  const tz = d.forecast.timezone || 'UTC';
+  const samples = samplesFromResponses(d.forecast, d.marine, Date.now() / 1000);
+  if (!samples.length) {
+    body.append(h('div.state', { role: 'status' }, h('p', null, 'Pas de prévision à venir pour ce point.')));
+    return;
+  }
+  const { windows, blockers } = findWindows(samples, l);
+  // Every hour is rated, windows or not
+  const status = new Map<number, HourVerdict & { sample: HourSample }>();
+  for (const s of samples) status.set(s.t, { ...classifyHour(s, l), sample: s });
+
+  const seaMissing = samples.every((s) => s.wave === null);
+  const cards = h('ol.window-cards', { 'aria-label': 'Meilleurs créneaux' });
+  const strip = createStrip(ctx, samples, status, tz);
+
+  if (windows.length) {
+    windows.slice(0, TOP).forEach((w, i) => {
+      const card = h(
+        'button.window-card',
+        { type: 'button', 'aria-pressed': 'false', 'aria-label': `${i + 1}. ${windowTitle(w, tz)}, ${windowFacts(w, prefs)}. Montrer sur la frise.` },
+        h('span.window-card__title', null, windowTitle(w, tz)),
+        h('span.window-card__facts', null, windowFacts(w, prefs)),
+        h('span.window-card__meta', null, `${Math.round((w.end - w.start) / 3600)} h · qualité ${Math.round(w.score * 100)} %${w.hours.some((x) => x.status === 'marginal') ? ' · avec des heures limites' : ''}`)
+      );
+      card.addEventListener('click', () => {
+        const on = card.getAttribute('aria-pressed') !== 'true';
+        for (const c of cards.querySelectorAll('button')) c.setAttribute('aria-pressed', 'false');
+        card.setAttribute('aria-pressed', String(on));
+        strip.highlight(on ? w : null);
+      });
+      cards.append(h('li', null, card));
+    });
+    body.append(h('h3.window-heading', null, windows.length > TOP ? `Les ${TOP} meilleurs créneaux sur ${windows.length}` : windows.length === 1 ? 'Un créneau' : `${windows.length} créneaux`), cards);
+  } else {
+    const fmt = {
+      speed: (v: number) => formatValue(v, 'speed', prefs),
+      wave: (v: number) => formatValue(v, 'waveHeight', prefs),
+      rain: (v: number) => formatValue(v, 'precipitation', prefs, true)
+    };
+    body.append(
+      h(
+        'div.state.window-none',
+        { role: 'status' },
+        h('p', null, limitingFactorSummary(blockers, l, samples.length, fmt)),
+        h('p.small.muted', null, 'Élargissez une limite ci-dessus pour voir apparaître des créneaux.')
+      )
+    );
+  }
+  if (seaMissing) body.append(h('p.small.muted', null, 'Pas de données de mer pour ce point : l’état de la mer ne peut pas être vérifié, ces heures sont donc écartées.'));
+  body.append(h('h3.window-heading', null, `Les ${DAYS} prochains jours, heure par heure`), strip.el, legend(), table(ctx, samples, status, tz));
+}
+
+function legend(): HTMLElement {
+  const item = (cls: string, text: string) => h('li', null, h('span', { class: `window-swatch ${cls}`, 'aria-hidden': 'true' }), text);
+  return h('ul.window-legend', { 'aria-label': 'Légende' }, item('is-ok', 'Favorable'), item('is-marginal', 'Limite (à moins de 10 % d’un seuil)'), item('is-nogo', 'Impossible'));
+}
+
+function summaryOfDay(cells: { status: HourStatus }[]): string {
+  const n = (s: HourStatus) => cells.filter((c) => c.status === s).length;
+  return `${n('ok')} h favorables, ${n('marginal')} h limites, ${n('nogo')} h impossibles`;
+}
+
+function createStrip(
+  ctx: AppContext,
+  samples: HourSample[],
+  status: Map<number, HourVerdict & { sample: HourSample }>,
+  tz: string
+): { el: HTMLElement; highlight: (w: Window | null) => void } {
+  const prefs = ctx.settings.get().units;
+  const byDay = new Map<string, HourSample[]>();
+  for (const s of samples) {
+    const k = dayKey(s.t, tz);
+    byDay.set(k, [...(byDay.get(k) ?? []), s]);
+  }
+  const cells = new Map<number, HTMLElement>();
+  const rows = [...byDay.values()].map((day) => {
+    const verdicts = day.map((s) => status.get(s.t)!);
+    // Leave room for the hours already over today, so each hour sits in its column
+    const lead = localHour(day[0].t, tz);
+    const row = h(
+      'div.window-strip__row',
+      { role: 'img', 'aria-label': `${capital(formatDay(day[0].t, tz))} : ${summaryOfDay(verdicts)}` },
+      h('span.window-strip__day', { 'aria-hidden': 'true' }, capital(formatDay(day[0].t, tz))),
+      h('span.window-strip__cells', { 'aria-hidden': 'true' }, lead > 0 ? h('span.window-strip__gap', { style: { flexGrow: String(lead) } }) : null, ...day.map((s) => {
+        const v = status.get(s.t)!;
+        const reason = v.status === 'ok' ? '' : ` (${v.status === 'nogo' ? v.blockers.map((f) => FACTOR_LABEL[f]).join(', ') : FACTOR_LABEL[v.limiting!]})`;
+        const cell = h('span', { class: `window-strip__cell is-${v.status}`, title: `${clock(s.t, tz)} : ${STATUS_LABEL[v.status]}${reason}${s.wind === null ? '' : ` · vent ${formatValue(s.wind, 'speed', prefs)}`}` });
+        cells.set(s.t, cell);
+        return cell;
+      }))
+    );
+    return row;
+  });
+  const hours = h('div.window-strip__scale', { 'aria-hidden': 'true' }, h('span.window-strip__day'), h('span.window-strip__ticks', null, ...[0, 6, 12, 18].map((x) => h('span', { style: { left: `${(x / 24) * 100}%` } }, `${x} h`))));
+  const el = h('div.window-strip', { role: 'group', 'aria-label': 'Aptitude à naviguer heure par heure : le tableau ci-dessous donne les mêmes informations en texte' }, hours, ...rows);
+  return {
+    el,
+    highlight: (w) => {
+      for (const c of cells.values()) c.classList.remove('is-picked');
+      if (!w) return;
+      for (const x of w.hours) cells.get(x.t)?.classList.add('is-picked');
+    }
+  };
+}
+
+/** Text alternative to the strip: every hour with its values and verdict. Built when first opened. */
+function table(ctx: AppContext, samples: HourSample[], status: Map<number, HourVerdict & { sample: HourSample }>, tz: string): HTMLElement {
+  const prefs = ctx.settings.get().units;
+  const holder = h('div.chart__table-scroll');
+  const details = h('details.window-table', null, h('summary', null, 'Voir le détail heure par heure'), holder);
+  details.addEventListener('toggle', () => {
+    if (!details.open || holder.childElementCount) return;
+    const v = (x: number | null, kind: UnitKind, rate = false) => (x === null ? '—' : formatValue(x, kind, prefs, rate));
+    const rows = samples.map((s) => {
+      const r = status.get(s.t)!;
+      const why = r.status === 'ok' ? '' : ` : ${(r.status === 'nogo' ? r.blockers : [r.limiting!]).map((f) => FACTOR_LABEL[f]).join(', ')}`;
+      return h(
+        'tr',
+        { class: `is-${r.status}` },
+        h('th', { scope: 'row' }, `${capital(formatDay(s.t, tz))}, ${clock(s.t, tz)}`),
+        h('td', null, v(s.wind, 'speed')),
+        h('td', null, v(s.gust, 'speed')),
+        h('td', null, v(s.wave, 'waveHeight')),
+        h('td', null, v(s.rain, 'precipitation', true)),
+        h('td', null, `${STATUS_LABEL[r.status]}${why}`)
+      );
+    });
+    holder.append(
+      h(
+        'table.sea-bulletin__table',
+        null,
+        h('caption.sr-only', null, 'Vent, rafales, mer, pluie et verdict pour chaque heure'),
+        h('thead', null, h('tr', null, ...['Heure', 'Vent', 'Rafales', 'Mer', 'Pluie', 'Verdict'].map((c) => h('th', { scope: 'col' }, c)))),
+        h('tbody', null, ...rows)
+      )
+    );
+  });
+  return details;
+}
