@@ -88,7 +88,7 @@ export function motionFromFix(fix: Fix, prev: Fix | null): Motion {
 export function errorMessage(code: number): string {
   switch (code) {
     case 1:
-      return 'Position refusée. Autorisez la localisation pour Kornog dans les réglages du navigateur, puis relancez « Ma position ».';
+      return 'Position refusée. Sur iPhone : Réglages → Confidentialité et sécurité → Service de localisation → Sites web Safari → « Lorsque l’app est active », puis relancez « Ma position » et autorisez Kornog. Ailleurs : autorisez la localisation dans les réglages du navigateur.';
     case 2:
       return 'Position indisponible : pas de signal GPS ni de réseau pour le moment. Kornog réessaie tout seul.';
     case 3:

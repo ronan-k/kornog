@@ -249,7 +249,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
         locate.removeAttribute('aria-busy');
         const text =
           err.code === err.PERMISSION_DENIED
-            ? 'Localisation refusée. Autorisez-la pour Kornog dans les réglages du navigateur, ou recherchez un lieu.'
+            ? 'Localisation refusée. Sur iPhone : Réglages → Confidentialité et sécurité → Service de localisation → Sites web Safari → « Lorsque l’app est active », puis autorisez Kornog. Sinon, recherchez un lieu.'
             : err.code === err.TIMEOUT
               ? 'La localisation a pris trop de temps. Réessayez ou recherchez un lieu.'
               : 'Votre position n’a pas pu être déterminée. Recherchez un lieu à la place.';
