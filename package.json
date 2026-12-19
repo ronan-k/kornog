@@ -1,0 +1,36 @@
+{
+  "name": "zephyr",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-2.0-only",
+  "type": "module",
+  "description": "Zéphyr — carte météo libre et gratuite, 100 % navigateur",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4180 --strictPort",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "licenses": "node scripts/check-licenses.mjs"
+  },
+  "dependencies": {
+    "@openmeteo/file-reader": "0.0.21",
+    "@openmeteo/weather-map-layer": "0.3.4",
+    "d3-scale": "4.0.3",
+    "d3-shape": "3.2.1",
+    "idb": "8.0.4",
+    "maplibre-gl": "6.23.0",
+    "uplot": "1.6.32"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@types/d3-scale": "4.0.9",
+    "@types/d3-shape": "3.2.0",
+    "jsdom": "31.3.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "5.1.2"
+  }
+}

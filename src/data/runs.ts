@@ -1,0 +1,234 @@
+/**
+ * Run resolver: turns each domain's published runs into an ordered list of steps, each knowing
+ * which run produced it. The latest run wins where runs overlap; when the latest run is a short
+ * one (ECMWF 06Z/18Z stop at +144 h), the previous complete 00Z/12Z run extends the horizon.
+ */
+
+export const S3_BASE = 'https://openmeteo.s3.amazonaws.com/data_spatial';
+
+export interface RunMeta {
+  reference: Date;
+  validTimes: Date[];
+  variables: Set<string>;
+  completed: boolean;
+}
+
+export interface Step {
+  /** Valid time (UTC). */
+  time: Date;
+  /** Reference time of the run that produced this step. */
+  run: Date;
+}
+
+export interface DomainRuns {
+  domain: string;
+  latest: RunMeta;
+  /** Ordered steps across the merged runs. */
+  steps: Step[];
+  variables: Set<string>;
+  /** Earlier run that extends the horizon, when used. */
+  extension?: RunMeta;
+}
+
+export class RunMetaError extends Error {}
+
+function parseDate(s: unknown): Date {
+  if (typeof s !== 'string') throw new RunMetaError('date manquante');
+  // S3 times come as "2026-12-19T06:00Z" or "2026-12-19T06:00:00Z"
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) throw new RunMetaError(`date invalide: ${s}`);
+  return d;
+}
+
+/** Validates a latest.json / meta.json document; throws RunMetaError on anything unexpected. */
+export function parseRunMeta(json: unknown): RunMeta {
+  if (!json || typeof json !== 'object') throw new RunMetaError('document vide');
+  const j = json as Record<string, unknown>;
+  if (!Array.isArray(j.valid_times) || j.valid_times.length === 0) throw new RunMetaError('valid_times manquant');
+  if (!Array.isArray(j.variables)) throw new RunMetaError('variables manquant');
+  const validTimes = j.valid_times.map(parseDate).sort((a, b) => a.getTime() - b.getTime());
+  return {
+    reference: parseDate(j.reference_time),
+    validTimes,
+    variables: new Set(j.variables.filter((v): v is string => typeof v === 'string')),
+    completed: j.completed !== false
+  };
+}
+
+const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+
+/** S3 folder of a run, e.g. "2026/12/19/0600Z". */
+export function runPath(reference: Date): string {
+  return `${reference.getUTCFullYear()}/${pad(reference.getUTCMonth() + 1)}/${pad(reference.getUTCDate())}/${pad(reference.getUTCHours())}${pad(reference.getUTCMinutes())}Z`;
+}
+
+/** Concrete `.om` file URL for one valid time of one run. */
+export function omFileUrl(domain: string, run: Date, time: Date): string {
+  const t = `${time.getUTCFullYear()}-${pad(time.getUTCMonth() + 1)}-${pad(time.getUTCDate())}T${pad(time.getUTCHours())}${pad(time.getUTCMinutes())}`;
+  return `${S3_BASE}/${domain}/${runPath(run)}/${t}.om`;
+}
+
+/** Merge the latest run with an older, longer run: newest run wins, older run only adds later times. */
+export function mergeRuns(latest: RunMeta, extension?: RunMeta): Step[] {
+  const steps: Step[] = latest.validTimes.map((time) => ({ time, run: latest.reference }));
+  if (extension && extension.reference < latest.reference) {
+    const last = latest.validTimes[latest.validTimes.length - 1].getTime();
+    for (const time of extension.validTimes) if (time.getTime() > last) steps.push({ time, run: extension.reference });
+  }
+  return steps;
+}
+
+/** Previous 00Z/12Z run reference before a run that is not itself 00Z/12Z, else undefined. */
+export function previousMainRun(reference: Date): Date | undefined {
+  const h = reference.getUTCHours();
+  if (h % 12 === 0) return undefined;
+  return new Date(reference.getTime() - (h % 12) * 3_600_000);
+}
+
+/** Indices where the producing run changes, for the timeline seam markers. */
+export function runSeams(steps: Step[]): number[] {
+  const seams: number[] = [];
+  for (let i = 1; i < steps.length; i++) if (steps[i].run.getTime() !== steps[i - 1].run.getTime()) seams.push(i);
+  return seams;
+}
+
+/** Nearest step index to a time (ties go to the earlier step). */
+export function nearestStepIndex(steps: Step[], time: Date): number {
+  if (steps.length === 0) return -1;
+  const t = time.getTime();
+  let lo = 0;
+  let hi = steps.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (steps[mid].time.getTime() < t) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo > 0 && t - steps[lo - 1].time.getTime() <= steps[lo].time.getTime() - t) return lo - 1;
+  return lo;
+}
+
+/** Length in hours of the step ending at index i (first step uses the gap to the next). */
+export function stepHours(steps: Step[], i: number): number {
+  if (steps.length < 2) return 1;
+  const a = i === 0 ? steps[0] : steps[i - 1];
+  const b = i === 0 ? steps[1] : steps[i];
+  return Math.max(0.25, (b.time.getTime() - a.time.getTime()) / 3_600_000);
+}
+
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
+
+async function fetchJson(fetcher: Fetcher, url: string, signal?: AbortSignal): Promise<unknown> {
+  const r = await fetcher(url, { signal, cache: 'no-cache' });
+  if (!r.ok) throw new RunMetaError(`HTTP ${r.status}`);
+  return r.json();
+}
+
+export type DomainState = { status: 'ready'; runs: DomainRuns } | { status: 'unavailable'; reason: string } | { status: 'loading'; promise: Promise<DomainRuns | null> };
+
+/**
+ * Caches resolved runs per domain, extends short runs with the previous main run, and polls for
+ * newer runs. Listeners hear about a newer run instead of the data being swapped under the user.
+ */
+export class RunResolver {
+  private states = new Map<string, DomainState>();
+  private newRunListeners = new Set<(domain: string, runs: DomainRuns) => void>();
+  private pending = new Map<string, DomainRuns>();
+
+  constructor(private fetcher: Fetcher = (u, i) => fetch(u, i)) {}
+
+  state(domain: string): DomainState | undefined {
+    return this.states.get(domain);
+  }
+
+  get(domain: string): DomainRuns | undefined {
+    const s = this.states.get(domain);
+    return s?.status === 'ready' ? s.runs : undefined;
+  }
+
+  /** Resolve a domain once; concurrent callers share the request. Returns null when unavailable. */
+  resolve(domain: string, signal?: AbortSignal): Promise<DomainRuns | null> {
+    const s = this.states.get(domain);
+    if (s?.status === 'ready') return Promise.resolve(s.runs);
+    if (s?.status === 'unavailable') return Promise.resolve(null);
+    if (s?.status === 'loading') return s.promise;
+    const promise = this.load(domain, signal).then(
+      (runs) => {
+        this.states.set(domain, { status: 'ready', runs });
+        return runs;
+      },
+      (e: unknown) => {
+        const reason = e instanceof Error ? e.message : String(e);
+        // Aborts must not poison the cache
+        if ((e as { name?: string })?.name === 'AbortError') this.states.delete(domain);
+        else this.states.set(domain, { status: 'unavailable', reason });
+        return null;
+      }
+    );
+    this.states.set(domain, { status: 'loading', promise });
+    return promise;
+  }
+
+  /** Forget an unavailable domain so a later call retries it (used by "Réessayer"). */
+  retry(domain: string): void {
+    if (this.states.get(domain)?.status === 'unavailable') this.states.delete(domain);
+  }
+
+  private async load(domain: string, signal?: AbortSignal): Promise<DomainRuns> {
+    const latest = parseRunMeta(await fetchJson(this.fetcher, `${S3_BASE}/${domain}/latest.json`, signal));
+    let extension: RunMeta | undefined;
+    const prev = previousMainRun(latest.reference);
+    if (prev) {
+      try {
+        const meta = parseRunMeta(await fetchJson(this.fetcher, `${S3_BASE}/${domain}/${runPath(prev)}/meta.json`, signal));
+        const lastLatest = latest.validTimes[latest.validTimes.length - 1].getTime();
+        if (meta.completed && meta.validTimes[meta.validTimes.length - 1].getTime() > lastLatest) extension = meta;
+      } catch {
+        // The extension is a bonus: without it the latest run alone is still valid.
+      }
+    }
+    return { domain, latest, extension, steps: mergeRuns(latest, extension), variables: latest.variables };
+  }
+
+  onNewRun(listener: (domain: string, runs: DomainRuns) => void): () => void {
+    this.newRunListeners.add(listener);
+    return () => this.newRunListeners.delete(listener);
+  }
+
+  /** Check the given domains for a newer run; newer runs are held until accepted. */
+  async poll(domains: string[]): Promise<void> {
+    await Promise.all(
+      domains.map(async (domain) => {
+        const current = this.get(domain);
+        if (!current) return;
+        try {
+          const latest = parseRunMeta(await fetchJson(this.fetcher, `${S3_BASE}/${domain}/latest.json`));
+          if (latest.reference.getTime() <= current.latest.reference.getTime()) return;
+          const fresh = await this.load(domain);
+          this.pending.set(domain, fresh);
+          for (const l of this.newRunListeners) l(domain, fresh);
+        } catch {
+          // Polling failures are silent; the current run stays valid.
+        }
+      })
+    );
+  }
+
+  hasPending(domain: string): boolean {
+    return this.pending.has(domain);
+  }
+
+  /** Switch the given domains to their pending newer runs. */
+  acceptPending(domains: string[]): void {
+    for (const d of domains) {
+      const fresh = this.pending.get(d);
+      if (fresh) {
+        this.states.set(d, { status: 'ready', runs: fresh });
+        this.pending.delete(d);
+      }
+    }
+  }
+
+  dismissPending(domains: string[]): void {
+    for (const d of domains) this.pending.delete(d);
+  }
+}

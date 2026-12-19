@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { beaufort, compass, convert, DEFAULT_UNITS, formatValue, windFromUV } from '../../src/data/units';
+
+const p = DEFAULT_UNITS;
+
+describe('unit conversions', () => {
+  it('converts 10 m/s to km/h, knots and Beaufort', () => {
+    expect(convert(10, 'speed', { ...p, speed: 'kmh' })).toBeCloseTo(36, 5);
+    expect(convert(10, 'speed', { ...p, speed: 'kt' })).toBeCloseTo(19.4, 1);
+    expect(convert(10, 'speed', { ...p, speed: 'bft' })).toBe(5);
+  });
+  it('converts standard pressure to inHg', () => {
+    expect(convert(1013.25, 'pressure', { ...p, pressure: 'inHg' })).toBeCloseTo(29.92, 2);
+  });
+  it('converts temperature and lengths', () => {
+    expect(convert(100, 'temperature', { ...p, temperature: 'F' })).toBe(212);
+    expect(convert(1000, 'length', { ...p, length: 'ft' })).toBeCloseTo(3280.84, 1);
+    expect(convert(25.4, 'precipitation', { ...p, precipitation: 'in' })).toBe(1);
+  });
+  it('formats values in French with units', () => {
+    expect(formatValue(12.34, 'speed', p)).toBe('44 km/h');
+    expect(formatValue(-0.2, 'temperature', p)).toBe('0°C');
+    expect(formatValue(2.5, 'precipitation', p, true)).toBe('2,5 mm/h');
+    expect(formatValue(null, 'speed', p)).toBe('—');
+  });
+  it('maps Beaufort scale edges', () => {
+    expect(beaufort(0.2)).toBe(0);
+    expect(beaufort(33)).toBe(12);
+  });
+});
+
+describe('wind from components', () => {
+  it('u=3, v=4 gives 5 m/s from 217°', () => {
+    const w = windFromUV(3, 4);
+    expect(w.speed).toBeCloseTo(5, 6);
+    expect(Math.round(w.direction)).toBe(217);
+    expect(compass(w.direction)).toBe('SO');
+  });
+  it('a pure westerly (u>0) comes from the west', () => {
+    expect(Math.round(windFromUV(5, 0).direction)).toBe(270);
+  });
+});

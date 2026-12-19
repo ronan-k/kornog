@@ -1,0 +1,172 @@
+/*
+ * Zéphyr design tokens — the only place where the visual identity lives.
+ * Swap this file (keeping the variable names) to re-theme the whole app.
+ * Weather colour scales are data, not brand: they live in src/layers/palettes.ts.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Typography */
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.8125rem;
+  --font-size-md: 0.9375rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.5rem;
+  --font-size-2xl: 2.25rem;
+  --font-weight-regular: 400;
+  --font-weight-medium: 550;
+  --font-weight-bold: 700;
+  --line-height-tight: 1.2;
+  --line-height-normal: 1.5;
+  --letter-spacing-caps: 0.06em;
+
+  /* Spacing (4 px grid) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Sizes */
+  --touch-target: 44px;
+  --rail-width: 64px;
+  --drawer-width: 320px;
+  --panel-width: 440px;
+  --timeline-height: 76px;
+  --focus-ring-width: 3px;
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-normal: 220ms;
+  --duration-slow: 360ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --easing-emphasized: cubic-bezier(0.3, 0, 0, 1.2);
+
+  /* Elevation */
+  --z-map: 0;
+  --z-controls: 10;
+  --z-sheet: 20;
+  --z-overlay: 30;
+  --z-notice: 40;
+
+  /* Colour — light theme */
+  --color-bg: #f4f6f8;
+  --color-surface: rgb(255 255 255 / 0.92);
+  --color-surface-solid: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #e9edf1;
+  --color-surface-hover: rgb(15 23 42 / 0.06);
+  --color-surface-active: rgb(15 23 42 / 0.1);
+  --color-border: rgb(15 23 42 / 0.12);
+  --color-border-strong: rgb(15 23 42 / 0.28);
+  --color-text: #0f172a;
+  --color-text-muted: #475569;
+  --color-text-subtle: #64748b;
+  --color-text-inverse: #ffffff;
+  --color-accent: #0b63ce;
+  --color-accent-hover: #0952ab;
+  --color-accent-soft: rgb(11 99 206 / 0.12);
+  --color-accent-contrast: #ffffff;
+  --color-focus: #0b63ce;
+  --color-success: #11733f;
+  --color-warning: #8a5a00;
+  --color-warning-soft: rgb(242 176 41 / 0.18);
+  --color-danger: #b42318;
+  --color-danger-soft: rgb(180 35 24 / 0.12);
+  --color-info-soft: rgb(11 99 206 / 0.1);
+  --color-scrim: rgb(15 23 42 / 0.4);
+  --color-chart-grid: rgb(15 23 42 / 0.1);
+  --color-chart-axis: #475569;
+  --color-chart-night: rgb(15 23 42 / 0.05);
+  --color-chart-now: #b42318;
+  --color-skeleton: rgb(15 23 42 / 0.08);
+  --color-skeleton-shine: rgb(255 255 255 / 0.6);
+
+  /* Chart series (Okabe–Ito based, colour-blind safe) */
+  --series-1: #0072b2;
+  --series-2: #d55e00;
+  --series-3: #009e73;
+  --series-4: #cc79a7;
+  --series-5: #e69f00;
+  --series-6: #56b4e9;
+  --series-7: #6b6b6b;
+  --series-temp: #d55e00;
+  --series-dew: #009e73;
+  --series-precip: #0072b2;
+  --series-wind: #3b3b98;
+  --series-gust: #cc79a7;
+  --series-pressure: #6b6b6b;
+  --series-cloud: rgb(100 116 139 / 0.35);
+  --series-band: rgb(0 114 178 / 0.18);
+  --series-member: rgb(0 114 178 / 0.18);
+
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.12);
+  --shadow-md: 0 4px 16px rgb(15 23 42 / 0.14), 0 1px 3px rgb(15 23 42 / 0.1);
+  --shadow-lg: 0 16px 48px rgb(15 23 42 / 0.22);
+  --backdrop-blur: blur(14px) saturate(1.4);
+}
+
+:root[data-theme='dark'] {
+  --color-bg: #0b1120;
+  --color-surface: rgb(17 24 39 / 0.88);
+  --color-surface-solid: #111827;
+  --color-surface-raised: #1b2435;
+  --color-surface-sunken: #0b1120;
+  --color-surface-hover: rgb(255 255 255 / 0.07);
+  --color-surface-active: rgb(255 255 255 / 0.12);
+  --color-border: rgb(255 255 255 / 0.12);
+  --color-border-strong: rgb(255 255 255 / 0.3);
+  --color-text: #f1f5f9;
+  --color-text-muted: #b6c2d2;
+  --color-text-subtle: #94a3b8;
+  --color-text-inverse: #0f172a;
+  --color-accent: #6fb1ff;
+  --color-accent-hover: #93c5ff;
+  --color-accent-soft: rgb(111 177 255 / 0.16);
+  --color-accent-contrast: #0b1120;
+  --color-focus: #93c5ff;
+  --color-success: #4ade80;
+  --color-warning: #fbbf24;
+  --color-warning-soft: rgb(251 191 36 / 0.16);
+  --color-danger: #f87171;
+  --color-danger-soft: rgb(248 113 113 / 0.16);
+  --color-info-soft: rgb(111 177 255 / 0.14);
+  --color-scrim: rgb(0 0 0 / 0.55);
+  --color-chart-grid: rgb(255 255 255 / 0.1);
+  --color-chart-axis: #b6c2d2;
+  --color-chart-night: rgb(255 255 255 / 0.04);
+  --color-chart-now: #f87171;
+  --color-skeleton: rgb(255 255 255 / 0.08);
+  --color-skeleton-shine: rgb(255 255 255 / 0.14);
+
+  --series-1: #56b4e9;
+  --series-2: #f0884a;
+  --series-3: #33c49a;
+  --series-4: #e19bc4;
+  --series-5: #f2c14e;
+  --series-6: #9ad3f3;
+  --series-7: #b0b0b0;
+  --series-temp: #f0884a;
+  --series-dew: #33c49a;
+  --series-precip: #56b4e9;
+  --series-wind: #b4b4ff;
+  --series-gust: #e19bc4;
+  --series-pressure: #b0b0b0;
+  --series-cloud: rgb(148 163 184 / 0.3);
+  --series-band: rgb(86 180 233 / 0.22);
+  --series-member: rgb(86 180 233 / 0.2);
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 16px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.55);
+}
