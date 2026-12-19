@@ -13,6 +13,7 @@ import { ICONS } from '../ui/icons';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } from '../panels/sailing';
 import { formatDistance, formatNauticalMiles, KM_PER_MILE, KM_PER_NM, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
 import { claimTool, convertTo, imperial, token, toolPanel, waypointList, Waypoints } from './measure';
+import { requestNavigation, setNavRoute } from './nav';
 import { renderPlan } from './plan-view';
 import { createPolarPanel } from './polar-view';
 import { rememberRouteStart, takeHandoff, takeStartFirst } from './waypoint-ops';
@@ -358,6 +359,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   };
   const computeBtn = h('button.btn.btn--primary', { type: 'button', onclick: () => void compute() }, icon(ICONS.route), 'Afficher la météo du trajet');
   const capNote = h('p.muted.small.route__cap');
+  // Hands the route over to the navigation mode (GPS, HUD, alerts); the route tool then closes
+  const navBtn = h('button.btn.btn--primary.route__navigate', { type: 'button', 'data-testid': 'route-navigate', disabled: true, onclick: () => {
+    if (requestNavigation(wp.points)) stop();
+  } }, icon(ICONS.navigate), 'Naviguer');
 
   /* Boat: how the speed is obtained (fixed, polars, optimised) */
   const polarMode = () => mode.id === 'boat' && prefs.calc !== 'fixed';
@@ -518,7 +523,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     stepField,
     speedField,
     capNote,
-    computeBtn
+    computeBtn,
+    navBtn
   );
   modeGroup.setAttribute('aria-labelledby', `${depId}-mode`);
   modeGroup.removeAttribute('aria-label');
@@ -540,6 +546,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   function renderSummaryLine() {
     const mi = imperial(ctx);
     const len = pathLength(wp.points);
+    navBtn.disabled = wp.points.length < 2;
+    setNavRoute(wp.points);
     if (wp.points.length < 2) {
       totalLine.textContent = 'Posez au moins deux étapes.';
       capNote.textContent = 'La météo est relevée à intervalles réguliers le long du trajet, 100 points au plus.';

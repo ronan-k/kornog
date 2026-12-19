@@ -132,6 +132,10 @@ export class LivePosition {
   private arrow: SVGElement | null = null;
   private lock: WakeLockSentinel | null = null;
   private prev: Fix | null = null;
+  /** Map bearing to apply when following (set by the navigation mode for "cap en haut"); null keeps the map's own. */
+  mapBearing: number | null = null;
+  private cog: number | null = null;
+  private onRotate = () => this.rotateArrow();
   private onMoveStart = (e: { originalEvent?: unknown }) => {
     // A move the user made (drag, wheel, keys) ends follow mode; our own easeTo has no original event
     if (e.originalEvent && this.state.following) this.setFollowing(false);
@@ -168,6 +172,7 @@ export class LivePosition {
     this.watchId = navigator.geolocation.watchPosition((p) => this.onFix(p), (e) => this.onError(e), { enableHighAccuracy: true, maximumAge: 1000, timeout: 20_000 });
     this.map?.on('movestart', this.onMoveStart);
     this.map?.on('zoom', this.onZoom);
+    this.map?.on('rotate', this.onRotate);
     document.addEventListener('visibilitychange', this.onVisible);
     this.ctx.announce('Position en cours de recherche.');
   }
@@ -183,6 +188,8 @@ export class LivePosition {
     this.watchId = null;
     this.map?.off('movestart', this.onMoveStart);
     this.map?.off('zoom', this.onZoom);
+    this.map?.off('rotate', this.onRotate);
+    this.mapBearing = null;
     document.removeEventListener('visibilitychange', this.onVisible);
     this.marker?.remove();
     this.marker = null;
@@ -245,7 +252,7 @@ export class LivePosition {
       this.set({ following: true });
       this.ctx.announce('Position trouvée.');
     } else if (this.state.following) {
-      this.map?.easeTo({ center: [fix.lon, fix.lat], duration });
+      this.map?.easeTo({ center: [fix.lon, fix.lat], duration, ...(this.mapBearing !== null ? { bearing: this.mapBearing } : {}) });
     }
   }
 
@@ -280,8 +287,14 @@ export class LivePosition {
     this.marker.setLngLat([fix.lon, fix.lat]);
     const showArrow = motion.moving && motion.cogDeg !== null;
     this.boat.classList.toggle('boat--moving', showArrow);
-    if (this.arrow && motion.cogDeg !== null) this.arrow.style.transform = `rotate(${motion.cogDeg}deg)`;
+    this.cog = motion.cogDeg;
+    this.rotateArrow();
     this.sizeAccuracy();
+  }
+
+  /** The arrow shows the course on the screen: the map's own rotation (cap en haut) is taken off. */
+  private rotateArrow() {
+    if (this.arrow && this.cog !== null) this.arrow.style.transform = `rotate(${this.cog - (this.map?.getBearing() ?? 0)}deg)`;
   }
 
   private sizeAccuracy() {

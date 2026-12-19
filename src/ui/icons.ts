@@ -41,6 +41,7 @@ export const ICONS = {
   alert: s('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>'),
   refresh: s('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
   menu: s('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  navigate: s('<path d="M12 3l7 17-7-4-7 4z"/>'),
   gauge: s('<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-6"/><path d="M7 17h.01M12 9v.01M17 17h.01"/>'),
   moon: s('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'),
   sparkle: s('<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>')

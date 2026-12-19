@@ -10,6 +10,7 @@ import './styles/skewt.css';
 import './styles/tools.css';
 import './styles/observations.css';
 import './styles/live.css';
+import './styles/nav.css';
 import './styles/mobile.css';
 import type { AppContext } from './app';
 import { createCache } from './data/cache';
@@ -32,6 +33,7 @@ import { startMeasure } from './tools/measure';
 import { startRoute } from './tools/route';
 import { lastRouteStart, placeRoutePoints, setStartFirst, toRouteHandoff } from './tools/waypoint-ops';
 import { LivePosition, createLiveControls } from './tools/position';
+import { Navigator, lastNavRoute, requestNavigation, setNavigator } from './tools/nav';
 import { Cockpit } from './ui/cockpit';
 import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
@@ -220,6 +222,26 @@ async function boot() {
     const liveControls = createLiveControls(ctx, live);
     const cockpit = new Cockpit(ctx, live, [chrome, mapHost]);
     app.append(cockpit.el);
+    const nav = new Navigator(ctx, live);
+    setNavigator(nav);
+    app.append(nav.el);
+    // Toolbar entry (the Outils sheet on phones): navigates the route being built, else asks for one
+    const navButton = h('button.btn.btn--icon.surface', {
+      type: 'button',
+      'aria-label': 'Démarrer la navigation',
+      title: 'Démarrer la navigation',
+      'aria-pressed': 'false',
+      'data-testid': 'nav-start',
+      onclick: () => {
+        if (nav.active) return nav.el.scrollIntoView?.({ block: 'nearest' });
+        if (requestNavigation(lastNavRoute())) return;
+        ctx.announce('Posez au moins deux étapes sur la carte, puis touchez Naviguer.');
+        notices.show({ id: 'nav-need-route', kind: 'info', text: 'Posez au moins deux étapes sur la carte (outil Météo sur un itinéraire), puis touchez « Naviguer ».' });
+        toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
+      }
+    }, icon(ICONS.navigate));
+    const syncNavButton = () => navButton.setAttribute('aria-pressed', String(nav.active));
+    new MutationObserver(syncNavButton).observe(document.documentElement, { attributes: true, attributeFilter: ['data-navigating'] });
 
     // Point panel shortcuts: route to this place, or from it. The route tool opens in boat mode
     // with the points handed over (see tools/waypoint-ops.ts).
@@ -242,6 +264,7 @@ async function boot() {
       favButton,
       liveControls.button,
       cockpit.button,
+      navButton,
       toolGap(),
       toolButton('measure', 'Mesurer une distance', 'ruler', startMeasure),
       toolButton('route', 'Météo sur un itinéraire', 'route', startRoute),
