@@ -8,6 +8,7 @@ import {
   capeCin,
   type EnvLevel
 } from '../../src/panels/skewt/thermo';
+import { LoadingTracker } from '../../src/ui/loading-bar';
 import { renderSounding, extractSounding, type ForecastResponse } from '../../src/panels/skewt/skewt';
 import type { AppContext } from '../../src/app';
 import { DEFAULT_SETTINGS } from '../../src/state/settings';
@@ -98,6 +99,7 @@ function fakeContext(data: unknown): AppContext {
     settings: { get: () => DEFAULT_SETTINGS },
     client: { get: async () => ({ data, stale: false, fetchedAt: Date.now() }) },
     notices: { rateLimited: () => undefined },
+    loading: new LoadingTracker(),
     announce: () => undefined
   } as unknown as AppContext;
 }

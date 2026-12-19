@@ -32,6 +32,7 @@ import { h, icon } from './ui/dom';
 import { LayerDrawer } from './ui/drawer';
 import { ICONS } from './ui/icons';
 import { Legend } from './ui/legend';
+import { LoadingBar, LoadingTracker } from './ui/loading-bar';
 import { ModelPicker } from './ui/model-picker';
 import { Notices } from './ui/notices';
 import { attachProbe } from './ui/probe';
@@ -57,6 +58,7 @@ async function boot() {
     runs: new RunResolver(),
     client,
     notices,
+    loading: new LoadingTracker(),
     map: null,
     activeTool: null,
     announce: (text) => {
@@ -74,7 +76,8 @@ async function boot() {
   const app = document.getElementById('app')!;
   const mapHost = h('main.map', { id: 'map', 'aria-label': 'Carte météo' });
   const chrome = h('div.chrome');
-  app.replaceChildren(mapHost, chrome, notices.el, live);
+  const loadingBar = new LoadingBar(ctx.loading, mapHost);
+  app.replaceChildren(mapHost, ...loadingBar.nodes, chrome, notices.el, live);
 
   if (!webgl2Available()) {
     chrome.append(
@@ -239,6 +242,8 @@ async function boot() {
     let swapSeq = 0;
     const swapTheme = async (target: boolean) => {
       const mine = ++swapSeq;
+      let failed = false;
+      ctx.loading.begin('basemap');
       try {
         const style = await loadBasemap(target);
         if (mine !== swapSeq) return;
@@ -261,6 +266,11 @@ async function boot() {
         console.warn('[kornog] basemap swap failed', e);
         requested = shown;
         notices.show({ id: 'basemap-swap', kind: 'warning', text: 'Le fond de carte n’a pas pu être changé : l’ancien reste affiché.' });
+        failed = true;
+      } finally {
+        // Superseded swaps end their key here too
+        if (failed) ctx.loading.fail('basemap');
+        else ctx.loading.end('basemap');
       }
     };
     const onTheme = () => {

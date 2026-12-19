@@ -4,6 +4,7 @@ import type { PointClient } from './data/point-client';
 import type { RunResolver } from './data/runs';
 import type { SettingsStore } from './state/settings';
 import type { Store } from './state/store';
+import type { LoadingTracker } from './ui/loading-bar';
 import type { Notices } from './ui/notices';
 
 export interface AppContext {
@@ -12,6 +13,8 @@ export interface AppContext {
   runs: RunResolver;
   client: PointClient;
   notices: Notices;
+  /** Everything the user is waiting for reports here; the map loading bar reads it. */
+  loading: LoadingTracker;
   /** The main map, or null when WebGL2 is unavailable (list-only mode). */
   map: MapLibreMap | null;
   /** Announce a change to screen readers (polite live region). */

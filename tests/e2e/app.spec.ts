@@ -84,3 +84,22 @@ test('the sea tab gives a sailing bulletin and the tide at a coastal point', asy
   await expect(page.locator('.tide-list li').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('a layer change shows the map loading bar until the layer is ready', async ({ page }) => {
+  await page.goto('./');
+  const bar = page.getByRole('progressbar', { name: 'Chargement de la carte' });
+  await expect(page.getByRole('slider', { name: 'Heure de la prévision' })).toHaveAttribute('aria-valuetext', /\d/);
+  await expect(bar).toBeHidden();
+  // Slow the forecast files a little so the bar's 150 ms show delay is always passed
+  await page.route(/\.om(\?|$)/, async (route) => {
+    await new Promise((r) => setTimeout(r, 400));
+    await route.continue().catch(() => undefined);
+  });
+  await page.getByRole('button', { name: 'Température' }).click();
+  await page.getByRole('radio', { name: /^Température/ }).first().click();
+  await expect(bar).toBeVisible();
+  await expect(page.locator('main#map')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.locator('.legend__title')).toHaveText('Température');
+  await expect(bar).toBeHidden();
+  await expect(page.locator('main#map')).not.toHaveAttribute('aria-busy', 'true');
+});

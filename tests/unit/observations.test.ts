@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { LoadingTracker } from '../../src/ui/loading-bar';
 import {
   defaultSource,
   formatAge,
@@ -140,6 +141,10 @@ describe('Observations control', () => {
     const paint: Record<string, number> = {};
     const map = {
       on: () => map,
+      once: (_e: string, cb: () => void) => {
+        cb();
+        return map;
+      },
       getCenter: () => ({ lng: LYON.lon, lat: LYON.lat }),
       getLayer: (id: string) => layers.find((l) => l.id === id),
       addSource: (id: string, spec: unknown) => (sources[id] = spec),
@@ -153,7 +158,8 @@ describe('Observations control', () => {
       removeSource: (id: string) => delete sources[id]
     };
     const store = new Store({ ...DEFAULT_STATE, lat: LYON.lat, lon: LYON.lon });
-    const ctx = { store, map, settings: { reducedMotion: () => true }, announce: () => {} } as unknown as import('../../src/app').AppContext;
+    const loading = new LoadingTracker();
+    const ctx = { store, map, loading, settings: { reducedMotion: () => true }, announce: () => {} } as unknown as import('../../src/app').AppContext;
     const obs = new Observations(ctx, 'kornog-weather-anchor');
     expect(obs.el.hidden).toBe(true);
 

@@ -219,7 +219,23 @@ export class WeatherController {
     return { index, clamped: time !== null && (t < first - tolerance || t > last + tolerance) };
   }
 
+  /**
+   * Show the current state. Reports to the loading bar under one key per map side, from the
+   * source lookup to the particles: superseded, unavailable and failed renders all end their key.
+   */
   async render(force = false): Promise<void> {
+    const key = `map-${this.side}`;
+    this.ctx.loading.begin(key);
+    let outcome: 'error' | void = undefined;
+    try {
+      outcome = await this.renderNow(force);
+    } finally {
+      if (outcome === 'error') this.ctx.loading.fail(key);
+      else this.ctx.loading.end(key);
+    }
+  }
+
+  private async renderNow(force: boolean): Promise<'error' | void> {
     const seq = ++this.seq;
     const s = this.ctx.store.get();
     const layer = getLayer(s.layer)!;
@@ -257,7 +273,7 @@ export class WeatherController {
       if (seq !== this.seq) return;
       console.warn('[kornog] layer load failed', e);
       this.emit({ kind: 'error', reason: 'Le téléchargement des données a échoué. Vérifiez la connexion puis réessayez.' });
-      return;
+      return 'error';
     }
     await this.renderFlow(seq, src.runs.steps[index].time);
   }
@@ -358,6 +374,17 @@ export class WeatherController {
   private isoSeq = 0;
 
   async renderIsolines(force = false): Promise<void> {
+    // Isolines are their own part of the loading bar (N of M with the field)
+    const key = `iso-${this.side}`;
+    this.ctx.loading.begin(key);
+    try {
+      await this.renderIsolinesNow(force);
+    } finally {
+      this.ctx.loading.end(key);
+    }
+  }
+
+  private async renderIsolinesNow(force: boolean): Promise<void> {
     const seq = ++this.isoSeq;
     const s = this.ctx.store.get();
     if (s.isolines === 'none' || this.side === 'b') {

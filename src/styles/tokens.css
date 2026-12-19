@@ -45,6 +45,7 @@
   --timeline-height: 76px;
   --attribution-clearance: 2rem;
   --focus-ring-width: 3px;
+  --loadbar-height: 3px;
 
   /* Motion */
   --duration-fast: 120ms;
@@ -58,6 +59,8 @@
   --z-controls: 10;
   --z-sheet: 20;
   --z-overlay: 30;
+  /* Map loading bar: over the map and its chrome, under notices and dialogs (top layer) */
+  --z-progress: 35;
   --z-notice: 40;
 
   /* Colour — light theme */

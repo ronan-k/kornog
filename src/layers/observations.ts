@@ -223,7 +223,19 @@ export class Observations {
     }
   }
 
+  /** Load a source's frames, reported to the map loading bar (radar, satellite). */
   private async load(source: ObsSource) {
+    this.ctx.loading.begin('obs');
+    let outcome: 'error' | void = undefined;
+    try {
+      outcome = await this.loadNow(source);
+    } finally {
+      if (outcome === 'error') this.ctx.loading.fail('obs');
+      else this.ctx.loading.end('obs');
+    }
+  }
+
+  private async loadNow(source: ObsSource): Promise<'error' | void> {
     const token = ++this.token;
     this.pause();
     this.removeLayers();
@@ -241,13 +253,15 @@ export class Observations {
     try {
       frames = await framesFor(source);
     } catch {
-      if (token === this.token) this.fail(source, `${source.name} ne répond pas pour le moment.`);
-      return;
+      if (token !== this.token) return;
+      this.fail(source, `${source.name} ne répond pas pour le moment.`);
+      // A fallback source took over (and reports itself): only a dead end is a failure
+      return this.source ? undefined : 'error';
     }
     if (token !== this.token) return;
     if (!frames.length) {
       this.fail(source, `${source.name} n’annonce aucune image récente.`);
-      return;
+      return this.source ? undefined : 'error';
     }
     this.frames = frames;
     // Start on the newest observed frame, not on a nowcast.
@@ -255,6 +269,7 @@ export class Observations {
     while (start > 0 && frames[start].forecast) start--;
     this.index = start;
     this.addLayers(source, frames);
+    this.trackTiles();
     this.slider.max = String(frames.length - 1);
     this.setEnabled(frames.length > 1);
     this.show(start, false);
@@ -308,6 +323,18 @@ export class Observations {
         before
       );
     });
+  }
+
+  /**
+   * The frame list is only the first half of the wait: the images themselves arrive as tiles.
+   * Keep the loading bar up until the map has drawn them (its next idle), begun before the 'obs'
+   * key ends so the bar does not blink between the two.
+   */
+  private trackTiles() {
+    const map = this.map;
+    if (!map) return;
+    this.ctx.loading.begin('obs-tiles');
+    map.once('idle', () => this.ctx.loading.end('obs-tiles'));
   }
 
   private removeLayers() {

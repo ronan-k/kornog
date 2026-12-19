@@ -5,7 +5,7 @@
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
-import { MODELS } from '../data/catalogue';
+import { MODELS, frenchFirst } from '../data/catalogue';
 import { WeatherController } from '../layers/controller';
 import { getLayer } from '../layers/registry';
 import { h, icon } from '../ui/dom';
@@ -87,7 +87,8 @@ export class SplitView {
   private fillModels() {
     const s = this.ctx.store.get();
     const layer = getLayer(s.layer)!;
-    const models = MODELS.filter((m) => m.kind === layer.kind);
+    // Same order as the model picker: Météo-France (AROME, then ARPEGE) first
+    const models = frenchFirst(MODELS.filter((m) => m.kind === layer.kind), (m) => m.id);
     this.select.replaceChildren(...models.map((m) => h('option', { value: m.id, selected: m.id === s.split?.model }, m.label)));
   }
 
@@ -104,7 +105,15 @@ export class SplitView {
     if (this.mapB) return;
     const mapA = this.ctx.map!;
     const container = this.el.querySelector('.split__map') as HTMLElement;
-    const style = await loadBasemap(this.ctx.settings.dark());
+    // The right-hand map's basemap is part of the wait; its weather layers report themselves
+    this.ctx.loading.begin('split-basemap');
+    let style: Awaited<ReturnType<typeof loadBasemap>>;
+    try {
+      style = await loadBasemap(this.ctx.settings.dark());
+    } catch (e) {
+      this.ctx.loading.fail('split-basemap');
+      throw e;
+    }
     const mapB = new maplibregl.Map({
       container,
       style,
@@ -116,7 +125,15 @@ export class SplitView {
       interactive: true
     });
     this.mapB = mapB;
-    await new Promise<void>((r) => mapB.once('load', () => r()));
+    try {
+      await new Promise<void>((r) => {
+        mapB.once('load', () => r());
+        // Closed before it loaded: the map is removed and 'load' never comes
+        mapB.once('remove', () => r());
+      });
+    } finally {
+      this.ctx.loading.end('split-basemap');
+    }
     if (this.mapB !== mapB) return;
     if (this.ctx.store.get().projection === 'globe') mapB.setProjection({ type: 'globe' });
     const follow = (from: MapLibreMap, to: MapLibreMap) => () => {

@@ -5,7 +5,7 @@
  */
 import type { AppContext } from '../app';
 import { resolveSource } from '../data/availability';
-import { MODELS, KIND_LABELS, modelCovers, type ModelInfo } from '../data/catalogue';
+import { MODELS, KIND_LABELS, modelCovers, pickerGroups, type ModelInfo } from '../data/catalogue';
 import type { MapStatus, WeatherController } from '../layers/controller';
 import { getLayer, layerVariable } from '../layers/registry';
 import { h, icon, uid } from './dom';
@@ -77,15 +77,10 @@ export class ModelPicker {
     const current = state.models[kind];
     const models = MODELS.filter((m) => m.kind === kind);
     const covers = (m: ModelInfo) => modelCovers(m, state.lon, state.lat);
-    const groups: [string, ModelInfo[]][] = [
-      ['Modèles mondiaux', models.filter((m) => !m.region && !m.ai)],
-      ['Modèles d’intelligence artificielle', models.filter((m) => !m.region && m.ai)],
-      ['Modèles régionaux sur cette zone', models.filter((m) => m.region && covers(m))],
-      ['Modèles régionaux ailleurs', models.filter((m) => m.region && !covers(m))]
-    ];
+    // Météo-France (AROME, then ARPEGE) first, then global, AI and regional models
+    const groups = pickerGroups(models, covers).map((g): [string, ModelInfo[]] => [g.title, g.models]);
     const rows = new Map<string, HTMLElement>();
     const sections = groups
-      .filter(([, list]) => list.length)
       .map(([title, list]) =>
         h(
           'section.picker__group',

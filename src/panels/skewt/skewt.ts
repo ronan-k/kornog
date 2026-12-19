@@ -22,12 +22,16 @@ import {
   type EnvLevel
 } from './thermo';
 
+/** Display order: Météo-France first, like the model picker. The default is set apart below. */
 export const SOUNDING_MODELS = [
+  { id: 'meteofrance_seamless', label: 'AROME/ARPEGE' },
   { id: 'ecmwf_ifs025', label: 'ECMWF IFS' },
   { id: 'gfs_global', label: 'GFS' },
-  { id: 'icon_seamless', label: 'ICON' },
-  { id: 'meteofrance_seamless', label: 'ARPEGE/AROME' }
+  { id: 'icon_seamless', label: 'ICON' }
 ] as const;
+
+/** Default sounding model, independent of the display order. */
+export const DEFAULT_SOUNDING_MODEL: (typeof SOUNDING_MODELS)[number]['id'] = 'ecmwf_ifs025';
 
 export const PRESSURE_LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200, 150, 100] as const;
 const LEVEL_VARIABLES = ['temperature', 'dew_point', 'wind_speed', 'wind_direction', 'geopotential_height'] as const;
@@ -122,7 +126,7 @@ const COST = estimateCost({ variables: VARIABLE_COUNT, days: 14 });
 /* ---------------------------------------------------------------- panel */
 
 const hosts = new WeakMap<HTMLElement, object>();
-let lastModel: string = SOUNDING_MODELS[0].id;
+let lastModel: string = DEFAULT_SOUNDING_MODEL;
 
 const timeFormat = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -202,6 +206,8 @@ export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: {
       h('p.sr-only', { role: 'status' }, 'Chargement du sondage…')
     );
     const requested = model;
+    ctx.loading.begin('sounding');
+    let failed = false;
     try {
       const res = await ctx.client.get<ForecastResponse>(soundingUrl(opts.lat, opts.lon, new Date(selectedTime), requested), { cost: COST, ttlMs: 60 * 60_000 });
       if (!current() || requested !== model) return;
@@ -213,6 +219,7 @@ export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: {
       draw();
     } catch (err) {
       if (!current() || requested !== model) return;
+      failed = true;
       if (err instanceof RateLimitedError) ctx.notices.rateLimited(err, () => void load());
       clear(body);
       body.append(
@@ -223,6 +230,9 @@ export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: {
           h('button.btn', { type: 'button', onclick: () => void load() }, 'Réessayer')
         )
       );
+    } finally {
+      if (failed) ctx.loading.fail('sounding');
+      else ctx.loading.end('sounding');
     }
   }
 

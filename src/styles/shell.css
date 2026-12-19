@@ -884,3 +884,70 @@
     display: none;
   }
 }
+
+/* ---------- Map loading bar (src/ui/loading-bar.ts) ---------- */
+
+.loadbar {
+  --loadbar-progress: 0;
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--loadbar-height);
+  z-index: var(--z-progress);
+  overflow: hidden;
+  pointer-events: none;
+  /* A surface-coloured track keeps the accent readable over any weather colour */
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  opacity: 1;
+  transition: opacity var(--duration-slow) var(--easing-standard);
+}
+.loadbar[hidden] {
+  display: none;
+}
+.loadbar.is-leaving {
+  opacity: 0;
+}
+.loadbar__fill {
+  height: 100%;
+  width: 100%;
+  background: var(--color-accent);
+  transform-origin: left center;
+}
+.loadbar[data-mode='determinate'] .loadbar__fill {
+  transform: scaleX(var(--loadbar-progress));
+  transition: transform var(--duration-normal) var(--easing-standard), background-color var(--duration-fast) linear;
+}
+.loadbar[data-mode='indeterminate'] .loadbar__fill {
+  width: 40%;
+  animation: loadbar-slide 1.2s var(--easing-standard) infinite;
+}
+.loadbar[data-state='error'] {
+  background: var(--color-danger-soft);
+}
+.loadbar[data-state='error'] .loadbar__fill {
+  background: var(--color-danger);
+}
+@keyframes loadbar-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/* Reduced motion: no sliding, no pulsing — a static bar, full width while the amount is unknown */
+@media (prefers-reduced-motion: reduce) {
+  .loadbar[data-mode='indeterminate'] .loadbar__fill {
+    width: 100%;
+    animation: none;
+  }
+}
+:root[data-motion='reduce'] .loadbar[data-mode='indeterminate'] .loadbar__fill {
+  width: 100%;
+  animation: none;
+}
+:root[data-motion='reduce'] .loadbar,
+:root[data-motion='reduce'] .loadbar__fill {
+  transition: none;
+}

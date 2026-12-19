@@ -587,6 +587,9 @@ export class TabLoader<T> {
     this.charts.destroy();
     clear(this.content);
     this.content.append(skeleton(this.opts.skeletonCount));
+    // The skeleton shows where; the map loading bar shows that the app is working
+    this.ctx.loading.begin('tab');
+    let failed = false;
     try {
       const result = await this.opts.fetch();
       if (this.disposed || seq !== this.seq) return;
@@ -597,8 +600,12 @@ export class TabLoader<T> {
       if (this.disposed || seq !== this.seq) return;
       if ((err as { name?: string })?.name === 'AbortError') return;
       const emptyText = this.opts.emptyOnError?.(err);
+      failed = !emptyText;
       clear(this.content);
       this.content.append(emptyText ? emptyState(emptyText) : errorState(this.ctx, err, () => void this.load()));
+    } finally {
+      if (failed) this.ctx.loading.fail('tab');
+      else this.ctx.loading.end('tab');
     }
   }
 

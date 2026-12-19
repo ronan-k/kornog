@@ -174,3 +174,51 @@ export const ENSEMBLE_MODELS: EnsembleModel[] = [
   { api: 'gem_global', label: 'Canada GEPS', members: 21, days: 16 },
   { api: 'ukmo_global_ensemble_20km', label: 'UK MOGREPS-G', members: 18, days: 8 }
 ];
+
+/* ---------------------------------------------------------------- display order */
+
+/**
+ * Météo-France first: Kornog is a French app for sailors on French coasts, where AROME and ARPEGE
+ * are the reference. AROME (finest grid) leads, then ARPEGE Europe, then ARPEGE World. Only the
+ * display order changes: defaults (featured models, DEFAULT_MODEL_BY_KIND) are set explicitly.
+ */
+export const METEO_FRANCE_FIRST = ['arome', 'arome_hd', 'arpege_europe', 'arpege_world'] as const;
+
+/** Point-forecast and sounding API ids in the same spirit (the seamless blend is AROME + ARPEGE). */
+export const METEO_FRANCE_FIRST_API = ['meteofrance_seamless', 'meteofrance_arome_france_hd', 'meteofrance_arome_france', 'meteofrance_arpege_europe', 'meteofrance_arpege_world'] as const;
+
+/** Stable sort that moves the listed ids to the front, in the listed order; others keep their order. */
+export function frenchFirst<T>(list: readonly T[], idOf: (item: T) => string, order: readonly string[] = METEO_FRANCE_FIRST): T[] {
+  const rank = (item: T) => {
+    const i = order.indexOf(idOf(item));
+    return i === -1 ? order.length : i;
+  };
+  return list.map((item, i) => ({ item, i, r: rank(item) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.item);
+}
+
+export function isMeteoFranceFirst(id: string): boolean {
+  return (METEO_FRANCE_FIRST as readonly string[]).includes(id);
+}
+
+export interface ModelGroup {
+  title: string;
+  models: ModelInfo[];
+}
+
+/**
+ * Groups of the model picker, in display order. AROME and ARPEGE get their own first group so a
+ * regional model is never pushed below the global ones; they are removed from the other groups.
+ * Empty groups are dropped.
+ */
+export function pickerGroups(models: readonly ModelInfo[], covers: (m: ModelInfo) => boolean): ModelGroup[] {
+  const french = frenchFirst(models.filter((m) => isMeteoFranceFirst(m.id)), (m) => m.id);
+  const rest = models.filter((m) => !isMeteoFranceFirst(m.id));
+  const groups: ModelGroup[] = [
+    { title: 'Météo-France', models: french },
+    { title: 'Modèles mondiaux', models: rest.filter((m) => !m.region && !m.ai) },
+    { title: 'Modèles d’intelligence artificielle', models: rest.filter((m) => !m.region && m.ai) },
+    { title: 'Modèles régionaux sur cette zone', models: rest.filter((m) => m.region && covers(m)) },
+    { title: 'Modèles régionaux ailleurs', models: rest.filter((m) => m.region && !covers(m)) }
+  ];
+  return groups.filter((g) => g.models.length);
+}

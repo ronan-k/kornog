@@ -3,7 +3,7 @@
  * from one multi-model forecast request. Each legend entry carries the model's run time.
  */
 import type { AppContext } from '../app';
-import { bboxContains, DEFAULT_COMPARE, POINT_MODELS, type PointModel } from '../data/catalogue';
+import { bboxContains, DEFAULT_COMPARE, frenchFirst, METEO_FRANCE_FIRST_API, POINT_MODELS, type PointModel } from '../data/catalogue';
 import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
 import { convert, unitLabel, type UnitKind } from '../data/units';
 import { h } from '../ui/dom';
@@ -85,7 +85,8 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
   if (!selected.length) selected = DEFAULT_COMPARE.filter(available).slice(0, MAX_COMPARE);
 
   const status = h('p.small.muted.compare__status', { 'aria-live': 'polite' });
-  const chips = POINT_MODELS.map((m) => {
+  // Météo-France (AROME/ARPEGE) first, like the model picker
+  const chips = frenchFirst(POINT_MODELS, (m) => m.api, METEO_FRANCE_FIRST_API).map((m) => {
     const inZone = covers(m, place.lat, place.lon);
     const chip = h(
       'button.chip',
