@@ -1,0 +1,286 @@
+/* Phones (portrait, and landscape on a touch device): few persistent controls, bottom sheets,
+   safe-area insets for the notch and the home indicator. Desktop is untouched: every rule here is
+   scoped by :root[data-compact] (set in main.ts) or by the narrow-screen query. */
+
+/* Sheet handle: a real button, only shown where sheets exist */
+.sheet__handle {
+  display: none;
+  flex: none;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+.sheet__grip {
+  width: 2.5rem;
+  height: 0.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-border-strong);
+}
+.sheet__handle:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+.bottom__actions,
+.tools-sheet__head {
+  display: none;
+}
+
+:root[data-compact] .bottom__actions {
+  display: flex;
+  gap: var(--space-2);
+  pointer-events: auto;
+}
+:root[data-compact] .bottom__actions .btn {
+  flex: 1;
+  min-height: var(--touch-target);
+  background: var(--color-surface-solid);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-md);
+}
+:root[data-compact] .bottom__actions .details-btn {
+  flex: none;
+  width: var(--touch-target);
+}
+:root[data-compact] .bottom__actions .details-btn .icon {
+  transition: transform var(--duration-normal) var(--easing-standard);
+}
+:root[data-compact] .bottom__actions .details-btn[aria-expanded='true'] .icon {
+  transform: rotate(180deg);
+}
+:root[data-compact] .layers-btn {
+  display: inline-flex;
+  position: static;
+}
+:root[data-compact] .rail {
+  display: none;
+}
+
+/* Safe areas: notch at the top, home indicator at the bottom, rounded corners on the sides */
+:root[data-compact] .top-left {
+  top: calc(var(--space-2) + env(safe-area-inset-top));
+  left: calc(var(--space-3) + env(safe-area-inset-left));
+  width: calc(100% - 2 * var(--space-3) - env(safe-area-inset-left) - env(safe-area-inset-right));
+}
+:root[data-compact] .bottom {
+  left: calc(var(--space-3) + env(safe-area-inset-left));
+  right: calc(var(--space-3) + env(safe-area-inset-right));
+  bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
+}
+
+/* Bottom bar: the timeline alone; model chip and legend open with the chevron */
+:root[data-compact] .bottom:not(.is-expanded) .model-chip,
+:root[data-compact] .bottom:not(.is-expanded) .legend,
+:root[data-compact] .bottom:not(.is-expanded) .timeline__sub {
+  display: none;
+}
+:root[data-compact] .bottom__row {
+  gap: var(--space-2);
+}
+
+/* Tools: one sheet instead of a column of icons */
+:root[data-compact] .top-right {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: var(--z-overlay);
+  display: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  max-height: var(--sheet-full);
+  height: var(--sheet-half);
+  padding: 0 var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--color-surface-solid);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-overlay);
+  pointer-events: auto;
+}
+:root[data-compact] .top-right.is-open {
+  display: flex;
+}
+:root[data-compact] .top-right[data-snap='peek'] {
+  height: var(--sheet-peek);
+}
+:root[data-compact] .top-right[data-snap='full'] {
+  height: var(--sheet-full);
+}
+:root[data-compact] .top-right[style*='--sheet-h'] {
+  height: var(--sheet-h);
+}
+:root[data-compact] .top-right .sheet__handle,
+:root[data-compact] .drawer .sheet__handle {
+  display: flex;
+}
+:root[data-compact] .tools-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tools-sheet__title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+:root[data-compact] .toolbar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+:root[data-compact] .toolbar .btn--icon {
+  width: auto;
+  height: auto;
+  min-height: calc(var(--touch-target) + var(--space-5));
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+:root[data-compact] .toolbar .btn--icon::after {
+  content: attr(data-label);
+  line-height: 1.2;
+}
+:root[data-compact] .toolbar__gap {
+  display: none;
+}
+:root[data-compact] .top-right .popover {
+  position: static;
+  width: auto;
+  max-height: none;
+  box-shadow: none;
+  border: 1px solid var(--color-border);
+}
+
+/* Layer drawer as a sheet */
+:root[data-compact] .drawer {
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: var(--sheet-half);
+  max-height: var(--sheet-full);
+  padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  z-index: var(--z-overlay);
+  overscroll-behavior: contain;
+}
+:root[data-compact] .drawer[hidden] {
+  display: none;
+}
+:root[data-compact] .drawer[data-snap='peek'] {
+  height: var(--sheet-peek);
+}
+:root[data-compact] .drawer[data-snap='full'] {
+  height: var(--sheet-full);
+}
+:root[data-compact] .drawer[style*='--sheet-h'] {
+  height: var(--sheet-h);
+}
+:root[data-compact] .drawer .sheet__handle {
+  margin-top: calc(var(--space-3) * -1);
+}
+:root[data-compact] .top-right .sheet__handle {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface-solid);
+  z-index: 1;
+}
+
+/* Tool panels (measure, route) sit just above the bottom bar */
+:root[data-compact] .tool-host {
+  bottom: calc(var(--bottom-h, 8rem) + var(--space-3) + env(safe-area-inset-bottom));
+}
+:root[data-compact] .tool {
+  max-height: 45dvh;
+}
+
+/* Portrait phones: the point panel is a bottom sheet with three snap points */
+@media (max-width: 767px) {
+  .point-panel {
+    height: var(--sheet-half);
+    max-height: var(--sheet-full);
+    padding-bottom: env(safe-area-inset-bottom);
+    overscroll-behavior: contain;
+    z-index: var(--z-overlay);
+  }
+  .point-panel::before {
+    display: none;
+  }
+  .point-panel[data-snap='peek'] {
+    height: var(--sheet-peek);
+  }
+  .point-panel[data-snap='full'] {
+    height: var(--sheet-full);
+  }
+  .point-panel[style*='--sheet-h'] {
+    height: var(--sheet-h);
+  }
+  .point-panel .sheet__handle {
+    display: flex;
+  }
+  .point-panel__header {
+    padding-top: 0;
+  }
+  .point-panel__body {
+    overscroll-behavior: contain;
+  }
+  /* Primary actions of the header stay under the thumb: bigger close and star */
+  .point-panel__actions .btn {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet:not([data-dragging]) {
+    transition: height var(--duration-normal) var(--easing-standard);
+  }
+}
+
+/* Landscape phones: the point panel is a side panel using the full height */
+@media (min-width: 768px) {
+  :root[data-compact] .point-panel {
+    top: var(--space-2);
+    bottom: var(--space-2);
+    right: calc(var(--space-2) + env(safe-area-inset-right));
+    width: min(var(--panel-width), 55%);
+  }
+}
+
+/* Installed on the home screen: no browser chrome, so the overscroll bounce is off (insets are applied above with env()) */
+@media (display-mode: standalone) {
+  :root {
+    overscroll-behavior: none;
+  }
+}
+
+:root[data-compact] .toolbar .btn--icon {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+/* Landscape phones: short screen, so sheets get more of the height and the open point panel
+   leaves the search row and the bottom bar a free strip on its left */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root[data-compact] {
+    --sheet-peek: 40dvh;
+    --sheet-half: 70dvh;
+    --sheet-full: 94dvh;
+  }
+}
+@media (min-width: 768px) {
+  :root[data-compact] .has-point-panel .top-left {
+    width: calc(100% - var(--panel-width) - 3 * var(--space-3) - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+  :root[data-compact] .has-point-panel .bottom {
+    right: calc(var(--panel-width) + 2 * var(--space-3) + env(safe-area-inset-right));
+  }
+}

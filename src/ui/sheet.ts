@@ -8,7 +8,7 @@ import { h } from './dom';
 export type Snap = 'peek' | 'half' | 'full';
 const ORDER: Snap[] = ['peek', 'half', 'full'];
 /** Share of the viewport height taken at each snap point (mirrored by --sheet-* in tokens.css). */
-export const SNAP_FRACTIONS: Record<Snap, number> = { peek: 0.26, half: 0.55, full: 0.92 };
+export const SNAP_FRACTIONS: Record<Snap, number> = { peek: 0.3, half: 0.55, full: 0.92 };
 const LABELS: Record<Snap, string> = { peek: 'réduite', half: 'à moitié', full: 'en plein écran' };
 
 /** Nearest snap for a released drag. `velocity` is px/ms, positive when moving down. */
@@ -45,6 +45,7 @@ export function attachSheet(el: HTMLElement, initial: Snap = 'half'): { handle: 
     el.style.removeProperty('--sheet-h');
     handle.setAttribute('aria-label', `Taille du panneau : ${LABELS[s]}. Toucher pour agrandir, glisser pour ajuster`);
   };
+  el.classList.add('sheet');
   setSnap(initial);
   el.prepend(handle);
 

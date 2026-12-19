@@ -46,6 +46,10 @@
 
   /* Sizes */
   --touch-target: 44px;
+  /* Bottom sheets: share of the screen height at each snap point (mirrors SNAP_FRACTIONS in ui/sheet.ts) */
+  --sheet-peek: 30dvh;
+  --sheet-half: 55dvh;
+  --sheet-full: 92dvh;
   --marker-size: 0.75rem;
   --marker-ring: #ffffff;
   --rail-width: 72px;

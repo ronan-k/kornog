@@ -10,6 +10,7 @@ import './styles/skewt.css';
 import './styles/tools.css';
 import './styles/observations.css';
 import './styles/live.css';
+import './styles/mobile.css';
 import type { AppContext } from './app';
 import { createCache } from './data/cache';
 import { PointClient } from './data/point-client';
@@ -35,6 +36,7 @@ import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
 import { h, icon } from './ui/dom';
 import { LayerDrawer } from './ui/drawer';
+import { attachSheet } from './ui/sheet';
 import { ICONS, brandMarkElement } from './ui/icons';
 import { Legend } from './ui/legend';
 import { LoadingBar, LoadingTracker } from './ui/loading-bar';
@@ -51,9 +53,16 @@ function applyTheme(settings: SettingsStore) {
 /** Thin rule between groups of tools in the toolbar (my places · measuring · app). */
 const toolGap = () => h('span.toolbar__gap', { role: 'separator', 'aria-orientation': 'vertical' });
 
+/** Phones: narrow screens, or a touch device turned sideways (short viewport). */
+const COMPACT_QUERY = '(max-width: 767px), (pointer: coarse) and (max-height: 500px)';
+
 async function boot() {
   const settings = new SettingsStore();
   applyTheme(settings);
+  const compactMq = matchMedia(COMPACT_QUERY);
+  const syncCompact = () => document.documentElement.toggleAttribute('data-compact', compactMq.matches);
+  compactMq.addEventListener('change', syncCompact);
+  syncCompact();
 
   const { state, invalid } = decodeState(location.search);
   const store = new Store({ ...DEFAULT_STATE, ...state });
@@ -227,6 +236,43 @@ async function boot() {
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Kornog', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
     );
+    // Phones: the toolbar folds into one "Outils" bottom sheet; every button keeps its name as a visible label
+    toolbar.querySelectorAll<HTMLElement>('button').forEach((b) => (b.dataset.label = b.getAttribute('aria-label') ?? ''));
+    const toolsTop = h('div.top-right');
+    const toolsClose = h('button.btn.btn--icon.tools-sheet__close', { type: 'button', 'aria-label': 'Fermer les outils', onclick: () => setToolsOpen(false, true) }, icon(ICONS.close));
+    const toolsSheet = attachSheet(toolsTop, 'half');
+    const toolsButton = h('button.btn.tools-btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'tools-sheet', onclick: () => setToolsOpen(!toolsTop.classList.contains('is-open')) }, icon(ICONS.tools), 'Outils');
+    toolsTop.id = 'tools-sheet';
+    const setToolsOpen = (open: boolean, restoreFocus = false) => {
+      toolsTop.classList.toggle('is-open', open);
+      toolsButton.setAttribute('aria-expanded', String(open));
+      if (open) {
+        drawer.setOpen(false);
+        toolsSheet.setSnap('half');
+        toolsClose.focus();
+      } else if (restoreFocus) toolsButton.focus();
+    };
+    // Picking a tool, settings or About closes the sheet so the map is free again
+    toolbar.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (b && b !== favButton && compactMq.matches) setToolsOpen(false);
+    });
+    mapHost.addEventListener('pointerdown', () => setToolsOpen(false));
+    toolsTop.addEventListener('keydown', (e) => e.key === 'Escape' && setToolsOpen(false, true));
+    store.on(['point'], (s) => {
+      if (s.point) setToolsOpen(false);
+    });
+    // Details toggle: the model chip and the legend stay out of the way until asked for
+    const detailsButton = h('button.btn.btn--icon.details-btn', { type: 'button', 'aria-label': 'Modèle et légende', 'aria-expanded': 'false', onclick: () => {
+      const open = bottom.classList.toggle('is-expanded');
+      detailsButton.setAttribute('aria-expanded', String(open));
+    } }, icon(ICONS.chevron));
+    const bottom = h('div.bottom', null, h('div.bottom__actions', null, drawer.mobileButton, toolsButton, detailsButton), liveControls.readout, observations.el, picker.note, h('div.bottom__row', null, timeline.el, picker.chip, legend.el));
+    new ResizeObserver(() => chrome.style.setProperty('--bottom-h', `${bottom.offsetHeight}px`)).observe(bottom);
+    // Phones: the point panel and the layer drawer are bottom sheets with three snap points
+    const panelSheet = attachSheet(panel.el, 'half');
+    attachSheet(drawer.drawer, 'half');
+    store.on(['point'], (s) => s.point && panelSheet.setSnap('half'));
     // With the point panel open the toolbar slides left of it (wide screens, see shell.css). Where it
     // would sit under the panel instead (bottom sheet, or a panel too wide to leave room), it is made
     // inert so Tab and screen readers never land on a button nobody can see.
@@ -234,19 +280,19 @@ async function boot() {
     const syncToolbar = () => {
       const open = Boolean(store.get().point);
       chrome.classList.toggle('has-point-panel', open);
-      toolbar.inert = open && coveredByPanel.matches;
+      toolbar.inert = open && coveredByPanel.matches && !compactMq.matches;
     };
     store.on(['point'], syncToolbar);
     coveredByPanel.addEventListener('change', syncToolbar);
     syncToolbar();
 
+    toolsTop.append(h('div.tools-sheet__head', null, h('h2.tools-sheet__title', null, 'Outils'), toolsClose), toolbar, favPopover);
     chrome.append(
       h('div.top-left', null, brand, search),
-      h('div.top-right', null, toolbar, favPopover),
+      toolsTop,
       drawer.rail,
       drawer.drawer,
-      drawer.mobileButton,
-      h('div.bottom', null, liveControls.readout, observations.el, picker.note, h('div.bottom__row', null, timeline.el, picker.chip, legend.el)),
+      bottom,
       toolHost,
       panel.el,
       picker.dialog,
