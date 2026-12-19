@@ -152,6 +152,10 @@ export class Timeline {
     // Hour ticks and day labels (local time)
     const pxPerHour = width / ((b - a) / 3_600_000);
     const tickEvery = pxPerHour >= 6 ? 1 : pxPerHour >= 2 ? 3 : 6;
+    // Day labels: full « dim. 20 » when there is room, the day number alone when tight, never overlapping
+    const pxPerDay = pxPerHour * 24;
+    const labelWidth = pxPerDay >= 58 ? 52 : 18;
+    let lastLabel = -Infinity;
     const first = new Date(a);
     first.setMinutes(0, 0, 0);
     for (let t = first.getTime(); t <= b; t += 3_600_000) {
@@ -164,9 +168,12 @@ export class Timeline {
       const mid = hr % 6 === 0;
       svgEl.append(svg('line', { class: major ? 'tl-tick tl-tick--day' : 'tl-tick', x1: x, x2: x, y1: major ? 0 : mid ? base - 9 : base - 5, y2: base }));
       if (major) {
-        const label = svg('text', { class: 'tl-day', x: x + 4, y: height - 2 });
-        label.textContent = dayFmt.format(d);
-        if (x + 50 < width) svgEl.append(label);
+        const label = svg('text', { class: 'tl-day', x: x + 3, y: height - 2 });
+        label.textContent = labelWidth > 20 ? dayFmt.format(d) : String(d.getDate());
+        if (x + labelWidth < width && x - lastLabel >= labelWidth + 6) {
+          svgEl.append(label);
+          lastLabel = x;
+        }
       }
     }
     svgEl.append(svg('line', { class: 'tl-base', x1: 0, x2: width, y1: base, y2: base }));
@@ -174,8 +181,13 @@ export class Timeline {
     for (const i of runSeams(this.steps)) {
       const x = this.x(this.steps[i].time.getTime(), width);
       svgEl.append(svg('line', { class: 'tl-seam', x1: x, x2: x, y1: 2, y2: base }));
-      const label = svg('text', { class: 'tl-seam-label', x: x + 4, y: 11 });
-      label.textContent = `prévision du ${runFmt.format(this.steps[i].run)}`;
+      // Label on the side with room; dropped when the ruler is too narrow for it
+      const text = `prévision du ${runFmt.format(this.steps[i].run)}`;
+      const room = text.length * 6;
+      if (width < 360) continue;
+      const left = x + 4 + room > width;
+      const label = svg('text', { class: 'tl-seam-label', x: left ? x - 4 : x + 4, y: 11, 'text-anchor': left ? 'end' : 'start' });
+      label.textContent = text;
       svgEl.append(label);
     }
     // Now

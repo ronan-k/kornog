@@ -405,6 +405,11 @@
   fill: var(--color-text-muted);
   font-size: 10px;
   font-family: var(--font-sans);
+  /* A halo keeps the label legible over ticks and night bands */
+  paint-order: stroke;
+  stroke: var(--color-surface-solid);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 .tl-now {
   stroke: var(--color-chart-now);
