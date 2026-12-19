@@ -120,8 +120,13 @@ async function boot() {
   panel.headerActions.append(createFavouriteToggle(ctx, favourites));
   let stopTool: (() => void) | null = null;
   const toolHost = h('div.tool-host');
+  // Phones: the tool panel is a bottom sheet. Its handle lives on this wrapper, outside toolHost,
+  // which the tools clear and rebuild and which the observer below watches for being empty.
+  const toolSheet = h('div.tool-sheet', null, toolHost);
+  const toolSheetSnap = attachSheet(toolSheet, 'peek');
   // A tool can end from its own panel: when its panel is gone, release the toolbar buttons
   new MutationObserver(() => {
+    toolSheet.toggleAttribute('data-open', toolHost.childElementCount > 0);
     if (toolHost.childElementCount === 0 && !ctx.activeTool) {
       stopTool = null;
       document.querySelectorAll('.toolbar [data-tool][aria-pressed="true"]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
@@ -147,6 +152,7 @@ async function boot() {
         if (was === name) return;
         store.update({ point: null });
         const stop = start(ctx, toolHost);
+        toolSheetSnap.setSnap('peek');
         stopTool = () => {
           stop();
           b.setAttribute('aria-pressed', 'false');
@@ -331,7 +337,7 @@ async function boot() {
       drawer.rail,
       drawer.drawer,
       bottom,
-      toolHost,
+      toolSheet,
       panel.el,
       picker.dialog,
       settingsDialog,

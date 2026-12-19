@@ -238,6 +238,55 @@
     min-height: var(--touch-target);
   }
 }
+/* Portrait phones: the measure and route panels are bottom sheets too. The wrapper (handle included)
+   is stable; the tools rebuild what is inside .tool-host. */
+.tool-sheet {
+  display: contents;
+}
+@media (max-width: 767px) {
+  .tool-sheet {
+    display: none;
+  }
+  .tool-sheet[data-open] {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: var(--z-overlay);
+    display: flex;
+    flex-direction: column;
+    height: var(--sheet-peek);
+    max-height: var(--sheet-full);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--color-surface-solid);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-overlay);
+    overscroll-behavior: contain;
+  }
+  .tool-sheet[data-snap='half'] {
+    height: var(--sheet-half);
+  }
+  .tool-sheet[data-snap='full'] {
+    height: var(--sheet-full);
+  }
+  .tool-sheet[style*='--sheet-h'] {
+    height: var(--sheet-h);
+  }
+  .tool-sheet .sheet__handle {
+    display: flex;
+  }
+  :root .tool-sheet > .tool-host {
+    position: static;
+    flex: 1;
+    min-height: 0;
+    width: auto;
+    max-height: none;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  :root .tool-sheet .tool {
+    max-height: none;
+    box-shadow: none;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .sheet:not([data-dragging]) {
     transition: height var(--duration-normal) var(--easing-standard);

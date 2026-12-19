@@ -44,7 +44,7 @@ export async function drawSeaCard(ctx: AppContext, d: MarineResponse, body: HTML
   const hExt = extent(waves);
   const pExt = extent(period);
   const summary = hExt
-    ? `Hauteur significative jusqu’à ${f(hExt[1])}${pExt ? `, houle de ${num(pExt[0], 0)} à ${num(pExt[1], 0)} s` : ''}. Flèches : d’où vient la ${dirKey === 'swell_wave_direction' ? 'houle' : 'mer'}, une houle d’ouest (O) pointe vers l’est.`
+    ? `Hauteur significative jusqu’à ${f(hExt[1])}${pExt ? `, houle de ${num(pExt[0], 0)} à ${num(pExt[1], 0)} s` : ''}. Flèches dans le sens où va la ${dirKey === 'swell_wave_direction' ? 'houle' : 'mer'} : une houle d’ouest (O) pointe vers l’est.`
     : 'Pas de données de vagues.';
   const last = Math.max(...lines.map((l) => lastIndex(l.values)));
   const card = chartCard('Mer : vagues et houle', summary, {
