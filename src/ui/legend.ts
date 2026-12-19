@@ -4,7 +4,7 @@
  * kind, as a shortcut to the settings.
  */
 import type { AppContext } from '../app';
-import { convert, formatNumber, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
+import { formatNumber, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import type { MapStatus, WeatherController } from '../layers/controller';
 import { paletteStops, rgba } from '../layers/palettes';
 import { h } from './dom';
@@ -74,7 +74,7 @@ export class Legend {
     const pos = (i: number) => (i / Math.max(1, stops.length - 1)) * 100;
     this.bar.style.background = `linear-gradient(to right, ${stops.map((st, i) => `${rgba({ ...st, alpha: Math.max(st.alpha, 0.35) })} ${pos(i).toFixed(2)}%`).join(', ')})`;
     this.ticks.replaceChildren(
-      ...legendTicks(stops.map((_, i) => i)).map((i) => h('span', { style: { left: `${pos(i)}%` } }, formatNumber(convert(stops[i].value, layer.unit, prefs), layer.unit, prefs)))
+      ...legendTicks(stops.map((_, i) => i)).map((i) => h('span', { style: { left: `${pos(i)}%` } }, formatNumber(stops[i].value, layer.unit, prefs)))
     );
     this.title.textContent = layer.label;
     const label = unitLabel(layer.unit, prefs, layer.rate);

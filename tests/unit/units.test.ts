@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { beaufort, compass, convert, DEFAULT_UNITS, formatValue, windFromUV } from '../../src/data/units';
 
-const p = DEFAULT_UNITS;
+const p = { ...DEFAULT_UNITS, speed: 'kmh' as const };
 
 describe('unit conversions', () => {
   it('converts 10 m/s to km/h, knots and Beaufort', () => {
@@ -38,5 +38,13 @@ describe('wind from components', () => {
   });
   it('a pure westerly (u>0) comes from the west', () => {
     expect(Math.round(windFromUV(5, 0).direction)).toBe(270);
+  });
+});
+
+describe('sailing defaults', () => {
+  it('shows wind in knots by default', () => {
+    expect(DEFAULT_UNITS.speed).toBe('kt');
+    // 10 m/s is 19.4 kt: the map stores m/s and is converted exactly once
+    expect(formatValue(10, 'speed', DEFAULT_UNITS)).toMatch(/^19(,4)? nd$/);
   });
 });

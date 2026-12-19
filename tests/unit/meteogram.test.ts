@@ -60,7 +60,7 @@ describe('meteogram data preparation', () => {
 
 describe('daily summary', () => {
   it('groups hours by local day with min/max, rain total and max gust', () => {
-    const days = dailySummary(prepareMeteogram(response, DEFAULT_UNITS), response.utc_offset_seconds);
+    const days = dailySummary(prepareMeteogram(response, { ...DEFAULT_UNITS, speed: 'kmh' }), response.utc_offset_seconds);
     expect(days).toHaveLength(1);
     expect(days[0].min).toBe(5);
     expect(days[0].max).toBe(8);

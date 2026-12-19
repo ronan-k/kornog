@@ -6,7 +6,7 @@
 import { getValueFromLatLong } from '@openmeteo/weather-map-layer';
 import type { MapMouseEvent } from 'maplibre-gl';
 import type { AppContext } from '../app';
-import { compass, convert, formatNumber, unitLabel } from '../data/units';
+import { compass, formatNumber, unitLabel } from '../data/units';
 import type { WeatherController } from '../layers/controller';
 import { h } from './dom';
 
@@ -42,7 +42,7 @@ export function attachProbe(ctx: AppContext, controller: WeatherController, host
       }
       const prefs = ctx.settings.get().units;
       const layer = status.layer;
-      const v = `${formatNumber(convert(value, layer.unit, prefs), layer.unit, prefs)} ${unitLabel(layer.unit, prefs, layer.rate)}`;
+      const v = `${formatNumber(value, layer.unit, prefs)} ${unitLabel(layer.unit, prefs, layer.rate)}`;
       tip.textContent = direction !== undefined && !Number.isNaN(direction) ? `${v}, ${compass(direction)}` : v;
       tip.style.transform = `translate(${e.point.x + 14}px, ${e.point.y + 14}px)`;
       tip.hidden = false;
