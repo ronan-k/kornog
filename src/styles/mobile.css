@@ -284,3 +284,122 @@
     right: calc(var(--panel-width) + 2 * var(--space-3) + env(safe-area-inset-right));
   }
 }
+
+/* ---------- Mode sans carte (no WebGL 2): the forecast is the page ---------- */
+.nomap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: calc(var(--space-3) + env(safe-area-inset-top)) calc(var(--space-3) + env(safe-area-inset-right)) calc(var(--space-4) + env(safe-area-inset-bottom)) calc(var(--space-3) + env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nomap__bar {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.nomap__bar > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.nomap__banner {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-accent-fill);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+}
+.nomap__banner p {
+  margin: 0 0 var(--space-2);
+}
+.nomap__steps summary {
+  min-height: var(--touch-target);
+  display: flex;
+  align-items: center;
+  color: var(--color-accent);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+.nomap__steps ol {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+.nomap__toolwrap {
+  position: relative;
+}
+.nomap__tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: var(--space-2);
+}
+.nomap__tools .btn--icon {
+  width: auto;
+  height: auto;
+  min-height: var(--touch-target);
+  flex-direction: row;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+  background: var(--color-surface-solid);
+  border: 1px solid var(--color-border);
+}
+.nomap__tools .btn--icon::after {
+  content: attr(data-label);
+}
+.nomap .popover {
+  position: static;
+  width: auto;
+  max-height: none;
+  margin-top: var(--space-2);
+}
+.nomap .live {
+  width: auto;
+}
+.nomap__home h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-lg);
+}
+:root[data-nomap] .point-panel.point-panel {
+  position: static;
+  width: auto;
+  height: auto;
+  max-height: none;
+  flex: none;
+  overflow: visible;
+  border-radius: var(--radius-lg);
+  padding-bottom: 0;
+}
+:root[data-nomap] .point-panel__body {
+  overflow: visible;
+}
+:root[data-nomap] .point-panel__header {
+  padding-top: var(--space-3);
+}
+:root[data-nomap] .point-panel .sheet__handle {
+  display: none;
+}
+.nomap .search { width: 100%; }
+.nomap__tools .btn--icon {
+  white-space: normal;
+  text-align: left;
+  justify-content: flex-start;
+  min-width: 0;
+}
+.nomap__tools .btn--icon .icon {
+  flex: none;
+}
+/* With a place chosen the forecast comes first: banner and tools move below it */
+.nomap.has-point .point-panel {
+  order: 1;
+}
+.nomap.has-point .nomap__toolwrap {
+  order: 2;
+}
+.nomap.has-point .nomap__banner {
+  order: 3;
+}

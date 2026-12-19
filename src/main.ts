@@ -36,6 +36,7 @@ import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
 import { h, icon } from './ui/dom';
 import { LayerDrawer } from './ui/drawer';
+import { createNoMapBanner } from './ui/nomap';
 import { attachSheet } from './ui/sheet';
 import { ICONS, brandMarkElement } from './ui/icons';
 import { Legend } from './ui/legend';
@@ -96,15 +97,11 @@ async function boot() {
   const loadingBar = new LoadingBar(ctx.loading, mapHost);
   app.replaceChildren(mapHost, ...loadingBar.nodes, chrome, notices.el, live);
 
-  if (!webgl2Available()) {
-    chrome.append(
-      h(
-        'div.fallback.surface',
-        { role: 'alert' },
-        h('h1', null, 'Kornog a besoin de WebGL 2'),
-        h('p', null, 'Votre navigateur ou votre carte graphique ne permet pas d’afficher la carte animée. Vous pouvez quand même chercher un lieu et consulter sa prévision détaillée.')
-      )
-    );
+  const noMap = !webgl2Available();
+  if (noMap) {
+    document.documentElement.dataset.nomap = '';
+    mapHost.hidden = true;
+    chrome.hidden = true;
   } else {
     try {
       ctx.map = await createMap(mapHost, store, settings.dark());
@@ -350,7 +347,45 @@ async function boot() {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTheme);
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => applyTheme(settings));
   } else {
-    chrome.append(h('div.top-left', null, brand, search), panel.el, settingsDialog, aboutDialog);
+    // No map: the forecast is the main page (see ui/nomap.ts). Nothing below may touch ctx.map.
+    document.documentElement.dataset.nomap = '';
+    mapHost.hidden = true;
+    chrome.hidden = true;
+    const live = new LivePosition(ctx, null);
+    const liveControls = createLiveControls(ctx, live);
+    const page = h('div.nomap');
+    const cockpit = new Cockpit(ctx, live, [page]);
+    app.append(cockpit.el);
+    // "Ma position" has no map to show: the first fix opens that place's forecast instead
+    let hadFix = false;
+    live.subscribe((st) => {
+      if (st.fix && !hadFix) store.update({ point: { lat: st.fix.lat, lon: st.fix.lon, tab: 'forecast', name: 'Ma position' } });
+      hadFix = Boolean(st.fix);
+    });
+    const home = h('section.nomap__home', null, h('h2', null, 'Prévisions pour un lieu'), h('p.muted', null, 'Cherchez un port, une plage ou une ville, ou touchez « Ma position ». Vos favoris sont dans l’étoile.'));
+    const syncHome = () => {
+      home.hidden = Boolean(store.get().point);
+      page.classList.toggle('has-point', Boolean(store.get().point));
+    };
+    store.on(['point'], () => {
+      syncHome();
+      if (store.get().point) page.scrollTo({ top: 0 });
+    });
+    syncHome();
+    const bar = h('div.nomap__bar', null, brand, search);
+    const tools = h(
+      'div.nomap__tools',
+      { role: 'toolbar', 'aria-label': 'Outils' },
+      favButton,
+      liveControls.button,
+      cockpit.button,
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Kornog', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
+    );
+    tools.querySelectorAll<HTMLElement>('button').forEach((b) => (b.dataset.label = b.getAttribute('aria-label') ?? ''));
+    page.append(bar, createNoMapBanner(), h('div.nomap__toolwrap', null, tools, favPopover), liveControls.readout, home, panel.el, settingsDialog, aboutDialog);
+    app.append(page);
   }
 
   // Global keys

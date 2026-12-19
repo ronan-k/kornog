@@ -160,7 +160,8 @@ export function createSearch(ctx: AppContext): HTMLElement {
       const res = await ctx.client.get<{ results?: GeoResult[] }>(url, { cost: 0, signal: ctrl.signal, ttlMs: 7 * 86_400_000 });
       if (mySeq !== seq) return;
       const units = ctx.settings.get().units;
-      const c = ctx.map?.getCenter();
+      // Without a map, rank as if it showed France
+      const c = ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
       const found = res.data.results ?? [];
       options = (c ? rankGeocoding(found, { lat: c.lat, lon: c.lng }) : found).map((r) => ({
         name: r.name,
