@@ -4,8 +4,16 @@
  * vivid; the colour-blind-safe set keeps the same stops and transparency but samples perceptually
  * uniform maps (viridis for sequential data, a blue–orange diverging map for temperatures).
  */
-import type { BreakpointColorScale, RGBA } from '@openmeteo/weather-map-layer';
 import type { PaletteMode } from '../state/store';
+
+type RGBA = [number, number, number, number];
+/** Same shape as the map library's breakpoint colour scale. */
+export interface BreakpointColorScale {
+  type: 'breakpoint';
+  unit: string;
+  breakpoints: number[];
+  colors: RGBA[];
+}
 
 /** [value, colour hex, alpha 0..1]. */
 type Stop = [number, string, number?];

@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const COMPATIBLE = new Set(['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Zlib', 'Unlicense', 'CC0-1.0', 'GPL-2.0', 'GPL-2.0-only', 'GPL-2.0-or-later', 'LGPL-2.1', 'LGPL-2.1-only', 'LGPL-2.1-or-later', 'Python-2.0', 'BlueOak-1.0.0']);
+const COMPATIBLE = new Set(['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Zlib', 'Unlicense', 'CC0-1.0', 'GPL-2.0', 'GPL-2.0-only', 'GPL-2.0-or-later', 'LGPL-2.1', 'LGPL-2.1-only', 'LGPL-2.1-or-later', 'Python-2.0', 'BlueOak-1.0.0', 'OFL-1.1']); // OFL fonts ship as separate files (mere aggregation)
 
 /** True when an SPDX expression allows a GPL-2.0-compatible use: any OR branch, every AND part. */
 export function spdxCompatible(expr) {

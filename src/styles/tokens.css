@@ -7,8 +7,8 @@
   color-scheme: light dark;
 
   /* Typography */
-  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-sans: 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-numeric: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.8125rem;
   --font-size-md: 0.9375rem;
@@ -73,11 +73,11 @@
   --color-text-muted: #475569;
   --color-text-subtle: #64748b;
   --color-text-inverse: #ffffff;
-  --color-accent: #0b63ce;
-  --color-accent-hover: #0952ab;
+  --color-accent: #1d4fc4;
+  --color-accent-hover: #173fa0;
   --color-accent-soft: rgb(11 99 206 / 0.12);
   --color-accent-contrast: #ffffff;
-  --color-focus: #0b63ce;
+  --color-focus: #1d4fc4;
   --color-success: #11733f;
   --color-warning: #8a5a00;
   --color-warning-soft: rgb(242 176 41 / 0.18);

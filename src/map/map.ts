@@ -1,0 +1,91 @@
+/**
+ * The interactive map: MapLibre with the weather basemap, flat or globe projection, camera mirrored
+ * to the app state, and the value picker under the cursor.
+ */
+import * as maplibregl from 'maplibre-gl';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { omProtocol } from '@openmeteo/weather-map-layer';
+import { detectGpuSupport } from '@openmeteo/weather-map-layer/gpu';
+import type { AppContext } from '../app';
+import type { Store } from '../state/store';
+import { loadBasemap } from './basemap';
+
+let protocolAdded = false;
+
+export function webgl2Available(): boolean {
+  try {
+    return detectGpuSupport().webgl2;
+  } catch {
+    return false;
+  }
+}
+
+export async function createMap(container: HTMLElement, store: Store, dark: boolean): Promise<MapLibreMap> {
+  if (!protocolAdded) {
+    maplibregl.addProtocol('om', omProtocol as Parameters<typeof maplibregl.addProtocol>[1]);
+    protocolAdded = true;
+  }
+  const s = store.get();
+  const style = await loadBasemap(dark);
+  const map = new maplibregl.Map({
+    container,
+    style,
+    center: [s.lon, s.lat],
+    zoom: s.zoom,
+    bearing: s.bearing,
+    pitch: s.pitch,
+    maxPitch: 75,
+    attributionControl: false,
+    // Our own keyboard handling announces moves; MapLibre's stays for arrows/+/-
+    keyboard: true,
+    dragRotate: true,
+    renderWorldCopies: true,
+    canvasContextAttributes: { antialias: true }
+  });
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Données météo <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>' }), 'bottom-left');
+  map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+  await new Promise<void>((resolve) => map.once('load', () => resolve()));
+  if (s.projection === 'globe') map.setProjection({ type: 'globe' });
+  bindCamera(map, store);
+  return map;
+}
+
+/** Keep the state's camera in sync with the map, both ways. */
+function bindCamera(map: MapLibreMap, store: Store) {
+  let fromMap = false;
+  map.on('moveend', () => {
+    const c = map.getCenter();
+    fromMap = true;
+    store.update({ lat: c.lat, lon: c.lng, zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
+    queueMicrotask(() => (fromMap = false));
+  });
+  store.on(['lat', 'lon', 'zoom', 'bearing', 'pitch'], (s) => {
+    if (fromMap) return;
+    const c = map.getCenter();
+    if (Math.abs(c.lat - s.lat) > 1e-4 || Math.abs(c.lng - s.lon) > 1e-4 || Math.abs(map.getZoom() - s.zoom) > 0.01) {
+      map.easeTo({ center: [s.lon, s.lat], zoom: s.zoom, bearing: s.bearing, pitch: s.pitch, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 });
+    }
+  });
+  store.on(['projection'], (s) => {
+    map.setProjection({ type: s.projection === 'globe' ? 'globe' : 'mercator' });
+  });
+}
+
+/** Replace the basemap (theme change) and call back once the new style is ready for weather layers. */
+export async function swapBasemap(map: MapLibreMap, dark: boolean, onReady: () => void): Promise<void> {
+  const style = await loadBasemap(dark);
+  map.setStyle(style, { diff: false });
+  map.once('style.load', () => {
+    onReady();
+  });
+}
+
+/** Fly to a place; respects reduced motion. */
+export function flyTo(ctx: AppContext, lon: number, lat: number, zoom?: number): void {
+  const map = ctx.map;
+  if (!map) return;
+  const z = zoom ?? Math.max(map.getZoom(), 8);
+  if (ctx.settings.reducedMotion()) map.jumpTo({ center: [lon, lat], zoom: z });
+  else map.flyTo({ center: [lon, lat], zoom: z, speed: 1.6 });
+}
