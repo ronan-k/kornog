@@ -5,11 +5,16 @@
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre looks for its worker next to its own module, which no longer exists once bundled:
+// ship the worker file as an asset and point MapLibre at it.
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { omProtocol } from '@openmeteo/weather-map-layer';
 import { detectGpuSupport } from '@openmeteo/weather-map-layer/gpu';
 import type { AppContext } from '../app';
 import type { Store } from '../state/store';
 import { loadBasemap } from './basemap';
+
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 let protocolAdded = false;
 

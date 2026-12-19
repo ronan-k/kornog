@@ -26,11 +26,14 @@ export class ModelPicker {
   private body: HTMLElement;
   private status: MapStatus | null = null;
   private seq = 0;
+  private chipHint: HTMLElement;
 
   constructor(private ctx: AppContext, controller: WeatherController) {
     this.chipName = h('span.model-chip__name');
     this.chipMeta = h('span.model-chip__meta');
-    this.chip = h('button.model-chip.surface', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => this.openPicker() }, this.chipName, this.chipMeta);
+    // The accessible name is the visible text plus a hidden hint, so voice control can use what is shown
+    this.chipHint = h('span.sr-only');
+    this.chip = h('button.model-chip.surface', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => this.openPicker() }, this.chipName, this.chipMeta, this.chipHint);
     const titleId = uid('models');
     this.body = h('div.picker__body');
     this.dialog = h(
@@ -56,7 +59,7 @@ export class ModelPicker {
     if (s.kind === 'unavailable') this.chipMeta.textContent = 'indisponible ici';
     else if (step) this.chipMeta.textContent = `prévision de ${utcHour(step.run)}, ${runAge(step.run)}`;
     else this.chipMeta.textContent = s.model.resolution;
-    this.chip.setAttribute('aria-label', `Modèle : ${s.model.label}. ${this.chipMeta.textContent}. Changer de modèle`);
+    this.chipHint.textContent = ` (${s.model.label}) : changer de modèle`;
   }
 
   openPicker(): void {
