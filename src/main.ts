@@ -9,6 +9,7 @@ import './styles/panels.css';
 import './styles/skewt.css';
 import './styles/tools.css';
 import './styles/observations.css';
+import './styles/live.css';
 import type { AppContext } from './app';
 import { createCache } from './data/cache';
 import { PointClient } from './data/point-client';
@@ -19,6 +20,7 @@ import { bindSeamarks } from './layers/seamarks';
 import { WEATHER_ANCHOR, loadBasemap } from './map/basemap';
 import { createMap, webgl2Available } from './map/map';
 import { SplitView } from './map/split';
+import { bindPointMarker } from './map/point-marker';
 import { PointPanel } from './panels/point-panel';
 import { SettingsStore } from './state/settings';
 import { DEFAULT_STATE, Store } from './state/store';
@@ -27,6 +29,8 @@ import { Timeline } from './timeline/timeline';
 import { Favourites, createFavouriteToggle, createFavouritesMenu } from './tools/favourites';
 import { startMeasure } from './tools/measure';
 import { startRoute } from './tools/route';
+import { LivePosition, createLiveControls } from './tools/position';
+import { Cockpit } from './ui/cockpit';
 import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
 import { h, icon } from './ui/dom';
@@ -181,6 +185,7 @@ async function boot() {
     const split = new SplitView(ctx, mapHost);
     mapHost.append(split.el);
     attachProbe(ctx, controller, mapHost);
+    bindPointMarker(ctx, map, panel.el, mapHost);
 
     const dimForObs = (o: string) => controller.setBackdrop(o === 'radar' || o === 'satellite');
     dimForObs(store.get().obs);
@@ -201,8 +206,15 @@ async function boot() {
     }, icon(ICONS.split));
     store.on(['split'], (s) => splitButton.setAttribute('aria-pressed', String(Boolean(s.split))));
 
+    const live = new LivePosition(ctx, map);
+    const liveControls = createLiveControls(ctx, live);
+    const cockpit = new Cockpit(ctx, live, [chrome, mapHost]);
+    app.append(cockpit.el);
+
     const toolbar = h('div.toolbar', { role: 'toolbar', 'aria-label': 'Outils' },
       favButton,
+      liveControls.button,
+      cockpit.button,
       toolButton('measure', 'Mesurer une distance', 'ruler', startMeasure),
       toolButton('route', 'Météo sur un itinéraire', 'route', startRoute),
       splitButton,
@@ -225,11 +237,11 @@ async function boot() {
 
     chrome.append(
       h('div.top-left', null, brand, search),
-      h('div.top-right', null, picker.chip, toolbar, favPopover),
+      h('div.top-right', null, picker.chip, picker.note, toolbar, favPopover),
       drawer.rail,
       drawer.drawer,
       drawer.mobileButton,
-      h('div.bottom', null, observations.el, h('div.bottom__row', null, timeline.el, legend.el)),
+      h('div.bottom', null, liveControls.readout, observations.el, h('div.bottom__row', null, timeline.el, legend.el)),
       toolHost,
       panel.el,
       picker.dialog,
@@ -303,6 +315,9 @@ async function boot() {
       else if (!favPopover.hidden) {
         favPopover.hidden = true;
         favButton.focus();
+      } else if (store.get().point && !typing && !t.closest('.point-panel')) {
+        // Escape from the map closes the forecast too (from inside the panel it closes itself)
+        store.update({ point: null });
       }
     }
   });

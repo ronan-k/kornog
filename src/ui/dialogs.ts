@@ -92,6 +92,8 @@ export function createAboutDialog(): HTMLDialogElement {
     ),
     h('h3', null, 'Ce que Kornog ne propose pas'),
     h('p', null, 'Les webcams, la foudre en direct et le suivi des avions n’ont pas de source ouverte utilisable depuis un navigateur. Les cartes du modèle ICON ne sont pas publiées : ICON reste disponible en prévision détaillée et en comparaison.'),
+    h('h3', null, 'Votre position'),
+    h('p', null, 'Le bouton « Ma position » lit le GPS de votre appareil pour afficher votre bateau, votre vitesse et votre cap sur la carte. Cette position n’est jamais envoyée : ni à Kornog, ni à Open-Meteo, ni à personne. Elle n’est ni enregistrée ni placée dans le lien de partage. Pour la prévision à votre position, Kornog n’envoie à Open-Meteo qu’un point arrondi à environ 5 km, comme pour n’importe quel lieu choisi sur la carte.'),
     h('h3', null, 'Raccourcis clavier'),
     h(
       'dl.about__keys',
@@ -104,6 +106,8 @@ export function createAboutDialog(): HTMLDialogElement {
       h('dd', null, 'un jour plus tôt ou plus tard (sur la frise)'),
       h('dt', null, '/'),
       h('dd', null, 'rechercher un lieu'),
+      h('dt', null, 'C'),
+      h('dd', null, 'ouvrir ou fermer la vue cockpit'),
       h('dt', null, 'Échap'),
       h('dd', null, 'fermer le panneau ou l’outil ouvert')
     ),

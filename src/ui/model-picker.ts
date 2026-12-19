@@ -6,6 +6,7 @@
 import type { AppContext } from '../app';
 import { resolveSource } from '../data/availability';
 import { MODELS, KIND_LABELS, modelCovers, pickerGroups, type ModelInfo } from '../data/catalogue';
+import { formatHorizonEnd, ofModel } from '../data/horizon';
 import type { MapStatus, WeatherController } from '../layers/controller';
 import { getLayer, layerVariable } from '../layers/registry';
 import { h, icon, uid } from './dom';
@@ -21,6 +22,8 @@ const utcHour = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')} UTC`;
 export class ModelPicker {
   readonly chip: HTMLButtonElement;
   readonly dialog: HTMLDialogElement;
+  /** « AROME s’arrête le lun. 21 à 12:00 : affichage d’ARPEGE au-delà », shown only while switched. */
+  readonly note: HTMLElement;
   private chipName: HTMLElement;
   private chipMeta: HTMLElement;
   private body: HTMLElement;
@@ -34,6 +37,7 @@ export class ModelPicker {
     // The accessible name is the visible text plus a hidden hint, so voice control can use what is shown
     this.chipHint = h('span.sr-only');
     this.chip = h('button.model-chip.surface', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => this.openPicker() }, this.chipName, this.chipMeta, this.chipHint);
+    this.note = h('p.model-note.surface', { hidden: true, role: 'status', 'data-testid': 'model-switch-note' });
     const titleId = uid('models');
     this.body = h('div.picker__body');
     this.dialog = h(
@@ -54,12 +58,16 @@ export class ModelPicker {
   private renderChip() {
     const s = this.status;
     if (!s) return;
-    this.chipName.textContent = s.model.short + (s.model.ai ? ' (IA)' : '');
+    const sw = s.switched;
+    this.chipName.textContent = sw ? `${sw.from.short} → ${sw.to.short}` : s.model.short + (s.model.ai ? ' (IA)' : '');
+    this.chip.classList.toggle('is-switched', Boolean(sw));
+    this.note.hidden = !sw;
+    this.note.textContent = sw ? `${sw.from.short} s’arrête le ${formatHorizonEnd(sw.end)} : affichage ${ofModel(sw.to.short)} au-delà` : '';
     const step = s.steps[s.stepIndex];
     if (s.kind === 'unavailable') this.chipMeta.textContent = 'indisponible ici';
     else if (step) this.chipMeta.textContent = `prévision de ${utcHour(step.run)}, ${runAge(step.run)}`;
     else this.chipMeta.textContent = s.model.resolution;
-    this.chipHint.textContent = ` (${s.model.label}) : changer de modèle`;
+    this.chipHint.textContent = sw ? ` (modèle choisi : ${sw.from.label}, affiché : ${sw.to.label}) : changer de modèle` : ` (${s.model.label}) : changer de modèle`;
   }
 
   openPicker(): void {

@@ -4,6 +4,7 @@
  */
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
+import { forecastWindUrl, WIND_VARIABLES } from '../data/wind-request';
 import { compass, convert, formatNumber, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import {
   arrowsPlugin,
@@ -44,7 +45,9 @@ const VARIABLES = [
   'sea_level_height_msl'
 ] as const;
 /** Wind at sea comes from the weather models, merged in by hour. */
-const WIND = ['wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'] as const;
+const WIND = WIND_VARIABLES;
+/** The same wind request the Prévision tab sends first: one call, shared by both tabs. */
+export const windUrl = forecastWindUrl;
 const DAYS = 16;
 export const NO_MARINE_DATA = 'Pas de données marines pour ce point.';
 
@@ -58,10 +61,11 @@ export function hasMarineData(d: MarineResponse | null | undefined): boolean {
   return VARIABLES.some((v) => v !== 'sea_level_height_msl' && hasData(d.hourly[v]));
 }
 
-export function createMarineTab(ctx: AppContext, place: { lat: number; lon: number }, cb?: PlaceCallbacks): TabView {
-  const url = buildUrl(API.marine, {
-    latitude: place.lat.toFixed(4),
-    longitude: place.lon.toFixed(4),
+/** The marine request (waves, swell, sea temperature, currents, tide): shared by the Mer tab and the cockpit. */
+export function marineUrl(lat: number, lon: number): string {
+  return buildUrl(API.marine, {
+    latitude: lat.toFixed(4),
+    longitude: lon.toFixed(4),
     hourly: [...VARIABLES],
     forecast_days: DAYS,
     timezone: 'auto',
@@ -69,22 +73,18 @@ export function createMarineTab(ctx: AppContext, place: { lat: number; lon: numb
     wind_speed_unit: 'ms',
     timeformat: 'unixtime'
   });
-  const windUrl = buildUrl(API.forecast, {
-    latitude: place.lat.toFixed(4),
-    longitude: place.lon.toFixed(4),
-    hourly: [...WIND],
-    forecast_days: DAYS,
-    timezone: 'auto',
-    wind_speed_unit: 'ms',
-    timeformat: 'unixtime'
-  });
+}
+
+export function createMarineTab(ctx: AppContext, place: { lat: number; lon: number }, cb?: PlaceCallbacks): TabView {
+  const url = marineUrl(place.lat, place.lon);
+  const windRequest = windUrl(place.lat, place.lon);
   const loader = new TabLoader<MarineResponse>(ctx, {
     skeletonCount: 3,
     fetch: async () => {
       const [sea, wind] = await Promise.all([
         ctx.client.get<MarineResponse>(url, { cost: estimateCost({ variables: VARIABLES.length, days: DAYS }), ttlMs: 60 * 60_000 }),
         // Wind is a bonus: the sea data stands on its own if this fails
-        ctx.client.get<MarineResponse>(windUrl, { cost: estimateCost({ variables: WIND.length, days: DAYS }), ttlMs: 60 * 60_000 }).catch(() => null)
+        ctx.client.get<MarineResponse>(windRequest, { cost: estimateCost({ variables: WIND.length, days: DAYS }), ttlMs: 60 * 60_000 }).catch(() => null)
       ]);
       // An old cached wind must not hide behind fresh sea data: the oldest copy sets the banner
       return {
@@ -93,6 +93,14 @@ export function createMarineTab(ctx: AppContext, place: { lat: number; lon: numb
         stale: sea.stale || (wind?.stale ?? false),
         fetchedAt: Math.min(sea.fetchedAt, wind?.fetchedAt ?? sea.fetchedAt)
       };
+    },
+    // The wind and the sailing bulletin it makes arrive first; waves, tide and currents fill in below
+    early: {
+      fetch: () => ctx.client.get<MarineResponse>(windRequest, { cost: estimateCost({ variables: WIND.length, days: DAYS }), ttlMs: 60 * 60_000 }),
+      draw: (w: MarineResponse, body: HTMLElement) => {
+        if (!w?.hourly?.time?.length) return;
+        drawBulletin(ctx, w, body, w.hourly.time.map(Number), { tz: w.timezone, offset: w.utc_offset_seconds });
+      }
     },
     empty: (d) => (hasMarineData(d) ? null : NO_MARINE_DATA),
     emptyOnError: (err) => (err instanceof UpstreamError && err.status >= 400 && err.status < 500 ? NO_MARINE_DATA : null),

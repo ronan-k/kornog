@@ -143,3 +143,70 @@ test('the OpenSeaMap toggle adds the seamark raster layer and it lands in the UR
   await expect(toggle).not.toBeChecked();
   await expect.poll(() => new URL(page.url()).searchParams.get('balises')).toBeNull();
 });
+
+test('the selected point is marked on the map and the mark goes away with the panel', async ({ page }) => {
+  await page.goto('./?pt=48.38,-4.49');
+  await expect(page.locator('.point-panel')).toBeVisible();
+  const marker = page.getByRole('button', { name: 'Point sélectionné' });
+  await expect(marker).toBeVisible();
+  // Not hidden under the open panel
+  const box = (await marker.boundingBox())!;
+  const panel = (await page.locator('.point-panel').boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(panel.x + 1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.point-panel')).toBeHidden();
+  await expect(marker).toHaveCount(0);
+});
+
+test('the cockpit view opens and closes with C and shows the wind', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('./?c=48.38,-4.49,8');
+  await expect(page.getByRole('slider', { name: 'Heure de la prévision' })).toHaveAttribute('aria-valuetext', /\d/);
+  const cockpit = page.getByTestId('cockpit');
+  await expect(cockpit).toBeHidden();
+  await page.locator('body').press('c');
+  await expect(cockpit).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Vue cockpit' })).toHaveAttribute('aria-pressed', 'true');
+  // The wind arrives first: a number in the big wind tile
+  await expect(cockpit.locator('.cockpit__tile--wind .cockpit__value')).toHaveText(/^\d+([,.]\d)?$/, { timeout: 45_000 });
+  await expect(cockpit.locator('.cockpit__tile--gust .cockpit__value')).toHaveText(/\d/);
+  // Touch targets are at least 48 px
+  for (const b of await cockpit.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await page.keyboard.press('c');
+  await expect(cockpit).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('the model chip says so when the timeline goes beyond the end of AROME', async ({ page }) => {
+  await page.goto('./?couche=wind&modele=arome&c=47,-3,6');
+  const slider = page.getByRole('slider', { name: 'Heure de la prévision' });
+  await expect(slider).toHaveAttribute('aria-valuetext', /\d/);
+  await expect(page.locator('.model-chip__name')).toHaveText('AROME');
+  // The ruler grows beyond AROME's last step once the next models are known: a mark shows where AROME stops
+  await expect(page.locator('.tl-horizon')).toHaveCount(1, { timeout: 45_000 });
+  await slider.focus();
+  await page.keyboard.press('End');
+  await expect(page.locator('.model-chip__name')).toContainText('AROME → ', { timeout: 45_000 });
+  await expect(page.getByTestId('model-switch-note')).toContainText(/^AROME s’arrête le .+ à \d\d:\d\d : affichage d’.+ au-delà$/);
+  // The user's choice is still AROME in the link
+  expect(new URL(page.url()).searchParams.get('modele')).toBe('arome');
+  // And back within range, AROME is shown again
+  await page.keyboard.press('Home');
+  await expect(page.locator('.model-chip__name')).toHaveText('AROME', { timeout: 45_000 });
+  await expect(page.getByTestId('model-switch-note')).toBeHidden();
+});
+
+test.describe('live position', () => {
+  test.use({ geolocation: { latitude: 48.39, longitude: -4.49, accuracy: 12 }, permissions: ['geolocation'] });
+  test('Ma position shows the boat, its readout and can be stopped', async ({ page }) => {
+    await page.goto('./?c=48.38,-4.49,9');
+    await expect(page.getByRole('slider', { name: 'Heure de la prévision' })).toHaveAttribute('aria-valuetext', /\d/);
+    await page.getByTestId('live-position').click();
+    await expect(page.locator('.boat')).toBeVisible();
+    await expect(page.locator('.live__status')).toHaveText('Position active');
+    await expect(page.getByTestId('live-sog')).toBeVisible();
+    await page.getByRole('button', { name: 'Arrêter' }).click();
+    await expect(page.locator('.boat')).toHaveCount(0);
+    await expect(page.locator('.live')).toBeHidden();
+  });
+});

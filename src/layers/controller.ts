@@ -8,22 +8,42 @@ import { defaultOmProtocolSettings, variableHasDirections, variableUsesDeltaTime
 import type { GpuArrowConfig, GpuContourStyle, GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
 import type { AppContext } from '../app';
 import { resolveSource, type ResolvedSource } from '../data/availability';
-import { getModel, type ModelInfo } from '../data/catalogue';
+import { getModel, MODELS, type ModelInfo } from '../data/catalogue';
+import { effectiveModel, extendTimeline, fallbackChain, type HorizonEntry } from '../data/horizon';
 import type { AppState } from '../state/store';
 import { nearestStepIndex, omFileUrl, stepHours, type Step } from '../data/runs';
+import { LOAD_PRIORITY, LoadGate } from './load-priority';
 import { colorScalesFor } from './palettes';
 import { getLayer, layerVariable, type LayerDef } from './registry';
 import { WeatherLayer } from './weather-layer';
 
 export type MapStatusKind = 'resolving' | 'loading' | 'ready' | 'unavailable' | 'error';
 
+/** The chosen model stopped before the shown time: another model is drawn instead. */
+export interface ModelSwitch {
+  from: ModelInfo;
+  to: ModelInfo;
+  /** End of the chosen model's forecast, UTC ms. */
+  end: number;
+}
+
 export interface MapStatus {
   kind: MapStatusKind;
   layer: LayerDef;
+  /** Model drawn now: the chosen one, or its fallback past the chosen model's horizon. */
   model: ModelInfo;
+  /** Model the user chose (kept in the URL). */
+  chosen: ModelInfo;
+  switched?: ModelSwitch;
   source?: ResolvedSource;
+  /** Steps of the model drawn now. */
   steps: Step[];
   stepIndex: number;
+  /** Steps of the timeline: the chosen model's, extended with its fallbacks' later steps. */
+  timeline: Step[];
+  timelineIndex: number;
+  /** End of the chosen model's forecast (UTC ms) when the timeline goes beyond it. */
+  horizonEnd?: number;
   /** Why the layer cannot be shown (unavailable / error). */
   reason?: string;
   /** The requested time was outside the model's horizon and was moved to the nearest step. */
@@ -66,6 +86,8 @@ export class WeatherController {
   private gpuFailed = false;
   private unsubs: (() => void)[] = [];
   private lastInputs: ProtocolInputs;
+  /** Wind of the current step loads before the field, the field before isolines. */
+  private gate = new LoadGate();
 
   /**
    * Side 'b' is the right half of the split view: it shows the split model (and split time when
@@ -77,7 +99,8 @@ export class WeatherController {
     [this.iso, this.field, this.flow] = this.createLayers();
     const s = ctx.store.get();
     const layer = getLayer(s.layer)!;
-    this.status = { kind: 'resolving', layer, model: this.modelFor(s), steps: [], stepIndex: -1 };
+    const first = this.modelFor(s);
+    this.status = { kind: 'resolving', layer, model: first, chosen: first, steps: [], stepIndex: -1, timeline: [], timelineIndex: -1 };
 
     this.unsubs.push(
       ctx.store.on(['layer', 'level', 'models', 'time', 'split'], () => void this.render()),
@@ -236,14 +259,25 @@ export class WeatherController {
   }
 
   private async renderNow(force: boolean): Promise<'error' | void> {
+    // Reserve the wind slot at once, before any await: isolines and other loads started by the same
+    // change must see that the wind of this step is still to come.
+    const endWind = this.gate.start(LOAD_PRIORITY.wind);
+    try {
+      return await this.renderStep(force, endWind);
+    } finally {
+      endWind();
+    }
+  }
+
+  private async renderStep(force: boolean, endWind: () => void): Promise<'error' | void> {
     const seq = ++this.seq;
     const s = this.ctx.store.get();
     const layer = getLayer(s.layer)!;
-    const model = this.modelFor(s);
+    const chosen = this.modelFor(s);
     const variable = layerVariable(layer, s.level);
-    const sameSource = this.status.source && this.status.layer.id === layer.id && this.status.model.id === model.id && this.status.source.variable === variable;
-    if (!sameSource) this.emit({ kind: 'resolving', layer, model, reason: undefined });
-    const res = await resolveSource(this.ctx.runs, model, variable);
+    const sameSource = this.status.source && this.status.layer.id === layer.id && this.status.chosen.id === chosen.id && this.status.source.variable === variable;
+    if (!sameSource) this.emit({ kind: 'resolving', layer, model: chosen, chosen, switched: undefined, reason: undefined });
+    const res = await resolveSource(this.ctx.runs, chosen, variable);
     if (seq !== this.seq) return;
     if (!res.ok) {
       this.field.clear();
@@ -252,19 +286,56 @@ export class WeatherController {
       this.emit({
         kind: 'unavailable',
         layer,
-        model,
+        model: chosen,
+        chosen,
+        switched: undefined,
         source: undefined,
         steps: [],
         stepIndex: -1,
-        reason: res.reason === 'no-data' ? `Les cartes de ${model.short} ne sont pas publiées en ce moment.` : `${model.short} ne fournit pas « ${layer.label.toLowerCase()} »${layer.levels && s.level !== 'surface' ? ' à ce niveau' : ''}.`
+        timeline: [],
+        timelineIndex: -1,
+        horizonEnd: undefined,
+        reason: res.reason === 'no-data' ? `Les cartes de ${chosen.short} ne sont pas publiées en ce moment.` : `${chosen.short} ne fournit pas « ${layer.label.toLowerCase()} »${layer.levels && s.level !== 'surface' ? ' à ce niveau' : ''}.`
       });
       return;
     }
-    const src = res.source;
-    const { index, clamped } = this.pickIndex(src, this.timeFor(s));
-    this.emit({ kind: 'loading', layer, model, source: src, steps: src.runs.steps, stepIndex: index, clamped, reason: undefined });
+    const requested = this.timeFor(s);
+    const target = requested ? new Date(requested) : new Date();
+    const pick = await this.pickModel(chosen, variable, res.source, target.getTime());
+    if (seq !== this.seq) return;
+    const src = pick.source;
+    const model = pick.model;
+    const { index, clamped } = this.pickIndex(src, requested);
+    const stepTime = src.runs.steps[index].time;
+    this.emit({
+      kind: 'loading',
+      layer,
+      model,
+      chosen,
+      switched: pick.switched,
+      source: src,
+      steps: src.runs.steps,
+      stepIndex: index,
+      timeline: pick.timeline,
+      timelineIndex: nearestStepIndex(pick.timeline, requested ? target : stepTime),
+      horizonEnd: pick.horizonEnd,
+      clamped,
+      reason: undefined
+    });
+    // The timeline may reach beyond the chosen model: resolve the fallbacks in the background
+    if (!pick.switched) void this.extendTimelineLater(seq, chosen, variable, res.source, requested ? target : stepTime);
+
     const url = this.buildUrl(src, index, variable);
+    const directional = variableHasDirections(variable);
+    // Wind first. A wind layer is the wind; any other layer starts its particles before its field.
+    let wind: Promise<void> = Promise.resolve();
+    if (!directional) {
+      wind = this.renderFlow(seq, stepTime, model).finally(endWind);
+    }
+    const endField = this.gate.start(directional ? LOAD_PRIORITY.wind : LOAD_PRIORITY.field);
     try {
+      if (!directional) await this.gate.wait(LOAD_PRIORITY.field);
+      if (seq !== this.seq) return;
       if (force && this.field.currentUrl === url) this.field.clear();
       await this.field.show(url);
       if (seq !== this.seq) return;
@@ -274,21 +345,68 @@ export class WeatherController {
       console.warn('[kornog] layer load failed', e);
       this.emit({ kind: 'error', reason: 'Le téléchargement des données a échoué. Vérifiez la connexion puis réessayez.' });
       return 'error';
+    } finally {
+      endField();
+      if (directional) endWind();
     }
-    await this.renderFlow(seq, src.runs.steps[index].time);
+    if (directional) this.applyFlowForDirectional();
+    else await wind;
   }
 
-  /** Particles: on the field itself when it has directions, else on a separate wind layer. */
-  private async renderFlow(seq: number, time: Date) {
+  /** The chosen model, or the fallback that still covers `target` when the chosen one has stopped. */
+  private async pickModel(chosen: ModelInfo, variable: string, own: ResolvedSource, target: number) {
+    const ownSteps = own.runs.steps;
+    const ownEnd = ownSteps[ownSteps.length - 1].time.getTime();
+    const keep = { model: chosen, source: own, switched: undefined as ModelSwitch | undefined, timeline: ownSteps, horizonEnd: undefined as number | undefined };
+    if (target <= ownEnd) return keep;
+    const { entries, sources } = await this.resolveFallbacks(chosen, variable, own);
+    const s = this.ctx.store.get();
+    const eff = effectiveModel(chosen, target, entries, { lon: s.lon, lat: s.lat });
+    const timeline = extendTimeline(ownSteps, entries.slice(1).map((e) => sources.get(e.model.id)?.runs.steps ?? []));
+    const horizonEnd = timeline.length > ownSteps.length ? ownEnd : undefined;
+    if (!eff.switched) return { ...keep, timeline, horizonEnd };
+    return { model: eff.model, source: sources.get(eff.model.id)!, switched: { from: chosen, to: eff.model, end: ownEnd }, timeline, horizonEnd };
+  }
+
+  /** Horizons of the chosen model and of its first fallbacks, with their sources. */
+  private async resolveFallbacks(chosen: ModelInfo, variable: string, own: ResolvedSource) {
+    const s = this.ctx.store.get();
+    const pool: HorizonEntry[] = MODELS.filter((m) => m.kind === chosen.kind).map((model) => ({ model, end: null }));
+    const chain = fallbackChain(chosen, pool, { lon: s.lon, lat: s.lat }).slice(0, 4);
+    const sources = new Map<string, ResolvedSource>([[chosen.id, own]]);
+    const resolved = await Promise.all(
+      chain.map(async (e): Promise<HorizonEntry> => {
+        const r = await resolveSource(this.ctx.runs, e.model, variable);
+        if (!r.ok) return e;
+        sources.set(e.model.id, r.source);
+        const steps = r.source.runs.steps;
+        return { model: e.model, end: steps[steps.length - 1].time.getTime() };
+      })
+    );
+    const ownSteps = own.runs.steps;
+    const entries: HorizonEntry[] = [{ model: chosen, end: ownSteps[ownSteps.length - 1].time.getTime() }, ...resolved];
+    return { entries, sources };
+  }
+
+  private async extendTimelineLater(seq: number, chosen: ModelInfo, variable: string, own: ResolvedSource, at: Date) {
+    const { entries, sources } = await this.resolveFallbacks(chosen, variable, own);
+    if (seq !== this.seq || this.status.switched) return;
+    const ownSteps = own.runs.steps;
+    const timeline = extendTimeline(ownSteps, entries.slice(1).map((e) => sources.get(e.model.id)?.runs.steps ?? []));
+    if (timeline.length === ownSteps.length) return;
+    this.emit({ timeline, timelineIndex: nearestStepIndex(timeline, at), horizonEnd: ownSteps[ownSteps.length - 1].time.getTime() });
+  }
+
+  private applyFlowForDirectional() {
+    this.flow.clear();
+    this.flowSource = null;
+    this.applyParticles();
+  }
+
+  /** Particles on a separate wind layer, for layers whose own field has no directions. */
+  private async renderFlow(seq: number, time: Date, model: ModelInfo) {
     const s = this.ctx.store.get();
     const layer = getLayer(s.layer)!;
-    const variable = layerVariable(layer, s.level);
-    if (variableHasDirections(variable)) {
-      this.flow.clear();
-      this.flowSource = null;
-      this.applyParticles();
-      return;
-    }
     this.field.setParticles(undefined);
     if (!layer.particleVariable) {
       this.flow.clear();
@@ -296,7 +414,8 @@ export class WeatherController {
       return;
     }
     const windVar = layer.particleVariable(layer.levels?.includes(s.level) ? s.level : 'surface');
-    const res = await resolveSource(this.ctx.runs, getModel(s.models.atmosphere)!, windVar);
+    const atmosphere = model.kind === 'atmosphere' ? model : getModel(s.models.atmosphere)!;
+    const res = await resolveSource(this.ctx.runs, atmosphere, windVar);
     if (seq !== this.seq) return;
     if (!res.ok) {
       this.flow.clear();
@@ -393,6 +512,9 @@ export class WeatherController {
       this.iso.setContours(undefined);
       return;
     }
+    // After the wind and the field of this step, so the model they settled on is the one we follow
+    await this.gate.wait(LOAD_PRIORITY.isolines);
+    if (seq !== this.isoSeq) return;
     const level = s.level !== 'surface' && s.level.endsWith('hPa') ? s.level : null;
     const spec =
       s.isolines === 'pressure'
@@ -400,12 +522,14 @@ export class WeatherController {
         : s.isolines === 'temperature'
           ? { variable: level ? `temperature_${level}` : 'temperature_2m', interval: 2, moduli: [10, 20, 1000] as [number, number, number] }
           : { variable: `geopotential_height_${level ?? '500hPa'}`, interval: 40, moduli: [200, 1000, 100000] as [number, number, number] };
-    const res = await resolveSource(this.ctx.runs, getModel(s.models.atmosphere)!, spec.variable);
+    // Isolines follow the model actually drawn (the fallback past the chosen model's horizon)
+    const atmosphere = this.status.model.kind === 'atmosphere' ? this.status.model : getModel(s.models.atmosphere)!;
+    const res = await resolveSource(this.ctx.runs, atmosphere, spec.variable);
     if (seq !== this.isoSeq) return;
     if (!res.ok) {
       this.iso.clear();
       this.isoSource = null;
-      this.ctx.notices.show({ id: 'iso', kind: 'info', text: `${getModel(s.models.atmosphere)!.short} ne fournit pas ces isolignes.` });
+      this.ctx.notices.show({ id: 'iso', kind: 'info', text: `${atmosphere.short} ne fournit pas ces isolignes.` });
       return;
     }
     this.isoSource = res.source;

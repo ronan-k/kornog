@@ -47,6 +47,21 @@
   --focus-ring-width: 3px;
   --loadbar-height: 3px;
 
+  /* Cockpit view (use at sea): high contrast, huge numbers, big touch targets */
+  --cockpit-touch: 3.5rem;
+  --cockpit-size-hero: clamp(3.5rem, 17vmin, 10rem);
+  --cockpit-size-big: clamp(2rem, 8vmin, 4.5rem);
+  --cockpit-size-label: clamp(0.8125rem, 2.4vmin, 1.125rem);
+  --cockpit-bg: #03060c;
+  --cockpit-tile: #0e1626;
+  --cockpit-fg: #ffffff;
+  --cockpit-muted: #c9d3e1;
+  --cockpit-line: rgb(255 255 255 / 0.32);
+  --cockpit-wind: #7fd0ff;
+  --cockpit-gust: #ffd84d;
+  --cockpit-focus: #ffd84d;
+  --cockpit-skeleton: rgb(255 255 255 / 0.14);
+
   /* Motion */
   --duration-fast: 120ms;
   --duration-normal: 220ms;
@@ -62,6 +77,8 @@
   /* Map loading bar: over the map and its chrome, under notices and dialogs (top layer) */
   --z-progress: 35;
   --z-notice: 40;
+  /* Cockpit view: over the map and its chrome, under notices and dialogs */
+  --z-cockpit: 36;
 
   /* Colour — light theme */
   --color-bg: #f4f6f8;
@@ -187,4 +204,17 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 4px 16px rgb(0 0 0 / 0.45);
   --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.55);
+}
+
+/* Cockpit night mode: red on black keeps the night vision. Only reds, no blue or white. */
+.cockpit[data-night='true'] {
+  --cockpit-bg: #000000;
+  --cockpit-tile: #140000;
+  --cockpit-fg: #ff5a4a;
+  --cockpit-muted: #d9483b;
+  --cockpit-line: rgb(255 90 74 / 0.45);
+  --cockpit-wind: #ff5a4a;
+  --cockpit-gust: #ff8f7f;
+  --cockpit-focus: #ff8f7f;
+  --cockpit-skeleton: rgb(255 90 74 / 0.18);
 }

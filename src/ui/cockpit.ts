@@ -1,0 +1,380 @@
+/**
+ * Cockpit view: a full-screen, high-contrast readout for use at sea. Big wind, gusts, direction,
+ * Beaufort force, sea state, pressure and its 3-hour trend, the next six hours of wind, and the
+ * boat's speed and course when the GPS is on. It reuses the point panel's requests (wind first,
+ * then the rest, then the sea) so nothing new is paid for, and has a red-on-black night mode.
+ */
+import type { AppContext } from '../app';
+import { estimateCost, type Result } from '../data/point-client';
+import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
+import { beaufort, compass, convert, unitLabel } from '../data/units';
+import { fmtConverted, forecastRestUrl, mergeForecast, num, prepareMeteogram, REST_VARIABLES, type ForecastResponse } from '../panels/meteogram';
+import { marineUrl } from '../panels/marine';
+import { formatDayHour, formatHour } from '../panels/charts';
+import { formatCog, formatSog, type LivePosition, type LiveState } from '../tools/position';
+import { h, icon } from './dom';
+import { ICONS } from './icons';
+import { beaufortName, indexAt, pressureTrend, quantisePlace, windStrip } from './cockpit-data';
+
+const NIGHT_KEY = 'kornog.cockpit.night';
+const REFRESH_MS = 10 * 60_000;
+
+type Phase = 'wind' | 'rest' | 'sea';
+interface PhaseState<T> {
+  result: Result<T> | null;
+  error: boolean;
+}
+type SeaResponse = { timezone: string; utc_offset_seconds: number; hourly: Record<string, (number | null)[]> };
+
+function readNight(): boolean {
+  try {
+    return localStorage.getItem(NIGHT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Arrow pointing where the flow goes (a wind from the west points east), 0° = up. */
+function arrowSvg(toDeg: number): SVGSVGElement {
+  const svg = icon('<path d="M12 3v18M12 3l-6 7M12 3l6 7" stroke-width="2.6"/>');
+  svg.classList.add('cockpit__arrow');
+  svg.style.transform = `rotate(${toDeg}deg)`;
+  return svg;
+}
+
+export class Cockpit {
+  readonly el: HTMLElement;
+  readonly button: HTMLButtonElement;
+  private open = false;
+  private night = readNight();
+  private opener: HTMLElement | null = null;
+  private placeKey = '';
+  private place: { lat: number; lon: number; label: string } | null = null;
+  private wind: PhaseState<ForecastResponse> = { result: null, error: false };
+  private rest: PhaseState<ForecastResponse> = { result: null, error: false };
+  private sea: PhaseState<SeaResponse> = { result: null, error: false };
+  private seq: Record<Phase, number> = { wind: 0, rest: 0, sea: 0 };
+  private body: HTMLElement;
+  private nightBtn: HTMLButtonElement;
+  private closeBtn: HTMLButtonElement;
+  private refresher: ReturnType<typeof setInterval> | undefined;
+  private unsubs: (() => void)[] = [];
+  private liveState: LiveState;
+
+  constructor(private ctx: AppContext, private live: LivePosition, private covered: HTMLElement[]) {
+    this.liveState = live.state;
+    this.closeBtn = h('button.cockpit__btn', { type: 'button', onclick: () => this.setOpen(false) }, icon(ICONS.close), 'Quitter');
+    this.nightBtn = h('button.cockpit__btn', { type: 'button', 'aria-pressed': String(this.night), onclick: () => this.setNight(!this.night) }, icon(ICONS.moon), 'Mode nuit');
+    this.body = h('div.cockpit__body');
+    this.el = h(
+      'section.cockpit',
+      { hidden: true, role: 'region', 'aria-label': 'Vue cockpit', 'data-testid': 'cockpit', 'data-night': String(this.night) },
+      h('header.cockpit__bar', null, h('h2.cockpit__title', null, 'Cockpit'), h('div.cockpit__actions', null, this.nightBtn, this.closeBtn)),
+      this.body
+    );
+    this.button = h(
+      'button.btn.btn--icon.surface',
+      {
+        type: 'button',
+        'aria-label': 'Vue cockpit',
+        title: 'Vue cockpit (C)',
+        'aria-pressed': 'false',
+        'aria-keyshortcuts': 'C',
+        'data-testid': 'cockpit-toggle',
+        onclick: () => this.setOpen(!this.open)
+      },
+      icon(ICONS.gauge)
+    );
+    document.addEventListener('keydown', (e) => {
+      const t = e.target as HTMLElement;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (t.closest('input, textarea, select, [contenteditable]')) return;
+      if ((e.key === 'c' || e.key === 'C') && !t.closest('dialog')) {
+        e.preventDefault();
+        this.setOpen(!this.open);
+      } else if (e.key === 'Escape' && this.open && !t.closest('dialog')) {
+        e.preventDefault();
+        this.setOpen(false);
+      }
+    });
+  }
+
+  isOpen(): boolean {
+    return this.open;
+  }
+
+  setNight(on: boolean): void {
+    this.night = on;
+    this.el.dataset.night = String(on);
+    this.nightBtn.setAttribute('aria-pressed', String(on));
+    try {
+      localStorage.setItem(NIGHT_KEY, on ? '1' : '0');
+    } catch {
+      // private mode: the choice lasts until the page closes
+    }
+    this.ctx.announce(on ? 'Mode nuit activé.' : 'Mode nuit désactivé.');
+  }
+
+  setOpen(on: boolean): void {
+    if (on === this.open) return;
+    this.open = on;
+    this.el.hidden = !on;
+    this.button.setAttribute('aria-pressed', String(on));
+    document.documentElement.dataset.cockpit = on ? 'on' : 'off';
+    for (const node of this.covered) node.inert = on;
+    if (on) {
+      const a = document.activeElement;
+      this.opener = a instanceof HTMLElement && a !== document.body ? a : null;
+      this.liveState = this.live.state;
+      this.unsubs.push(
+        this.live.subscribe((s) => {
+          this.liveState = s;
+          this.refreshPlace();
+          this.render();
+        }),
+        this.ctx.store.on(['point', 'time', 'lat', 'lon'], () => {
+          this.refreshPlace();
+          this.render();
+        })
+      );
+      this.refresher = setInterval(() => {
+        this.placeKey = '';
+        this.refreshPlace();
+      }, REFRESH_MS);
+      this.placeKey = '';
+      this.refreshPlace();
+      this.render();
+      this.closeBtn.focus();
+      this.ctx.announce('Vue cockpit ouverte. Touche C ou Échap pour la quitter.');
+    } else {
+      for (const u of this.unsubs.splice(0)) u();
+      clearInterval(this.refresher);
+      const target = this.opener && this.opener.isConnected ? this.opener : this.button;
+      this.opener = null;
+      target.focus({ preventScroll: true });
+      this.ctx.announce('Vue cockpit fermée.');
+    }
+  }
+
+  /** The GPS position when on, else the selected point, else the centre of the map. */
+  private currentPlace(): { lat: number; lon: number; label: string } {
+    const fix = this.liveState.fix;
+    const s = this.ctx.store.get();
+    if (fix) return { ...quantisePlace(fix.lat, fix.lon), label: 'Ma position (GPS)' };
+    if (s.point) return { lat: s.point.lat, lon: s.point.lon, label: s.point.name ?? 'Point sélectionné' };
+    return { ...quantisePlace(s.lat, s.lon), label: 'Centre de la carte' };
+  }
+
+  private refreshPlace(): void {
+    if (!this.open) return;
+    const p = this.currentPlace();
+    const key = `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
+    this.place = p;
+    if (key === this.placeKey) return;
+    this.placeKey = key;
+    this.load();
+  }
+
+  private load(): void {
+    const p = this.place;
+    if (!p) return;
+    this.wind = { result: null, error: false };
+    this.rest = { result: null, error: false };
+    this.sea = { result: null, error: false };
+    const run = <T>(phase: Phase, fetch: () => Promise<Result<T>>, set: (s: PhaseState<T>) => void) => {
+      const mine = ++this.seq[phase];
+      this.ctx.loading.begin('cockpit');
+      let failed = false;
+      fetch()
+        .then(
+          (result) => {
+            if (mine === this.seq[phase]) set({ result, error: false });
+          },
+          () => {
+            failed = true;
+            if (mine === this.seq[phase]) set({ result: null, error: true });
+          }
+        )
+        .finally(() => {
+          if (failed) this.ctx.loading.fail('cockpit');
+          else this.ctx.loading.end('cockpit');
+          if (mine === this.seq[phase]) this.render();
+        });
+    };
+    // Wind first: it is what the cockpit is for. The rest and the sea follow.
+    run('wind', () => this.ctx.client.get<ForecastResponse>(forecastWindUrl(p.lat, p.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000 }), (s) => (this.wind = s));
+    run('rest', () => this.ctx.client.get<ForecastResponse>(forecastRestUrl(p.lat, p.lon), { cost: estimateCost({ variables: REST_VARIABLES.length, days: 16 }), ttlMs: 30 * 60_000 }), (s) => (this.rest = s));
+    run('sea', () => this.ctx.client.get<SeaResponse>(marineUrl(p.lat, p.lon), { cost: estimateCost({ variables: 11, days: 16 }), ttlMs: 60 * 60_000 }), (s) => (this.sea = s));
+    this.render();
+  }
+
+  private retry(): void {
+    this.placeKey = '';
+    this.refreshPlace();
+  }
+
+  /** A readout tile: small label, big value, small caption. */
+  private tile(label: string, value: Node | string, caption?: Node | string | null, cls = ''): HTMLElement {
+    return h('div.cockpit__tile', { class: cls }, h('p.cockpit__label', null, label), h('p.cockpit__value', null, value), caption ? h('p.cockpit__caption', null, caption) : null);
+  }
+
+  private pending(label: string, failed: boolean, cls = ''): HTMLElement {
+    if (failed) {
+      return h(
+        'div.cockpit__tile.cockpit__tile--error',
+        { class: cls, role: 'alert' },
+        h('p.cockpit__label', null, label),
+        h('p.cockpit__value', null, '—'),
+        h('button.cockpit__btn', { type: 'button', onclick: () => this.retry() }, icon(ICONS.refresh), 'Réessayer')
+      );
+    }
+    return h('div.cockpit__tile.cockpit__tile--pending', { class: cls, 'aria-busy': 'true' }, h('p.cockpit__label', null, label), h('p.cockpit__value', null, h('span.skeleton.cockpit__skeleton', { role: 'status', 'aria-label': `Chargement : ${label}` })));
+  }
+
+  render(): void {
+    if (!this.open) return;
+    const prefs = this.ctx.settings.get().units;
+    const merged = mergeForecast(this.wind.result?.data ?? null, this.rest.result?.data ?? null);
+    const nodes: Node[] = [];
+    const place = this.place;
+    const atMs = this.ctx.store.get().time ? Date.parse(this.ctx.store.get().time!) : Date.now();
+    const at = atMs / 1000;
+    const m = merged ? prepareMeteogram(merged, prefs) : null;
+    const tz = merged?.timezone ?? 'UTC';
+    const i = m ? indexAt(m.time, at) : -1;
+    const stale = [this.wind.result, this.rest.result, this.sea.result].some((r) => r?.stale);
+
+    // Where and when
+    nodes.push(
+      h(
+        'p.cockpit__meta',
+        null,
+        h('strong', null, place?.label ?? '…'),
+        m && i >= 0 ? ` · prévision ${formatDayHour(m.time[i], tz)}` : '',
+        ' · modèle : meilleur modèle Open-Meteo',
+        stale ? ' · données hors ligne' : ''
+      )
+    );
+
+    // Wind block
+    const windFailed = this.wind.error && !this.wind.result;
+    if (!m || i < 0 || (!this.wind.result && !this.rest.result)) {
+      nodes.push(
+        h(
+          'div.cockpit__hero',
+          null,
+          this.pending('Vent moyen', windFailed),
+          this.pending('Rafales', windFailed),
+          this.pending('Direction', windFailed),
+          this.pending('Force', windFailed)
+        )
+      );
+    } else if (!this.wind.result) {
+      nodes.push(h('div.cockpit__hero', null, this.pending('Vent moyen', windFailed), this.pending('Rafales', windFailed), this.pending('Direction', windFailed), this.pending('Force', windFailed)));
+    } else {
+      const speedRaw = merged!.hourly.wind_speed_10m?.[i] ?? null;
+      const speed = m.windSpeed[i];
+      const gust = m.windGusts[i];
+      const dir = m.windDirection[i];
+      const unit = unitLabel('speed', prefs);
+      const big = (v: number | null) => (v === null ? '—' : num(v, prefs.speed === 'ms' && Math.abs(v) < 10 ? 1 : 0));
+      const force = typeof speedRaw === 'number' ? beaufort(speedRaw) : null;
+      nodes.push(
+        h(
+          'div.cockpit__hero',
+          null,
+          this.tile('Vent moyen', big(speed), unit, 'cockpit__tile--wind'),
+          this.tile('Rafales', big(gust), unit, 'cockpit__tile--gust'),
+          this.tile(
+            'Direction',
+            dir === null ? '—' : h('span.cockpit__dir', null, arrowSvg(dir + 180), h('span', null, compass(dir))),
+            dir === null ? null : `${Math.round(dir)}° (d’où vient le vent)`,
+            'cockpit__tile--dir'
+          ),
+          this.tile('Force', force === null ? '—' : `F${force}`, force === null ? null : beaufortName(force))
+        )
+      );
+    }
+
+    // Boat: SOG and COG
+    if (this.liveState.status === 'active' && this.liveState.motion) {
+      nodes.push(
+        h(
+          'div.cockpit__row',
+          null,
+          this.tile('Vitesse fond', formatSog(this.liveState.motion), null, 'cockpit__tile--boat'),
+          this.tile('Cap fond', formatCog(this.liveState.motion), this.liveState.motion.cogDeg === null ? 'à l’arrêt' : compass(this.liveState.motion.cogDeg), 'cockpit__tile--boat')
+        )
+      );
+    } else if (this.liveState.status === 'locating') {
+      nodes.push(h('p.cockpit__note', { role: 'status' }, 'Recherche de la position GPS…'));
+    } else if (this.liveState.error) {
+      nodes.push(h('p.cockpit__note', { role: 'alert' }, this.liveState.error));
+    }
+
+    // Sea state and pressure
+    const sea = this.seaTile(tz, at, prefs);
+    nodes.push(h('div.cockpit__row', null, sea, this.pressureTile(m, at, prefs)));
+
+    // Next six hours of wind
+    if (m && this.wind.result) {
+      const cells = windStrip(m, at, 6);
+      nodes.push(
+        h(
+          'section.cockpit__strip',
+          { 'aria-label': 'Vent des six prochaines heures' },
+          h('h3.cockpit__label', null, '6 prochaines heures'),
+          h(
+            'ol.cockpit__cells',
+            null,
+            cells.map((c) =>
+              h(
+                'li.cockpit__cell',
+                null,
+                h('span.cockpit__hour', null, formatHour(c.t, tz)),
+                c.direction === null ? h('span.cockpit__cellarrow', null, '—') : h('span.cockpit__cellarrow', { 'aria-hidden': 'true' }, arrowSvg(c.direction + 180)),
+                h('span.cockpit__cellspeed', null, c.speed === null ? '—' : fmtConverted(c.speed, 'speed', prefs)),
+                h('span.cockpit__cellgust', null, c.gust === null ? '—' : `raf. ${num(c.gust, 0)}`),
+                c.direction === null ? null : h('span.sr-only', null, `vent d’${compass(c.direction)}`)
+              )
+            )
+          )
+        )
+      );
+    } else {
+      nodes.push(h('div.cockpit__strip.cockpit__strip--pending', { 'aria-busy': 'true' }, h('span.skeleton.cockpit__skeleton')));
+    }
+
+    this.body.replaceChildren(...nodes);
+  }
+
+  private seaTile(tz: string, at: number, prefs: ReturnType<AppContext['settings']['get']>['units']): HTMLElement {
+    const d = this.sea.result?.data;
+    if (!d) return this.pending('Mer et houle', this.sea.error && !this.sea.result);
+    const time = (d.hourly.time ?? []).map(Number);
+    const i = indexAt(time, at);
+    const get = (k: string): number | null => (i >= 0 && typeof d.hourly[k]?.[i] === 'number' ? (d.hourly[k][i] as number) : null);
+    const wave = get('wave_height');
+    const swell = get('swell_wave_height');
+    if (wave === null && swell === null) return this.tile('Mer et houle', '—', 'pas de données marines ici');
+    const height = (v: number | null) => (v === null ? '—' : fmtConverted(convert(v, 'waveHeight', prefs), 'waveHeight', prefs));
+    const period = get('swell_wave_period') ?? get('wave_period');
+    const from = get('swell_wave_direction') ?? get('wave_direction');
+    const parts = [`houle ${height(swell)}`, period === null ? null : `${num(period, 0)} s`, from === null ? null : `de ${compass(from)}`].filter(Boolean);
+    void tz;
+    return this.tile('Mer', height(wave), parts.join(', '));
+  }
+
+  private pressureTile(m: ReturnType<typeof prepareMeteogram> | null, at: number, prefs: ReturnType<AppContext['settings']['get']>['units']): HTMLElement {
+    if (!m || !this.rest.result) return this.pending('Pression', this.rest.error && !this.rest.result);
+    const i = indexAt(m.time, at);
+    const p = i >= 0 ? m.pressure[i] : null;
+    if (p === null) return this.tile('Pression', '—', 'pas de données');
+    // The trend is in the user's pressure unit already; thresholds are in hPa, so scale them
+    const hpa = (v: number) => (prefs.pressure === 'inHg' ? v * 33.8639 : prefs.pressure === 'mmHg' ? v * 1.33322 : v);
+    const raw = pressureTrend(m.time, m.pressure.map((v) => (v === null ? null : hpa(v))), at);
+    const arrow = raw.delta === null ? '' : raw.label.includes('hausse') ? '↗ ' : raw.label.includes('baisse') ? '↘ ' : '→ ';
+    const delta = raw.delta === null ? '' : ` (${raw.delta > 0 ? '+' : ''}${num(raw.delta, 1)} hPa en 3 h)`;
+    return this.tile('Pression', fmtConverted(p, 'pressure', prefs), `${arrow}${raw.label}${delta}`);
+  }
+}

@@ -52,6 +52,8 @@ export class Timeline {
   private relLabel: HTMLElement;
   private runLabel: HTMLElement;
   private steps: Step[] = [];
+  /** End of the chosen model's forecast when the ruler goes beyond it (UTC ms), with its label. */
+  private horizon: { end: number; label: string } | null = null;
   private index = -1;
   private playing = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -121,10 +123,14 @@ export class Timeline {
 
   private onStatus(s: MapStatus) {
     this.status = s;
-    const changed = s.steps !== this.steps;
-    this.steps = s.steps;
+    // The ruler spans the chosen model and, beyond its end, the models that take over
+    const steps = s.timeline.length ? s.timeline : s.steps;
+    const horizon = s.horizonEnd === undefined ? null : { end: s.horizonEnd, label: `fin ${s.chosen.short}` };
+    const changed = steps !== this.steps || horizon?.end !== this.horizon?.end || horizon?.label !== this.horizon?.label;
+    this.steps = steps;
+    this.horizon = horizon;
     // A status for an older commit must not pull the thumb back while the user is still moving it
-    if (this.pendingIndex === null) this.index = s.stepIndex;
+    if (this.pendingIndex === null) this.index = s.timeline.length ? s.timelineIndex : s.stepIndex;
     if (changed) this.draw();
     else this.drawThumb();
     this.updateReadout();
@@ -175,6 +181,18 @@ export class Timeline {
     for (const [s, e] of nightIntervals(a, b, lat, lon)) {
       svgEl.append(svg('rect', { class: 'tl-night', x: this.x(s, width), y: 0, width: Math.max(1, this.x(e, width) - this.x(s, width)), height: base }));
     }
+    // Beyond the chosen model's horizon: shaded, with a mark saying where it stops
+    if (this.horizon && this.horizon.end > a && this.horizon.end < b) {
+      const x = this.x(this.horizon.end, width);
+      svgEl.append(svg('rect', { class: 'tl-beyond', x, y: 0, width: Math.max(1, width - x), height: base }));
+      svgEl.append(svg('line', { class: 'tl-horizon', x1: x, x2: x, y1: 0, y2: base }));
+      if (width >= 360) {
+        const left = width - x < this.horizon.label.length * 6 + 8;
+        const label = svg('text', { class: 'tl-horizon-label', x: left ? x - 4 : x + 4, y: 22, 'text-anchor': left ? 'end' : 'start' });
+        label.textContent = this.horizon.label;
+        svgEl.append(label);
+      }
+    }
     // Hour ticks and day labels (local time)
     const pxPerHour = width / ((b - a) / 3_600_000);
     const tickEvery = pxPerHour >= 6 ? 1 : pxPerHour >= 2 ? 3 : 6;
@@ -205,6 +223,8 @@ export class Timeline {
     svgEl.append(svg('line', { class: 'tl-base', x1: 0, x2: width, y1: base, y2: base }));
     // Run seams
     for (const i of runSeams(this.steps)) {
+      // The horizon mark already says that another model takes over here
+      if (this.horizon && this.steps[i - 1].time.getTime() === this.horizon.end) continue;
       const x = this.x(this.steps[i].time.getTime(), width);
       svgEl.append(svg('line', { class: 'tl-seam', x1: x, x2: x, y1: 2, y2: base }));
       // Label on the side with room; dropped when the ruler is too narrow for it

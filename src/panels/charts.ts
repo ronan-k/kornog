@@ -561,6 +561,15 @@ export interface LoaderOptions<T> {
   skeletonCount?: number;
   /** Called once per successful load. */
   onLoaded?: (data: T) => void;
+  /**
+   * A smaller request that is drawn the moment it lands, before the main one: the wind first.
+   * The skeleton stays below it for what is still pending; the main result replaces it. A failure
+   * here is silent (the main request carries on and reports its own errors).
+   */
+  early?: {
+    fetch: () => Promise<Result<unknown>>;
+    draw: (data: any, body: HTMLElement) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
 }
 
 /**
@@ -590,8 +599,29 @@ export class TabLoader<T> {
     // The skeleton shows where; the map loading bar shows that the app is working
     this.ctx.loading.begin('tab');
     let failed = false;
+    let mainDone = false;
+    const early = this.opts.early;
+    if (early) {
+      this.ctx.loading.begin('tab-early');
+      early.fetch().then(
+        (r) => {
+          if (this.disposed || seq !== this.seq || mainDone) return;
+          const body = h('div.tab-charts');
+          clear(this.content);
+          if (r.stale) this.content.append(staleBanner(r.fetchedAt));
+          this.content.append(body, skeleton(Math.max(1, (this.opts.skeletonCount ?? 2) - 1)));
+          try {
+            early.draw(r.data, body);
+          } catch (e) {
+            console.error(e);
+          }
+        },
+        () => undefined
+      ).finally(() => this.ctx.loading.end('tab-early'));
+    }
     try {
       const result = await this.opts.fetch();
+      mainDone = true;
       if (this.disposed || seq !== this.seq) return;
       this.data = result;
       this.opts.onLoaded?.(result.data);
