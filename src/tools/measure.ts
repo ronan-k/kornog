@@ -9,6 +9,7 @@ import { compass } from '../data/units';
 import { clear, h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { bearing, densify, formatDistance, formatLatLon, haversine, type LatLon } from './geo';
+import { insertBetween, movePoint, takeHandoff, toRouteHandoff } from './waypoint-ops';
 
 /* ------------------------------------------------------------------ tool mode */
 
@@ -156,6 +157,13 @@ export class Waypoints {
     this.onChange();
   }
 
+  /** Replace the whole list (a move, an insertion, an import, a hand-over from another tool). */
+  replace(points: LatLon[]) {
+    this.points = points.map((p) => ({ ...p }));
+    this.render();
+    this.onChange();
+  }
+
   setHover(p: LatLon | null) {
     this.hover = p;
     const src = this.map?.getSource(this.ids.hover) as GeoJSONSource | undefined;
@@ -202,20 +210,42 @@ export function toolPanel(title: string, hint: string, onDone: () => void): { ro
   return { root, body, actions };
 }
 
-/** The waypoint list with a remove button per point and a keyboard way to add the map centre. */
+/** Focus a control of the rebuilt list by its data attribute and index, else the add button. */
+function focusRow(kind: 'remove' | 'up' | 'down' | 'insert', i: number): void {
+  const attr = { remove: 'data-tool-remove', up: 'data-tool-up', down: 'data-tool-down', insert: 'data-tool-insert' }[kind];
+  const el = document.querySelector<HTMLElement>(`[${attr}="${i}"]:not([disabled])`) ?? document.querySelector<HTMLElement>(`[data-tool-remove="${i}"]`) ?? document.querySelector<HTMLElement>('[data-tool-add]');
+  el?.focus();
+}
+
+/**
+ * The waypoint list: per point a move up, move down and remove button (Alt+↑ and Alt+↓ move the
+ * point the focus is in), an insert button between two points, and a keyboard way to add the map centre.
+ */
 export function waypointList(ctx: AppContext, wp: Waypoints, describe: (i: number) => (Node | string)[]): HTMLElement {
   const ol = h('ol.tool__points');
   if (wp.points.length === 0) {
     ol.append(h('li.tool__empty.muted.small', null, 'Aucun point pour l’instant.'));
   }
+  const last = wp.points.length - 1;
+  const move = (i: number, dir: 1 | -1, keep: 'up' | 'down' | 'remove') => {
+    const r = movePoint(wp.points, i, dir);
+    if (r.index === i) return;
+    wp.replace(r.points);
+    ctx.announce(`Point ${i + 1} déplacé en position ${r.index + 1} sur ${wp.points.length}.`);
+    focusRow(keep, r.index);
+  };
   wp.points.forEach((p, i) => {
     const label = `Point ${i + 1}`;
-    ol.append(
+    const li = h(
+      'li.tool__point',
+      null,
+      h('span.tool__badge', { 'aria-hidden': 'true' }, String(i + 1)),
+      h('span.tool__point-text', null, h('span.sr-only', null, `${label} : `), h('span.tool__coords.small.muted', null, formatLatLon(p.lat, p.lon)), ...describe(i)),
       h(
-        'li.tool__point',
+        'span.tool__point-actions',
         null,
-        h('span.tool__badge', { 'aria-hidden': 'true' }, String(i + 1)),
-        h('span.tool__point-text', null, h('span.sr-only', null, `${label} : `), h('span.tool__coords.small.muted', null, formatLatLon(p.lat, p.lon)), ...describe(i)),
+        h('button.btn.btn--icon.tool__move', { type: 'button', 'aria-label': `Monter le point ${i + 1}`, title: 'Monter', disabled: i === 0, dataset: { toolUp: String(i) }, onclick: () => move(i, -1, 'up') }, h('span', { 'aria-hidden': 'true' }, '↑')),
+        h('button.btn.btn--icon.tool__move', { type: 'button', 'aria-label': `Descendre le point ${i + 1}`, title: 'Descendre', disabled: i === last, dataset: { toolDown: String(i) }, onclick: () => move(i, 1, 'down') }, h('span', { 'aria-hidden': 'true' }, '↓')),
         h(
           'button.btn.btn--icon',
           {
@@ -227,14 +257,42 @@ export function waypointList(ctx: AppContext, wp: Waypoints, describe: (i: numbe
               wp.removeAt(i);
               ctx.announce(`Point ${i + 1} retiré.`);
               // The list was rebuilt: keep focus on the next remove button, or on « Ajouter »
-              const next = Math.min(i, wp.points.length - 1);
-              (document.querySelector<HTMLElement>(`[data-tool-remove="${next}"]`) ?? document.querySelector<HTMLElement>('[data-tool-add]'))?.focus();
+              focusRow('remove', Math.min(i, wp.points.length - 1));
             }
           },
           icon(ICONS.trash)
         )
       )
     );
+    li.addEventListener('keydown', (e) => {
+      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      move(i, e.key === 'ArrowUp' ? -1 : 1, 'remove');
+    });
+    ol.append(li);
+    if (i < last)
+      ol.append(
+        h(
+          'li.tool__between',
+          null,
+          h(
+            'button.btn.tool__insert',
+            {
+              type: 'button',
+              'aria-label': `Insérer un point entre le point ${i + 1} et le point ${i + 2}`,
+              dataset: { toolInsert: String(i) },
+              onclick: () => {
+                const r = insertBetween(wp.points, i);
+                wp.replace(r.points);
+                ctx.announce(`Point inséré entre les points ${i + 1} et ${i + 3} : c’est maintenant le point ${r.index + 1}.`);
+                focusRow('remove', r.index);
+              }
+            },
+            icon(ICONS.plus),
+            'Insérer un point'
+          )
+        )
+      );
   });
   const addCentre = ctx.map
     ? h(
@@ -255,11 +313,23 @@ export function waypointList(ctx: AppContext, wp: Waypoints, describe: (i: numbe
   return h('div.tool__waypoints', null, ol, addCentre);
 }
 
+/**
+ * Switch to the other tool with the same points, in the same order: the toolbar button of that
+ * tool owns the start and stop of tools, so it is the one pressed.
+ */
+export function convertTo(other: 'measure' | 'route', points: LatLon[]): boolean {
+  const button = document.querySelector<HTMLElement>(`[data-tool="${other}"]`);
+  if (!button) return false;
+  toRouteHandoff(other, points);
+  button.click();
+  return true;
+}
+
 /* ------------------------------------------------------------------ measure */
 
 const degFmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 
-export function startMeasure(ctx: AppContext, host: HTMLElement): () => void {
+export function startMeasure(ctx: AppContext, host: HTMLElement, initial?: LatLon[]): () => void {
   let wp: Waypoints;
   const stop = claimTool(ctx, 'measure', () => {
     wp.destroy();
@@ -283,10 +353,14 @@ export function startMeasure(ctx: AppContext, host: HTMLElement): () => void {
     let sum = 0;
     for (let i = 1; i < wp.points.length; i++) sum += haversine(wp.points[i - 1], wp.points[i]);
     total.textContent = wp.points.length < 2 ? 'Posez au moins deux points.' : `Distance totale : ${formatDistance(sum, mi)}`;
-    panel.body.append(total, list);
+    const convert = h('button.btn', { type: 'button', disabled: wp.points.length < 2, onclick: () => convertTo('route', wp.points) }, icon(ICONS.route), 'Transformer en itinéraire');
+    panel.body.append(total, list, h('div.tool__convert', null, convert, h('p.muted.small', null, 'Ouvre la météo sur un itinéraire avec ces mêmes points, dans le même ordre.')));
   };
 
   wp = new Waypoints(ctx.map, 'measure', render);
+  const handed = initial ?? takeHandoff('measure');
+  if (handed?.length) wp.points = handed;
+  wp.render();
   const unsubscribeSettings = ctx.settings.subscribe(render);
   clear(host);
   host.append(panel.root);

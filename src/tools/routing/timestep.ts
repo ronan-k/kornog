@@ -5,12 +5,12 @@
  */
 import { pointOfSail, trueWindAngle, type PointOfSail } from '../../panels/sailing';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
-import { legSpeed, type LegSpeed, type Polar } from '../polars';
+import { adjustPolar, DEFAULT_SAIL, sailSpeed, type LegSpeed, type Polar, type SailSettings } from '../polars';
 import type { WindFn } from './wind';
 
 const HOUR = 3_600_000;
-/** Under this speed made good the boat is considered becalmed. */
-const MIN_ALONG_KN = 0.2;
+/** While beating or running, one tack or gybe per hour of zig-zag (at least one per leg that zig-zags). */
+export const BOARD_HOURS = 1;
 
 export interface TimeStepInput {
   points: LatLon[];
@@ -19,6 +19,8 @@ export interface TimeStepInput {
   /** 0.6 to 1.1. */
   efficiency: number;
   wind: WindFn;
+  /** Pro settings (rendements, ris, moteur, virements); `efficiency` above stays the global factor. */
+  settings?: Partial<SailSettings>;
   /** Time step, ms (default 10 min). */
   stepMs?: number;
   /** Give up this long after departure (default 14 days). */
@@ -43,6 +45,16 @@ export interface TimeStepLeg {
   alongKn: number;
   /** Dominant way of sailing the leg: direct, tacking (no-go zone) or gybing. */
   mode: LegSpeed['mode'];
+  /** Tack the leg starts on: the wind comes from that side of the boat. */
+  side: 'babord' | 'tribord';
+  /** True when the engine drove part of the leg. */
+  motor: boolean;
+  /** Hours under engine. */
+  motorH: number;
+  /** Tacks and gybes counted in this leg, including the one at its start. */
+  maneuvers: { tacks: number; gybes: number };
+  /** Time lost to those manoeuvres, seconds (included in the duration). */
+  lostS: number;
 }
 
 export interface TrackPoint {
@@ -65,7 +77,10 @@ export type TimeStepResult =
 const clock = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function timeStepRoute(input: TimeStepInput): TimeStepResult {
-  const { points, departureMs, polar, efficiency, wind } = input;
+  const { points, departureMs, efficiency, wind } = input;
+  const sail: SailSettings = { ...DEFAULT_SAIL, ...input.settings, efficiency };
+  const polar = adjustPolar(input.polar, sail.minTwa);
+  let prevSide: 'babord' | 'tribord' | null = null;
   const dt = input.stepMs ?? 10 * 60_000;
   const horizon = departureMs + (input.maxMs ?? 14 * 24 * HOUR);
   const legs: TimeStepLeg[] = [];
@@ -79,17 +94,33 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
   for (let i = 0; i < points.length - 1; i++) {
     const end = points[i + 1];
     const legKm = haversine(points[i], end);
-    const acc = { w: 0, tws: 0, twa: 0, boat: 0, along: 0, direct: 0, tack: 0, gybe: 0 };
+    const acc = { w: 0, tws: 0, twa: 0, boat: 0, along: 0, direct: 0, tack: 0, gybe: 0, motor: 0 };
     const legStart = t;
     const headingDeg = bearing(points[i], end);
+    let side: 'babord' | 'tribord' = 'tribord';
+    let first = true;
+    let lostS = 0;
+    const maneuvers = { tacks: 0, gybes: 0 };
     while (haversine(cur, end) > 1e-6) {
       if (t >= horizon) return fail('horizon', `Le trajet dépasse ${Math.round((horizon - departureMs) / (24 * HOUR))} jours : arrêt du calcul.`);
       const w = wind(cur, t, travelled);
       if (!w) return fail('no-wind', `Pas de données de vent le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : calcul arrêté, aucune vitesse n’est supposée.`);
       const heading = bearing(cur, end);
       const twa = trueWindAngle(heading, w.twd);
-      const ls = legSpeed(polar, twa, w.twsKn, efficiency);
-      if (ls.alongKn < MIN_ALONG_KN) return fail('calm', `Vent trop faible (${w.twsKn.toFixed(1)} nd) le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus, calcul arrêté.`);
+      const ls = sailSpeed(polar, twa, w.twsKn, sail);
+      if (first) {
+        first = false;
+        side = (((w.twd - heading) % 360) + 540) % 360 - 180 >= 0 ? 'tribord' : 'babord';
+        // Changing tack at a waypoint costs time: a tack close to the wind, a gybe away from it
+        if (prevSide && side !== prevSide && !ls.motor) {
+          const gybe = twa >= 90;
+          lostS += gybe ? sail.gybeLossS : sail.tackLossS;
+          maneuvers[gybe ? 'gybes' : 'tacks']++;
+          t += (gybe ? sail.gybeLossS : sail.tackLossS) * 1000;
+          track.push({ distKm: travelled, tMs: t });
+        }
+      }
+      if (ls.alongKn < sail.minAlongKn) return fail('calm', `Vent trop faible (${w.twsKn.toFixed(1)} nd) le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus, calcul arrêté.`);
       const kmh = ls.alongKn * KM_PER_NM;
       const remain = haversine(cur, end);
       const stepKm = (kmh * dt) / HOUR;
@@ -101,6 +132,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       acc.boat += ls.boatKn * hours;
       acc.along += ls.alongKn * hours;
       acc[ls.mode] += hours;
+      if (ls.motor) acc.motor += hours;
       if (stepKm >= remain) {
         travelled += remain;
         cur = end;
@@ -112,6 +144,17 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       track.push({ distKm: travelled, tMs: t });
     }
     cur = end;
+    // Zig-zag inside the leg: one tack or gybe per hour of it, at least one
+    for (const kind of ['tack', 'gybe'] as const) {
+      if (acc[kind] <= 0) continue;
+      const n = Math.max(1, Math.round(acc[kind] / BOARD_HOURS));
+      const each = kind === 'tack' ? sail.tackLossS : sail.gybeLossS;
+      maneuvers[kind === 'tack' ? 'tacks' : 'gybes'] += n;
+      lostS += n * each;
+      t += n * each * 1000;
+    }
+    if (acc.tack > 0 || acc.gybe > 0) track.push({ distKm: travelled, tMs: t });
+    prevSide = side;
     const w = acc.w || 1e-9;
     const twa = acc.twa / w;
     legs.push({
@@ -126,7 +169,12 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       pointOfSail: pointOfSail(twa),
       boatKn: acc.boat / w,
       alongKn: acc.along / w,
-      mode: acc.tack >= acc.gybe && acc.tack > acc.direct ? 'tack' : acc.gybe > acc.direct ? 'gybe' : 'direct'
+      mode: acc.tack >= acc.gybe && acc.tack > acc.direct ? 'tack' : acc.gybe > acc.direct ? 'gybe' : 'direct',
+      side,
+      motor: acc.motor > 0,
+      motorH: acc.motor,
+      maneuvers,
+      lostS
     });
   }
   return { ok: true, etaMs: t, totalKm: travelled, legs, track };

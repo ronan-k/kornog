@@ -1,0 +1,159 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AppContext } from '../../src/app';
+import { curveWinds, fieldError, parseNumber, polarDiagram, ringStep } from '../../src/tools/polar-view';
+import { renderPlan, legFlags } from '../../src/tools/plan-view';
+import { marineTrafficUrl } from '../../src/tools/route';
+import { BUILTIN_POLARS, DEFAULT_SAIL } from '../../src/tools/polars';
+import { destination, KM_PER_NM } from '../../src/tools/geo';
+import { assumptions, legsFromTimeStep, summarize } from '../../src/tools/routing/plan';
+import { timeStepRoute } from '../../src/tools/routing/timestep';
+import { Waypoints, waypointList } from '../../src/tools/measure';
+
+describe('field parsing', () => {
+  it('accepts a decimal comma, spaces and a trailing unit', () => {
+    expect(parseNumber('12,5')).toBe(12.5);
+    expect(parseNumber(' 1 2 ')).toBe(12);
+    expect(parseNumber('25 nd')).toBe(25);
+    expect(parseNumber('80 %')).toBe(80);
+  });
+  it('refuses what is not a number', () => {
+    expect(Number.isNaN(parseNumber('abc'))).toBe(true);
+    expect(Number.isNaN(parseNumber('1,2,3'))).toBe(true);
+  });
+  const spec = { label: 'Temps perdu par virement', min: 0, max: 600, unit: 's', optional: false };
+  it('gives each failure its own message, reusing the label', () => {
+    expect(fieldError(spec, '')).toBe('Entrez temps perdu par virement.');
+    expect(fieldError(spec, 'x')).toBe('Temps perdu par virement doit être un nombre.');
+    expect(fieldError(spec, '900')).toBe('Temps perdu par virement doit être compris entre 0 et 600 s.');
+    expect(fieldError(spec, '60')).toBeNull();
+  });
+  it('lets an optional field stay empty', () => {
+    expect(fieldError({ ...spec, optional: true }, '')).toBeNull();
+  });
+});
+
+describe('polar diagram', () => {
+  const polar = BUILTIN_POLARS[1];
+  it('picks at most five wind speeds and round rings', () => {
+    expect(curveWinds(polar)).toHaveLength(5);
+    expect(curveWinds({ ...polar, tws: [5, 10], speeds: polar.speeds.map((r) => r.slice(0, 2)) })).toEqual([5, 10]);
+    expect(ringStep(9)).toBe(2);
+    expect(ringStep(30)).toBe(5);
+  });
+  it('draws one curve per wind speed, the no-go wedge, both best-VMG markers and a text for them', () => {
+    const { svg, vmgText } = polarDiagram(polar, 12);
+    expect(svg.querySelectorAll('.polar__curve')).toHaveLength(5);
+    expect(svg.querySelector('.polar__nogo')).not.toBeNull();
+    expect(svg.querySelectorAll('.polar__vmg')).toHaveLength(2);
+    expect(vmgText).toMatch(/au près.*VMG.*au portant.*VMG/);
+    expect(svg.getAttribute('aria-label')).toContain(vmgText);
+  });
+});
+
+describe('MarineTraffic link', () => {
+  it('centres on the given place with a whole zoom, longitude folded', () => {
+    expect(marineTrafficUrl(47.7, -3.4, 8.4)).toBe('https://www.marinetraffic.com/fr/ais/home/centerx:-3.4000/centery:47.7000/zoom:8');
+    expect(marineTrafficUrl(0, 190, 40)).toContain('centerx:-170.0000');
+    expect(marineTrafficUrl(0, 190, 40)).toContain('zoom:18');
+  });
+});
+
+describe('plan view', () => {
+  const START = { lat: 47.7, lon: -3.4 };
+  const b = destination(START, 0, 6 * KM_PER_NM);
+  const c = destination(b, 90, 4 * KM_PER_NM);
+  const dep = Date.UTC(2026, 11, 19, 8);
+  const wide = { id: 'w', label: 'w', twa: [30, 180], tws: [5, 20], speeds: [[6, 6], [6, 6]] };
+  const res = timeStepRoute({ points: [START, b, c], departureMs: dep, polar: wide, efficiency: 1, wind: () => ({ twsKn: 12, twd: 90 }) });
+  if (!res.ok) throw new Error('should be ok');
+  const legs = legsFromTimeStep([START, b, c], res.legs);
+  const build = (onSelect = vi.fn()) =>
+    renderPlan({ legs, summary: summarize(legs, dep, 10), assumptions: assumptions({ calc: 'polar', profileLabel: 'w', imported: false, edited: false, settings: DEFAULT_SAIL, marginPct: 10, stepMin: 60, fetchedAt: dep, stale: false }), distUnit: 'NM', multiDay: false, onSelect });
+
+  it('has units in the header, one body per leg and the margin ETA', () => {
+    const el = build();
+    const heads = [...el.querySelectorAll('thead th')].map((t) => t.textContent);
+    expect(heads).toContain('Dist. (NM)');
+    expect(heads).toContain('Cap vrai (°)');
+    expect(el.querySelectorAll('tbody.plan__leg')).toHaveLength(2);
+    expect(el.textContent).toContain('Arrivée avec marge de 10 %');
+    expect(el.querySelector('.plan__row td:nth-child(4)')?.textContent).not.toMatch(/NM/);
+  });
+  it('selects a leg on click, again to deselect, and reports it', () => {
+    const onSelect = vi.fn();
+    const el = build(onSelect);
+    const go = el.querySelectorAll<HTMLButtonElement>('.plan__go');
+    go[1].click();
+    expect(onSelect).toHaveBeenLastCalledWith(legs[1]);
+    expect(go[1].getAttribute('aria-pressed')).toBe('true');
+    go[0].click();
+    expect(go[1].getAttribute('aria-pressed')).toBe('false');
+    go[0].click();
+    expect(onSelect).toHaveBeenLastCalledWith(null);
+  });
+  it('expands a detail row from its toggle', () => {
+    const el = build();
+    const more = el.querySelector<HTMLButtonElement>('.plan__more')!;
+    const detail = el.querySelector<HTMLElement>('.plan__detail')!;
+    expect(detail.hidden).toBe(true);
+    more.click();
+    expect(detail.hidden).toBe(false);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+  });
+  it('lists the assumptions', () => {
+    expect(build().querySelector('.plan__assumptions')?.textContent).toContain('Virement');
+  });
+  it('words the flags of a leg', () => {
+    expect(legFlags({ ...legs[0], mode: 'tack', maneuvers: { tacks: 3, gybes: 0 }, motor: true })).toEqual(['louvoyage (3 virements)', 'moteur']);
+    expect(legFlags({ ...legs[0], mode: 'direct', maneuvers: { tacks: 0, gybes: 0 }, motor: false })).toEqual([]);
+  });
+});
+
+describe('waypoint list buttons', () => {
+  const ctx = { announce: vi.fn(), map: null } as unknown as AppContext;
+  const A = { lat: 47, lon: -4 };
+  const B = { lat: 47.5, lon: -3.5 };
+  const C = { lat: 48, lon: -3 };
+  const make = () => {
+    const wp = new Waypoints(null, 'test', () => undefined);
+    wp.points = [A, B, C];
+    const el = waypointList(ctx, wp, () => []);
+    document.body.append(el);
+    return { wp, el };
+  };
+  it('moves a point down with its button and keeps it labelled', () => {
+    const { wp, el } = make();
+    el.querySelector<HTMLButtonElement>('[aria-label="Descendre le point 2"]')!.click();
+    expect(wp.points).toEqual([A, C, B]);
+    el.remove();
+  });
+  it('moves a point up with Alt+ArrowUp', () => {
+    const { wp, el } = make();
+    const row = el.querySelectorAll('.tool__point')[2];
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
+    expect(wp.points).toEqual([A, C, B]);
+    el.remove();
+  });
+  it('ignores a plain arrow key', () => {
+    const { wp, el } = make();
+    el.querySelectorAll('.tool__point')[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect(wp.points).toEqual([A, B, C]);
+    el.remove();
+  });
+  it('disables the impossible moves', () => {
+    const { el } = make();
+    expect(el.querySelector<HTMLButtonElement>('[aria-label="Monter le point 1"]')!.disabled).toBe(true);
+    expect(el.querySelector<HTMLButtonElement>('[aria-label="Descendre le point 3"]')!.disabled).toBe(true);
+    el.remove();
+  });
+  it('inserts a point between two others, and removes one', () => {
+    const { wp, el } = make();
+    el.querySelector<HTMLButtonElement>('[aria-label="Insérer un point entre le point 1 et le point 2"]')!.click();
+    expect(wp.points).toHaveLength(4);
+    expect(wp.points[0]).toEqual(A);
+    expect(wp.points[2]).toEqual(B);
+    expect(wp.points[1].lat).toBeGreaterThan(47);
+    expect(wp.points[1].lat).toBeLessThan(47.5);
+    el.remove();
+  });
+});

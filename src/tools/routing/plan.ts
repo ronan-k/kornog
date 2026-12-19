@@ -1,0 +1,323 @@
+/**
+ * The passage plan: legs with their times, headings and wind (from either calculation), a summary
+ * for the header, the list of assumptions behind the numbers, CSV and GPX export and GPX import.
+ * Pure functions (GPX parsing uses DOMParser), unit-tested.
+ */
+import { POINT_OF_SAIL_LABEL, pointOfSail, type PointOfSail } from '../../panels/sailing';
+import { bearing, haversine, KM_PER_NM, type LatLon } from '../geo';
+import { withMargin, type CalcMode, type SailSettings } from '../polars';
+import type { RoutePoint } from './isochrone';
+import type { TimeStepLeg } from './timestep';
+
+const HOUR = 3_600_000;
+
+/** « bâbord » / « tribord », for display. */
+export const SIDE_LABEL: Record<'babord' | 'tribord', string> = { babord: 'bâbord', tribord: 'tribord' };
+
+export interface PlanLeg {
+  index: number;
+  from: LatLon;
+  to: LatLon;
+  distKm: number;
+  /** Distance from the start to the end of the leg, km. */
+  cumKm: number;
+  startMs: number;
+  /** Passage time at the end of the leg. */
+  endMs: number;
+  durationH: number;
+  /** True heading, degrees. */
+  headingDeg: number;
+  twsKn: number;
+  gustKn: number | null;
+  /** Wind angle, 0-180. */
+  twa: number;
+  side: 'babord' | 'tribord';
+  pointOfSail: PointOfSail;
+  boatKn: number;
+  alongKn: number;
+  mode: 'direct' | 'tack' | 'gybe';
+  motor: boolean;
+  maneuvers: { tacks: number; gybes: number };
+  lostS: number;
+}
+
+export function legsFromTimeStep(points: LatLon[], legs: TimeStepLeg[]): PlanLeg[] {
+  let cum = 0;
+  return legs.map((l) => {
+    cum += l.distKm;
+    return {
+      index: l.index,
+      from: points[l.index],
+      to: points[l.index + 1],
+      distKm: l.distKm,
+      cumKm: cum,
+      startMs: l.startMs,
+      endMs: l.endMs,
+      durationH: l.durationH,
+      headingDeg: l.headingDeg,
+      twsKn: l.twsKn,
+      gustKn: null,
+      twa: l.twa,
+      side: l.side,
+      pointOfSail: l.pointOfSail,
+      boatKn: l.boatKn,
+      alongKn: l.alongKn,
+      mode: l.mode,
+      motor: l.motor,
+      maneuvers: l.maneuvers,
+      lostS: l.lostS
+    };
+  });
+}
+
+/** Legs of an optimised route: one per point of the path (the manoeuvre is booked on the leg that ends with it). */
+export function legsFromIsochrone(path: RoutePoint[], sail: Pick<SailSettings, 'tackLossS' | 'gybeLossS'>): PlanLeg[] {
+  const legs: PlanLeg[] = [];
+  let cum = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+    const dist = haversine(a, b);
+    cum += dist;
+    const durationH = (b.tMs - a.tMs) / HOUR;
+    const twa = b.twa ?? 0;
+    const tack = b.maneuver === 'tack';
+    const gybe = b.maneuver === 'gybe';
+    legs.push({
+      index: i - 1,
+      from: { lat: a.lat, lon: a.lon },
+      to: { lat: b.lat, lon: b.lon },
+      distKm: dist,
+      cumKm: cum,
+      startMs: a.tMs,
+      endMs: b.tMs,
+      durationH,
+      headingDeg: b.heading ?? bearing(a, b),
+      twsKn: b.twsKn ?? 0,
+      gustKn: null,
+      twa,
+      side: b.side ?? 'tribord',
+      pointOfSail: pointOfSail(twa),
+      boatKn: b.boatKn ?? 0,
+      alongKn: durationH > 0 ? dist / KM_PER_NM / durationH : 0,
+      mode: 'direct',
+      motor: b.motor === true,
+      maneuvers: { tacks: tack ? 1 : 0, gybes: gybe ? 1 : 0 },
+      lostS: tack ? sail.tackLossS : gybe ? sail.gybeLossS : 0
+    });
+  }
+  return legs;
+}
+
+/** The strongest forecast gust among the samples that lie on each leg. */
+export function attachGusts(legs: PlanLeg[], samples: { distKm: number; gustKn: number | null }[]): PlanLeg[] {
+  return legs.map((l) => {
+    const start = l.cumKm - l.distKm;
+    let gust: number | null = null;
+    for (const s of samples) if (s.gustKn !== null && s.distKm >= start - 1e-6 && s.distKm <= l.cumKm + 1e-6) gust = gust === null ? s.gustKn : Math.max(gust, s.gustKn);
+    return { ...l, gustKn: gust };
+  });
+}
+
+/* ------------------------------------------------------------------ summary */
+
+export interface PlanSummary {
+  distKm: number;
+  departureMs: number;
+  etaMs: number;
+  /** ETA with the safety margin added to the duration. */
+  etaMarginMs: number;
+  marginPct: number;
+  durationH: number;
+  avgKn: number;
+  /** Share of the sailing time per point of sail, whole percent, largest first. */
+  shares: { pos: PointOfSail; pct: number }[];
+  maxTwsKn: number;
+  maxGustKn: number | null;
+  /** The hardest leg: the strongest wind (the gust when known). */
+  worst: { index: number; windKn: number; pointOfSail: PointOfSail } | null;
+  tacks: number;
+  gybes: number;
+  lostS: number;
+  motorH: number;
+}
+
+export function summarize(legs: PlanLeg[], departureMs: number, marginPct: number): PlanSummary {
+  const distKm = legs.reduce((a, l) => a + l.distKm, 0);
+  const etaMs = legs.length ? legs[legs.length - 1].endMs : departureMs;
+  const durationH = (etaMs - departureMs) / HOUR;
+  const byPos = new Map<PointOfSail, number>();
+  let total = 0;
+  for (const l of legs) {
+    byPos.set(l.pointOfSail, (byPos.get(l.pointOfSail) ?? 0) + l.durationH);
+    total += l.durationH;
+  }
+  const shares = [...byPos.entries()]
+    .map(([pos, h]) => ({ pos, pct: total > 0 ? Math.round((100 * h) / total) : 0 }))
+    .filter((s) => s.pct > 0)
+    .sort((a, b) => b.pct - a.pct);
+  let worst: PlanSummary['worst'] = null;
+  let maxGust: number | null = null;
+  for (const l of legs) {
+    const w = l.gustKn ?? l.twsKn;
+    if (!worst || w > worst.windKn) worst = { index: l.index, windKn: w, pointOfSail: l.pointOfSail };
+    if (l.gustKn !== null) maxGust = maxGust === null ? l.gustKn : Math.max(maxGust, l.gustKn);
+  }
+  return {
+    distKm,
+    departureMs,
+    etaMs,
+    etaMarginMs: withMargin(departureMs, etaMs, marginPct),
+    marginPct,
+    durationH,
+    avgKn: durationH > 0 ? distKm / KM_PER_NM / durationH : 0,
+    shares,
+    maxTwsKn: legs.reduce((m, l) => Math.max(m, l.twsKn), 0),
+    maxGustKn: maxGust,
+    worst,
+    tacks: legs.reduce((a, l) => a + l.maneuvers.tacks, 0),
+    gybes: legs.reduce((a, l) => a + l.maneuvers.gybes, 0),
+    lostS: legs.reduce((a, l) => a + l.lostS, 0),
+    motorH: legs.reduce((a, l) => a + (l.motor ? l.durationH : 0), 0)
+  };
+}
+
+/* ------------------------------------------------------------------ CSV */
+
+const dec = (v: number, d: number) => v.toFixed(d).replace('.', ',');
+const csvCell = (s: string) => (/[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+const isoZ = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+/** Semicolon CSV with decimal commas (what French spreadsheets open), UTF-8 with BOM, units in the header. */
+export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi' }): string {
+  const perUnit = opts.distUnit === 'NM' ? KM_PER_NM : opts.distUnit === 'mi' ? 1.609344 : 1;
+  const head = ['Tronçon', 'Passage (UTC)', 'Cap vrai (°)', `Distance (${opts.distUnit})`, 'Vent (nd)', 'Rafales (nd)', 'Angle au vent (°)', 'Amures', 'Allure', 'Vitesse polaire (nd)', 'VMG (nd)', 'Virements', 'Empannages', 'Moteur', 'Durée (min)', 'Latitude arrivée', 'Longitude arrivée'];
+  const rows = legs.map((l) =>
+    [
+      String(l.index + 1),
+      isoZ(l.endMs),
+      String(Math.round(l.headingDeg)),
+      dec(l.distKm / perUnit, 2),
+      dec(l.twsKn, 1),
+      l.gustKn === null ? '' : dec(l.gustKn, 1),
+      String(Math.round(l.twa)),
+      SIDE_LABEL[l.side],
+      POINT_OF_SAIL_LABEL[l.pointOfSail],
+      dec(l.boatKn, 1),
+      dec(l.alongKn, 1),
+      String(l.maneuvers.tacks),
+      String(l.maneuvers.gybes),
+      l.motor ? 'oui' : '',
+      String(Math.round(l.durationH * 60)),
+      dec(l.to.lat, 5),
+      dec(l.to.lon, 5)
+    ]
+      .map(csvCell)
+      .join(';')
+  );
+  return `﻿${[head.map(csvCell).join(';'), ...rows].join('\r\n')}\r\n`;
+}
+
+/* ------------------------------------------------------------------ GPX */
+
+const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** A GPX 1.1 file: the points as waypoints and as one route, with the passage time of each in <time> when known. */
+export function buildGpx(plan: { name: string; points: LatLon[]; etasMs?: number[] }): string {
+  const pt = (tag: 'wpt' | 'rtept', p: LatLon, i: number, indent: string) =>
+    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${indent}  <name>${i === 0 ? 'Départ' : `Point ${i + 1}`}</name>\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}</${tag}>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Kornog" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${xml(plan.name)}</name></metadata>
+${plan.points.map((p, i) => pt('wpt', p, i, '  ')).join('\n')}
+  <rte>
+    <name>${xml(plan.name)}</name>
+${plan.points.map((p, i) => pt('rtept', p, i, '    ')).join('\n')}
+  </rte>
+</gpx>
+`;
+}
+
+export type GpxResult = { ok: true; points: LatLon[]; kind: 'rte' | 'trk' | 'wpt'; name: string | null; thinnedFrom?: number } | { ok: false; error: string };
+
+export const GPX_MAX_POINTS = 100;
+
+/** Evenly thinned to at most `max` points, always keeping the first and the last. */
+export function thin(points: LatLon[], max: number): LatLon[] {
+  if (points.length <= max) return points;
+  const out: LatLon[] = [];
+  for (let k = 0; k < max; k++) out.push(points[Math.round((k * (points.length - 1)) / (max - 1))]);
+  return out;
+}
+
+/** Route points, else track points, else waypoints of a GPX file. */
+export function parseGpx(text: string): GpxResult {
+  const fail = (error: string): GpxResult => ({ ok: false, error });
+  if (!text.trim()) return fail('Le fichier est vide.');
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.querySelector('parsererror') || !doc.documentElement) return fail('Ce fichier n’est pas un GPX lisible (XML invalide).');
+  const read = (selector: string): LatLon[] | string => {
+    const out: LatLon[] = [];
+    for (const el of Array.from(doc.getElementsByTagNameNS('*', selector))) {
+      const lat = Number(el.getAttribute('lat'));
+      const lon = Number(el.getAttribute('lon'));
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return `Coordonnées hors limites dans le GPX (« ${el.getAttribute('lat')} ; ${el.getAttribute('lon')} »).`;
+      out.push({ lat, lon });
+    }
+    return out;
+  };
+  for (const [tag, kind] of [['rtept', 'rte'], ['trkpt', 'trk'], ['wpt', 'wpt']] as const) {
+    const pts = read(tag);
+    if (typeof pts === 'string') return fail(pts);
+    if (pts.length === 0) continue;
+    if (pts.length < 2) return fail('Le GPX ne contient qu’un seul point : il en faut au moins deux pour un itinéraire.');
+    const container = kind === 'rte' ? 'rte' : kind === 'trk' ? 'trk' : 'metadata';
+    const nameEl = doc.getElementsByTagNameNS('*', container)[0]?.getElementsByTagNameNS('*', 'name')[0];
+    const thinned = thin(pts, GPX_MAX_POINTS);
+    return { ok: true, points: thinned, kind, name: nameEl?.textContent?.trim() || null, ...(thinned.length < pts.length ? { thinnedFrom: pts.length } : {}) };
+  }
+  return fail('Aucun point d’itinéraire, de trace ou de repère dans ce GPX.');
+}
+
+/* ------------------------------------------------------------------ assumptions */
+
+export interface AssumptionInput {
+  calc: CalcMode;
+  /** Profile name, or the imported file name. */
+  profileLabel: string;
+  imported: boolean;
+  edited: boolean;
+  settings: SailSettings;
+  marginPct: number;
+  stepMin: number;
+  /** When the wind forecast was fetched, ms. */
+  fetchedAt: number;
+  stale: boolean;
+}
+
+const pctFmt = (v: number) => `${Math.round(v * 100)} %`;
+const numFr = (v: number, d = 1) => v.toLocaleString('fr-FR', { maximumFractionDigits: d });
+const stamp = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+
+/** Every assumption behind the result, so it can be audited: label and plain value. */
+export function assumptions(a: AssumptionInput): { label: string; value: string }[] {
+  const s = a.settings;
+  const eff = [`global ${pctFmt(s.efficiency)}`];
+  if (s.effUpwind !== 1) eff.push(`près ${pctFmt(s.effUpwind)}`);
+  if (s.effDownwind !== 1) eff.push(`portant ${pctFmt(s.effDownwind)}`);
+  const rows: { label: string; value: string }[] = [
+    { label: 'Polaire', value: `${a.profileLabel}${a.imported ? ' (importée, non vérifiée)' : ' (profil générique)'}${a.edited ? ', valeurs modifiées' : ''}` },
+    { label: 'Rendement', value: eff.join(', ') },
+    { label: 'Ris', value: s.reefTws === null ? 'aucune règle (vitesse polaire à tout vent)' : `au-delà de ${numFr(s.reefTws)} nd, vitesse × ${numFr(s.reefFactor, 2)}` },
+    { label: 'Angle de virement mini', value: s.minTwa === null ? 'celui de la polaire' : `${Math.round(s.minTwa)}° (zone interdite élargie si la polaire descend plus bas)` },
+    { label: 'Virement', value: `${Math.round(s.tackLossS)} s perdues par virement` },
+    { label: 'Empannage', value: `${Math.round(s.gybeLossS)} s perdues par empannage` },
+    { label: 'Moteur', value: s.motorBelowKn === null ? 'non utilisé' : `si la vitesse sur le fond tombe sous ${numFr(s.motorBelowKn)} nd, moteur à ${numFr(s.motorKn)} nd (tronçon marqué « moteur »)` },
+    { label: 'Vitesse mini', value: `${numFr(s.minAlongKn, 2)} nd : en dessous, le calcul s’arrête (calme)` },
+    { label: 'Marge de sécurité', value: a.marginPct > 0 ? `${numFr(a.marginPct)} % ajoutés à la durée pour l’ETA affichée en marge` : 'aucune' },
+    { label: 'Vent', value: `prévision Open-Meteo, modèle automatique, vent à 10 m (pas en tête de mât), récupérée le ${stamp.format(a.fetchedAt)}${a.stale ? ' (copie hors ligne)' : ''}` }
+  ];
+  if (a.calc === 'isochrone') rows.push({ label: 'Pas de calcul', value: a.stepMin < 60 ? `${a.stepMin} min entre isochrones` : `${a.stepMin / 60} h entre isochrones` });
+  rows.push({ label: 'Non modélisé', value: 'courant, vagues, côtes et obstacles, évolution des polaires avec l’état de la mer' });
+  return rows;
+}

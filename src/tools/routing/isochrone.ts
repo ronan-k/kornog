@@ -5,18 +5,17 @@
  * destination in each angular sector around the start; the search stops as soon as one point can
  * reach the destination within a step. Pure and synchronous: the UI runs it in a Web Worker.
  *
- * Not modelled: coasts (no land test), current, waves; a tack or gybe costs a flat minute.
+ * Not modelled: coasts (no land test), current, waves; a tack or gybe costs the time set in the
+ * pro settings (a minute and half a minute by default).
  */
 import { trueWindAngle } from '../../panels/sailing';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
-import { bestVmg, legSpeed, polarSpeed, type Polar } from '../polars';
+import { adjustPolar, bestVmg, DEFAULT_SAIL, directSpeed, sailSpeed, type Polar, type SailSettings } from '../polars';
 import type { WindFn } from './wind';
 
 const HOUR = 3_600_000;
 const MIN_SPEED_KN = 0.05;
 const SECTOR_DEG = 2;
-/** Time lost changing tack or gybe: one minute of sailing. */
-const MANOEUVRE_MS = 60_000;
 
 export interface IsochroneInput {
   start: LatLon;
@@ -25,6 +24,8 @@ export interface IsochroneInput {
   polar: Polar;
   efficiency: number;
   wind: WindFn;
+  /** Pro settings (rendements, ris, moteur, virements); `efficiency` stays the global factor. */
+  settings?: Partial<SailSettings>;
   /** Isochrone interval, ms (default 1 h). */
   stepMs?: number;
   /** Heading resolution, degrees (default 6; 5 to 10 is sensible). */
@@ -52,6 +53,12 @@ export interface RoutePoint extends LatLon {
   twa?: number;
   twsKn?: number;
   boatKn?: number;
+  /** Tack the segment is sailed on (the wind comes from that side). */
+  side?: 'babord' | 'tribord';
+  /** Set when the boat tacks or gybes on arriving here. */
+  maneuver?: 'tack' | 'gybe';
+  /** True when the engine drives the segment. */
+  motor?: boolean;
 }
 
 export interface IsochroneError {
@@ -60,7 +67,7 @@ export interface IsochroneError {
 }
 
 export type IsochroneResult =
-  | { ok: true; etaMs: number; path: RoutePoint[]; isochrones: LatLon[][]; distKm: number; tacks: number; gybes: number }
+  | { ok: true; etaMs: number; path: RoutePoint[]; isochrones: LatLon[][]; distKm: number; tacks: number; gybes: number; lostS: number }
   | { ok: false; error: IsochroneError; isochrones: LatLon[][] };
 
 interface Node extends LatLon {
@@ -72,6 +79,7 @@ interface Node extends LatLon {
   boatKn: number;
   /** Which side the wind comes from on the segment that ends here: +1 starboard tack, -1 port tack. */
   side: 1 | -1;
+  motor?: boolean;
 }
 
 const norm180 = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
@@ -79,7 +87,9 @@ const norm360 = (d: number) => ((d % 360) + 360) % 360;
 const clock = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function isochroneRoute(input: IsochroneInput): IsochroneResult {
-  const { start, end, departureMs, polar, efficiency, wind } = input;
+  const { start, end, departureMs, efficiency, wind } = input;
+  const sail: SailSettings = { ...DEFAULT_SAIL, ...input.settings, efficiency };
+  const polar = adjustPolar(input.polar, sail.minTwa);
   const dtMs = input.stepMs ?? HOUR;
   const dtH = dtMs / HOUR;
   // Wind is read again every half hour or so along the step, not once at its start
@@ -112,11 +122,12 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
       for (const hd of headings) {
         if (hd === toEnd) {
           // The destination may be reachable within this step, tacking or gybing if need be (exact arrival time)
-          const reach = approach(node, end, w.twd, w.twsKn, polar, efficiency, remainKm, dtMs);
+          const reach = approach(node, end, w.twd, w.twsKn, polar, sail, remainKm, dtMs);
           if (reach && (!arrival || reach.last.tMs < arrival.tMs)) arrival = reach.last;
         }
         const twa = trueWindAngle(hd, w.twd);
-        const first = polarSpeed(polar, twa, w.twsKn) * efficiency;
+        const firstSpeed = directSpeed(polar, twa, w.twsKn, sail);
+        const first = firstSpeed.kn;
         if (first < MIN_SPEED_KN) continue;
         if (hd === toEnd && first * KM_PER_NM * dtH >= remainKm) continue;
         // Sail the step in short sub-steps, reading the wind again where the boat has got to
@@ -125,14 +136,14 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
         let ok = true;
         const side: 1 | -1 = norm180(w.twd - hd) >= 0 ? 1 : -1;
         // Changing tack costs a minute: without it the search zig-zags for nothing
-        const lost = node.parent && side !== node.side ? MANOEUVRE_MS : 0;
+        const lost = node.parent && side !== node.side ? (twa < 90 ? sail.tackLossS : sail.gybeLossS) * 1000 : 0;
         for (let k = 0; k < subSteps; k++) {
           const wk = k === 0 ? w : wind(p, node.tMs + k * subMs);
           if (!wk) {
             ok = false;
             break;
           }
-          const kn = polarSpeed(polar, trueWindAngle(hd, wk.twd), wk.twsKn) * efficiency;
+          const kn = directSpeed(polar, trueWindAngle(hd, wk.twd), wk.twsKn, sail).kn;
           sumKn += kn;
           p = destination(p, hd, (kn * KM_PER_NM * (k === 0 ? subMs - lost : subMs)) / HOUR);
         }
@@ -144,10 +155,10 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
         const sector = Math.round(norm180(bearing(start, p) - rhumb) / SECTOR_DEG);
         const remaining = haversine(p, end);
         const held = best.get(sector);
-        if (!held || remaining < held.remaining) best.set(sector, { ...p, tMs: node.tMs + dtMs, parent: node, heading: hd, twa, twsKn: w.twsKn, boatKn, side, remaining });
+        if (!held || remaining < held.remaining) best.set(sector, { ...p, tMs: node.tMs + dtMs, parent: node, heading: hd, twa, twsKn: w.twsKn, boatKn, side, motor: firstSpeed.motor, remaining });
       }
     }
-    if (arrival) return finish(arrival, isochrones, start);
+    if (arrival) return finish(arrival, isochrones, start, sail);
     if (best.size === 0) {
       const when = clock.format(front[0].tMs);
       return gap
@@ -184,15 +195,15 @@ const sinDeg = (d: number) => Math.sin((d * Math.PI) / 180);
  * boards on the best-VMG headings (see legSpeed); that intermediate point is returned so the drawn
  * route shows the tack.
  */
-function approach(node: Node, end: LatLon, twd: number, twsKn: number, polar: Polar, efficiency: number, remainKm: number, dtMs: number): { last: Node } | null {
+function approach(node: Node, end: LatLon, twd: number, twsKn: number, polar: Polar, sail: SailSettings, remainKm: number, dtMs: number): { last: Node } | null {
   const toEnd = bearing(node, end);
   const twa = trueWindAngle(toEnd, twd);
-  const ls = legSpeed(polar, twa, twsKn, efficiency);
+  const ls = sailSpeed(polar, twa, twsKn, sail);
   if (ls.alongKn < MIN_SPEED_KN) return null;
   const durMs = (remainKm / (ls.alongKn * KM_PER_NM)) * HOUR;
   if (durMs > dtMs) return null;
   const side = (hd: number): 1 | -1 => (norm180(twd - hd) >= 0 ? 1 : -1);
-  if (ls.mode === 'direct') return { last: { ...end, tMs: node.tMs + durMs, parent: node, heading: toEnd, twa, twsKn, boatKn: ls.boatKn, side: side(toEnd) } };
+  if (ls.mode === 'direct') return { last: { ...end, tMs: node.tMs + durMs, parent: node, heading: toEnd, twa, twsKn, boatKn: ls.boatKn, side: side(toEnd), motor: ls.motor } };
   const { upwind, downwind } = bestVmg(polar, twsKn);
   const angle = ls.mode === 'tack' ? upwind.twa : downwind.twa;
   const heads = [norm360(twd + angle), norm360(twd - angle)];
@@ -206,22 +217,30 @@ function approach(node: Node, end: LatLon, twd: number, twsKn: number, polar: Po
   return { last: { ...end, tMs: node.tMs + durMs, parent: via, heading: far, twa: angle, twsKn, boatKn: ls.boatKn, side: side(far) } };
 }
 
-function finish(last: Node, isochrones: LatLon[][], start: LatLon): IsochroneResult {
+function finish(last: Node, isochrones: LatLon[][], start: LatLon, sail: SailSettings): IsochroneResult {
   const chain: Node[] = [];
   for (let n: Node | null = last; n; n = n.parent) chain.push(n);
   chain.reverse();
-  const path: RoutePoint[] = chain.map((n, i) =>
-    i === 0 ? { lat: start.lat, lon: start.lon, tMs: n.tMs } : { lat: n.lat, lon: n.lon, tMs: n.tMs, heading: n.heading, twa: n.twa, twsKn: n.twsKn, boatKn: n.boatKn }
-  );
   let distKm = 0;
   let tacks = 0;
   let gybes = 0;
+  const maneuver: ('tack' | 'gybe' | undefined)[] = chain.map(() => undefined);
   for (let i = 1; i < chain.length; i++) {
     distKm += haversine(chain[i - 1], chain[i]);
     if (i >= 2 && chain[i].side !== chain[i - 1].side) {
-      if ((chain[i].twa + chain[i - 1].twa) / 2 < 90) tacks++;
-      else gybes++;
+      if ((chain[i].twa + chain[i - 1].twa) / 2 < 90) {
+        tacks++;
+        maneuver[i] = 'tack';
+      } else {
+        gybes++;
+        maneuver[i] = 'gybe';
+      }
     }
   }
-  return { ok: true, etaMs: last.tMs, path, isochrones, distKm, tacks, gybes };
+  const path: RoutePoint[] = chain.map((n, i) =>
+    i === 0
+      ? { lat: start.lat, lon: start.lon, tMs: n.tMs }
+      : { lat: n.lat, lon: n.lon, tMs: n.tMs, heading: n.heading, twa: n.twa, twsKn: n.twsKn, boatKn: n.boatKn, side: n.side === 1 ? 'tribord' : 'babord', maneuver: maneuver[i], motor: n.motor === true }
+  );
+  return { ok: true, etaMs: last.tMs, path, isochrones, distKm, tacks, gybes, lostS: tacks * sail.tackLossS + gybes * sail.gybeLossS };
 }

@@ -3,7 +3,7 @@
  * steps: well over 100 ms), with progress and cancellation; inline where Workers do not exist.
  */
 import type { LatLon } from '../geo';
-import type { Polar } from '../polars';
+import type { Polar, SailSettings } from '../polars';
 import { isochroneRoute, type IsochroneProgress, type IsochroneResult } from './isochrone';
 import { WindGrid, type WindGridData } from './wind';
 
@@ -14,6 +14,8 @@ export interface RunRequest {
   departureMs: number;
   polar: Polar;
   efficiency: number;
+  /** Pro settings, plain data. */
+  settings?: Partial<SailSettings>;
   stepMs: number;
   headingStepDeg?: number;
   maxMs?: number;
@@ -35,6 +37,7 @@ export function runIsochroneInline(req: RunRequest, onProgress?: (p: IsochronePr
     departureMs: req.departureMs,
     polar: req.polar,
     efficiency: req.efficiency,
+    settings: req.settings,
     stepMs: req.stepMs,
     headingStepDeg: req.headingStepDeg,
     maxMs: req.maxMs,

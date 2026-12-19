@@ -34,7 +34,7 @@ describe('timeStepRoute', () => {
   });
 
   it('beats head to wind with the best VMG and flags the leg as tacking', () => {
-    const r = timeStepRoute({ points: [START, northBy(10)], departureMs: DEP, polar: FLAT, efficiency: 1, wind: constantWind(10, 0) });
+    const r = timeStepRoute({ points: [START, northBy(10)], departureMs: DEP, polar: FLAT, efficiency: 1, settings: { tackLossS: 0, gybeLossS: 0 }, wind: constantWind(10, 0) });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     // best angle is the table's 45°: VMG = 6 cos 45°
@@ -63,7 +63,7 @@ describe('timeStepRoute', () => {
   it('adds the legs of a route with a corner, one row per leg', () => {
     const b = northBy(6);
     const c = destination(b, 90, 4 * KM_PER_NM);
-    const r = timeStepRoute({ points: [START, b, c], departureMs: DEP, polar: FLAT, efficiency: 1, wind: constantWind(10, 270) });
+    const r = timeStepRoute({ points: [START, b, c], departureMs: DEP, polar: FLAT, efficiency: 1, settings: { tackLossS: 0, gybeLossS: 0 }, wind: constantWind(10, 270) });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.legs).toHaveLength(2);
@@ -103,5 +103,14 @@ describe('timeAtDistance', () => {
     expect(timeAtDistance(track, 20)).toBe(1500);
     expect(timeAtDistance(track, 99)).toBe(2000);
     expect(timeAtDistance(track, -1)).toBe(0);
+  });
+});
+
+describe('timeStepRoute default manoeuvre penalties', () => {
+  it('charges a minute per tack of a beat by default', () => {
+    const free = timeStepRoute({ points: [START, northBy(10)], departureMs: DEP, polar: FLAT, efficiency: 1, settings: { tackLossS: 0 }, wind: constantWind(10, 0) });
+    const dflt = timeStepRoute({ points: [START, northBy(10)], departureMs: DEP, polar: FLAT, efficiency: 1, wind: constantWind(10, 0) });
+    if (!free.ok || !dflt.ok) throw new Error('should be ok');
+    expect(dflt.etaMs - free.etaMs).toBe(dflt.legs[0].maneuvers.tacks * 60_000);
   });
 });

@@ -100,6 +100,8 @@ export interface LegSpeed {
   alongKn: number;
   /** 'direct' on the leg's own heading; 'tack' or 'gybe' when zig-zagging pays more. */
   mode: 'direct' | 'tack' | 'gybe';
+  /** True when the engine drives the leg (see SailSettings.motorBelowKn). */
+  motor?: boolean;
 }
 
 export const MIN_EFFICIENCY = 0.6;
@@ -119,8 +121,12 @@ export function clampEfficiency(v: number): number {
  * Whichever of the two is faster is used.
  */
 export function legSpeed(polar: Polar, twa: number, twsKn: number, efficiency: number): LegSpeed {
+  return legSpeedRaw(polar, twa, twsKn, clampEfficiency(efficiency));
+}
+
+/** legSpeed with the efficiency taken as given (already a product of several factors). */
+export function legSpeedRaw(polar: Polar, twa: number, twsKn: number, eff: number): LegSpeed {
   const a = foldAngle(twa);
-  const eff = clampEfficiency(efficiency);
   const direct = polarSpeed(polar, a, twsKn) * eff;
   const { upwind, downwind } = bestVmg(polar, twsKn);
   if (a < upwind.twa && upwind.vmg > 0) {
@@ -256,21 +262,54 @@ export function parsePolar(text: string, label: string): ParseResult {
 
 export type CalcMode = 'fixed' | 'polar' | 'isochrone';
 
-export interface PolarPrefs {
+export interface PolarPrefs extends ProSettings {
   calc: CalcMode;
   /** A built-in id, or 'custom' for the imported file. */
   profile: string;
-  /** Safety factor applied to the polar, 0.6 to 1.1. */
+  /** Global safety factor applied to the polar, 0.6 to 1.1. */
   efficiency: number;
   /** Isochrone interval, minutes (30 to 180). */
   stepMin: number;
   custom: Polar | null;
+  /** The user's cell edits: the full speeds grid of a profile id (built-in or 'custom'). */
+  edits: Record<string, number[][]>;
 }
+
+/** The settings for professionals, persisted with the polar choices. */
+export interface ProSettings {
+  /** Extra factor near the wind (full at 60° or less), 0.6 to 1.1. */
+  effUpwind: number;
+  /** Extra factor downwind (full at 120° or more), 0.6 to 1.1. */
+  effDownwind: number;
+  /** Above this true wind speed (knots) the speed is multiplied by reefFactor; null = off. */
+  reefTws: number | null;
+  reefFactor: number;
+  /** Smallest true wind angle the boat holds, degrees; null = the polar's own. */
+  minTwa: number | null;
+  /** Time lost per tack and per gybe, seconds. */
+  tackLossS: number;
+  gybeLossS: number;
+  /** Under this speed made good (knots) the engine takes over; null = never. */
+  motorBelowKn: number | null;
+  motorKn: number;
+  /** Speed made good under which the boat is considered becalmed, knots. */
+  minAlongKn: number;
+  /** Margin added to the duration for the ETA, percent. */
+  marginPct: number;
+}
+
+/** What the speed calculation needs, and nothing else. */
+export interface SailSettings extends Omit<ProSettings, 'marginPct'> {
+  efficiency: number;
+}
+
+export const DEFAULT_PRO: ProSettings = { effUpwind: 1, effDownwind: 1, reefTws: null, reefFactor: 0.8, minTwa: null, tackLossS: 60, gybeLossS: 30, motorBelowKn: null, motorKn: 5, minAlongKn: 0.2, marginPct: 0 };
+export const DEFAULT_SAIL: SailSettings = { efficiency: DEFAULT_EFFICIENCY, effUpwind: 1, effDownwind: 1, reefTws: null, reefFactor: 0.8, minTwa: null, tackLossS: 60, gybeLossS: 30, motorBelowKn: null, motorKn: 5, minAlongKn: 0.2 };
 
 export const POLAR_STORAGE_KEY = 'kornog.polar.v1';
 export const STEP_CHOICES_MIN = [30, 60, 120, 180];
 
-export const defaultPrefs = (): PolarPrefs => ({ calc: 'polar', profile: BUILTIN_POLARS[1].id, efficiency: DEFAULT_EFFICIENCY, stepMin: 60, custom: null });
+export const defaultPrefs = (): PolarPrefs => ({ calc: 'polar', profile: BUILTIN_POLARS[1].id, efficiency: DEFAULT_EFFICIENCY, stepMin: 60, custom: null, edits: {}, ...DEFAULT_PRO });
 
 interface KeyValueStorage {
   getItem(key: string): string | null;
@@ -308,12 +347,32 @@ export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultSto
     const s = JSON.parse(raw) as Partial<PolarPrefs>;
     const custom = isPolar(s.custom) ? { ...s.custom, id: 'custom', label: String(s.custom.label ?? 'Polaire importée') } : null;
     const knownProfile = typeof s.profile === 'string' && (BUILTIN_POLARS.some((p) => p.id === s.profile) || (s.profile === 'custom' && custom));
+    const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+    const opt = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
+    const edits: Record<string, number[][]> = {};
+    const rawEdits = (s.edits ?? {}) as Record<string, unknown>;
+    for (const [id, grid] of Object.entries(rawEdits)) {
+      const ref = id === 'custom' ? custom : BUILTIN_POLARS.find((p) => p.id === id);
+      if (ref && sameShape(ref, grid)) edits[id] = (grid as number[][]).map((r) => r.slice());
+    }
     return {
       calc: s.calc === 'fixed' || s.calc === 'polar' || s.calc === 'isochrone' ? s.calc : base.calc,
       profile: knownProfile ? (s.profile as string) : base.profile,
       efficiency: clampEfficiency(typeof s.efficiency === 'number' ? s.efficiency : base.efficiency),
       stepMin: STEP_CHOICES_MIN.includes(Number(s.stepMin)) ? Number(s.stepMin) : base.stepMin,
-      custom
+      custom,
+      edits,
+      effUpwind: num(s.effUpwind, MIN_EFFICIENCY, MAX_EFFICIENCY, base.effUpwind),
+      effDownwind: num(s.effDownwind, MIN_EFFICIENCY, MAX_EFFICIENCY, base.effDownwind),
+      reefTws: s.reefTws === null ? null : opt(s.reefTws, 10, 60),
+      reefFactor: num(s.reefFactor, 0.3, 1, base.reefFactor),
+      minTwa: s.minTwa === null ? null : opt(s.minTwa, 20, 90),
+      tackLossS: num(s.tackLossS, 0, 600, base.tackLossS),
+      gybeLossS: num(s.gybeLossS, 0, 600, base.gybeLossS),
+      motorBelowKn: s.motorBelowKn === null ? null : opt(s.motorBelowKn, 0.5, 15),
+      motorKn: num(s.motorKn, 1, 30, base.motorKn),
+      minAlongKn: num(s.minAlongKn, 0.05, 2, base.minAlongKn),
+      marginPct: num(s.marginPct, 0, 50, base.marginPct)
     };
   } catch {
     return base;
@@ -328,7 +387,95 @@ export function savePolarPrefs(prefs: PolarPrefs, storage: KeyValueStorage | und
   }
 }
 
-export function resolvePolar(prefs: PolarPrefs): Polar {
+/** The chosen profile as shipped or imported, without the user's cell edits. */
+export function profilePolar(prefs: PolarPrefs): Polar {
   if (prefs.profile === 'custom' && prefs.custom) return prefs.custom;
   return BUILTIN_POLARS.find((p) => p.id === prefs.profile) ?? BUILTIN_POLARS[1];
+}
+
+function sameShape(polar: Polar, grid: unknown): grid is number[][] {
+  return Array.isArray(grid) && grid.length === polar.twa.length && grid.every((r) => Array.isArray(r) && r.length === polar.tws.length && r.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_BOAT_KNOTS));
+}
+
+/** The polar the calculation uses: the profile with the user's cell edits, if any. */
+export function resolvePolar(prefs: PolarPrefs): Polar {
+  const base = profilePolar(prefs);
+  const grid = prefs.edits?.[prefs.profile];
+  if (!sameShape(base, grid)) return base;
+  return { ...base, label: `${base.label} (modifiée)`, speeds: grid.map((r) => r.slice()) };
+}
+
+export function isEdited(prefs: PolarPrefs): boolean {
+  return sameShape(profilePolar(prefs), prefs.edits?.[prefs.profile]);
+}
+
+/** Prefs with one polar cell changed (stored per profile); the same object when the value is refused. */
+export function setPolarCell(prefs: PolarPrefs, current: Polar, row: number, col: number, kn: number): PolarPrefs {
+  if (!Number.isFinite(kn) || kn < 0 || kn > MAX_BOAT_KNOTS || !current.speeds[row] || current.speeds[row][col] === undefined) return prefs;
+  const grid = current.speeds.map((r) => r.slice());
+  grid[row][col] = Math.round(kn * 100) / 100;
+  return { ...prefs, edits: { ...prefs.edits, [prefs.profile]: grid } };
+}
+
+/** Back to the profile as shipped or imported. */
+export function resetPolarEdits(prefs: PolarPrefs): PolarPrefs {
+  const { [prefs.profile]: _dropped, ...rest } = prefs.edits ?? {};
+  return { ...prefs, edits: rest };
+}
+
+export function sailSettings(prefs: PolarPrefs): SailSettings {
+  const { effUpwind, effDownwind, reefTws, reefFactor, minTwa, tackLossS, gybeLossS, motorBelowKn, motorKn, minAlongKn, efficiency } = prefs;
+  return { efficiency, effUpwind, effDownwind, reefTws, reefFactor, minTwa, tackLossS, gybeLossS, motorBelowKn, motorKn, minAlongKn };
+}
+
+/* ------------------------------------------------------------------ pro settings applied */
+
+const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
+const unit = (x: number) => Math.min(1, Math.max(0, x));
+
+/** Upwind / downwind efficiency at a wind angle: neutral abeam, full at 60° and below or 120° and above. */
+export function sideFactor(twa: number, s: SailSettings): number {
+  const a = foldAngle(twa);
+  return a < 90 ? lerp(1, s.effUpwind, unit((90 - a) / 30)) : lerp(1, s.effDownwind, unit((a - 90) / 30));
+}
+
+/** Total efficiency at a wind angle and speed: global x upwind/downwind x reef rule. */
+export function totalEfficiency(twa: number, twsKn: number, s: SailSettings): number {
+  const reef = s.reefTws !== null && twsKn > s.reefTws ? s.reefFactor : 1;
+  return clampEfficiency(s.efficiency) * sideFactor(twa, s) * reef;
+}
+
+/**
+ * The polar with a wider no-go zone: angles under `minTwa` are dropped and a row at `minTwa`
+ * (interpolated from the table) becomes the new edge. A limit already wider than the table's own
+ * leaves it unchanged: speeds are never invented below the smallest angle.
+ */
+export function adjustPolar(polar: Polar, minTwa: number | null): Polar {
+  if (minTwa === null || minTwa <= polar.twa[0]) return polar;
+  const edge = polar.tws.map((_, j) => {
+    const { i, f } = locate(polar.twa, minTwa);
+    return polar.speeds[i][j] + (polar.speeds[i + 1][j] - polar.speeds[i][j]) * f;
+  });
+  const keep = polar.twa.map((a, i) => ({ a, i })).filter(({ a }) => a > minTwa);
+  if (keep.length === 0) return { ...polar, twa: [minTwa], speeds: [edge] };
+  return { ...polar, twa: [minTwa, ...keep.map((k) => k.a)], speeds: [edge, ...keep.map((k) => polar.speeds[k.i])] };
+}
+
+/** Speed on one heading (no zig-zag) with the pro settings; the engine replaces it when too slow. */
+export function directSpeed(polar: Polar, twa: number, twsKn: number, s: SailSettings): { kn: number; motor: boolean } {
+  const kn = polarSpeed(polar, twa, twsKn) * totalEfficiency(twa, twsKn, s);
+  if (s.motorBelowKn !== null && kn < s.motorBelowKn && s.motorKn > 0) return { kn: s.motorKn, motor: true };
+  return { kn, motor: false };
+}
+
+/** Speed along a leg (tacking or gybing where it pays) with the pro settings and the engine rule. */
+export function sailSpeed(polar: Polar, twa: number, twsKn: number, s: SailSettings): LegSpeed {
+  const ls = legSpeedRaw(polar, twa, twsKn, totalEfficiency(twa, twsKn, s));
+  if (s.motorBelowKn !== null && ls.alongKn < s.motorBelowKn && s.motorKn > 0) return { boatKn: s.motorKn, alongKn: s.motorKn, mode: 'direct', motor: true };
+  return ls;
+}
+
+/** ETA with the safety margin added to the duration. */
+export function withMargin(departureMs: number, etaMs: number, marginPct: number): number {
+  return departureMs + (etaMs - departureMs) * (1 + Math.max(0, marginPct) / 100);
 }

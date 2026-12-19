@@ -12,11 +12,15 @@ import { clear, h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } from '../panels/sailing';
 import { formatDistance, formatNauticalMiles, KM_PER_MILE, KM_PER_NM, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
-import { claimTool, imperial, token, toolPanel, waypointList, Waypoints } from './measure';
-import { BUILTIN_POLARS, clampEfficiency, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, parsePolar, resolvePolar, savePolarPrefs, STEP_CHOICES_MIN, type CalcMode, type Polar, type PolarPrefs } from './polars';
+import { claimTool, convertTo, imperial, token, toolPanel, waypointList, Waypoints } from './measure';
+import { renderPlan } from './plan-view';
+import { createPolarPanel } from './polar-view';
+import { takeHandoff } from './waypoint-ops';
+import { BUILTIN_POLARS, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, parsePolar, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, type CalcMode, type Polar, type PolarPrefs } from './polars';
 import { RoutingOverlay } from './routing/overlay';
+import { assumptions, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFromTimeStep, parseGpx, summarize, type PlanLeg } from './routing/plan';
 import { runIsochrone } from './routing/runner';
-import { timeAtDistance, timeStepRoute, type TimeStepLeg, type TimeStepResult } from './routing/timestep';
+import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/timestep';
 import { alongRouteWind, KN_PER_MS, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
 
@@ -219,62 +223,17 @@ export function routingCaution(customPolar: boolean): string {
   return `Routage indicatif : ${customPolar ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, pas de courant ni de vagues, côtes non prises en compte. Ne remplace pas la préparation de navigation.`;
 }
 
+/** MarineTraffic's map centred where the user is looking (no account, no key: a plain link). */
+export function marineTrafficUrl(lat: number, lon: number, zoom: number): string {
+  const z = Math.min(18, Math.max(3, Math.round(zoom)));
+  const lo = ((lon + 540) % 360) - 180;
+  return `https://www.marinetraffic.com/fr/ais/home/centerx:${lo.toFixed(4)}/centery:${lat.toFixed(4)}/zoom:${z}`;
+}
+
 const knFmt = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const MODE_LABEL: Record<TimeStepLeg['mode'], string> = { direct: '—', tack: 'Louvoyage (bords)', gybe: 'Empannages' };
 
 function cautionNode(custom: boolean): HTMLElement {
   return h('p.route__caution', { role: 'note' }, icon(ICONS.info), routingCaution(custom));
-}
-
-/** A table that opens and closes under a button. */
-function collapsible(label: string, table: HTMLElement): HTMLElement[] {
-  const id = uid('route-detail');
-  table.id = id;
-  table.hidden = true;
-  const btn = h('button.btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': id }, `Voir ${label}`);
-  btn.addEventListener('click', () => {
-    const open = table.hidden;
-    table.hidden = !open;
-    btn.setAttribute('aria-expanded', String(open));
-    btn.textContent = `${open ? 'Masquer' : 'Voir'} ${label}`;
-  });
-  return [btn, h('div.route__table', null, table)];
-}
-
-function legsTable(legs: TimeStepLeg[], dist: (km: number) => string, distUnit: string): HTMLElement {
-  return h(
-    'table.data-table',
-    { 'aria-describedby': undefined },
-    h('caption.sr-only', null, 'Allures et vitesses tronçon par tronçon'),
-    h(
-      'thead',
-      null,
-      h(
-        'tr',
-        null,
-        ['Tronçon', `Distance (${distUnit})`, 'Cap', 'Vent (nd)', 'Angle au vent', 'Allure', 'Vitesse polaire (nd)', 'Bords', 'Durée'].map((c) => h('th', { scope: 'col' }, c))
-      )
-    ),
-    h(
-      'tbody',
-      null,
-      ...legs.map((l) =>
-        h(
-          'tr',
-          null,
-          h('th', { scope: 'row' }, String(l.index + 1)),
-          h('td', null, dist(l.distKm)),
-          h('td', null, `${numFmt.format(l.headingDeg)}°`),
-          h('td', null, knFmt.format(l.twsKn)),
-          h('td', null, `${numFmt.format(l.twa)}°`),
-          h('td', null, POINT_OF_SAIL_LABEL[l.pointOfSail]),
-          h('td', null, l.mode === 'direct' ? knFmt.format(l.boatKn) : `${knFmt.format(l.boatKn)} (VMG ${knFmt.format(l.alongKn)})`),
-          h('td', null, MODE_LABEL[l.mode]),
-          h('td', null, formatDuration(l.durationH))
-        )
-      )
-    )
-  );
 }
 
 /** What the polar and optimised modes add to the generic results. */
@@ -293,7 +252,7 @@ function profileOptions(prefs: PolarPrefs): { value: string; label: string }[] {
   return list;
 }
 
-export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
+export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[]): () => void {
   let wp: Waypoints;
   // Kornog is aimed at sailors: boat first
   let mode: TravelMode = MODES[3];
@@ -304,6 +263,16 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   let chart: uPlotType | null = null;
   let prefs = loadPolarPrefs();
   const overlay = new RoutingOverlay(ctx.map);
+  /** The plan being shown, for the exports. */
+  let planExport: { points: LatLon[]; etasMs: number[]; legs: PlanLeg[]; distUnit: 'NM' | 'km' | 'mi' } | null = null;
+  const blobUrls = new Map<HTMLAnchorElement, string>();
+  const setDownload = (a: HTMLAnchorElement, text: string, mime: string) => {
+    const old = blobUrls.get(a);
+    if (old) URL.revokeObjectURL(old);
+    const url = URL.createObjectURL(new Blob([text], { type: mime }));
+    blobUrls.set(a, url);
+    a.href = url;
+  };
 
   const stop = claimTool(ctx, 'route', () => {
     abort?.abort();
@@ -312,6 +281,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     wp.destroy();
     clear(host);
     unsubscribeSettings();
+    for (const url of blobUrls.values()) URL.revokeObjectURL(url);
+    blobUrls.clear();
     ctx.announce('Météo du trajet terminée.');
   });
 
@@ -319,6 +290,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   const listHost = h('div');
   const totalLine = h('p.tool__total', { 'aria-live': 'polite' });
   const results = h('div.route__results', { 'aria-live': 'polite' });
+
+  /* Header: look at the boats around (an external map, opened in a new tab) */
+  const aisLink = h('a.btn.route__ais', { href: marineTrafficUrl(47, -3, 8), target: '_blank', rel: 'noopener noreferrer', title: 'Ouvre MarineTraffic dans un nouvel onglet, centré sur la carte' }, 'Voir les bateaux autour (MarineTraffic)');
+  aisLink.addEventListener('click', () => {
+    const c = ctx.map?.getCenter();
+    if (c && ctx.map) aisLink.href = marineTrafficUrl(c.lat, c.lng, ctx.map.getZoom());
+  });
+  panel.root.querySelector('.tool__head')?.append(aisLink);
 
   /* Departure */
   const depId = uid('route-dep');
@@ -419,6 +398,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   profileSelect.addEventListener('change', () => {
     prefs = { ...prefs, profile: profileSelect.value };
     savePolarPrefs(prefs);
+    polarPanel.refresh();
     invalidate();
   });
   const importId = uid('route-import');
@@ -436,9 +416,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     const parsed = parsePolar(await file.text(), file.name.replace(/\.[^.]+$/, ''));
     if (!parsed.ok) return fail(`Polaire refusée. ${parsed.error}`);
     importError.hidden = true;
-    prefs = { ...prefs, profile: 'custom', custom: parsed.polar };
+    // A new file replaces the imported polar and the edits made to the previous one
+    const { custom: _old, ...edits } = prefs.edits;
+    prefs = { ...prefs, profile: 'custom', custom: parsed.polar, edits };
     savePolarPrefs(prefs);
     fillProfiles();
+    polarPanel.refresh();
     ctx.announce(`Polaire « ${parsed.polar.label} » importée.`);
     invalidate();
   });
@@ -459,17 +442,72 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     invalidate();
   });
   fillProfiles();
+  const polarPanel = createPolarPanel({
+    getPrefs: () => prefs,
+    update: (next) => {
+      prefs = next;
+      savePolarPrefs(prefs);
+      invalidate();
+    }
+  });
   const polarOptions = h(
     'div.route__polar',
     null,
     h('label.field', { for: profileId }, 'Polaire du bateau', profileSelect),
     h('div.field', null, h('label', { for: importId }, 'Importer une polaire (.pol, .csv, .txt)'), importInput, importError),
-    h('label.field', { for: effId }, 'Rendement ', effOut, effInput, h('span.muted.small', null, 'Coefficient de sécurité appliqué à la polaire (60 à 110 %).'))
+    h('label.field', { for: effId }, 'Rendement global ', effOut, effInput, h('span.muted.small', null, 'Coefficient de sécurité appliqué à la polaire (60 à 110 %).')),
+    polarPanel.root
   );
   const stepField = h('label.field', { for: stepId }, 'Intervalle des isochrones', stepSelect);
   const calcField = h('div.field', null, h('span', { id: calcLabelId }, 'Calcul de la vitesse'), calcGroup);
 
   const speedField = h('label.field', { for: speedId }, speedLabel, speedInput, knots);
+
+  /* Points: GPX in and out, and the way over to the measure tool */
+  const gpxLink = h('a.btn.route__export', { download: 'kornog-itineraire.gpx', href: '#', 'data-export': 'gpx' }, icon(ICONS.download), 'Exporter en GPX');
+  const csvLink = h('a.btn.route__export', { download: 'kornog-plan-de-passage.csv', href: '#', 'data-export': 'csv', hidden: true }, icon(ICONS.download), 'Exporter le plan (CSV)');
+  const gpxId = uid('route-gpx');
+  const gpxInput = h('input', { id: gpxId, type: 'file', accept: '.gpx,application/gpx+xml,application/xml,text/xml', class: 'route__file' });
+  const gpxMsg = h('p.small.route__import-note', { role: 'status', hidden: true });
+  const toMeasure = h('button.btn', { type: 'button', onclick: () => convertTo('measure', wp.points) }, icon(ICONS.ruler), 'Transformer en mesure');
+  const io = h('div.route__io', null, h('div.route__io-links', null, gpxLink, csvLink, toMeasure), h('div.field', null, h('label', { for: gpxId }, 'Importer un itinéraire ou une trace (GPX)'), gpxInput, gpxMsg));
+  gpxInput.addEventListener('change', async () => {
+    const file = gpxInput.files?.[0];
+    gpxInput.value = '';
+    if (!file) return;
+    const say = (msg: string, error: boolean, undo?: LatLon[]) => {
+      clear(gpxMsg);
+      gpxMsg.append(msg);
+      if (undo?.length) gpxMsg.append(' ', h('button.btn', { type: 'button', onclick: () => { wp.replace(undo); gpxMsg.hidden = true; ctx.announce('Points précédents rétablis.'); } }, 'Rétablir les points précédents'));
+      gpxMsg.classList.toggle('state--error', error);
+      gpxMsg.setAttribute('role', error ? 'alert' : 'status');
+      gpxMsg.hidden = false;
+      ctx.announce(msg);
+    };
+    if (file.size > 2_000_000) return say('Fichier trop volumineux pour un GPX (2 Mo au plus).', true);
+    const parsed = parseGpx(await file.text());
+    if (!parsed.ok) return say(parsed.error, true);
+    const before = wp.points.slice();
+    wp.replace(parsed.points);
+    const what = parsed.kind === 'rte' ? 'route' : parsed.kind === 'trk' ? 'trace' : 'repères';
+    say(`GPX importé : ${parsed.points.length} points (${what})${parsed.thinnedFrom ? `, réduits de ${parsed.thinnedFrom} à ${parsed.points.length} pour rester dans la limite de 100 points` : ''}.`, false, before);
+    if (ctx.map) {
+      const lats = parsed.points.map((p) => p.lat);
+      const lons = parsed.points.map((p) => p.lon);
+      ctx.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 80, maxZoom: 12, duration: 600 });
+    }
+  });
+
+  /** Keep the export links in step with the points and the plan being shown. */
+  function refreshExport() {
+    const pts = planExport?.points ?? wp.points;
+    gpxLink.hidden = pts.length < 2;
+    toMeasure.disabled = wp.points.length < 2;
+    if (pts.length >= 2) setDownload(gpxLink, buildGpx({ name: 'Kornog : itinéraire', points: pts, etasMs: planExport?.etasMs }), 'application/gpx+xml');
+    csvLink.hidden = !planExport;
+    if (planExport) setDownload(csvLink, buildCsv(planExport.legs, { distUnit: planExport.distUnit }), 'text/csv;charset=utf-8');
+  }
+
   const form = h(
     'div.route__form',
     null,
@@ -530,6 +568,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     const dists = wp.points.map((p, i) => (i === 0 ? 0 : (cum += pathLength([wp.points[i - 1], p]))));
     listHost.append(waypointList(ctx, wp, (i) => (i === 0 ? [h('span.tool__segment', null, 'Départ')] : [h('span.tool__segment', null, `à ${dstr(dists[i], mi)}`)])));
     renderSummaryLine();
+    refreshExport();
   }
 
   function invalidate() {
@@ -540,7 +579,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     wp.setHover(null);
     overlay.clear();
     clear(results);
+    planExport = null;
     renderSummaryLine();
+    refreshExport();
   }
 
   /** One place for the failure states every request shares. */
@@ -562,6 +603,29 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     // An old cached forecast must say so before anyone plans a passage on it
     if (forecast.stale) results.append(h('p.tab-stale', { role: 'status' }, icon(ICONS.info), `Prévision hors ligne du ${staleFmt.format(forecast.fetchedAt)} : elle peut avoir changé.`));
   };
+
+  /** The passage plan of a result: summary, legs, assumptions; choosing a leg shows it on the map and moves the timeline. */
+  function planNode(legs: PlanLeg[], calc: 'polar' | 'isochrone', source: { fetchedAt: number; stale: boolean }): HTMLElement {
+    const sail = sailSettings(prefs);
+    const summary = summarize(legs, departure, prefs.marginPct);
+    const base = profilePolar(prefs);
+    return renderPlan({
+      legs,
+      summary,
+      assumptions: assumptions({ calc, profileLabel: base.label, imported: prefs.profile === 'custom', edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: prefs.stepMin, fetchedAt: source.fetchedAt, stale: source.stale }),
+      distUnit: 'NM',
+      multiDay: new Date(departure).toDateString() !== new Date(summary.etaMs).toDateString(),
+      onSelect: (leg) => {
+        if (!leg) {
+          overlay.highlight(null);
+          return;
+        }
+        overlay.highlight(leg.from, leg.to);
+        ctx.store.update({ time: new Date(leg.endMs).toISOString() });
+        ctx.announce(`Tronçon ${leg.index + 1} affiché sur la carte. Arrivée au point ${leg.index + 2} ${dayTimeFmt.format(leg.endMs)} ; la frise est placée à cette heure.`);
+      }
+    });
+  }
 
   async function compute() {
     if (wp.points.length < 2) return;
@@ -587,6 +651,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   async function computePolar() {
     const polar = resolvePolar(prefs);
     const eff = prefs.efficiency;
+    const sail = sailSettings(prefs);
     const total = pathLength(wp.points);
     // Fetch far enough for a slow passage; running past the data stops the calculation, it never assumes a wind
     const horizonMs = Math.min(10 * DAY, Math.max(DAY, (total / (2 * KM_PER_NM)) * HOUR));
@@ -599,20 +664,28 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
       const hourly = await fetchRouteHourly(ctx.client, samples, departure, departure + horizonMs, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
       const series: (HourlySeries | undefined)[] = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
-      const res = timeStepRoute({ points: wp.points, departureMs: departure, polar, efficiency: eff, wind: alongRouteWind(samples, series) });
+      const res = timeStepRoute({ points: wp.points, departureMs: departure, polar, efficiency: eff, settings: sail, wind: alongRouteWind(samples, series) });
       clear(results);
       staleNote(hourly);
+      const source = { fetchedAt: hourly.fetchedAt, stale: hourly.stale };
       if (!res.ok) {
         results.append(
           h('div.state.state--error', { role: 'alert' }, res.error.message),
-          ...(res.legs.length ? [h('h3.route__heading', null, 'Tronçons calculés avant l’arrêt'), h('div.route__table', null, legsTable(res.legs, (km) => dstr(km, imperial(ctx)), distUnitLabel()))] : []),
+          ...(res.legs.length ? [h('h3.route__heading', null, 'Tronçons calculés avant l’arrêt'), planNode(legsFromTimeStep(wp.points, res.legs), 'polar', source)] : []),
           cautionNode(prefs.profile === 'custom')
         );
         ctx.announce(res.error.message);
         return;
       }
       const timed: RouteSample[] = samples.map((sm) => ({ ...sm, etaMs: timeAtDistance(res.track, sm.distKm) }));
-      await renderResults(rowsFromBlocks(timed, hourly.blocks), hourly.stale ? hourly.fetchedAt : null, polarExtra(res, polar, eff, total));
+      const rows = rowsFromBlocks(timed, hourly.blocks);
+      const legs = attachGusts(
+        legsFromTimeStep(wp.points, res.legs),
+        rows.map((r) => ({ distKm: r.distKm, gustKn: r.gusts === null ? null : r.gusts * KN_PER_MS }))
+      );
+      planExport = { points: wp.points.slice(), etasMs: [departure, ...legs.map((l) => l.endMs)], legs, distUnit: 'NM' };
+      refreshExport();
+      await renderResults(rows, hourly.stale ? hourly.fetchedAt : null, polarExtra(res, polar, eff, total, planNode(legs, 'polar', source)));
     } catch (e) {
       showFailure(e, ctrl, () => void compute());
     } finally {
@@ -620,9 +693,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     }
   }
 
-  const distUnitLabel = () => (mode.id === 'boat' ? 'NM' : imperial(ctx) ? 'mi' : 'km');
-
-  function polarExtra(res: Extract<TimeStepResult, { ok: true }>, polar: Polar, eff: number, totalKm: number): RenderExtra {
+  function polarExtra(res: Extract<TimeStepResult, { ok: true }>, polar: Polar, eff: number, totalKm: number, plan: HTMLElement): RenderExtra {
     const mi = imperial(ctx);
     const hours = (res.etaMs - departure) / HOUR;
     const fixed = departure + (totalKm / speed) * HOUR;
@@ -634,7 +705,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     return {
       lead: `${dstr(totalKm, mi)}, arrivée prévue ${dayTimeFmt.format(res.etaMs)}.`,
       lines,
-      nodes: [cautionNode(prefs.profile === 'custom'), h('h4.route__subheading', null, 'Tronçon par tronçon'), h('div.route__table', null, legsTable(res.legs, (km) => dstr(km, mi), distUnitLabel()))],
+      nodes: [cautionNode(prefs.profile === 'custom'), plan],
       etaAtKm: (km) => timeAtDistance(res.track, km)
     };
   }
@@ -643,6 +714,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   async function computeIsochrone() {
     const polar = resolvePolar(prefs);
     const eff = prefs.efficiency;
+    const sail = sailSettings(prefs);
     const start = wp.points[0];
     const end = wp.points[wp.points.length - 1];
     const directKm = pathLength([start, end]);
@@ -671,7 +743,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
       if (ctrl.signal.aborted) return;
       barText.textContent = 'Calcul des isochrones…';
       const result = await runIsochrone(
-        { start, end, departureMs: departure, polar, efficiency: eff, stepMs: prefs.stepMin * 60_000, maxMs: ROUTING_MAX_DAYS * DAY, grid: wind.data },
+        { start, end, departureMs: departure, polar, efficiency: eff, settings: sail, stepMs: prefs.stepMin * 60_000, maxMs: ROUTING_MAX_DAYS * DAY, grid: wind.data },
         {
           signal: ctrl.signal,
           onProgress: (p) => {
@@ -688,9 +760,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
         return;
       }
       const field = new WindGrid(wind.data);
-      const direct = timeStepRoute({ points: wp.points, departureMs: departure, polar, efficiency: eff, wind: (p, t) => field.at(p, t) });
+      const direct = timeStepRoute({ points: wp.points, departureMs: departure, polar, efficiency: eff, settings: sail, wind: (p, t) => field.at(p, t) });
       overlay.set(result.path, result.isochrones, start);
-      renderIsochroneResults(result, direct, polar, eff, wind.stale ? wind.fetchedAt : null);
+      renderIsochroneResults(result, direct, polar, eff, { fetchedAt: wind.fetchedAt, stale: wind.stale });
     } catch (e) {
       showFailure(e, ctrl, () => void compute());
     } finally {
@@ -698,7 +770,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     }
   }
 
-  function renderIsochroneResults(res: Extract<Awaited<ReturnType<typeof runIsochrone>>, { ok: true }>, direct: TimeStepResult, polar: Polar, eff: number, staleSince: number | null) {
+  function renderIsochroneResults(res: Extract<Awaited<ReturnType<typeof runIsochrone>>, { ok: true }>, direct: TimeStepResult, polar: Polar, eff: number, source: { fetchedAt: number; stale: boolean }) {
     const mi = imperial(ctx);
     const optH = (res.etaMs - departure) / HOUR;
     const parts: string[] = [`Route optimisée aux polaires (${polar.label}, rendement ${Math.round(eff * 100)} %) : arrivée prévue ${dayTimeFmt.format(res.etaMs)}, durée ${formatDuration(optH)}, ${formatNauticalMiles(res.distKm)} parcourus.`];
@@ -711,27 +783,22 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     } else parts.push(`Route directe de comparaison non calculable : ${direct.error.message}`);
     parts.push(`Sur la carte : tirets épais = route optimisée ; traits gris fins = isochrones (positions atteignables toutes les ${prefs.stepMin < 60 ? `${prefs.stepMin} min` : `${prefs.stepMin / 60} h`}) ; tirets fins = route directe.`);
     if (res.path.length > 2 && wp.points.length > 2) parts.push('Les étapes intermédiaires ne sont pas imposées à la route optimisée.');
-    const table = h(
-      'table.data-table',
-      null,
-      h('caption.sr-only', null, 'Route optimisée, point par point'),
-      h('thead', null, h('tr', null, ['Heure', 'Cap', 'Vent (nd)', 'Angle au vent', 'Vitesse (nd)'].map((c) => h('th', { scope: 'col' }, c)))),
-      h(
-        'tbody',
-        null,
-        ...res.path.slice(1).map((pt) => h('tr', null, h('th', { scope: 'row' }, dayTimeFmt.format(pt.tMs)), h('td', null, `${numFmt.format(pt.heading ?? 0)}°`), h('td', null, knFmt.format(pt.twsKn ?? 0)), h('td', null, `${numFmt.format(pt.twa ?? 0)}°`), h('td', null, knFmt.format(pt.boatKn ?? 0))))
-      )
-    );
+    const legs = legsFromIsochrone(res.path, sailSettings(prefs));
+    planExport = { points: res.path.map((p) => ({ lat: p.lat, lon: p.lon })), etasMs: res.path.map((p) => p.tMs), legs, distUnit: 'NM' };
+    refreshExport();
     results.append(
       h('h3.route__heading', null, 'Routage optimisé'),
-      h('p.route__summary', null, parts.join(' ')),
       cautionNode(prefs.profile === 'custom'),
-      ...collapsible('le détail de la route', table),
+      planNode(legs, 'isochrone', source),
+      notesList(parts.slice(1)),
       h('p.muted.small', null, `Distance directe ${dstr(pathLength([wp.points[0], wp.points[wp.points.length - 1]]), mi)}. La météo détaillée (rafales, pluie, températures) s’obtient avec le calcul « Polaires ».`)
     );
     results.scrollIntoView?.({ block: 'nearest' });
-    ctx.announce(`Routage optimisé terminé. ${parts.slice(0, 4).join(' ')}${staleSince === null ? '' : ` Prévision hors ligne du ${staleFmt.format(staleSince)}.`}`);
+    ctx.announce(`Routage optimisé terminé. ${parts.slice(0, 4).join(' ')}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`);
   }
+
+  /** Notes as a list: easier to scan than one paragraph. */
+  const notesList = (items: string[]) => h('ul.route__notes', null, ...items.map((t) => h('li', null, t)));
 
   async function renderResults(rows: RouteRow[], staleSince: number | null = null, extra?: RenderExtra) {
     const units = ctx.settings.get().units;
@@ -777,7 +844,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     }
     if (boat) parts.push('Trajet en ligne droite entre vos points : il ne contourne pas les côtes. Placez des étapes pour éviter la terre.');
     parts.push('La carte montre l’heure choisie dans la frise, pas l’heure de passage.');
-    const summary = h('p.route__summary', null, parts.join(' '));
+    // With a passage plan the header already says distance, ETA, duration and the mix of points of sail
+    const summary = extra ? notesList(parts.slice(1).filter((t) => !t.startsWith('Allures :'))) : h('p.route__summary', null, parts.join(' '));
 
     /* Data table */
     const tableId = uid('route-table');
@@ -829,7 +897,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     });
 
     const chartHost = h('div.route__chart', { role: 'img', 'aria-label': `Graphique du vent, des rafales, des précipitations et de la température le long du trajet. ${parts.join(' ')}` });
-    results.append(h('h3.route__heading', null, 'Météo le long du trajet'), summary, ...(extra?.nodes ?? []), chartHost, tableBtn, h('div.route__table', null, table));
+    results.append(h('h3.route__heading', null, extra ? 'Plan de passage' : 'Météo le long du trajet'), ...(extra?.nodes ?? []), summary, ...(extra ? [h('h4.route__subheading', null, 'Météo le long du trajet')] : []), chartHost, tableBtn, h('div.route__table', null, table));
 
     /* Chart (loaded on demand) */
     try {
@@ -893,16 +961,21 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     renderList();
     invalidate();
   });
+  const handed = initial ?? takeHandoff('route');
+  if (handed?.length) {
+    wp.points = handed;
+    wp.render();
+  }
   const unsubscribeSettings = ctx.settings.subscribe(() => {
     renderList();
     invalidate();
   });
   clear(host);
   showKnots();
-  panel.body.append(totalLine, listHost, form, results);
+  panel.body.append(totalLine, listHost, io, form, results);
   host.append(panel.root);
   syncControls();
   renderList();
-  ctx.announce('Météo sur un trajet : touchez la carte pour poser les étapes. Échap pour terminer.');
+  ctx.announce(handed?.length ? `Météo sur un trajet : ${handed.length} points repris de la mesure. Échap pour terminer.` : 'Météo sur un trajet : touchez la carte pour poser les étapes. Échap pour terminer.');
   return stop;
 }

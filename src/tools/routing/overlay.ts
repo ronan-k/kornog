@@ -9,12 +9,14 @@ import { token } from '../measure';
 const ISO = 'tool-route-iso';
 const OPT = 'tool-route-opt';
 const CASING = 'tool-route-opt-casing';
+const HL = 'tool-route-hl';
 const empty = (): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: [] });
 
 export class RoutingOverlay {
   private route: LatLon[] = [];
   private fronts: LatLon[][] = [];
   private origin: LatLon | null = null;
+  private hl: [LatLon, LatLon] | null = null;
   private off: (() => void) | null = null;
 
   constructor(private map: MapLibreMap | null) {
@@ -28,7 +30,7 @@ export class RoutingOverlay {
   private addLayers() {
     const map = this.map;
     if (!map) return;
-    for (const id of [ISO, OPT]) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty() });
+    for (const id of [ISO, OPT, HL]) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty() });
     // Under the waypoint dots, over everything else
     const before = map.getLayer('tool-route-points') ? 'tool-route-points' : undefined;
     if (!map.getLayer(ISO))
@@ -37,6 +39,14 @@ export class RoutingOverlay {
       map.addLayer({ id: CASING, type: 'line', source: OPT, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': token('--color-surface-solid', '--color-bg'), 'line-width': 7, 'line-opacity': 0.85 } }, before);
     if (!map.getLayer(OPT))
       map.addLayer({ id: OPT, type: 'line', source: OPT, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': token('--color-accent'), 'line-width': 4, 'line-dasharray': [3, 1.5] } }, before);
+    if (!map.getLayer(HL))
+      map.addLayer({ id: HL, type: 'line', source: HL, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': token('--color-chart-now', '--color-accent'), 'line-width': 7, 'line-opacity': 0.9 } }, before);
+    this.render();
+  }
+
+  /** Emphasise one leg (chosen in the plan table), or none. */
+  highlight(from: LatLon | null, to?: LatLon) {
+    this.hl = from && to ? [from, to] : null;
     this.render();
   }
 
@@ -52,12 +62,15 @@ export class RoutingOverlay {
     this.route = [];
     this.fronts = [];
     this.origin = null;
+    this.hl = null;
     this.render();
   }
 
   private render() {
     const map = this.map;
     if (!map) return;
+    const hl = map.getSource(HL) as GeoJSONSource | undefined;
+    hl?.setData(this.hl ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: densify(this.hl, 16).map((p) => [p.lon, p.lat]) } }] } : empty());
     const opt = map.getSource(OPT) as GeoJSONSource | undefined;
     const iso = map.getSource(ISO) as GeoJSONSource | undefined;
     opt?.setData(
@@ -89,7 +102,7 @@ export class RoutingOverlay {
     this.off = null;
     const map = this.map;
     if (!map) return;
-    for (const id of [OPT, CASING, ISO]) if (map.getLayer(id)) map.removeLayer(id);
-    for (const id of [OPT, ISO]) if (map.getSource(id)) map.removeSource(id);
+    for (const id of [HL, OPT, CASING, ISO]) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of [HL, OPT, ISO]) if (map.getSource(id)) map.removeSource(id);
   }
 }
