@@ -15,7 +15,7 @@ import { formatDistance, formatNauticalMiles, KM_PER_MILE, KM_PER_NM, pathLength
 import { claimTool, convertTo, imperial, token, toolPanel, waypointList, Waypoints } from './measure';
 import { renderPlan } from './plan-view';
 import { createPolarPanel } from './polar-view';
-import { takeHandoff } from './waypoint-ops';
+import { rememberRouteStart, takeHandoff, takeStartFirst } from './waypoint-ops';
 import { BUILTIN_POLARS, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, parsePolar, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, type CalcMode, type Polar, type PolarPrefs } from './polars';
 import { RoutingOverlay } from './routing/overlay';
 import { assumptions, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFromTimeStep, parseGpx, summarize, type PlanLeg } from './routing/plan';
@@ -957,7 +957,15 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     ctx.announce(`Météo du trajet chargée${staleSince === null ? '' : `, hors ligne, du ${staleFmt.format(staleSince)}`}. ${parts.join(' ')}`);
   }
 
+  // "Itinéraire vers ce lieu" without a known start: the destination is placed, the first tap is the start
+  let startFirst = takeStartFirst();
   wp = new Waypoints(ctx.map, 'route', () => {
+    if (startFirst && wp.points.length >= 2) {
+      wp.points = [wp.points[wp.points.length - 1], ...wp.points.slice(0, -1)];
+      wp.render();
+      startFirst = false;
+    }
+    if (!startFirst) rememberRouteStart(wp.points[0]);
     renderList();
     invalidate();
   });
@@ -976,6 +984,6 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   host.append(panel.root);
   syncControls();
   renderList();
-  ctx.announce(handed?.length ? `Météo sur un trajet : ${handed.length} points repris de la mesure. Échap pour terminer.` : 'Météo sur un trajet : touchez la carte pour poser les étapes. Échap pour terminer.');
+  ctx.announce(startFirst ? 'Météo sur un trajet : le lieu est l’arrivée. Touchez la carte pour poser le départ.' : handed?.length ? `Météo sur un trajet : ${handed.length} points repris de la mesure. Échap pour terminer.` : 'Météo sur un trajet : touchez la carte pour poser les étapes. Échap pour terminer.');
   return stop;
 }

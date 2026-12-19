@@ -43,6 +43,8 @@ const SOUNDING_DEBOUNCE_MS = 400;
 export class PointPanel {
   readonly el: HTMLElement;
   readonly headerActions: HTMLElement;
+  /** Place-level shortcuts under the title (route to or from here). */
+  readonly routeActions: HTMLElement;
   private title: HTMLElement;
   private coords: HTMLElement;
   private elevation: HTMLElement;
@@ -67,6 +69,7 @@ export class PointPanel {
     this.elevation = h('span.point-panel__elevation');
     this.zone = h('span.point-panel__zone');
     this.headerActions = h('div.point-panel__extra');
+    this.routeActions = h('div.point-panel__route', { role: 'group', 'aria-label': 'Itinéraire' });
     const close = h(
       'button.btn.btn--icon.point-panel__close',
       { type: 'button', 'aria-label': 'Fermer la prévision', title: 'Fermer', onclick: () => this.close() },
@@ -101,6 +104,7 @@ export class PointPanel {
         h('div.point-panel__heading', null, this.title, h('p.point-panel__meta', null, this.coords, this.elevation, this.zone)),
         h('div.point-panel__actions', null, this.headerActions, close)
       ),
+      this.routeActions,
       tablist,
       body
     );

@@ -30,6 +30,7 @@ import { Timeline } from './timeline/timeline';
 import { Favourites, createFavouriteToggle, createFavouritesMenu } from './tools/favourites';
 import { startMeasure } from './tools/measure';
 import { startRoute } from './tools/route';
+import { lastRouteStart, placeRoutePoints, setStartFirst, toRouteHandoff } from './tools/waypoint-ops';
 import { LivePosition, createLiveControls } from './tools/position';
 import { Cockpit } from './ui/cockpit';
 import { createSearch } from './tools/search';
@@ -220,6 +221,23 @@ async function boot() {
     const cockpit = new Cockpit(ctx, live, [chrome, mapHost]);
     app.append(cockpit.el);
 
+    // Point panel shortcuts: route to this place, or from it. The route tool opens in boat mode
+    // with the points handed over (see tools/waypoint-ops.ts).
+    const routeFromPlace = (kind: 'to' | 'from') => {
+      const p = store.get().point;
+      if (!p) return;
+      const fix = live.state.fix;
+      const { points, startFirst } = placeRoutePoints(kind, { lat: p.lat, lon: p.lon }, { gps: live.state.status === 'active' && fix ? { lat: fix.lat, lon: fix.lon } : null, last: lastRouteStart() });
+      toRouteHandoff('route', points);
+      setStartFirst(startFirst);
+      // The route toolbar button starts the tool (and closes this panel); a running route restarts with these points
+      toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
+      if (ctx.activeTool !== 'route') toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
+    };
+    panel.routeActions.append(
+      h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-to', onclick: () => routeFromPlace('to') }, icon(ICONS.route), 'Itinéraire vers ce lieu'),
+      h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-from', onclick: () => routeFromPlace('from') }, icon(ICONS.route), 'Partir d’ici')
+    );
     const toolbar = h('div.toolbar', { role: 'toolbar', 'aria-label': 'Outils' },
       favButton,
       liveControls.button,

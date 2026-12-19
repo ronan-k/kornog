@@ -95,3 +95,17 @@ test('measure: « Transformer en itinéraire » opens the route tool with the sa
   await expect(page.getByRole('heading', { name: 'Mesurer une distance' })).toBeVisible();
   expect(await coords(page)).toEqual(before);
 });
+
+test('"Partir d’ici" opens the route tool with the chosen place as its start', async ({ page }) => {
+  await page.goto('./?c=47.5,-3.5,8');
+  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Heure de la prévision' })).toHaveAttribute('aria-valuetext', /\d/);
+  await page.locator('.map canvas').first().click({ position: { x: 700, y: 400 } });
+  await expect(page.locator('.point-panel')).toBeVisible();
+  await page.getByRole('button', { name: 'Partir d’ici' }).click();
+  await expect(page.getByRole('button', { name: 'Météo sur un itinéraire' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.tool__point')).toHaveCount(1);
+  // The destination is then one tap away
+  await page.locator('.map canvas').first().click({ position: { x: 1000, y: 300 } });
+  await expect(page.locator('.tool__point')).toHaveCount(2);
+});

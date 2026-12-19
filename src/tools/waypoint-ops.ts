@@ -48,3 +48,48 @@ export function takeHandoff(to: 'measure' | 'route'): LatLon[] | null {
   handoff = null;
   return pts;
 }
+
+/* "Itinéraire vers ce lieu" and "Partir d'ici": what the route tool starts with. */
+
+const START_KEY = 'kornog.route.start';
+let startFirst = false;
+
+/** The first point of the last route the user laid, kept on this device only. */
+export function lastRouteStart(): LatLon | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(START_KEY) ?? 'null') as Partial<LatLon> | null;
+    return v && Number.isFinite(v.lat) && Number.isFinite(v.lon) ? { lat: v.lat as number, lon: v.lon as number } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberRouteStart(p: LatLon | undefined): void {
+  if (!p) return;
+  try {
+    localStorage.setItem(START_KEY, JSON.stringify({ lat: p.lat, lon: p.lon }));
+  } catch {
+    // storage full or blocked: the shortcut just has no memory
+  }
+}
+
+/**
+ * Points to hand to the route tool. "to": start from the live GPS fix, else the last route start;
+ * with neither, only the destination is placed and the next tap on the map becomes the start
+ * (`startFirst`). "from": the place is the start and the user taps or searches the destination.
+ */
+export function placeRoutePoints(kind: 'to' | 'from', place: LatLon, known: { gps: LatLon | null; last: LatLon | null }): { points: LatLon[]; startFirst: boolean } {
+  if (kind === 'from') return { points: [place], startFirst: false };
+  const start = known.gps ?? known.last;
+  return start ? { points: [start, place], startFirst: false } : { points: [place], startFirst: true };
+}
+
+export function setStartFirst(v: boolean): void {
+  startFirst = v;
+}
+/** True once for the route tool that opens right after a "to" hand-off without a start. */
+export function takeStartFirst(): boolean {
+  const v = startFirst;
+  startFirst = false;
+  return v;
+}

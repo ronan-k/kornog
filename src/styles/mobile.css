@@ -403,3 +403,18 @@
 .nomap.has-point .nomap__banner {
   order: 3;
 }
+
+/* Route shortcuts under the place name */
+.point-panel__route {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-2);
+}
+.point-panel__route:empty {
+  display: none;
+}
+.point-panel__route-btn {
+  flex: 1 1 10rem;
+  min-height: var(--touch-target);
+}
