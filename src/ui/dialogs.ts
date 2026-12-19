@@ -78,8 +78,9 @@ export function createSettingsDialog(ctx: AppContext): HTMLDialogElement {
 export function createAboutDialog(): HTMLDialogElement {
   const a = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   return dialogShell(
-    'À propos de Zéphyr',
-    h('p', null, 'Zéphyr est une carte météo libre et gratuite qui fonctionne entièrement dans votre navigateur : pas de compte, pas de publicité, pas de serveur à nous. Les données viennent directement de sources ouvertes.'),
+    'À propos de Kornog',
+    h('p', null, 'Kornog est une carte météo libre et gratuite qui fonctionne entièrement dans votre navigateur : pas de compte, pas de publicité, pas de serveur à nous. Les données viennent directement de sources ouvertes.'),
+    h('p', null, 'Kornog, c’est le vent d’ouest en breton : celui qui amène la météo sur la Bretagne.'),
     h('h3', null, 'Sources de données'),
     h(
       'ul.about__list',
@@ -88,7 +89,7 @@ export function createAboutDialog(): HTMLDialogElement {
       h('li', null, a('https://www.rainviewer.com/', 'RainViewer'), ', DWD, NOAA et EUMETSAT pour le radar ; NASA GIBS et EUMETSAT pour le satellite.'),
       h('li', null, a('https://openfreemap.org/', 'OpenFreeMap'), ' et les contributeurs ', a('https://www.openstreetmap.org/copyright', 'OpenStreetMap'), ' pour le fond de carte.')
     ),
-    h('h3', null, 'Ce que Zéphyr ne propose pas'),
+    h('h3', null, 'Ce que Kornog ne propose pas'),
     h('p', null, 'Les webcams, la foudre en direct et le suivi des avions n’ont pas de source ouverte utilisable depuis un navigateur. Les cartes du modèle ICON ne sont pas publiées : ICON reste disponible en prévision détaillée et en comparaison.'),
     h('h3', null, 'Raccourcis clavier'),
     h(

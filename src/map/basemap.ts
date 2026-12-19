@@ -12,8 +12,8 @@ export const BASEMAP_URLS = {
 } as const;
 
 /** Id of the layer the weather layers are inserted before. */
-export const WEATHER_ANCHOR = 'zephyr-weather-anchor';
-export const COASTLINE = 'zephyr-coastline';
+export const WEATHER_ANCHOR = 'kornog-weather-anchor';
+export const COASTLINE = 'kornog-coastline';
 
 const ABOVE_WEATHER = /^(tunnel|highway|railway|road|bridge|aeroway|boundary)/;
 

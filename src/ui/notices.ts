@@ -86,7 +86,7 @@ export class Notices {
       id: 'rate-limit',
       kind: 'warning',
       text: err.local
-        ? 'Zéphyr a atteint la part de l’offre gratuite d’Open-Meteo qu’il s’autorise pour cet appareil.'
+        ? 'Kornog a atteint la part de l’offre gratuite d’Open-Meteo qu’il s’autorise pour cet appareil.'
         : 'Open-Meteo limite temporairement les requêtes depuis votre connexion.',
       until: Date.now() + err.retryAfterSeconds * 1000,
       actions: retry ? [{ label: 'Réessayer', run: retry }] : undefined

@@ -1,13 +1,13 @@
 /*
- * Zéphyr service worker.
+ * Kornog service worker.
  * 1. Cross-origin isolation: GitHub Pages cannot send COOP/COEP headers, so same-origin responses
  *    get them here (COEP "credentialless" keeps keyless cross-origin data and tiles loading).
  * 2. Offline start: the app shell (pages, scripts, styles, fonts) is cached as it is fetched;
  *    pages are network-first, hashed assets cache-first. Basemap style, glyphs and sprites are
  *    served stale-while-revalidate. Weather data is not cached here: the app keeps its own cache.
  */
-const SHELL = 'zephyr-shell-v1';
-const BASEMAP = 'zephyr-basemap-v1';
+const SHELL = 'kornog-shell-v1';
+const BASEMAP = 'kornog-basemap-v1';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './icon.svg'])).then(() => self.skipWaiting()));
@@ -17,7 +17,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('zephyr-') && k !== SHELL && k !== BASEMAP).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('kornog-') && k !== SHELL && k !== BASEMAP).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

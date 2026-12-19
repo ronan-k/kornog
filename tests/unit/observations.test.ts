@@ -135,7 +135,7 @@ describe('Observations control', () => {
     const { Store, DEFAULT_STATE } = await import('../../src/state/store');
     const manifest = fixture('rainviewer-weather-maps.json');
     vi.stubGlobal('fetch', vi.fn(async () => new Response(manifest, { status: 200 })));
-    const layers: { id: string; before?: string }[] = [{ id: 'zephyr-weather-anchor' }];
+    const layers: { id: string; before?: string }[] = [{ id: 'kornog-weather-anchor' }];
     const sources: Record<string, unknown> = {};
     const paint: Record<string, number> = {};
     const map = {
@@ -154,13 +154,13 @@ describe('Observations control', () => {
     };
     const store = new Store({ ...DEFAULT_STATE, lat: LYON.lat, lon: LYON.lon });
     const ctx = { store, map, settings: { reducedMotion: () => true }, announce: () => {} } as unknown as import('../../src/app').AppContext;
-    const obs = new Observations(ctx, 'zephyr-weather-anchor');
+    const obs = new Observations(ctx, 'kornog-weather-anchor');
     expect(obs.el.hidden).toBe(true);
 
     store.update({ obs: 'radar' });
     await vi.waitFor(() => expect(layers.length).toBeGreaterThan(1));
     expect(obs.el.hidden).toBe(false);
-    expect(layers[layers.length - 1].id).toBe('zephyr-weather-anchor');
+    expect(layers[layers.length - 1].id).toBe('kornog-weather-anchor');
     expect(layers.slice(0, -1).every((l) => l.id.startsWith('obs-rainviewer-'))).toBe(true);
     expect(Object.values(paint).filter((v) => v > 0)).toHaveLength(1);
     expect(obs.el.textContent).toContain('RainViewer : radar mondial');
@@ -173,7 +173,7 @@ describe('Observations control', () => {
 
     store.update({ obs: 'none' });
     await vi.waitFor(() => expect(obs.el.hidden).toBe(true));
-    expect(layers.map((l) => l.id)).toEqual(['zephyr-weather-anchor']);
+    expect(layers.map((l) => l.id)).toEqual(['kornog-weather-anchor']);
     expect(Object.keys(sources)).toEqual([]);
     vi.unstubAllGlobals();
   });

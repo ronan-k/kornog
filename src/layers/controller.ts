@@ -185,11 +185,11 @@ export class WeatherController {
   private onGpuFailure(e: Error) {
     if (this.gpuFailed) return;
     this.gpuFailed = true;
-    console.warn('[zephyr] GPU layer failed, falling back to tiles', e);
+    console.warn('[kornog] GPU layer failed, falling back to tiles', e);
     this.ctx.notices.show({
       id: 'gpu-fallback',
       kind: 'warning',
-      text: 'Votre carte graphique ne permet pas l’affichage animé : Zéphyr passe en mode tuiles, sans particules ni transitions.'
+      text: 'Votre carte graphique ne permet pas l’affichage animé : Kornog passe en mode tuiles, sans particules ni transitions.'
     });
   }
 
@@ -255,7 +255,7 @@ export class WeatherController {
       this.emit({ kind: 'ready' });
     } catch (e) {
       if (seq !== this.seq) return;
-      console.warn('[zephyr] layer load failed', e);
+      console.warn('[kornog] layer load failed', e);
       this.emit({ kind: 'error', reason: 'Le téléchargement des données a échoué. Vérifiez la connexion puis réessayez.' });
       return;
     }

@@ -30,7 +30,7 @@ export class IdbCache implements ResponseCache {
   private db: Promise<IDBPDatabase>;
   private writes = 0;
 
-  constructor(name = 'zephyr-cache') {
+  constructor(name = 'kornog-cache') {
     this.db = openDB(name, 1, {
       upgrade(db) {
         const store = db.createObjectStore('responses', { keyPath: 'key' });

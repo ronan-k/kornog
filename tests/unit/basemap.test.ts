@@ -27,7 +27,7 @@ describe('basemap colours come from design tokens', () => {
     root.style.setProperty('--map-coast', 'rgb(1 2 3 / 0.5)');
     root.style.setProperty('--map-label', '#123456');
     root.style.setProperty('--map-halo', 'rgb(9 9 9 / 0.8)');
-    expect(paint('zephyr-coastline')['line-color']).toBe('rgb(1 2 3 / 0.5)');
+    expect(paint('kornog-coastline')['line-color']).toBe('rgb(1 2 3 / 0.5)');
     expect(paint('boundary_country')['line-color']).toBe('rgb(1 2 3 / 0.5)');
     expect(paint('place_city')['text-color']).toBe('#123456');
     expect(paint('place_city')['text-halo-color']).toBe('rgb(9 9 9 / 0.8)');
@@ -35,6 +35,6 @@ describe('basemap colours come from design tokens', () => {
 
   it('does not depend on the dark flag: the tokens already switch with the theme', () => {
     root.style.setProperty('--map-coast', 'red');
-    expect(paint('zephyr-coastline', true)['line-color']).toBe(paint('zephyr-coastline', false)['line-color']);
+    expect(paint('kornog-coastline', true)['line-color']).toBe(paint('kornog-coastline', false)['line-color']);
   });
 });

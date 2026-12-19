@@ -517,7 +517,7 @@ export function errorState(ctx: AppContext, err: unknown, retry: () => void): HT
     const node = h(
       'div.state.state--error',
       { role: 'alert' },
-      h('p', null, err.local ? 'Zéphyr a atteint la part de l’offre gratuite qu’il s’autorise pour cet appareil.' : 'Open-Meteo limite temporairement les requêtes depuis votre connexion.'),
+      h('p', null, err.local ? 'Kornog a atteint la part de l’offre gratuite qu’il s’autorise pour cet appareil.' : 'Open-Meteo limite temporairement les requêtes depuis votre connexion.'),
       wait,
       button
     );

@@ -1,4 +1,6 @@
-# Zéphyr
+# Kornog
+
+*Kornog*, c’est le vent d’ouest en breton : celui qui amène la météo sur la Bretagne.
 
 Carte météo animée, libre et gratuite, qui fonctionne entièrement dans le navigateur. Elle n'a ni serveur, ni compte, ni clé d'API, ni GitHub Action. Toutes les données viennent directement de sources ouvertes :
 
@@ -7,11 +9,11 @@ Carte météo animée, libre et gratuite, qui fonctionne entièrement dans le na
 - **NASA GIBS, EUMETSAT** : satellite.
 - **OpenFreeMap** : fond de carte.
 
-## Ce que fait Zéphyr
+## Ce que fait Kornog
 
 ### Pour la voile
 
-Zéphyr est pensé d'abord pour les navigateurs :
+Kornog est pensé d'abord pour les navigateurs :
 
 - **Nœuds par défaut** pour le vent (réglable : km/h, m/s, Beaufort, mph), milles nautiques sur les itinéraires en bateau.
 - **Bulletin pour la voile** (onglet Mer d'un point) : une ligne par jour avec le vent (direction, mini–maxi, force Beaufort), les rafales, la hauteur de mer et la houle la plus forte (hauteur, période, provenance). Les jours à force 7 ou plus sont signalés : c'est le seuil des bulletins météo spéciaux côtiers. Si la prévision de vent manque, le bulletin le dit au lieu d'annoncer « pas de force 7 ».
@@ -54,7 +56,7 @@ Zéphyr est pensé d'abord pour les navigateurs :
   - police Atkinson Hyperlegible.
 - **Mode hors ligne** : l'application démarre sans réseau et affiche les dernières prévisions consultées.
 
-Ce que Zéphyr ne propose pas, faute de source ouverte utilisable depuis un navigateur : webcams, foudre en direct, suivi des avions, cartes du modèle ICON. ICON reste disponible en prévision d'un point et en comparaison.
+Ce que Kornog ne propose pas, faute de source ouverte utilisable depuis un navigateur : webcams, foudre en direct, suivi des avions, cartes du modèle ICON. ICON reste disponible en prévision d'un point et en comparaison.
 
 ## Lancer en local
 
@@ -124,7 +126,7 @@ Les palettes des couches météo sont à part, dans `src/layers/palettes.ts`. Ce
 ## Limites à connaître
 
 - **Usage non commercial.** L'API gratuite d'Open-Meteo est réservée à un usage non commercial. Pour un usage commercial, il faut prendre leur offre payante.
-- **Quota.** Zéphyr compte le coût de chaque requête de prévision détaillée et reste sous les limites gratuites, appareil par appareil. Si une limite est atteinte, un message indique le délai d'attente. Les cartes, elles, viennent de fichiers publics et ne comptent pas dans ce quota.
+- **Quota.** Kornog compte le coût de chaque requête de prévision détaillée et reste sous les limites gratuites, appareil par appareil. Si une limite est atteinte, un message indique le délai d'attente. Les cartes, elles, viennent de fichiers publics et ne comptent pas dans ce quota.
 - **Radar.** La couverture radar dépend des sources ouvertes : mondiale mais limitée en zoom (RainViewer), détaillée en Allemagne (DWD) et aux États-Unis (NOAA). Sur le reste de l'Europe, une estimation satellitaire des précipitations (EUMETSAT) remplace le radar.
 
 ## Licence

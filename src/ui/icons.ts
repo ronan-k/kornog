@@ -1,4 +1,4 @@
-/** Stroke icons drawn for Zéphyr (24×24, stroke currentColor). */
+/** Stroke icons drawn for Kornog (24×24, stroke currentColor). */
 const s = (d: string) => d;
 export const ICONS = {
   wind: s('<path d="M3 8h10a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h7"/>'),

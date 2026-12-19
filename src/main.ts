@@ -1,5 +1,5 @@
 /**
- * Zéphyr entry point: reads the shared view from the URL, builds the shell around the map and
+ * Kornog entry point: reads the shared view from the URL, builds the shell around the map and
  * wires every part to the one state store.
  */
 import './styles/tokens.css';
@@ -66,7 +66,7 @@ async function boot() {
   };
   client.onRateLimited((e) => notices.rateLimited(e));
   // Development only: lets the browser checks inspect the running app
-  if (import.meta.env.DEV) (window as unknown as { __zephyr: AppContext }).__zephyr = ctx;
+  if (import.meta.env.DEV) (window as unknown as { __kornog: AppContext }).__kornog = ctx;
   if (invalid.length) {
     notices.show({ id: 'invalid-link', kind: 'warning', text: `Une partie du lien partagé n’a pas pu être lue (${invalid.join(', ')}) : les réglages par défaut sont utilisés à la place.` });
   }
@@ -81,7 +81,7 @@ async function boot() {
       h(
         'div.fallback.surface',
         { role: 'alert' },
-        h('h1', null, 'Zéphyr a besoin de WebGL 2'),
+        h('h1', null, 'Kornog a besoin de WebGL 2'),
         h('p', null, 'Votre navigateur ou votre carte graphique ne permet pas d’afficher la carte animée. Vous pouvez quand même chercher un lieu et consulter sa prévision détaillée.')
       )
     );
@@ -140,7 +140,7 @@ async function boot() {
   const share = async () => {
     const url = location.href;
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Zéphyr', url });
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Kornog', url });
       else {
         await navigator.clipboard.writeText(url);
         notices.show({ id: 'share', kind: 'info', text: 'Lien de cette vue copié.' });
@@ -163,7 +163,7 @@ async function boot() {
   }, icon(ICONS.star));
 
   const search = createSearch(ctx);
-  const brand = h('a.brand', { href: './', 'aria-label': 'Zéphyr, revenir à la vue par défaut' }, h('span.brand__mark', { 'aria-hidden': 'true' }), 'Zéphyr');
+  const brand = h('a.brand', { href: './', 'aria-label': 'Kornog, revenir à la vue par défaut' }, h('span.brand__mark', { 'aria-hidden': 'true' }), 'Kornog');
 
   if (ctx.map) {
     const map = ctx.map;
@@ -203,7 +203,7 @@ async function boot() {
       splitButton,
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
-      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Zéphyr', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Kornog', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
     );
     // With the point panel open the toolbar slides left of it (wide screens, see shell.css). Where it
     // would sit under the panel instead (bottom sheet, or a panel too wide to leave room), it is made
@@ -258,7 +258,7 @@ async function boot() {
         }
       } catch (e) {
         if (mine !== swapSeq) return;
-        console.warn('[zephyr] basemap swap failed', e);
+        console.warn('[kornog] basemap swap failed', e);
         requested = shown;
         notices.show({ id: 'basemap-swap', kind: 'warning', text: 'Le fond de carte n’a pas pu être changé : l’ancien reste affiché.' });
       }

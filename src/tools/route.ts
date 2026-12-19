@@ -185,7 +185,7 @@ function formatDuration(hours: number): string {
 
 export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   let wp: Waypoints;
-  // Zéphyr is aimed at sailors: boat first
+  // Kornog is aimed at sailors: boat first
   let mode: TravelMode = MODES[3];
   let speed = mode.speed;
   const nextHour = Math.ceil(Date.now() / HOUR) * HOUR;

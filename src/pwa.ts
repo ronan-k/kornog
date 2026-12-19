@@ -11,10 +11,10 @@ export function registerServiceWorker(notices: Notices): void {
     try {
       const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
       // First visit: reload once so the page itself is served cross-origin isolated
-      if (!crossOriginIsolated && !sessionStorage.getItem('zephyr.coi-reload')) {
+      if (!crossOriginIsolated && !sessionStorage.getItem('kornog.coi-reload')) {
         await navigator.serviceWorker.ready;
         if (navigator.serviceWorker.controller) {
-          sessionStorage.setItem('zephyr.coi-reload', '1');
+          sessionStorage.setItem('kornog.coi-reload', '1');
           location.reload();
           return;
         }
@@ -27,14 +27,14 @@ export function registerServiceWorker(notices: Notices): void {
               id: 'sw-update',
               kind: 'info',
               timeout: 0,
-              text: 'Une nouvelle version de Zéphyr est prête.',
+              text: 'Une nouvelle version de Kornog est prête.',
               actions: [{ label: 'Recharger', run: () => location.reload() }]
             });
           }
         });
       });
     } catch (e) {
-      console.warn('[zephyr] service worker registration failed', e);
+      console.warn('[kornog] service worker registration failed', e);
     }
   });
 }

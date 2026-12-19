@@ -18,14 +18,14 @@ describe('favourites', () => {
     favs.add('Paris', 48.8566, 2.3522);
     favs.add('Lyon', 45.764, 4.8357);
     const before = JSON.stringify(favs.list());
-    const stored = storage.getItem('zephyr.favourites.v1');
+    const stored = storage.getItem('kornog.favourites.v1');
 
     expect(() => favs.importJson('{ pas du json')).toThrow(/fichier/i);
     expect(() => favs.importJson(JSON.stringify({ favourites: [{ name: 'Nulle part', lat: 200, lon: 0 }] }))).toThrow(/fichier/i);
     expect(() => favs.importJson(JSON.stringify({ favourites: [{ name: 'Brest', lat: 48.39, lon: -4.49 }, { lat: 1 }] }))).toThrow(Error);
 
     expect(JSON.stringify(favs.list())).toBe(before);
-    expect(storage.getItem('zephyr.favourites.v1')).toBe(stored);
+    expect(storage.getItem('kornog.favourites.v1')).toBe(stored);
     expect(new Favourites(storage).list().map((f) => f.name)).toEqual(['Paris', 'Lyon']);
   });
 

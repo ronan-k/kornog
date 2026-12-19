@@ -61,7 +61,7 @@ export interface Storage {
   setItem(key: string, value: string): void;
 }
 
-const LEDGER_KEY = 'zephyr.budget.v1';
+const LEDGER_KEY = 'kornog.budget.v1';
 
 /** Local ledger of weighted calls over the last 24 h. */
 export class Budget {

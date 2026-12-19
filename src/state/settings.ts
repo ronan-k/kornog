@@ -20,7 +20,7 @@ export interface Settings {
   rainThresholdMm: number;
 }
 
-const KEY = 'zephyr.settings.v1';
+const KEY = 'kornog.settings.v1';
 
 export const DEFAULT_SETTINGS: Settings = {
   units: DEFAULT_UNITS,

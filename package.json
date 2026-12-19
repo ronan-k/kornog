@@ -1,10 +1,10 @@
 {
-  "name": "zephyr",
+  "name": "kornog",
   "version": "0.1.0",
   "private": true,
   "license": "GPL-2.0-only",
   "type": "module",
-  "description": "Zéphyr — carte météo libre et gratuite, 100 % navigateur",
+  "description": "Kornog — carte météo libre et gratuite, 100 % navigateur",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

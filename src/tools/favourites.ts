@@ -19,7 +19,7 @@ export interface Favourite {
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
-const KEY = 'zephyr.favourites.v1';
+const KEY = 'kornog.favourites.v1';
 /** Two places closer than this (degrees, about 10 m) are the same favourite. */
 const SAME_PLACE = 1e-4;
 
@@ -77,7 +77,7 @@ export class Favourites {
   }
 
   exportJson(): string {
-    return JSON.stringify({ app: 'zephyr', version: 1, favourites: this.items }, null, 2);
+    return JSON.stringify({ app: 'kornog', version: 1, favourites: this.items }, null, 2);
   }
 
   /**
@@ -89,10 +89,10 @@ export class Favourites {
     try {
       data = JSON.parse(text);
     } catch {
-      throw new Error('Ce fichier n’est pas un fichier de favoris Zéphyr valide (JSON illisible).');
+      throw new Error('Ce fichier n’est pas un fichier de favoris Kornog valide (JSON illisible).');
     }
     const list = Array.isArray(data) ? data : (data as { favourites?: unknown } | null)?.favourites;
-    if (!Array.isArray(list)) throw new Error('Ce fichier ne contient pas de liste de favoris Zéphyr.');
+    if (!Array.isArray(list)) throw new Error('Ce fichier ne contient pas de liste de favoris Kornog.');
     const incoming = parseList(list, true);
     let added = 0;
     const next = [...this.items];
@@ -126,7 +126,7 @@ export class Favourites {
 /** Validate a list of favourites; with `strict`, the first bad entry throws a French error. */
 function parseList(list: unknown, strict = false): Favourite[] {
   if (!Array.isArray(list)) {
-    if (strict) throw new Error('Ce fichier ne contient pas de liste de favoris Zéphyr.');
+    if (strict) throw new Error('Ce fichier ne contient pas de liste de favoris Kornog.');
     return [];
   }
   const out: Favourite[] = [];
@@ -177,7 +177,7 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
       onclick: () => {
         const blob = new Blob([favs.exportJson()], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
-        const a = h('a', { href: url, download: `zephyr-favoris-${new Date().toISOString().slice(0, 10)}.json` });
+        const a = h('a', { href: url, download: `kornog-favoris-${new Date().toISOString().slice(0, 10)}.json` });
         document.body.append(a);
         a.click();
         a.remove();
