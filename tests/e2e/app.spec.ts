@@ -3,10 +3,22 @@ import { expect, test } from '@playwright/test';
 
 // These tests talk to the real open data services (Open-Meteo, OpenFreeMap): they need network.
 
-test('the map shows the default wind layer with a timeline', async ({ page }) => {
+/** Uncaught errors and console errors from our own code. A third-party tile or radar frame that
+ * fails to load is the network's business, not a bug, so resource load failures are left out. */
+function collectErrors(page: import('@playwright/test').Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/Failed to load resource|ERR_|net::/.test(m.text())) errors.push(m.text());
+  });
+  return errors;
+}
+
+test('the map shows the default wind layer with a timeline', async ({ page }) => {
+  const errors = collectErrors(page);
   await page.goto('./');
+  // The production bundle must start MapLibre's worker: without it the canvas never appears
+  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Heure de la prévision' })).toHaveAttribute('aria-valuetext', /\d/);
   await expect(page.locator('.legend__title')).toHaveText('Vent');
   await expect(page.locator('.model-chip__name')).toContainText('ECMWF');
@@ -59,4 +71,16 @@ test('no serious accessibility violations on the main view', async ({ page }) =>
   const results = await new AxeBuilder({ page }).exclude('.maplibregl-canvas').analyze();
   const serious = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
   expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+});
+
+test('the sea tab gives a sailing bulletin and the tide at a coastal point', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('./?pt=48.3,-4.75,sea');
+  const bulletin = page.locator('.sea-bulletin');
+  await expect(bulletin).toBeVisible();
+  // The verdict is one of the four honest wordings, never blank
+  await expect(bulletin.locator('.chart__summary')).toHaveText(/force 7/i);
+  await expect(bulletin.locator('tbody tr').first()).toContainText(/nd|km\/h|m\/s|Bft|mph/);
+  await expect(page.locator('.tide-list li').first()).toBeVisible();
+  expect(errors).toEqual([]);
 });

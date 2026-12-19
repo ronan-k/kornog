@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-// End-to-end checks run against the production build served locally (npm run build first).
+// End-to-end checks run against the production build served locally: `npm run e2e` builds first,
+// so a bundling failure (a missing worker, a broken chunk) fails the suite.
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 90_000,
