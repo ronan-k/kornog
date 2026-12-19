@@ -61,7 +61,17 @@ export function attachProbe(ctx: AppContext, controller: WeatherController, host
   });
   map.getCanvasContainer().addEventListener('mouseleave', () => {
     seq++;
+    last = null;
     tip.hidden = true;
+  });
+  // The field can change under a resting cursor (time step, model, layer): read it again, or hide
+  // the old value while nothing is ready. The seq guard drops reads superseded by this one.
+  controller.subscribe((s) => {
+    if (s.kind === 'ready' && last) void show(last);
+    else {
+      seq++;
+      tip.hidden = true;
+    }
   });
   map.on('click', (e) => {
     if (ctx.activeTool) return;

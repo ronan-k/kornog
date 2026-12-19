@@ -110,6 +110,11 @@
   --series-band: rgb(0 114 178 / 0.18);
   --series-member: rgb(0 114 178 / 0.18);
 
+  /* Basemap (read by src/map/basemap.ts) */
+  --map-coast: rgb(15 23 42 / 0.55);
+  --map-label: #0f172a;
+  --map-halo: rgb(255 255 255 / 0.9);
+
   --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.12);
   --shadow-md: 0 4px 16px rgb(15 23 42 / 0.14), 0 1px 3px rgb(15 23 42 / 0.1);
   --shadow-lg: 0 16px 48px rgb(15 23 42 / 0.22);
@@ -165,6 +170,10 @@
   --series-cloud: rgb(148 163 184 / 0.3);
   --series-band: rgb(86 180 233 / 0.22);
   --series-member: rgb(86 180 233 / 0.2);
+
+  --map-coast: rgb(255 255 255 / 0.55);
+  --map-label: #f1f5f9;
+  --map-halo: rgb(11 17 32 / 0.85);
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 4px 16px rgb(0 0 0 / 0.45);

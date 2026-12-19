@@ -17,11 +17,18 @@ export interface WeatherLayerOptions {
   onFatal?: (error: Error) => void;
 }
 
+/** Repaint window after a swap: the 300 ms fade plus time to upload the field. */
+const NUDGE_MS = 1500;
+
 export class WeatherLayer {
   private gpu: WeatherGpuLayer | null;
   private fallbackUrl: string | null = null;
   private url: string | null = null;
   private abort: AbortController | null = null;
+  /** The load of `url`, shared by same-URL callers; null once settled or cleared. */
+  private loading: Promise<void> | null = null;
+  private nudgeUntil = 0;
+  private nudgeFrame = 0;
   private opacity = 1;
   readonly id: string;
 
@@ -48,41 +55,67 @@ export class WeatherLayer {
 
   /** Load and show an om:// URL; resolves once visible. Newer calls supersede older ones. */
   async show(url: string): Promise<void> {
-    if (url === this.url) return;
+    if (url === this.url) return this.loading ?? undefined;
     this.url = url;
     this.abort?.abort();
     const abort = new AbortController();
     this.abort = abort;
     if (!this.gpu) {
+      this.loading = null;
       this.showRaster(url);
       return;
     }
+    const load = this.load(url, abort);
+    this.loading = load;
+    return load;
+  }
+
+  private async load(url: string, abort: AbortController): Promise<void> {
     try {
       // setUrl keeps only the latest load and swaps it in on the next frame
-      await this.gpu.setUrl(url, abort.signal);
+      await this.gpu!.setUrl(url, abort.signal);
       this.nudge();
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return;
+      // A failed URL must be retried by the next show, not reported as already shown
+      // (unless the GPU path just gave way to the tile fallback, which shows this URL itself)
+      if (this.url === url && this.gpu) {
+        this.url = null;
+        this.loading = null;
+      }
       throw e;
+    } finally {
+      if (this.abort === abort) this.loading = null;
     }
   }
 
   /**
    * Keep the map drawing for the cross-fade: the swapped-in field is uploaded and faded in over
-   * several frames, and an idle map would otherwise not draw again until the user moves it.
+   * several frames, and an idle map would otherwise not draw again until the user moves it (the
+   * library only repaints while the document has focus). One chain serves every call.
    */
-  private nudge(ms = 4000) {
-    const end = performance.now() + ms;
+  private nudge(ms = NUDGE_MS) {
+    this.nudgeUntil = Math.max(this.nudgeUntil, performance.now() + ms);
+    if (this.nudgeFrame) return;
     const tick = () => {
+      this.nudgeFrame = 0;
       this.map.triggerRepaint();
-      if (performance.now() < end) requestAnimationFrame(tick);
+      if (performance.now() < this.nudgeUntil) this.nudgeFrame = requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
+    this.nudgeFrame = requestAnimationFrame(tick);
+  }
+
+  private stopNudge() {
+    if (this.nudgeFrame) cancelAnimationFrame(this.nudgeFrame);
+    this.nudgeFrame = 0;
+    this.nudgeUntil = 0;
   }
 
   clear(): void {
     this.url = null;
+    this.loading = null;
     this.abort?.abort();
+    this.stopNudge();
     if (this.gpu) {
       this.map.removeLayer(this.id);
       this.gpu = new WeatherGpuLayer({ id: this.id, settings: this.opts.settings, drawRaster: this.opts.drawRaster, fadeMs: 300, opacity: this.opacity, onFatalError: (e) => this.toFallback(e) });
@@ -119,6 +152,7 @@ export class WeatherLayer {
 
   remove(): void {
     this.abort?.abort();
+    this.stopNudge();
     if (this.gpu && this.map.getLayer(this.id)) this.map.removeLayer(this.id);
     this.removeRaster();
   }

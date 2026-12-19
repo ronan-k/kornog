@@ -115,6 +115,11 @@ export function createSearch(ctx: AppContext): HTMLElement {
   };
 
   const pick = (o: Option) => {
+    // A scheduled or in-flight query must not reopen the list after the choice
+    clearTimeout(timer);
+    abort?.abort();
+    abort = null;
+    seq++;
     input.value = o.name;
     close();
     flyTo(ctx, o.lon, o.lat, 9);

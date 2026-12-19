@@ -6,12 +6,14 @@
 import type { AppContext } from '../app';
 import { runSeams, type Step } from '../data/runs';
 import type { MapStatus, WeatherController } from '../layers/controller';
-import { h, icon } from '../ui/dom';
+import { debounced, h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { nightIntervals } from './sun';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const PLAY_MS = 900;
+/** A drag or key repeat moves the thumb at once but loads the field only once it settles. */
+const COMMIT_MS = 150;
 
 const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric' });
 const longFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -45,6 +47,14 @@ export class Timeline {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private status: MapStatus | null = null;
   private dragging = false;
+  /** Index waiting to be committed to the store while dragging or holding a key. */
+  private pendingIndex: number | null = null;
+  private commit = debounced(() => {
+    const i = this.pendingIndex;
+    this.pendingIndex = null;
+    const step = i === null ? undefined : this.steps[i];
+    if (step) this.ctx.store.update({ time: step.time.toISOString() });
+  }, COMMIT_MS);
 
   constructor(private ctx: AppContext, controller: WeatherController) {
     this.playBtn = h('button.btn.timeline__play', { type: 'button', 'aria-label': 'Lancer l’animation', onclick: () => this.toggle() }, icon(ICONS.play));
@@ -67,7 +77,11 @@ export class Timeline {
         onpointerdown: (e: PointerEvent) => this.onPointer(e, 'down'),
         onpointermove: (e: PointerEvent) => this.onPointer(e, 'move'),
         onpointerup: (e: PointerEvent) => this.onPointer(e, 'up'),
-        onpointercancel: () => (this.dragging = false)
+        onkeyup: () => this.commit.flush(),
+        onpointercancel: () => {
+          this.dragging = false;
+          this.commit.flush();
+        }
       },
       this.svgEl
     );
@@ -98,7 +112,8 @@ export class Timeline {
     this.status = s;
     const changed = s.steps !== this.steps;
     this.steps = s.steps;
-    this.index = s.stepIndex;
+    // A status for an older commit must not pull the thumb back while the user is still moving it
+    if (this.pendingIndex === null) this.index = s.stepIndex;
     if (changed) this.draw();
     else this.drawThumb();
     this.updateReadout();
@@ -216,14 +231,17 @@ export class Timeline {
     this.el.classList.toggle('is-loading', loading);
   }
 
-  private setIndex(i: number, announce = false) {
+  /** `defer` updates the thumb now and the store after a short pause (drag, key repeat). */
+  private setIndex(i: number, announce = false, defer = false) {
     if (!this.steps.length) return;
     const index = Math.max(0, Math.min(this.steps.length - 1, i));
     if (index === this.index) return;
     this.index = index;
     this.drawThumb();
     this.updateReadout();
-    this.ctx.store.update({ time: this.steps[index].time.toISOString() });
+    this.pendingIndex = index;
+    this.commit();
+    if (!defer) this.commit.flush();
     if (announce) this.ctx.announce(this.ruler.getAttribute('aria-valuetext') ?? '');
   }
 
@@ -261,7 +279,7 @@ export class Timeline {
     if (!fn) return;
     e.preventDefault();
     this.pause();
-    this.setIndex(fn(), true);
+    this.setIndex(fn(), true, e.repeat);
   }
 
   private onPointer(e: PointerEvent, phase: 'down' | 'move' | 'up') {
@@ -272,7 +290,10 @@ export class Timeline {
     }
     if (!this.dragging) return;
     if (phase === 'up') this.dragging = false;
-    if (this.steps.length < 2) return;
+    if (this.steps.length < 2) {
+      if (phase === 'up') this.commit.flush();
+      return;
+    }
     const rect = this.ruler.getBoundingClientRect();
     const f = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
     const a = this.steps[0].time.getTime();
@@ -280,7 +301,8 @@ export class Timeline {
     const t = a + f * (b - a);
     let best = 0;
     for (let i = 1; i < this.steps.length; i++) if (Math.abs(this.steps[i].time.getTime() - t) < Math.abs(this.steps[best].time.getTime() - t)) best = i;
-    this.setIndex(best);
+    this.setIndex(best, false, phase !== 'up');
+    if (phase === 'up') this.commit.flush();
   }
 
   toggle(): void {

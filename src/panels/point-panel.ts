@@ -8,7 +8,7 @@ import type { AppContext } from '../app';
 import { API, buildUrl } from '../data/point-client';
 import { formatValue } from '../data/units';
 import type { PanelTab, PointState } from '../state/store';
-import { clear, h, icon, uid } from '../ui/dom';
+import { clear, debounced, h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { createAirTab } from './air';
 import { errorState, skeleton, type PlaceCallbacks, type TabView } from './charts';
@@ -36,6 +36,8 @@ interface Place {
   lon: number;
 }
 
+const SOUNDING_DEBOUNCE_MS = 400;
+
 export class PointPanel {
   readonly el: HTMLElement;
   readonly headerActions: HTMLElement;
@@ -51,6 +53,8 @@ export class PointPanel {
   private active: PanelTab | null = null;
   /** The sounding's time or units changed while another tab was shown. */
   private soundingDirty = false;
+  private refreshSoundingSoon = debounced(() => this.refreshSounding(), SOUNDING_DEBOUNCE_MS);
+  private lastLook = '';
 
   constructor(private ctx: AppContext) {
     const titleId = uid('point-title');
@@ -107,9 +111,15 @@ export class PointPanel {
     ctx.store.on(['point'], (s) => this.sync(s.point));
     ctx.store.on(['time'], () => {
       // The sounding is drawn for the selected time; other tabs show the whole forecast.
-      this.refreshSounding();
+      // Scrubbing the timeline steps through many times: refetch once it settles.
+      this.refreshSoundingSoon();
     });
+    this.lastLook = this.look();
     ctx.settings.subscribe(() => {
+      // Only units and dark mode change what the charts show; other settings leave them alone.
+      const look = this.look();
+      if (look === this.lastLook) return;
+      this.lastLook = look;
       // Let the theme attribute settle before reading colour tokens again.
       requestAnimationFrame(() => this.rerender());
     });
@@ -241,6 +251,11 @@ export class PointPanel {
     else this.soundingDirty = true;
   }
 
+  /** What the charts depend on among the settings: units and dark mode. */
+  private look(): string {
+    return JSON.stringify([this.ctx.settings.get().units, this.ctx.settings.dark()]);
+  }
+
   private rerender(): void {
     if (this.el.hidden) return;
     const point = this.ctx.store.get().point;
@@ -256,6 +271,7 @@ export class PointPanel {
     for (const view of this.views.values()) view.destroy();
     this.views.clear();
     this.soundingDirty = false;
+    this.refreshSoundingSoon.cancel();
     for (const panel of this.panels.values()) clear(panel);
   }
 }

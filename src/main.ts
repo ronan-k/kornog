@@ -15,8 +15,8 @@ import { PointClient } from './data/point-client';
 import { RunResolver } from './data/runs';
 import { WeatherController } from './layers/controller';
 import { Observations } from './layers/observations';
-import { WEATHER_ANCHOR } from './map/basemap';
-import { createMap, swapBasemap, webgl2Available } from './map/map';
+import { WEATHER_ANCHOR, loadBasemap } from './map/basemap';
+import { createMap, webgl2Available } from './map/map';
 import { SplitView } from './map/split';
 import { PointPanel } from './panels/point-panel';
 import { SettingsStore } from './state/settings';
@@ -218,12 +218,23 @@ async function boot() {
       aboutDialog
     );
 
-    let dark = settings.dark();
-    const onTheme = () => {
-      applyTheme(settings);
-      if (settings.dark() === dark) return;
-      dark = settings.dark();
-      void swapBasemap(map, dark, () => {
+    // `shown` is the theme of the basemap on screen, `requested` the latest one asked for. Swaps are
+    // last-wins: a slow older style never lands over a newer one.
+    let shown = settings.dark();
+    let requested = shown;
+    let swapSeq = 0;
+    const swapTheme = async (target: boolean) => {
+      const mine = ++swapSeq;
+      try {
+        const style = await loadBasemap(target);
+        if (mine !== swapSeq) return;
+        // Listen before setStyle so a fast style load cannot be missed
+        const loaded = new Promise<void>((resolve) => map.once('style.load', () => resolve()));
+        map.setStyle(style, { diff: false });
+        await loaded;
+        if (mine !== swapSeq) return;
+        shown = target;
+        notices.dismiss('basemap-swap');
         controller.rebuild();
         // Observation layers were dropped with the old style: re-add them
         const obs = store.get().obs;
@@ -231,7 +242,18 @@ async function boot() {
           store.update({ obs: 'none' });
           queueMicrotask(() => store.update({ obs }));
         }
-      });
+      } catch (e) {
+        if (mine !== swapSeq) return;
+        console.warn('[zephyr] basemap swap failed', e);
+        requested = shown;
+        notices.show({ id: 'basemap-swap', kind: 'warning', text: 'Le fond de carte n’a pas pu être changé : l’ancien reste affiché.' });
+      }
+    };
+    const onTheme = () => {
+      applyTheme(settings);
+      if (settings.dark() === requested) return;
+      requested = settings.dark();
+      void swapTheme(requested);
     };
     settings.subscribe(onTheme);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTheme);

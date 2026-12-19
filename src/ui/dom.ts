@@ -51,3 +51,44 @@ let idSeq = 0;
 export function uid(prefix = 'z'): string {
   return `${prefix}-${++idSeq}`;
 }
+
+export interface Debounced<A extends unknown[]> {
+  (...args: A): void;
+  /** Run the pending call now, if any. */
+  flush(): void;
+  /** Drop the pending call. */
+  cancel(): void;
+}
+
+/** Trailing debounce: runs `fn` with the last arguments once calls stop for `ms`. */
+export function debounced<A extends unknown[]>(fn: (...args: A) => void, ms: number): Debounced<A> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let pending: A | null = null;
+  const run = () => {
+    timer = undefined;
+    const args = pending;
+    pending = null;
+    if (args) fn(...args);
+  };
+  const d = ((...args: A) => {
+    pending = args;
+    clearTimeout(timer);
+    timer = setTimeout(run, ms);
+  }) as Debounced<A>;
+  d.flush = () => {
+    clearTimeout(timer);
+    run();
+  };
+  d.cancel = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    pending = null;
+  };
+  return d;
+}
+
+/** A design token's current value (CSS custom property on :root), for map paint and charts. */
+export function token(name: string, fallbackVar?: string): string {
+  const style = getComputedStyle(document.documentElement);
+  return style.getPropertyValue(name).trim() || (fallbackVar ? style.getPropertyValue(fallbackVar).trim() : '');
+}

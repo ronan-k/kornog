@@ -4,6 +4,7 @@
  * readable over any colour, and labels get a halo strong enough for vivid backgrounds.
  */
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import { token } from '../ui/dom';
 
 export const BASEMAP_URLS = {
   light: 'https://tiles.openfreemap.org/styles/positron',
@@ -16,7 +17,14 @@ export const COASTLINE = 'zephyr-coastline';
 
 const ABOVE_WEATHER = /^(tunnel|highway|railway|road|bridge|aeroway|boundary)/;
 
-export function prepareStyle(style: StyleSpecification, dark: boolean): StyleSpecification {
+/**
+ * Map colours are design tokens (--map-coast, --map-label, --map-halo in tokens.css), read when the
+ * style is prepared, so the theme attribute must already be set. `_dark` is kept for callers.
+ */
+export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpecification {
+  const coast = token('--map-coast');
+  const label = token('--map-label');
+  const halo = token('--map-halo');
   const layers = style.layers.filter((l) => !/^(building|road_oneway)/.test(l.id));
   let firstAbove = layers.findIndex((l) => ABOVE_WEATHER.test(l.id) || l.type === 'symbol');
   if (firstAbove < 0) firstAbove = layers.length;
@@ -31,7 +39,7 @@ export function prepareStyle(style: StyleSpecification, dark: boolean): StyleSpe
     'source-layer': 'water',
     filter: ['!=', ['get', 'class'], 'swimming_pool'],
     paint: {
-      'line-color': dark ? 'rgb(255 255 255 / 0.55)' : 'rgb(15 23 42 / 0.55)',
+      'line-color': coast,
       'line-width': ['interpolate', ['linear'], ['zoom'], 2, 0.5, 6, 0.9, 10, 1.2]
     }
   };
@@ -42,14 +50,14 @@ export function prepareStyle(style: StyleSpecification, dark: boolean): StyleSpe
         ...l,
         paint: {
           ...(l.paint ?? {}),
-          'text-halo-color': dark ? 'rgb(11 17 32 / 0.85)' : 'rgb(255 255 255 / 0.9)',
+          'text-halo-color': halo,
           'text-halo-width': 1.6,
-          'text-color': dark ? '#f1f5f9' : '#0f172a'
+          'text-color': label
         }
       } as LayerSpecification;
     }
     if (l.type === 'line' && l.id.startsWith('boundary')) {
-      return { ...l, paint: { ...(l.paint ?? {}), 'line-color': dark ? 'rgb(255 255 255 / 0.6)' : 'rgb(15 23 42 / 0.6)' } } as LayerSpecification;
+      return { ...l, paint: { ...(l.paint ?? {}), 'line-color': coast } } as LayerSpecification;
     }
     if (l.type === 'line' && /^(highway|tunnel|railway|bridge)/.test(l.id)) {
       // Roads stay as faint context on top of the field

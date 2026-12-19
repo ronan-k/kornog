@@ -77,15 +77,6 @@ function bindCamera(map: MapLibreMap, store: Store) {
   });
 }
 
-/** Replace the basemap (theme change) and call back once the new style is ready for weather layers. */
-export async function swapBasemap(map: MapLibreMap, dark: boolean, onReady: () => void): Promise<void> {
-  const style = await loadBasemap(dark);
-  map.setStyle(style, { diff: false });
-  map.once('style.load', () => {
-    onReady();
-  });
-}
-
 /** Fly to a place; respects reduced motion. */
 export function flyTo(ctx: AppContext, lon: number, lat: number, zoom?: number): void {
   const map = ctx.map;

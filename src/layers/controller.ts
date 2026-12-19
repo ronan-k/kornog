@@ -37,6 +37,21 @@ function dark(ctx: AppContext) {
   return ctx.settings.dark();
 }
 
+interface ProtocolInputs {
+  dark: boolean;
+  palette: string;
+}
+
+/**
+ * Whether a settings change needs the GPU layers reloaded: only the palette and dark mode are part
+ * of the URL parse. On a dark change side A is rebuilt by main.ts after the basemap swap, so
+ * reloading here too would load everything twice; side B has no swap and reloads itself.
+ */
+export function settingsReload(prev: ProtocolInputs, next: ProtocolInputs, side: 'a' | 'b'): boolean {
+  if (prev.palette !== next.palette) return true;
+  return prev.dark !== next.dark && side === 'b';
+}
+
 export class WeatherController {
   private field: WeatherLayer;
   private flow: WeatherLayer;
@@ -50,13 +65,15 @@ export class WeatherController {
   private isoSource: ResolvedSource | null = null;
   private gpuFailed = false;
   private unsubs: (() => void)[] = [];
+  private lastInputs: ProtocolInputs;
 
   /**
    * Side 'b' is the right half of the split view: it shows the split model (and split time when
-   * set) on its own map, without isolines, and does not offer new runs.
+   * set) on its own map, without isolines. It polls and offers new runs for its own domains.
    */
   constructor(private ctx: AppContext, private map: MapLibreMap, private beforeId: string | undefined, private side: 'a' | 'b' = 'a') {
     this.protocol = this.buildProtocol();
+    this.lastInputs = this.protocolInputs();
     [this.iso, this.field, this.flow] = this.createLayers();
     const s = ctx.store.get();
     const layer = getLayer(s.layer)!;
@@ -65,22 +82,29 @@ export class WeatherController {
     this.unsubs.push(
       ctx.store.on(['layer', 'level', 'models', 'time', 'split'], () => void this.render()),
       ctx.store.on(['particles', 'arrows'], () => this.applyParticles()),
-      ctx.store.on(['palette'], () => this.refreshSettings()),
+      ctx.store.on(['palette'], () => this.onProtocolInputs()),
       ctx.settings.subscribe(() => {
-        this.refreshSettings();
+        this.onProtocolInputs();
         this.applyParticles();
-      })
+      }),
+      // A newer run accepted from either side (or from the other map) reloads what this map shows
+      ctx.runs.onAccepted((domains) => {
+        if (!this.activeDomains().some((d) => domains.includes(d))) return;
+        void this.render(true);
+        void this.renderIsolines(true);
+      }),
+      ctx.runs.onNewRun((domain) => this.offerNewRun(domain))
     );
     map.on('resize', () => this.applyParticles());
     if (side === 'a') {
       this.unsubs.push(
-        ctx.store.on(['isolines', 'level', 'models', 'time'], () => void this.renderIsolines()),
-        ctx.runs.onNewRun((domain) => this.offerNewRun(domain))
+        ctx.store.on(['isolines', 'level', 'models', 'time'], () => void this.renderIsolines())
       );
-      this.pollTimer = setInterval(() => {
-        if (document.visibilityState === 'visible') void ctx.runs.poll(this.activeDomains());
-      }, POLL_MS);
     }
+    // Each map polls its own domains: the split model is often a different one
+    this.pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') void ctx.runs.poll(this.activeDomains());
+    }, POLL_MS);
     void this.render();
     void this.renderIsolines();
   }
@@ -142,12 +166,20 @@ export class WeatherController {
     };
   }
 
-  private refreshSettings() {
+  private onProtocolInputs() {
+    const next = this.protocolInputs();
+    const reload = settingsReload(this.lastInputs, next, this.side);
+    this.lastInputs = next;
+    if (!reload) return;
     this.protocol = this.buildProtocol();
     for (const l of [this.field, this.flow, this.iso]) l.setSettings(this.protocol);
     // Colour scales and dark mode are part of the URL parse: reload the current step
     void this.render(true);
     void this.renderIsolines(true);
+  }
+
+  private protocolInputs(): ProtocolInputs {
+    return { dark: dark(this.ctx), palette: this.ctx.store.get().palette };
   }
 
   private onGpuFailure(e: Error) {
@@ -373,7 +405,7 @@ export class WeatherController {
     if (!this.activeDomains().includes(domain)) return;
     const model = this.status.model;
     this.ctx.notices.show({
-      id: NEW_RUN_NOTICE,
+      id: this.side === 'a' ? NEW_RUN_NOTICE : `${NEW_RUN_NOTICE}-b`,
       kind: 'info',
       timeout: 0,
       text: `Une nouvelle prévision ${model.short} est disponible.`,
@@ -381,9 +413,8 @@ export class WeatherController {
         {
           label: 'Mettre à jour',
           run: () => {
+            // Every controller showing these domains (this one included) reloads on accept
             this.ctx.runs.acceptPending(this.activeDomains());
-            void this.render(true);
-            void this.renderIsolines(true);
             this.ctx.announce(`Prévision ${model.short} mise à jour.`);
           }
         },
