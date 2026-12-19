@@ -145,6 +145,12 @@ export class LayerDrawer {
   showCategory(c: Category, fromRail = false): void {
     const reopen = fromRail && this.open && c === this.category;
     this.category = c;
+    // Choosing a category shows it at once: switch to its first layer unless one of its layers is already on
+    const s = this.ctx.store.get();
+    if (getLayer(s.layer)?.category !== c) {
+      const first = LAYERS.find((l) => l.category === c);
+      if (first) this.ctx.store.update({ layer: first.id, ...(first.levels?.includes(s.level) ? {} : { level: 'surface' }) });
+    }
     this.render();
     this.setOpen(!reopen);
   }
