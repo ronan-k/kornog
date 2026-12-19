@@ -43,6 +43,7 @@
   --drawer-width: 320px;
   --panel-width: 440px;
   --timeline-height: 76px;
+  --attribution-clearance: 2rem;
   --focus-ring-width: 3px;
 
   /* Motion */
@@ -77,6 +78,10 @@
   --color-accent-hover: #173fa0;
   --color-accent-soft: rgb(11 99 206 / 0.12);
   --color-accent-contrast: #ffffff;
+  /* Opaque twin of --color-accent-soft (accent at 12 % over surface-solid): text on it has a fixed,
+     measurable contrast whatever the map shows behind. Literal on purpose: computed colour-mix() values
+     are not understood by every contrast checker. */
+  --color-accent-soft-solid: #e4eaf8;
   --color-focus: #1d4fc4;
   --color-success: #11733f;
   --color-warning: #8a5a00;
@@ -139,6 +144,7 @@
   --color-accent-hover: #93c5ff;
   --color-accent-soft: rgb(111 177 255 / 0.16);
   --color-accent-contrast: #0b1120;
+  --color-accent-soft-solid: #203149; /* accent at 16 % over surface-solid */
   --color-focus: #93c5ff;
   --color-success: #4ade80;
   --color-warning: #fbbf24;

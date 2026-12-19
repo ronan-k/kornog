@@ -64,6 +64,13 @@
 .point-panel__tabs {
   flex: none;
   padding: 0 var(--space-2);
+  /* Six tabs share the width; if they ever cannot fit (large text, narrow sheet) the bar scrolls
+     with a visible bar rather than silently clipping the last tab. */
+  scrollbar-width: thin;
+}
+.point-panel__tabs [role='tab'] {
+  flex: 1 1 auto;
+  padding: 0 var(--space-2);
 }
 .point-panel__body {
   flex: 1;
@@ -72,7 +79,13 @@
   overscroll-behavior: contain;
 }
 .point-panel__tabpanel {
+  min-width: 0;
   padding: var(--space-3) var(--space-4) var(--space-5);
+  overflow-wrap: break-word;
+}
+.point-panel__tabpanel .chart__plot,
+.point-panel .uplot {
+  max-width: 100%;
 }
 .point-panel__tabpanel:focus-visible {
   outline-offset: -3px;
@@ -210,7 +223,8 @@
   font-weight: var(--font-weight-bold);
 }
 .day-strip__rain {
-  color: var(--series-precip);
+  /* Text, so an accent that reaches 4.5:1 on the sunken card (the chart series blue only reaches 4.4) */
+  color: var(--color-accent);
 }
 .day-strip__gust {
   color: var(--color-text-muted);
@@ -408,6 +422,9 @@
   .point-panel__tabpanel {
     padding: var(--space-3);
   }
+  .point-panel__tabs [role='tab'] {
+    padding: 0 var(--space-1);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -436,8 +453,15 @@
 .sea-bulletin__table td {
   padding: var(--space-1) var(--space-2);
   text-align: left;
+  /* The last column (« 4,5 m, 13 s de OSO ») wraps rather than being clipped; the box scrolls as a last resort */
   white-space: nowrap;
+  vertical-align: top;
   border-bottom: 1px solid var(--color-border);
+}
+.sea-bulletin__table th:last-child,
+.sea-bulletin__table td:last-child {
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .sea-bulletin__table thead th {
   color: var(--color-text-muted);

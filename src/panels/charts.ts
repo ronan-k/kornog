@@ -147,6 +147,19 @@ export interface BaseOptionsInput {
   legend?: boolean;
 }
 
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+/** Width the y axis needs for its labels (« Moyenne »), never less than the usual 52 px. */
+function yAxisSize(values: (string | number)[] | null | undefined, font: string, hasLabel: boolean): number {
+  const MIN = 52;
+  if (!values?.length) return MIN;
+  if (measureCtx === undefined) measureCtx = typeof document === 'undefined' ? null : (document.createElement('canvas').getContext('2d') ?? null);
+  if (!measureCtx) return MIN;
+  measureCtx.font = font;
+  const widest = Math.max(...values.map((v) => measureCtx!.measureText(String(v)).width));
+  // tick (10) + gap (8) + the unit label's column when there is one
+  return Math.max(MIN, Math.ceil(widest) + 18 + (hasLabel ? 16 : 0));
+}
+
 /** Options shared by every time chart in the panel: French time axis, tokens, cursor sync. */
 export function baseOptions(input: BaseOptionsInput): uPlot.Options {
   const axisColour = token('--color-chart-axis');
@@ -196,7 +209,7 @@ export function baseOptions(input: BaseOptionsInput): uPlot.Options {
       {
         stroke: axisColour,
         font,
-        size: 52,
+        size: (_u, values) => yAxisSize(values, font, input.yLabel !== undefined),
         label: input.yLabel,
         labelFont: font,
         labelSize: 16,

@@ -89,6 +89,16 @@
   background: var(--color-surface);
   border-color: var(--color-border);
 }
+/* Point panel open: the tools sit to its left, still visible and reachable (wide screens).
+   Narrower than 1100 px the toolbar is made inert in main.ts instead. */
+@media (min-width: 1100px) {
+  .has-point-panel .toolbar {
+    margin-right: calc(var(--panel-width) + var(--space-3));
+  }
+  .has-point-panel .popover {
+    right: calc(var(--panel-width) + var(--space-3));
+  }
+}
 .model-chip {
   display: flex;
   flex-direction: column;
@@ -152,7 +162,7 @@
 }
 .rail__btn[aria-current='true'] {
   color: var(--color-accent);
-  background: var(--color-accent-soft);
+  background: var(--color-accent-soft-solid);
 }
 .rail__text {
   font-size: 10px;
@@ -234,7 +244,7 @@
   background: var(--color-surface-hover);
 }
 .layer-item[aria-checked='true'] {
-  background: var(--color-accent-soft);
+  background: var(--color-accent-soft-solid);
   border-color: var(--color-accent);
 }
 .layer-item__label {
@@ -450,6 +460,12 @@
   white-space: nowrap;
 }
 .legend__unit {
+  /* WCAG 2.5.8: at least 24 × 24 px */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   border: 0;
   background: none;
   padding: 2px var(--space-1);
@@ -517,9 +533,10 @@
 .tool-host {
   position: absolute;
   left: calc(var(--space-3) + var(--rail-width) + var(--space-2));
-  bottom: calc(var(--timeline-height) + 3 * var(--space-3));
+  /* Leaves the MapLibre attribution visible between the tool and the timeline */
+  bottom: calc(var(--timeline-height) + 3 * var(--space-3) + var(--attribution-clearance));
   width: min(380px, calc(100% - 2 * var(--space-3)));
-  max-height: calc(100% - var(--timeline-height) - 9 * var(--space-3));
+  max-height: calc(100% - var(--timeline-height) - 9 * var(--space-3) - var(--attribution-clearance));
   overflow: auto;
 }
 
@@ -746,7 +763,7 @@
   background: var(--color-surface-hover);
 }
 .picker__row[aria-checked='true'] {
-  background: var(--color-accent-soft);
+  background: var(--color-accent-soft-solid);
   border-color: var(--color-accent);
 }
 .picker__row.is-unavailable .picker__name {
@@ -791,9 +808,10 @@
 }
 
 /* MapLibre controls in tokens */
-.maplibregl-ctrl-bottom-left {
-  bottom: calc(var(--timeline-height) + 4 * var(--space-3)) !important;
-  left: calc(var(--rail-width) + 2 * var(--space-3)) !important;
+/* Above the timeline row (not behind it), clear of the rail. Higher specificity than MapLibre's own rule. */
+#app .maplibregl-ctrl-bottom-left {
+  bottom: calc(var(--timeline-height) + 4 * var(--space-3));
+  left: calc(var(--rail-width) + 2 * var(--space-3));
 }
 .maplibregl-ctrl-attrib,
 .maplibregl-ctrl-scale {

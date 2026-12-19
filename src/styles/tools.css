@@ -142,11 +142,34 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  width: min(100vw - 2 * var(--space-3), var(--panel-width));
+  /* Fill the host (which sets the width) instead of asking for its own */
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   max-height: calc(100vh - var(--timeline-height) - 2 * var(--space-6));
   padding: var(--space-4);
+  overflow-x: hidden;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   overscroll-behavior: contain;
+}
+/* Flex and grid children may shrink below their content, so text wraps and charts fit */
+.tool__head,
+.tool__body,
+.tool__body > *,
+.tool__waypoints,
+.tool__points,
+.tool__point,
+.route__form > *,
+.route__results > * {
+  min-width: 0;
+}
+.tool input,
+.tool select,
+.tool textarea,
+.tool canvas {
+  max-width: 100%;
 }
 .tool__head {
   display: flex;
@@ -269,9 +292,14 @@
 }
 .route__chart {
   width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   min-height: 240px;
   color: var(--color-text);
   font-size: var(--font-size-xs);
+}
+.route__chart .uplot {
+  max-width: 100%;
 }
 .route__chart .u-legend {
   font-size: var(--font-size-xs);

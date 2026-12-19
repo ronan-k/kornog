@@ -196,17 +196,31 @@ async function boot() {
     }, icon(ICONS.split));
     store.on(['split'], (s) => splitButton.setAttribute('aria-pressed', String(Boolean(s.split))));
 
+    const toolbar = h('div.toolbar', { role: 'toolbar', 'aria-label': 'Outils' },
+      favButton,
+      toolButton('measure', 'Mesurer une distance', 'ruler', startMeasure),
+      toolButton('route', 'Météo sur un itinéraire', 'route', startRoute),
+      splitButton,
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Zéphyr', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
+    );
+    // With the point panel open the toolbar slides left of it (wide screens, see shell.css). Where it
+    // would sit under the panel instead (bottom sheet, or a panel too wide to leave room), it is made
+    // inert so Tab and screen readers never land on a button nobody can see.
+    const coveredByPanel = matchMedia('(max-width: 1099px)');
+    const syncToolbar = () => {
+      const open = Boolean(store.get().point);
+      chrome.classList.toggle('has-point-panel', open);
+      toolbar.inert = open && coveredByPanel.matches;
+    };
+    store.on(['point'], syncToolbar);
+    coveredByPanel.addEventListener('change', syncToolbar);
+    syncToolbar();
+
     chrome.append(
       h('div.top-left', null, brand, search),
-      h('div.top-right', null, picker.chip, h('div.toolbar', { role: 'toolbar', 'aria-label': 'Outils' },
-        favButton,
-        toolButton('measure', 'Mesurer une distance', 'ruler', startMeasure),
-        toolButton('route', 'Météo sur un itinéraire', 'route', startRoute),
-        splitButton,
-        h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
-        h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
-        h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Zéphyr', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
-      ), favPopover),
+      h('div.top-right', null, picker.chip, toolbar, favPopover),
       drawer.rail,
       drawer.drawer,
       drawer.mobileButton,

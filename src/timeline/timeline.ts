@@ -17,12 +17,20 @@ const COMMIT_MS = 150;
 
 const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric' });
 const longFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const shortFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const runFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', timeZone: 'UTC' });
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
   const el = document.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   return el;
+}
+
+/** The readout's date: full on wide screens (« Samedi 19 décembre à 19:00 »), short on narrow ones (« sam. 19 déc. 19:00 »). */
+export function formatStepTime(time: Date, narrow: boolean): string {
+  if (narrow) return shortFmt.format(time).replace(/,/g, '');
+  const text = longFmt.format(time);
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function relativeLabel(time: Date, now = new Date()): string {
@@ -39,6 +47,8 @@ export class Timeline {
   private svgEl: SVGSVGElement;
   private playBtn: HTMLButtonElement;
   private timeLabel: HTMLElement;
+  /** Narrow screens get a shorter date so the readout is never truncated. */
+  private narrow = matchMedia('(max-width: 767px)');
   private relLabel: HTMLElement;
   private runLabel: HTMLElement;
   private steps: Step[] = [];
@@ -61,6 +71,7 @@ export class Timeline {
     const prev = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Pas précédent', onclick: () => this.step(-1) }, icon(ICONS.prev));
     const next = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Pas suivant', onclick: () => this.step(1) }, icon(ICONS.next));
     this.timeLabel = h('span.timeline__time', null, '—');
+    this.narrow.addEventListener('change', () => this.updateReadout());
     this.relLabel = h('span.timeline__rel', null, '');
     this.runLabel = h('span.timeline__run', null, '');
     this.svgEl = svg('svg', { class: 'timeline__svg', 'aria-hidden': 'true' });
@@ -133,7 +144,7 @@ export class Timeline {
       return;
     }
     const text = longFmt.format(step.time);
-    this.timeLabel.textContent = text.charAt(0).toUpperCase() + text.slice(1);
+    this.timeLabel.textContent = formatStepTime(step.time, this.narrow.matches);
     this.relLabel.textContent = relativeLabel(step.time);
     this.runLabel.textContent = `prévision du ${runFmt.format(step.run)} UTC`;
     this.ruler.setAttribute('aria-valuetext', `${text}, ${relativeLabel(step.time)}`);

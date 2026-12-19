@@ -55,6 +55,8 @@ export class PointPanel {
   private soundingDirty = false;
   private refreshSoundingSoon = debounced(() => this.refreshSounding(), SOUNDING_DEBOUNCE_MS);
   private lastLook = '';
+  /** What had focus when the panel opened, so Escape or Fermer can give it back. */
+  private opener: HTMLElement | null = null;
 
   constructor(private ctx: AppContext) {
     const titleId = uid('point-title');
@@ -108,6 +110,8 @@ export class PointPanel {
       }
     });
 
+    // Tables scroll inside their box: make each one a named, keyboard-reachable region.
+    new MutationObserver(() => markScrollRegions(this.el)).observe(this.el, { childList: true, subtree: true });
     ctx.store.on(['point'], (s) => this.sync(s.point));
     ctx.store.on(['time'], () => {
       // The sounding is drawn for the selected time; other tabs show the whole forecast.
@@ -127,7 +131,17 @@ export class PointPanel {
   }
 
   private close(): void {
+    const hadFocus = this.el.contains(document.activeElement);
     this.ctx.store.update({ point: null });
+    if (hadFocus) this.restoreFocus();
+  }
+
+  /** Focus goes back to what opened the panel, else to the map, never to <body>. */
+  private restoreFocus(): void {
+    const opener = this.opener;
+    this.opener = null;
+    const target = opener && opener.isConnected && !opener.closest('[inert], [hidden]') ? opener : this.ctx.map?.getCanvas();
+    target?.focus({ preventScroll: true });
   }
 
   private select(tab: PanelTab): void {
@@ -157,6 +171,10 @@ export class PointPanel {
       return;
     }
     const wasHidden = this.el.hidden;
+    if (wasHidden) {
+      const a = document.activeElement;
+      this.opener = a instanceof HTMLElement && a !== document.body && !this.el.contains(a) ? a : null;
+    }
     this.el.hidden = false;
     if (!this.place || this.place.lat !== point.lat || this.place.lon !== point.lon) {
       this.reset();
@@ -273,6 +291,16 @@ export class PointPanel {
     this.soundingDirty = false;
     this.refreshSoundingSoon.cancel();
     for (const panel of this.panels.values()) clear(panel);
+  }
+}
+
+/** Scrollable table boxes get a role, a name and a tab stop (WCAG 2.1.1, 1.3.1). */
+export function markScrollRegions(root: Element): void {
+  for (const box of root.querySelectorAll<HTMLElement>('.chart__table-scroll:not([role])')) {
+    const title = box.closest('section, figure')?.querySelector('h3, h2, .chart__title')?.textContent?.trim();
+    box.setAttribute('role', 'region');
+    box.setAttribute('aria-label', `${title ?? 'Tableau'}, défilement horizontal`);
+    box.tabIndex = 0;
   }
 }
 
