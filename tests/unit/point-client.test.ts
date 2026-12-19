@@ -14,7 +14,7 @@ class MemStorage {
 
 describe('cost estimate', () => {
   it('matches the weights Open-Meteo reports', () => {
-    expect(estimateCost({ variables: 5, days: 16 })).toBe(1);
+    expect(estimateCost({ variables: 5, days: 16 })).toBeCloseTo(16 / 14, 6);
     expect(estimateCost({ variables: 20, days: 16 })).toBeCloseTo(2.2857, 3);
     expect(estimateCost({ variables: 5, models: 6, days: 16 })).toBeCloseTo(3.4286, 3);
     expect(estimateCost({ variables: 1, members: 51, days: 15 })).toBeCloseTo(5.4643, 3);
@@ -210,5 +210,15 @@ describe('PointClient resilience', () => {
 describe('buildUrl', () => {
   it('joins arrays with commas and skips empty values', () => {
     expect(buildUrl('https://a/b', { hourly: ['a', 'b'], x: undefined, n: 2 })).toBe('https://a/b?hourly=a,b&n=2');
+  });
+});
+
+describe('estimateCost billing floor', () => {
+  it('bills short requests as 14 days and counts variables in tens separately', () => {
+    // 30 variables over 7 days: 3 × 1, not 3 × 0.5
+    expect(estimateCost({ variables: 30, days: 7 })).toBe(3);
+    expect(estimateCost({ variables: 5, days: 7 })).toBe(1);
+    expect(estimateCost({ variables: 10, days: 16 })).toBeCloseTo(16 / 14, 6);
+    expect(estimateCost({ locations: 4, variables: 20, days: 3 })).toBe(8);
   });
 });

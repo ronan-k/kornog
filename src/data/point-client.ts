@@ -45,7 +45,8 @@ export interface CostInput {
 
 export function estimateCost({ locations = 1, variables, models = 1, members = 1, days }: CostInput): number {
   const series = variables * models * members;
-  return locations * Math.max(1, (series / 10) * (days / 14));
+  // Each factor has its own floor: under 10 series still counts as one, under 14 days as 14
+  return locations * Math.max(1, series / 10) * Math.max(1, days / 14);
 }
 
 export const CEILINGS = { minute: 500, hour: 4000, day: 8000 } as const;
