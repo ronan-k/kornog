@@ -2,7 +2,7 @@
  * Client for the Open-Meteo point APIs, called straight from the browser.
  *
  * The free tier counts weighted calls per IP: a request costs
- * locations × max(1, series / 10 × days / 14), where series = variables × models × members.
+ * locations × max(1, series / 10) × max(1, days / 14), where series = variables × models × members.
  * The client estimates that cost up front, keeps a local ledger under conservative ceilings,
  * honours `retry-after`, shares identical requests in flight and caches responses.
  */
