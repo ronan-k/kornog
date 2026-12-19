@@ -10,7 +10,8 @@ import { API, buildUrl, estimateCost, RateLimitedError, type PointClient } from 
 import { compass, convert, formatValue, unitLabel } from '../data/units';
 import { clear, h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
-import { formatDistance, KM_PER_MILE, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
+import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } from '../panels/sailing';
+import { bearing, formatDistance, KM_PER_MILE, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
 import { claimTool, imperial, token, toolPanel, waypointList, Waypoints } from './measure';
 
 /** Most forecast locations sampled along one route. */
@@ -34,7 +35,7 @@ export const MODES: TravelMode[] = [
   { id: 'walk', label: 'Marche', speed: 5 },
   { id: 'bike', label: 'Vélo', speed: 18 },
   { id: 'car', label: 'Voiture', speed: 80 },
-  { id: 'boat', label: 'Bateau', speed: 11 }, // ≈ 6 nœuds
+  { id: 'boat', label: 'Bateau', speed: 6 * 1.852 }, // 6 nœuds
   { id: 'plane', label: 'Avion', speed: 750 }
 ];
 
@@ -159,7 +160,8 @@ function formatDuration(hours: number): string {
 
 export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   let wp: Waypoints;
-  let mode: TravelMode = MODES[2];
+  // Zéphyr is aimed at sailors: boat first
+  let mode: TravelMode = MODES[3];
   let speed = mode.speed;
   const nextHour = Math.ceil(Date.now() / HOUR) * HOUR;
   let departure = nextHour;
@@ -191,18 +193,24 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
 
   /* Speed */
   const speedId = uid('route-speed');
-  const speedInput = h('input.input.route__speed', { id: speedId, type: 'number', inputmode: 'decimal', min: '1', max: '1200', step: '1', value: String(speed) });
+  // Boats are entered in knots, everything else in km/h; `speed` stays in km/h
+  const KT = 1.852;
+  const inKnots = () => mode.id === 'boat';
+  const shownSpeed = () => (inKnots() ? String(Math.round((speed / KT) * 10) / 10) : String(speed));
+  const speedInput = h('input.input.route__speed', { id: speedId, type: 'number', inputmode: 'decimal', min: '0.5', max: '1200', step: 'any', value: shownSpeed() });
+  const speedLabel = h('span');
   speedInput.addEventListener('change', () => {
     const v = Number(speedInput.value.replace(',', '.'));
-    if (Number.isFinite(v) && v > 0 && v <= 1200) speed = v;
-    else speedInput.value = String(speed);
+    const kmh = inKnots() ? v * KT : v;
+    if (Number.isFinite(kmh) && kmh > 0 && kmh <= 1200) speed = kmh;
+    else speedInput.value = shownSpeed();
     showKnots();
     invalidate();
   });
 
   /* Mode: radio group with roving focus */
   const modeButtons = MODES.map((m) =>
-    h('button', { type: 'button', role: 'radio', 'aria-checked': String(m === mode), tabindex: m === mode ? '0' : '-1', title: `${m.speed} km/h${m.id === 'boat' ? ', environ 6 nœuds' : ''}`, onclick: () => selectMode(m, false) }, m.label)
+    h('button', { type: 'button', role: 'radio', 'aria-checked': String(m === mode), tabindex: m === mode ? '0' : '-1', title: m.id === 'boat' ? '6 nœuds' : `${m.speed} km/h`, onclick: () => selectMode(m, false) }, m.label)
   );
   const modeGroup = h('div.segmented.route__modes', { role: 'radiogroup', 'aria-label': 'Mode de déplacement' }, ...modeButtons);
   modeGroup.addEventListener('keydown', (e) => {
@@ -215,7 +223,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   function selectMode(m: TravelMode, focus: boolean) {
     mode = m;
     speed = m.speed;
-    speedInput.value = String(speed);
+    speedInput.value = shownSpeed();
     showKnots();
     modeButtons.forEach((b, i) => {
       b.setAttribute('aria-checked', String(MODES[i] === m));
@@ -226,7 +234,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   }
 
   const knots = h('span.muted.small');
-  const showKnots = () => (knots.textContent = mode.id === 'boat' ? `environ ${numFmt.format(speed / 1.852)} nœuds` : '');
+  const showKnots = () => {
+    speedLabel.textContent = inKnots() ? 'Vitesse moyenne (nœuds)' : 'Vitesse (km/h)';
+    knots.textContent = inKnots() ? `soit ${numFmt.format(speed)} km/h` : '';
+  };
   const computeBtn = h('button.btn.btn--primary', { type: 'button', onclick: () => void compute() }, icon(ICONS.route), 'Afficher la météo du trajet');
   const capNote = h('p.muted.small.route__cap');
 
@@ -235,7 +246,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     null,
     h('label.field', { for: depId }, 'Départ', depInput),
     h('div.field', null, h('span', { id: `${depId}-mode` }, 'Mode de déplacement'), modeGroup),
-    h('label.field', { for: speedId }, 'Vitesse (km/h)', speedInput, knots),
+    h('label.field', { for: speedId }, speedLabel, speedInput, knots),
     capNote,
     computeBtn
   );
@@ -253,7 +264,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     }
     const step = chooseStep(len);
     const n = samplePolyline(wp.points, step).length;
-    totalLine.textContent = `Trajet : ${formatDistance(len, mi)}, environ ${formatDuration(len / speed)} à ${numFmt.format(speed)} km/h.`;
+    totalLine.textContent =
+      mode.id === 'boat'
+        ? `Trajet : ${numFmt.format(len / 1.852)} milles nautiques (${formatDistance(len, mi)}), environ ${formatDuration(len / speed)} à ${(speed / 1.852).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} nœuds.`
+        : `Trajet : ${formatDistance(len, mi)}, environ ${formatDuration(len / speed)} à ${numFmt.format(speed)} km/h.`;
     capNote.textContent = `Météo relevée tous les ${formatDistance(step, mi)} (${n} points ; 100 points au plus).`;
     computeBtn.disabled = false;
   }
@@ -327,6 +341,26 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     else if (have.length) parts.push('Pas de précipitations prévues.');
     if (temps.length) parts.push(`Températures de ${formatValue(Math.min(...temps), 'temperature', units)} à ${formatValue(Math.max(...temps), 'temperature', units)}.`);
     if (missing > 0) parts.push(`Pas de prévision pour ${missing} point${missing > 1 ? 's' : ''} : l’heure de passage sort de la période couverte (16 jours au plus).`);
+    /* Sailing: wind angle on the heading of each leg */
+    const sailing = mode.id === 'boat';
+    const sail = rows.map((r, i) => {
+      if (!sailing || r.direction === null) return null;
+      const a = rows[Math.min(i, rows.length - 2)];
+      const b = rows[Math.min(i + 1, rows.length - 1)];
+      if (a === b) return null;
+      const twa = trueWindAngle(bearing(a, b), r.direction);
+      return { twa, pos: pointOfSail(twa) };
+    });
+    if (sailing) {
+      const known = sail.filter((x): x is NonNullable<typeof x> => x !== null);
+      if (known.length) {
+        const share = (p: PointOfSail) => Math.round((100 * known.filter((x) => x.pos === p).length) / known.length);
+        const order: PointOfSail[] = ['debout', 'pres', 'travers', 'largue', 'arriere'];
+        const mix = order.filter((p) => share(p) > 0).map((p) => `${share(p)} % ${POINT_OF_SAIL_LABEL[p]}`);
+        parts.push(`Allures : ${mix.join(', ')}.`);
+        if (share('debout') > 0) parts.push('Des passages face au vent demanderont de tirer des bords : la distance réelle sera plus longue.');
+      }
+    }
     const summary = h('p.route__summary', null, parts.join(' '));
 
     /* Data table */
@@ -346,6 +380,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
           h('th', { scope: 'col' }, 'Vent'),
           h('th', { scope: 'col' }, 'Rafales'),
           h('th', { scope: 'col' }, 'Direction'),
+          sailing ? h('th', { scope: 'col' }, 'Allure') : null,
           h('th', { scope: 'col' }, 'Précipitations'),
           h('th', { scope: 'col' }, 'Température')
         )
@@ -362,6 +397,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
             h('td', null, formatValue(r.wind, 'speed', units)),
             h('td', null, formatValue(r.gusts, 'speed', units)),
             h('td', null, r.direction === null ? '—' : `${compass(r.direction)} (${numFmt.format(r.direction)}°)`),
+            sailing ? h('td', null, sail[rows.indexOf(r)] ? `${POINT_OF_SAIL_LABEL[sail[rows.indexOf(r)]!.pos]} (${numFmt.format(sail[rows.indexOf(r)]!.twa)}°)` : '—') : null,
             h('td', null, formatValue(r.precipitation, 'precipitation', units, true)),
             h('td', null, formatValue(r.temperature, 'temperature', units))
           )
@@ -445,6 +481,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     invalidate();
   });
   clear(host);
+  showKnots();
   panel.body.append(totalLine, listHost, form, results);
   host.append(panel.root);
   renderList();

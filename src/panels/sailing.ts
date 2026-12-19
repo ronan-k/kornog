@@ -113,3 +113,28 @@ export function seaBulletin(s: SeaSeries, offsetSeconds: number): SeaDay[] {
   }
   return days;
 }
+
+/** Angle between the boat's heading and where the wind comes from, 0 (head to wind) to 180 (dead downwind). */
+export function trueWindAngle(heading: number, windFrom: number): number {
+  const d = (((windFrom - heading) % 360) + 360) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+export type PointOfSail = 'debout' | 'pres' | 'travers' | 'largue' | 'arriere';
+
+export const POINT_OF_SAIL_LABEL: Record<PointOfSail, string> = {
+  debout: 'face au vent',
+  pres: 'au près',
+  travers: 'au travers',
+  largue: 'au largue',
+  arriere: 'vent arrière'
+};
+
+/** Usual French points of sail; below about 40° a sailing boat cannot hold the course and must tack. */
+export function pointOfSail(twa: number): PointOfSail {
+  if (twa < 40) return 'debout';
+  if (twa < 70) return 'pres';
+  if (twa < 110) return 'travers';
+  if (twa < 150) return 'largue';
+  return 'arriere';
+}

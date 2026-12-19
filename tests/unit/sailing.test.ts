@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { seaBulletin, tideExtremes } from '../../src/panels/sailing';
+import { pointOfSail, seaBulletin, tideExtremes, trueWindAngle } from '../../src/panels/sailing';
 
 const H = 3600;
 
@@ -42,5 +42,23 @@ describe('sea bulletin', () => {
     expect(days[0].windFrom).toBeGreaterThan(260);
     expect(days[0].windFrom).toBeLessThan(280);
     expect(days[1]).toMatchObject({ day: '1970-01-02', windMax: 3, force: 2 });
+  });
+});
+
+describe('points of sail', () => {
+  it('measures the wind angle from the heading on either tack', () => {
+    expect(trueWindAngle(0, 0)).toBe(0);
+    expect(trueWindAngle(0, 180)).toBe(180);
+    expect(trueWindAngle(350, 30)).toBe(40);
+    expect(trueWindAngle(30, 350)).toBe(40);
+    expect(trueWindAngle(90, 270)).toBe(180);
+  });
+
+  it('names the point of sail', () => {
+    expect(pointOfSail(20)).toBe('debout');
+    expect(pointOfSail(50)).toBe('pres');
+    expect(pointOfSail(90)).toBe('travers');
+    expect(pointOfSail(130)).toBe('largue');
+    expect(pointOfSail(170)).toBe('arriere');
   });
 });
