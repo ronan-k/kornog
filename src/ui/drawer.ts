@@ -89,6 +89,7 @@ export class LayerDrawer {
 
     const s = () => ctx.store.get();
     const particles = toggle('Particules de vent', () => s().particles, (v) => ctx.store.update({ particles: v }));
+    const arrows = toggle('Flèches de vent', () => s().arrows, (v) => ctx.store.update({ arrows: v }));
     const globe = toggle('Globe 3D', () => s().projection === 'globe', (v) => ctx.store.update({ projection: v ? 'globe' : 'mercator' }));
     const cvd = toggle('Couleurs adaptées aux daltoniens', () => s().palette === 'cvd', (v) => ctx.store.update({ palette: v ? 'cvd' : 'default' }));
     const iso = segmented<Isolines>(
@@ -112,7 +113,7 @@ export class LayerDrawer {
       () => s().obs,
       (v) => ctx.store.update({ obs: v })
     );
-    this.syncers.push(particles.sync, globe.sync, cvd.sync, iso.sync, obs.sync);
+    this.syncers.push(particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync);
 
     const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': 'Fermer le choix des couches', onclick: () => this.setOpen(false) }, icon(ICONS.close));
     this.drawer = h(
@@ -121,7 +122,7 @@ export class LayerDrawer {
       h('div.drawer__head', null, this.heading, close),
       this.list,
       this.levelField,
-      h('div.drawer__section', null, h('h3.drawer__subtitle', null, 'Sur la carte'), particles.el, iso.el, obs.el, h('h3.drawer__subtitle', null, 'Affichage'), cvd.el, globe.el)
+      h('div.drawer__section', null, h('h3.drawer__subtitle', null, 'Sur la carte'), particles.el, arrows.el, iso.el, obs.el, h('h3.drawer__subtitle', null, 'Affichage'), cvd.el, globe.el)
     );
     this.mobileButton = h('button.btn.layers-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.setOpen(!this.open) }, icon(ICONS.layers), 'Couches');
 

@@ -61,3 +61,12 @@ describe('Store', () => {
     expect(n).toBe(0);
   });
 });
+
+describe('wind arrows in the URL', () => {
+  it('keeps the arrows option in a shared link', () => {
+    const s: AppState = { ...structuredClone(DEFAULT_STATE), arrows: true };
+    expect(encodeState(s)).toContain('fleches=1');
+    expect(decodeState(encodeState(s)).state.arrows).toBe(true);
+    expect(decodeState('?c=47,-4,6').state.arrows).toBe(false);
+  });
+});

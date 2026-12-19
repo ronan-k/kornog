@@ -49,6 +49,7 @@ export function encodeState(s: AppState): string {
   if (s.projection === 'globe') p.set('globe', '1');
   if (s.point) p.set('pt', `${round(s.point.lat, 4)},${round(s.point.lon, 4)},${s.point.tab}`);
   if (!s.particles) p.set('particules', '0');
+  if (s.arrows) p.set('fleches', '1');
   if (s.isolines !== 'none') p.set('iso', s.isolines);
   if (s.palette !== 'default') p.set('palette', s.palette);
   if (s.obs !== 'none') p.set('obs', s.obs);
@@ -122,6 +123,7 @@ export function decodeState(search: string, base: AppState = DEFAULT_STATE): Dec
   }
 
   if (p.get('particules') === '0') s.particles = false;
+  if (p.get('fleches') === '1') s.arrows = true;
 
   const iso = p.get('iso');
   if (iso !== null) {

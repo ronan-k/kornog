@@ -38,6 +38,8 @@ export interface AppState {
   projection: Projection;
   point: PointState | null;
   particles: boolean;
+  /** Wind arrows over the field (direction and strength), for sailors. */
+  arrows: boolean;
   isolines: Isolines;
   palette: PaletteMode;
   obs: Observation;
@@ -57,6 +59,7 @@ export const DEFAULT_STATE: AppState = {
   projection: 'mercator',
   point: null,
   particles: true,
+  arrows: false,
   isolines: 'none',
   palette: 'default',
   obs: 'none',

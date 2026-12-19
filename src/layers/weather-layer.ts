@@ -4,7 +4,7 @@
  * protocol when the GPU path fails on this device, stepping without blending.
  */
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { WeatherGpuLayer, type GpuContourStyle, type GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
+import { WeatherGpuLayer, type GpuArrowConfig, type GpuContourStyle, type GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
 import type { OmProtocolSettings } from '@openmeteo/weather-map-layer';
 
 export interface WeatherLayerOptions {
@@ -107,6 +107,10 @@ export class WeatherLayer {
 
   setParticles(config: GpuParticleConfig | undefined): void {
     this.gpu?.setParticles(config);
+  }
+
+  setArrows(config: GpuArrowConfig | undefined): void {
+    this.gpu?.setArrows(config);
   }
 
   setContours(style: GpuContourStyle | undefined): void {

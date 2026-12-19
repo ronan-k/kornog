@@ -5,7 +5,7 @@
  */
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { defaultOmProtocolSettings, variableHasDirections, variableUsesDeltaTime, type OmProtocolSettings } from '@openmeteo/weather-map-layer';
-import type { GpuContourStyle, GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
+import type { GpuArrowConfig, GpuContourStyle, GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
 import type { AppContext } from '../app';
 import { resolveSource, type ResolvedSource } from '../data/availability';
 import { getModel, type ModelInfo } from '../data/catalogue';
@@ -64,7 +64,7 @@ export class WeatherController {
 
     this.unsubs.push(
       ctx.store.on(['layer', 'level', 'models', 'time', 'split'], () => void this.render()),
-      ctx.store.on(['particles'], () => this.applyParticles()),
+      ctx.store.on(['particles', 'arrows'], () => this.applyParticles()),
       ctx.store.on(['palette'], () => this.refreshSettings()),
       ctx.settings.subscribe(() => {
         this.refreshSettings();
@@ -290,14 +290,37 @@ export class WeatherController {
 
   private applyParticles() {
     const config = this.particleConfig();
+    const arrows = this.arrowConfig();
     const variable = this.status.source?.variable;
     if (variable && variableHasDirections(variable)) {
       this.field.setParticles(config);
+      this.field.setArrows(arrows);
       this.flow.setParticles(undefined);
+      this.flow.setArrows(undefined);
     } else {
       this.field.setParticles(undefined);
+      this.field.setArrows(undefined);
       this.flow.setParticles(this.flowSource ? config : undefined);
+      this.flow.setArrows(this.flowSource ? arrows : undefined);
     }
+  }
+
+  /** Arrows pointing where the wind goes, thicker and more opaque as it strengthens (m/s). */
+  private arrowConfig(): GpuArrowConfig | undefined {
+    if (!this.ctx.store.get().arrows) return undefined;
+    const ink: [number, number, number] = dark(this.ctx) ? [1, 1, 1] : [0.08, 0.1, 0.14];
+    return {
+      spacingPx: 52,
+      sizePx: 28,
+      color: ink,
+      levels: [
+        { minSpeed: 0, alpha: 0.35, width: 1 },
+        { minSpeed: 3.4, alpha: 0.6, width: 1.3 }, // force 3
+        { minSpeed: 8, alpha: 0.8, width: 1.7 }, // force 5
+        { minSpeed: 13.9, alpha: 0.95, width: 2.2 }, // force 7
+        { minSpeed: 20.8, alpha: 1, width: 2.8 } // force 9
+      ]
+    };
   }
 
   private isoSeq = 0;
