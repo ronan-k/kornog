@@ -150,6 +150,7 @@ export function createWindowTab(ctx: AppContext, place: { lat: number; lon: numb
       controls.sync();
       loader.render();
     },
+    suspend: () => loader.suspend(),
     destroy: () => loader.destroy()
   };
 }

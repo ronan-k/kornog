@@ -187,6 +187,7 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
       syncInputs();
       loader.render();
     },
+    suspend: () => loader.suspend(),
     destroy: () => loader.destroy()
   };
 }

@@ -296,6 +296,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   };
   let charts = new ChartGroup();
   let disposed = false;
+  /** Tab left: no chart is drawn (or kept) until it is shown again. */
+  let suspended = false;
   let zoneReported = false;
   const seq: Record<Phase, number> = { wind: 0, rest: 0 };
   /** Waves and swell for coastal points: the Mer tab's own request, fetched once the wind is in. */
@@ -303,7 +305,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   let seaRequested = false;
 
   const draw = () => {
-    if (disposed) return;
+    if (disposed || suspended) return;
     charts.destroy();
     charts = new ChartGroup();
     clear(content);
@@ -380,7 +382,16 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   return {
     el,
     render: () => {
-      if (phases.wind.result || phases.rest.result) draw();
+      const resumed = suspended;
+      suspended = false;
+      if (resumed || phases.wind.result || phases.rest.result) draw();
+    },
+    suspend: () => {
+      if (suspended || disposed) return;
+      suspended = true;
+      charts.destroy();
+      charts = new ChartGroup();
+      clear(content);
     },
     destroy: () => {
       disposed = true;

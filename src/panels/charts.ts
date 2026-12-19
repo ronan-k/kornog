@@ -17,6 +17,8 @@ export interface TabView {
   el: HTMLElement;
   /** Re-draw from data already loaded (units, theme or size changed). */
   render(): void;
+  /** The tab was left: free its charts and observers (render() brings them back from loaded data). */
+  suspend?(): void;
   destroy(): void;
 }
 
@@ -583,6 +585,8 @@ export class TabLoader<T> {
   private charts = new ChartGroup();
   private seq = 0;
   private disposed = false;
+  /** Tab left: nothing is drawn until render() is called again. */
+  private suspended = false;
 
   constructor(private ctx: AppContext, private opts: LoaderOptions<T>, top?: HTMLElement) {
     this.el = h('div.tab-body');
@@ -605,7 +609,7 @@ export class TabLoader<T> {
       this.ctx.loading.begin('tab-early');
       early.fetch().then(
         (r) => {
-          if (this.disposed || seq !== this.seq || mainDone) return;
+          if (this.disposed || this.suspended || seq !== this.seq || mainDone) return;
           const body = h('div.tab-charts');
           clear(this.content);
           if (r.stale) this.content.append(staleBanner(r.fetchedAt));
@@ -625,7 +629,8 @@ export class TabLoader<T> {
       if (this.disposed || seq !== this.seq) return;
       this.data = result;
       this.opts.onLoaded?.(result.data);
-      this.render();
+      // Tab left meanwhile: keep the data, draw when it is shown again
+      if (!this.suspended) this.render();
     } catch (err) {
       if (this.disposed || seq !== this.seq) return;
       if ((err as { name?: string })?.name === 'AbortError') return;
@@ -639,8 +644,24 @@ export class TabLoader<T> {
     }
   }
 
+  /** Leaving the tab: destroy the uPlot instances and their observers, and drop the drawn DOM. */
+  suspend(): void {
+    if (this.suspended || this.disposed) return;
+    this.suspended = true;
+    this.charts.destroy();
+    this.charts = new ChartGroup();
+    clear(this.content);
+  }
+
   render(): void {
-    if (!this.data || this.disposed) return;
+    if (this.disposed) return;
+    const resumed = this.suspended;
+    this.suspended = false;
+    if (!this.data) {
+      // Back on a tab whose request is still pending: the skeleton again
+      if (resumed && !this.content.firstChild) this.content.append(skeleton(this.opts.skeletonCount));
+      return;
+    }
     this.charts.destroy();
     this.charts = new ChartGroup();
     clear(this.content);

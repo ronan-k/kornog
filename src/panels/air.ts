@@ -80,7 +80,7 @@ export function createAirTab(ctx: AppContext, place: { lat: number; lon: number 
     draw: (d, body, charts) => drawAir(d, body, charts)
   });
   void loader.load();
-  return { el: loader.el, render: () => loader.render(), destroy: () => loader.destroy() };
+  return { el: loader.el, render: () => loader.render(), suspend: () => loader.suspend(), destroy: () => loader.destroy() };
 }
 
 async function drawAir(d: AirResponse, body: HTMLElement, charts: ChartGroup): Promise<void> {

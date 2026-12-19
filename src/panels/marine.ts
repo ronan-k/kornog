@@ -108,7 +108,7 @@ export function createMarineTab(ctx: AppContext, place: { lat: number; lon: numb
     draw: (d, body, charts) => drawMarine(ctx, d, body, charts)
   });
   void loader.load();
-  return { el: loader.el, render: () => loader.render(), destroy: () => loader.destroy() };
+  return { el: loader.el, render: () => loader.render(), suspend: () => loader.suspend(), destroy: () => loader.destroy() };
 }
 
 /** Copy the wind series onto the sea response's hours (same zone and step, maybe a shifted start). */

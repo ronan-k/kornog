@@ -57,6 +57,8 @@ export class PointPanel {
   private active: PanelTab | null = null;
   /** The sounding's time or units changed while another tab was shown. */
   private soundingDirty = false;
+  /** Tabs whose charts were released when they were left. */
+  private suspended = new Set<PanelTab>();
   private refreshSoundingSoon = debounced(() => this.refreshSounding(), SOUNDING_DEBOUNCE_MS);
   private lastLook = '';
   /** What had focus when the panel opened, so Escape or Fermer can give it back. */
@@ -232,6 +234,14 @@ export class PointPanel {
 
   private show(tab: PanelTab): void {
     if (!this.place) return;
+    // Charts only live in the tab on screen: the one being left gives its uPlot instances back
+    if (this.active && this.active !== tab) {
+      const left = this.views.get(this.active);
+      if (left?.suspend) {
+        left.suspend();
+        this.suspended.add(this.active);
+      }
+    }
     this.active = tab;
     for (const [id, button] of this.tabs) {
       const on = id === tab;
@@ -244,8 +254,13 @@ export class PointPanel {
       this.views.set(tab, view);
       this.panels.get(tab)!.append(view.el);
       if (tab === 'sounding') this.soundingDirty = false;
-    } else if (tab === 'sounding' && this.soundingDirty) {
-      this.soundingDirty = false;
+    } else if (tab === 'sounding') {
+      if (this.soundingDirty) {
+        this.soundingDirty = false;
+        this.views.get(tab)!.render();
+      }
+    } else if (this.suspended.has(tab)) {
+      this.suspended.delete(tab);
       this.views.get(tab)!.render();
     }
   }
@@ -289,13 +304,14 @@ export class PointPanel {
     for (const [tab, view] of this.views) {
       // Other tabs redraw from loaded data (no request); the sounding refetches, so only when shown.
       if (tab === 'sounding') this.refreshSounding();
-      else view.render();
+      else if (!this.suspended.has(tab)) view.render();
     }
   }
 
   private reset(): void {
     for (const view of this.views.values()) view.destroy();
     this.views.clear();
+    this.suspended.clear();
     this.soundingDirty = false;
     this.refreshSoundingSoon.cancel();
     for (const panel of this.panels.values()) clear(panel);

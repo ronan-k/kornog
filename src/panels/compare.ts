@@ -177,6 +177,7 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
   return {
     el: loader.el,
     render: () => loader.render(),
+    suspend: () => loader.suspend(),
     destroy: () => {
       clearTimeout(debounce);
       loader.destroy();
