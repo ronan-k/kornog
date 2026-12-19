@@ -145,11 +145,22 @@
 /* Point panel open: the tools sit to its left, still visible and reachable (wide screens).
    Narrower than 1100 px the toolbar is made inert in main.ts instead. */
 @media (min-width: 1100px) {
-  .has-point-panel .toolbar {
-    margin-right: calc(var(--panel-width) + var(--space-3));
+  .has-point-panel .top-right {
+    right: calc(var(--panel-width) + 2 * var(--space-3));
   }
-  .has-point-panel .popover {
-    right: calc(var(--panel-width) + var(--space-3));
+}
+/* Not enough room left of the panel for search and tools on one row: tools drop under the search */
+@media (min-width: 1100px) and (max-width: 1499px) {
+  .has-point-panel .top-right {
+    top: calc(var(--space-3) + var(--touch-target) + var(--space-2));
+  }
+  .has-point-panel .toolbar {
+    flex-direction: column;
+  }
+  .has-point-panel .toolbar__gap {
+    width: auto;
+    height: 1px;
+    margin: var(--space-1) var(--space-2);
   }
 }
 .model-chip {

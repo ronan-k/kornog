@@ -427,6 +427,13 @@
   }
 }
 
+/* Wide screens: the panel starts at the top edge; the search row and the tools stop to its left */
+@media (min-width: 1020px) {
+  .point-panel {
+    top: var(--space-3);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .point-panel:not([hidden]) {
     animation: point-panel-in var(--duration-normal) var(--easing-standard);
