@@ -51,7 +51,7 @@ export const windUrl = forecastWindUrl;
 const DAYS = 16;
 export const NO_MARINE_DATA = 'Pas de données marines pour ce point.';
 
-interface MarineResponse extends OpenMeteoHourly {
+export interface MarineResponse extends OpenMeteoHourly {
   hourly: Record<string, Values>;
 }
 

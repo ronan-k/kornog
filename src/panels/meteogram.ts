@@ -9,6 +9,8 @@ import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { beaufort, compass, convert, toBase, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import { clear, h } from '../ui/dom';
+import type { MarineResponse } from './marine';
+import { drawSeaCard, fetchSea } from './sea-card';
 import {
   arrowsPlugin,
   barSeries,
@@ -296,6 +298,9 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   let disposed = false;
   let zoneReported = false;
   const seq: Record<Phase, number> = { wind: 0, rest: 0 };
+  /** Waves and swell for coastal points: the Mer tab's own request, fetched once the wind is in. */
+  let sea: MarineResponse | null = null;
+  let seaRequested = false;
 
   const draw = () => {
     if (disposed) return;
@@ -324,7 +329,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
       pending: { wind: pending('wind'), rest: pending('rest') },
       failed: { wind: failed('wind') !== null, rest: failed('rest') !== null },
       retry: (p) => load([p]),
-      errorFor: (p) => phases[p].error
+      errorFor: (p) => phases[p].error,
+      sea
     }).catch((err) => {
       console.error(err);
       clear(content);
@@ -346,6 +352,14 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
           if (!zoneReported) {
             zoneReported = true;
             reportZone(cb, result.data);
+          }
+          if (p === 'wind' && !seaRequested) {
+            seaRequested = true;
+            void fetchSea(ctx, place).then((r) => {
+              if (disposed || !r) return;
+              sea = r.data;
+              draw();
+            });
           }
         },
         (err: unknown) => {
@@ -380,6 +394,8 @@ interface DrawState {
   failed: Record<Phase, boolean>;
   retry: (p: Phase) => void;
   errorFor: (p: Phase) => unknown;
+  /** Marine data when the place is at sea, else null (the card is then left out). */
+  sea: MarineResponse | null;
 }
 
 /** Heights of the charts below, so a pending card holds exactly the room its chart will take. */
@@ -570,6 +586,8 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
     [m.time, m.windSpeed, m.windGusts]
   );
   }
+
+  if (state.sea) await drawSeaCard(ctx, state.sea, body, charts);
 
   if (!haveRest) {
     body.append(pendingCard('Nébulosité par étage', CARD_PLOT_HEIGHT.cloud, 'rest', state), pendingCard('Pression au niveau de la mer', CARD_PLOT_HEIGHT.pressure, 'rest', state));

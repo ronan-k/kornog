@@ -1125,6 +1125,10 @@
 .tab-charts > [data-lead] {
   order: -1;
 }
+/* The sea (coastal points only) comes right after the wind */
+.tab-charts > [data-slot='sea'] {
+  order: 0;
+}
 /* After the wind: rain, pressure (with its trend), temperature and dew point, clouds */
 .tab-charts > [data-slot='precip'] {
   order: 1;
