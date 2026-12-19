@@ -12,6 +12,7 @@ import { getModel, MODELS, type ModelInfo } from '../data/catalogue';
 import { effectiveModel, extendTimeline, fallbackChain, type HorizonEntry } from '../data/horizon';
 import type { AppState } from '../state/store';
 import { nearestStepIndex, omFileUrl, stepHours, type Step } from '../data/runs';
+import { omBlockCache } from './block-cache';
 import { LOAD_PRIORITY, LoadGate } from './load-priority';
 import { colorScalesFor } from './palettes';
 import { getLayer, layerVariable, type LayerDef } from './registry';
@@ -183,6 +184,8 @@ export class WeatherController {
     const mode = this.ctx.store.get().palette;
     return {
       ...defaultOmProtocolSettings,
+      // Fewer, bigger range requests; blocks survive a reload
+      fileReaderConfig: { ...defaultOmProtocolSettings.fileReaderConfig, cache: omBlockCache() },
       colorScales: { ...defaultOmProtocolSettings.colorScales, ...colorScalesFor(mode) },
       // Field + previous step, particles + previous, isolines + previous
       maxStatesWithData: 8
