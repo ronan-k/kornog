@@ -51,23 +51,39 @@
   display: grid;
   place-items: center;
 }
-/* Accent ring with a solid surface halo outside and a dark hairline inside: readable on any colour */
+/* Small and quiet: an ink dot, a white ring and a thin accent outline, readable on any weather
+   colour in both themes. The button keeps a 44 px hit area; a soft ring pulses once when placed. */
 .point-marker__ring {
   grid-area: 1 / 1;
-  width: var(--space-5);
-  height: var(--space-5);
+  width: var(--marker-size);
+  height: var(--marker-size);
   border-radius: var(--radius-pill);
-  border: 3px solid var(--color-accent-fill);
-  background: transparent;
-  box-shadow: 0 0 0 3px var(--color-surface-solid), 0 0 0 4px var(--color-border-strong), var(--shadow-md), inset 0 0 0 1px var(--color-surface-solid);
+  border: 1px solid var(--color-accent-fill);
+  opacity: 0;
+  pointer-events: none;
 }
 .point-marker__dot {
   grid-area: 1 / 1;
-  width: var(--space-2);
-  height: var(--space-2);
+  width: var(--marker-size);
+  height: var(--marker-size);
   border-radius: var(--radius-pill);
-  background: var(--color-accent-fill);
-  box-shadow: 0 0 0 2px var(--color-surface-solid);
+  background: var(--brand-ink);
+  box-shadow: 0 0 0 2px var(--marker-ring), 0 0 0 3px var(--color-accent-fill), var(--shadow-sm);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduce']) .point-marker__ring {
+    animation: point-marker-pulse 900ms var(--easing-standard) 1;
+  }
+}
+@keyframes point-marker-pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.2);
+  }
 }
 .point-marker:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-focus);

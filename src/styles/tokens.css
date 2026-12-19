@@ -46,6 +46,8 @@
 
   /* Sizes */
   --touch-target: 44px;
+  --marker-size: 0.75rem;
+  --marker-ring: #ffffff;
   --rail-width: 72px;
   --drawer-width: 320px;
   --panel-width: 440px;
