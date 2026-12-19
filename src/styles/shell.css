@@ -1088,6 +1088,31 @@
 .tab-charts > [data-lead] {
   order: -1;
 }
+/* After the wind: rain, pressure (with its trend), temperature and dew point, clouds */
+.tab-charts > [data-slot='precip'] {
+  order: 1;
+}
+.tab-charts > [data-slot='pressure'] {
+  order: 2;
+}
+.tab-charts > [data-slot='temp'] {
+  order: 3;
+}
+.tab-charts > [data-slot='cloud'] {
+  order: 4;
+}
+.day-strip__wind {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--color-text);
+}
+.day-strip__arrow {
+  display: inline-block;
+}
+.day-strip__force {
+  color: var(--color-text-muted);
+}
 
 /* Native file pickers follow the tokens */
 input[type='file']::file-selector-button {
