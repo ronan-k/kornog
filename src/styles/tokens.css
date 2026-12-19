@@ -158,6 +158,8 @@
   --map-boundary: rgb(18 53 78 / 0.5);
   --map-label: #0c2234;
   --map-halo: rgb(255 255 255 / 0.9);
+  /* Sea / polar cap in globe view: what shows where the Mercator tiles stop (beyond 85 degrees) */
+  --map-cap: #c3d6e4;
 
   --shadow-sm: 0 1px 2px rgb(18 53 78 / 0.14);
   --shadow-md: 0 4px 16px rgb(18 53 78 / 0.16), 0 1px 3px rgb(18 53 78 / 0.12);
@@ -226,6 +228,7 @@
   --map-boundary: rgb(222 238 248 / 0.5);
   --map-label: #e8f0f6;
   --map-halo: rgb(8 22 31 / 0.85);
+  --map-cap: #12303f;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 4px 16px rgb(0 0 0 / 0.45);

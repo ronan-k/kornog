@@ -27,6 +27,7 @@ export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpe
   const halo = token('--map-halo');
   const casing = token('--map-coast-casing');
   const boundary = token('--map-boundary');
+  const cap = token('--map-cap');
   const layers = style.layers.filter((l) => !/^(building|road_oneway)/.test(l.id));
   let firstAbove = layers.findIndex((l) => ABOVE_WEATHER.test(l.id) || l.type === 'symbol');
   if (firstAbove < 0) firstAbove = layers.length;
@@ -62,6 +63,14 @@ export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpe
   } as unknown as LayerSpecification;
 
   const adjusted = layers.map((l): LayerSpecification => {
+    if (l.type === 'background') {
+      return { ...l, paint: { ...(l.paint ?? {}), 'background-color': cap } } as LayerSpecification;
+    }
+    if (l.type === 'fill' && l.id === 'water') {
+      // In globe view the polar caps (past the Mercator limit of 85 degrees) are filled with this water
+      // colour; it is the sea token so the caps blend with the ocean instead of showing as a grey or black disc
+      return { ...l, paint: { ...(l.paint ?? {}), 'fill-color': cap } } as LayerSpecification;
+    }
     if (l.type === 'symbol') {
       return {
         ...l,
