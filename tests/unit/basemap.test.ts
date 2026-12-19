@@ -23,12 +23,13 @@ function paint(id: string, dark = false) {
 }
 
 describe('basemap colours come from design tokens', () => {
-  it('uses --map-coast for the coastline and boundaries, --map-label and --map-halo for labels', () => {
+  it('uses --map-coast for the coastline, --map-boundary for boundaries, --map-label and --map-halo for labels', () => {
     root.style.setProperty('--map-coast', 'rgb(1 2 3 / 0.5)');
+    root.style.setProperty('--map-boundary', 'rgb(4 5 6 / 0.6)');
     root.style.setProperty('--map-label', '#123456');
     root.style.setProperty('--map-halo', 'rgb(9 9 9 / 0.8)');
     expect(paint('kornog-coastline')['line-color']).toBe('rgb(1 2 3 / 0.5)');
-    expect(paint('boundary_country')['line-color']).toBe('rgb(1 2 3 / 0.5)');
+    expect(paint('boundary_country')['line-color']).toBe('rgb(4 5 6 / 0.6)');
     expect(paint('place_city')['text-color']).toBe('#123456');
     expect(paint('place_city')['text-halo-color']).toBe('rgb(9 9 9 / 0.8)');
   });
