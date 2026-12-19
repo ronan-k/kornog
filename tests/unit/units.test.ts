@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beaufort, compass, convert, DEFAULT_UNITS, formatValue, windFromUV } from '../../src/data/units';
+import { beaufort, compass, convert, DEFAULT_UNITS, formatNumber, formatValue, toBase, windFromUV } from '../../src/data/units';
 
 const p = { ...DEFAULT_UNITS, speed: 'kmh' as const };
 
@@ -46,5 +46,32 @@ describe('sailing defaults', () => {
     expect(DEFAULT_UNITS.speed).toBe('kt');
     // 10 m/s is 19.4 kt: the map stores m/s and is converted exactly once
     expect(formatValue(10, 'speed', DEFAULT_UNITS)).toMatch(/^19(,4)? nd$/);
+  });
+});
+
+describe('sailing values at the edges', () => {
+  const kt = { ...DEFAULT_UNITS, speed: 'kt' as const, length: 'm' as const };
+  it('never prints a negative zero for a tide just below the datum', () => {
+    expect(formatNumber(-0.04, 'waveHeight', kt)).toBe('0,0');
+    expect(formatNumber(-0.02, 'speed', { ...kt, speed: 'ms' })).not.toMatch(/^[-−]/);
+    expect(formatNumber(-0.4, 'waveHeight', kt)).toMatch(/^[-−]0,4$/);
+  });
+
+  it('places the Beaufort boundaries on the official limits', () => {
+    expect(beaufort(13.89)).toBe(6);
+    expect(beaufort(13.9)).toBe(7);
+    expect(beaufort(17.2)).toBe(8);
+    expect(beaufort(32.7)).toBe(12);
+  });
+
+  it('stores a Beaufort threshold as the lower limit of that force', () => {
+    const bft = { ...DEFAULT_UNITS, speed: 'bft' as const };
+    expect(toBase(7, 'speed', bft)).toBe(13.9);
+    expect(convert(toBase(7, 'speed', bft), 'speed', bft)).toBe(7);
+  });
+
+  it('converts knots both ways', () => {
+    expect(convert(10, 'speed', kt)).toBeCloseTo(19.438, 2);
+    expect(toBase(convert(7.5, 'speed', kt), 'speed', kt)).toBeCloseTo(7.5, 6);
   });
 });

@@ -277,7 +277,12 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
   // Probabilities
   const windP = exceedanceProbability(raw.wind, settings.windThresholdMs).map((v) => (v === null ? null : v * 100));
   const rainP = exceedanceProbability(raw.precipitation, settings.rainThresholdMm).map((v) => (v === null ? null : v * 100));
-  const windLabel = `Vent > ${fmtConverted(convert(settings.windThresholdMs, 'speed', prefs), 'speed', prefs)}`;
+  // In Beaufort the threshold is stored as the lower limit of the typed force, so the count is
+  // "force N or more", not "above force N"
+  const windLabel =
+    prefs.speed === 'bft'
+      ? `Vent ≥ force ${convert(settings.windThresholdMs, 'speed', prefs)}`
+      : `Vent > ${fmtConverted(convert(settings.windThresholdMs, 'speed', prefs), 'speed', prefs)}`;
   const rainLabel = `Pluie > ${fmtConverted(convert(settings.rainThresholdMm, 'precipitation', prefs), 'precipitation', prefs, true)}`;
   const peak = (v: Values) => {
     let best = -1;

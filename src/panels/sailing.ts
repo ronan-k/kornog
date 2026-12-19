@@ -3,6 +3,7 @@
  * (wind and gusts with Beaufort force, sea, swell). Pure functions, so they are unit-tested
  * apart from the charts.
  */
+import { dayKey, type DayZone } from '../data/day';
 import { beaufort } from '../data/units';
 
 export interface TideExtreme {
@@ -66,9 +67,6 @@ export interface SeaSeries {
 /** Force from which French coastal forecasts issue a special bulletin (BMS côte). */
 export const BMS_FORCE = 7;
 
-function localDay(t: number, offsetSeconds: number): string {
-  return new Date((t + offsetSeconds) * 1000).toISOString().slice(0, 10);
-}
 
 function meanDirection(dirs: number[], weights: number[]): number | null {
   let x = 0;
@@ -82,11 +80,14 @@ function meanDirection(dirs: number[], weights: number[]): number | null {
   return ((Math.atan2(x, y) * 180) / Math.PI + 360) % 360;
 }
 
-/** One line per local day; days with no data at all are left out. */
-export function seaBulletin(s: SeaSeries, offsetSeconds: number): SeaDay[] {
+/**
+ * One line per local day; days with no data at all are left out.
+ * `zone` is the place's IANA zone (or a fixed UTC offset in seconds when that is all there is).
+ */
+export function seaBulletin(s: SeaSeries, zone: DayZone, fallbackOffsetSeconds = 0): SeaDay[] {
   const groups = new Map<string, number[]>();
   s.time.forEach((t, i) => {
-    const d = localDay(t, offsetSeconds);
+    const d = dayKey(t, zone, fallbackOffsetSeconds);
     (groups.get(d) ?? groups.set(d, []).get(d)!).push(i);
   });
   const nums = (arr: (number | null)[], idx: number[]) => idx.map((i) => arr[i]).filter((v): v is number => typeof v === 'number');
@@ -112,6 +113,25 @@ export function seaBulletin(s: SeaSeries, offsetSeconds: number): SeaDay[] {
     if (row.windMax !== null || row.waveMax !== null || row.swellMax !== null) days.push(row);
   }
   return days;
+}
+
+/**
+ * The bulletin's one-line verdict. It never says "no force 7" about days whose wind is unknown:
+ * a missing wind forecast must not read as a calm one.
+ */
+export type BulletinVerdict =
+  | { kind: 'strong'; days: string[]; unknown: string[] }
+  | { kind: 'calm' }
+  | { kind: 'partial'; unknown: string[] }
+  | { kind: 'no-wind' };
+
+export function bulletinVerdict(days: SeaDay[]): BulletinVerdict {
+  const strong = days.filter((x) => (x.force ?? 0) >= BMS_FORCE).map((x) => x.day);
+  const unknown = days.filter((x) => x.force === null).map((x) => x.day);
+  if (strong.length) return { kind: 'strong', days: strong, unknown };
+  if (unknown.length === days.length) return { kind: 'no-wind' };
+  if (unknown.length) return { kind: 'partial', unknown };
+  return { kind: 'calm' };
 }
 
 /** Angle between the boat's heading and where the wind comes from, 0 (head to wind) to 180 (dead downwind). */

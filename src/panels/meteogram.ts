@@ -2,6 +2,7 @@
  * Prévision tab: one 16-day hourly forecast (best match) drawn as a meteogram with a daily
  * summary row above it.
  */
+import { dayKey, type DayZone } from '../data/day';
 import type uPlot from 'uplot';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost } from '../data/point-client';
@@ -138,12 +139,15 @@ export interface DaySummary {
   gust: number | null;
 }
 
-/** Local-day aggregates (in the units of `data`): min/max temperature, total precipitation, max gust. */
-export function dailySummary(data: MeteogramData, utcOffsetSeconds: number): DaySummary[] {
-  const days = new Map<number, DaySummary>();
+/**
+ * Local-day aggregates (in the units of `data`): min/max temperature, total precipitation, max gust.
+ * `zone` is the place's IANA zone (follows daylight saving) or a fixed UTC offset in seconds.
+ */
+export function dailySummary(data: MeteogramData, zone: DayZone, fallbackOffsetSeconds = 0): DaySummary[] {
+  const days = new Map<string, DaySummary>();
   data.time.forEach((t, i) => {
     if (data.temperature[i] === null && data.precipitation[i] === null) return;
-    const key = Math.floor((t + utcOffsetSeconds) / 86400);
+    const key = dayKey(t, zone, fallbackOffsetSeconds);
     let d = days.get(key);
     if (!d) {
       d = { start: t, min: null, max: null, precipitation: 0, gust: null };
@@ -237,7 +241,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const zone = { tz: response.timezone, offset: response.utc_offset_seconds };
   const tz = zone.tz;
   const sync = `meteogram-${response.timezone}-${m.time[0]}`;
-  const days = dailySummary(m, zone.offset);
+  const days = dailySummary(m, zone.tz || zone.offset, zone.offset);
   const t = (v: number | null) => fmtConverted(v, 'temperature', prefs);
   const p = (v: number | null, rate = false) => fmtConverted(v, 'precipitation', prefs, rate);
   const s = (v: number | null) => fmtConverted(v, 'speed', prefs);

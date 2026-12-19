@@ -8,6 +8,8 @@ export interface LatLon {
 export interface PathSample extends LatLon {
   /** Distance from the start along the path, km. */
   distKm: number;
+  /** Course over ground at this point (degrees true): the bearing of the leg it lies on. */
+  heading?: number;
 }
 
 /** Mean Earth radius (IUGG), km. */
@@ -58,8 +60,9 @@ export function pathLength(points: LatLon[]): number {
  */
 export function samplePolyline(points: LatLon[], stepKm: number): PathSample[] {
   if (points.length === 0) return [];
-  const first = { lat: points[0].lat, lon: points[0].lon, distKm: 0 };
+  const first: PathSample = { lat: points[0].lat, lon: points[0].lon, distKm: 0 };
   if (points.length === 1 || !(stepKm > 0)) return [first];
+  first.heading = bearing(points[0], points[1]);
   const out: PathSample[] = [first];
   let segStart = 0; // distance at the start of the current segment
   let k = 1;
@@ -71,13 +74,17 @@ export function samplePolyline(points: LatLon[], stepKm: number): PathSample[] {
     // Small epsilon so a sample landing on the end of the path is not duplicated by float noise
     while (k * stepKm < segStart + len - 1e-9) {
       const d = k * stepKm;
-      out.push({ ...destination(a, brg, d - segStart), distKm: d });
+      const p = destination(a, brg, d - segStart);
+      // On a great circle the course changes along the leg: take it where the sample lies
+      out.push({ ...p, distKm: d, heading: bearing(p, b) });
       k++;
     }
     segStart += len;
   }
   const last = points[points.length - 1];
-  out.push({ lat: last.lat, lon: last.lon, distKm: segStart });
+  const prev = points[points.length - 2];
+  // Course on arrival: the reverse of the bearing from the end back to the previous point
+  out.push({ lat: last.lat, lon: last.lon, distKm: segStart, heading: (bearing(last, prev) + 180) % 360 });
   return out;
 }
 

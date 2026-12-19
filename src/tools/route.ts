@@ -11,7 +11,7 @@ import { compass, convert, formatValue, unitLabel } from '../data/units';
 import { clear, h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } from '../panels/sailing';
-import { bearing, formatDistance, KM_PER_MILE, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
+import { formatDistance, KM_PER_MILE, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
 import { claimTool, imperial, token, toolPanel, waypointList, Waypoints } from './measure';
 
 /** Most forecast locations sampled along one route. */
@@ -109,8 +109,18 @@ const dayStart = (ms: number) => Math.floor(ms / DAY) * DAY;
  * Forecast for every sample: one multi-location request per chunk, its cost (one weighted call
  * per location at least) reserved by the client's budget before it is sent.
  */
-export async function fetchRouteForecast(client: PointClient, samples: RouteSample[], nowMs: number, signal?: AbortSignal): Promise<RouteRow[]> {
-  if (samples.length === 0) return [];
+export interface RouteForecast {
+  rows: RouteRow[];
+  /** True when any chunk came from an old cached copy (network or quota failure). */
+  stale: boolean;
+  /** When the oldest chunk was fetched, ms since epoch. */
+  fetchedAt: number;
+}
+
+export async function fetchRouteForecast(client: PointClient, samples: RouteSample[], nowMs: number, signal?: AbortSignal): Promise<RouteForecast> {
+  if (samples.length === 0) return { rows: [], stale: false, fetchedAt: nowMs };
+  let stale = false;
+  let fetchedAt = Infinity;
   const today = dayStart(nowMs);
   const first = Math.min(...samples.map((s) => s.etaMs));
   const last = Math.max(...samples.map((s) => s.etaMs));
@@ -130,10 +140,12 @@ export async function fetchRouteForecast(client: PointClient, samples: RouteSamp
     });
     const cost = estimateCost({ locations: chunk.length, variables: HOURLY.length, days: forecastDays + pastDays });
     const res = await client.get<{ hourly?: HourlyBlock } | { hourly?: HourlyBlock }[]>(url, { cost, signal });
+    stale ||= res.stale;
+    fetchedAt = Math.min(fetchedAt, res.fetchedAt);
     const list = Array.isArray(res.data) ? res.data : [res.data];
     chunk.forEach((s, i) => rows.push({ ...s, ...pickHour(list[i]?.hourly, s.etaMs) }));
   }
-  return rows;
+  return { rows, stale, fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : nowMs };
 }
 
 /* ------------------------------------------------------------------ UI */
@@ -141,6 +153,7 @@ export async function fetchRouteForecast(client: PointClient, samples: RouteSamp
 const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const dayTimeFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const numFmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+const staleFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 function localInputValue(ms: number): string {
   const d = new Date(ms);
@@ -299,10 +312,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     abort = ctrl;
     results.append(h('div.state', { role: 'status' }, h('div.skeleton.route__skeleton'), `Chargement de la météo en ${samples.length} points…`));
     try {
-      const rows = await fetchRouteForecast(ctx.client, samples, Date.now(), ctrl.signal);
+      const forecast = await fetchRouteForecast(ctx.client, samples, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
       clear(results);
-      await renderResults(rows);
+      // An old cached forecast must say so before anyone plans a passage on it
+      if (forecast.stale) results.append(h('p.tab-stale', { role: 'status' }, icon(ICONS.info), `Prévision hors ligne du ${staleFmt.format(forecast.fetchedAt)} : elle peut avoir changé.`));
+      await renderResults(forecast.rows, forecast.stale ? forecast.fetchedAt : null);
     } catch (e) {
       if (ctrl.signal.aborted || (e as { name?: string })?.name === 'AbortError') return;
       clear(results);
@@ -317,7 +332,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     }
   }
 
-  async function renderResults(rows: RouteRow[]) {
+  async function renderResults(rows: RouteRow[], staleSince: number | null = null) {
     const units = ctx.settings.get().units;
     const mi = imperial(ctx);
     const distUnit = mi ? 'mi' : 'km';
@@ -343,12 +358,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     if (missing > 0) parts.push(`Pas de prévision pour ${missing} point${missing > 1 ? 's' : ''} : l’heure de passage sort de la période couverte (16 jours au plus).`);
     /* Sailing: wind angle on the heading of each leg */
     const sailing = mode.id === 'boat';
-    const sail = rows.map((r, i) => {
-      if (!sailing || r.direction === null) return null;
-      const a = rows[Math.min(i, rows.length - 2)];
-      const b = rows[Math.min(i + 1, rows.length - 1)];
-      if (a === b) return null;
-      const twa = trueWindAngle(bearing(a, b), r.direction);
+    const sail = rows.map((r) => {
+      if (!sailing || r.direction === null || r.heading === undefined) return null;
+      const twa = trueWindAngle(r.heading, r.direction);
       return { twa, pos: pointOfSail(twa) };
     });
     if (sailing) {
@@ -469,7 +481,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     } catch {
       chartHost.replaceWith(h('p.state.small', null, 'Le graphique n’a pas pu être affiché ; le tableau reste disponible.'));
     }
-    ctx.announce(`Météo du trajet chargée. ${parts.join(' ')}`);
+    ctx.announce(`Météo du trajet chargée${staleSince === null ? '' : `, hors ligne, du ${staleFmt.format(staleSince)}`}. ${parts.join(' ')}`);
   }
 
   wp = new Waypoints(ctx.map, 'route', () => {

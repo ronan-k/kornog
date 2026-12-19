@@ -180,8 +180,8 @@ function numberFormat(decimals: number): Intl.NumberFormat {
 export function formatNumber(value: number, kind: UnitKind, prefs: UnitPrefs): string {
   const v = convert(value, kind, prefs);
   const s = numberFormat(decimalsFor(kind, prefs, v)).format(v);
-  // Avoid "-0"
-  return s === '-0' ? '0' : s;
+  // Avoid "-0" and "-0,0": a tide 2 cm below the datum rounds to zero, not to a negative zero
+  return /^[-−]0([,.]0*)?$/.test(s) ? s.replace(/^[-−]/, '') : s;
 }
 
 /** Converted value with its unit, e.g. "44 km/h". */

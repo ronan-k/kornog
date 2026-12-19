@@ -4,7 +4,7 @@
  */
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
-import { compass, convert, formatValue, unitLabel, type UnitKind } from '../data/units';
+import { compass, convert, formatNumber, formatValue, unitLabel, type UnitKind } from '../data/units';
 import {
   arrowsPlugin,
   baseOptions,
@@ -27,7 +27,7 @@ import {
   type Values
 } from './charts';
 import { fmtConverted, num } from './meteogram';
-import { BMS_FORCE, seaBulletin, tideExtremes } from './sailing';
+import { BMS_FORCE, bulletinVerdict, seaBulletin, tideExtremes } from './sailing';
 import { h } from '../ui/dom';
 
 const VARIABLES = [
@@ -86,7 +86,13 @@ export function createMarineTab(ctx: AppContext, place: { lat: number; lon: numb
         // Wind is a bonus: the sea data stands on its own if this fails
         ctx.client.get<MarineResponse>(windUrl, { cost: estimateCost({ variables: WIND.length, days: DAYS }), ttlMs: 60 * 60_000 }).catch(() => null)
       ]);
-      return { ...sea, data: mergeWind(sea.data, wind?.data ?? null) };
+      // An old cached wind must not hide behind fresh sea data: the oldest copy sets the banner
+      return {
+        ...sea,
+        data: mergeWind(sea.data, wind?.data ?? null),
+        stale: sea.stale || (wind?.stale ?? false),
+        fetchedAt: Math.min(sea.fetchedAt, wind?.fetchedAt ?? sea.fetchedAt)
+      };
     },
     empty: (d) => (hasMarineData(d) ? null : NO_MARINE_DATA),
     emptyOnError: (err) => (err instanceof UpstreamError && err.status >= 400 && err.status < 500 ? NO_MARINE_DATA : null),
@@ -152,7 +158,7 @@ async function drawMarine(ctx: AppContext, d: MarineResponse, body: HTMLElement,
     );
   };
 
-  drawBulletin(ctx, d, body, time, zone.offset);
+  drawBulletin(ctx, d, body, time, zone);
   await drawTide(ctx, d, body, charts, time, zone, sync);
 
   const hExt = extent(get('wave_height'));
@@ -196,7 +202,7 @@ async function drawMarine(ctx: AppContext, d: MarineResponse, body: HTMLElement,
   );
 }
 
-function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, time: number[], offset: number) {
+function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, time: number[], zone: { tz: string; offset: number }) {
   const prefs = ctx.settings.get().units;
   const get = (k: string): Values => (d.hourly[k] ?? []).map((v) => (typeof v === 'number' ? v : null));
   const days = seaBulletin(
@@ -210,21 +216,29 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
       swellPeriod: get('swell_wave_period'),
       swellDir: get('swell_wave_direction')
     },
-    offset
+    zone.tz || zone.offset,
+    zone.offset
   );
   if (!days.length) return;
   const speed = (v: number | null) => (v === null ? '—' : formatValue(v, 'speed', prefs));
   const metres = (v: number | null) => (v === null ? '—' : formatValue(v, 'waveHeight', prefs));
-  const strong = days.filter((x) => (x.force ?? 0) >= BMS_FORCE);
-  const summary = strong.length
-    ? `Force ${BMS_FORCE} ou plus prévue ${strong.length === 1 ? 'le' : 'les'} ${strong.map((x) => formatDay(Date.parse(`${x.day}T12:00:00Z`) / 1000, 'UTC')).join(', ')} : seuil des bulletins météo spéciaux côtiers.`
-    : `Pas de force ${BMS_FORCE} prévue sur la période.`;
+  const label = (day: string) => formatDay(Date.parse(`${day}T12:00:00Z`) / 1000, 'UTC');
+  const list = (ds: string[]) => `${ds.length === 1 ? 'le' : 'les'} ${ds.map(label).join(', ')}`;
+  const v = bulletinVerdict(days);
+  const summary =
+    v.kind === 'strong'
+      ? `Force ${BMS_FORCE} ou plus prévue ${list(v.days)} : seuil des bulletins météo spéciaux côtiers.${v.unknown.length ? ` Vent inconnu ${list(v.unknown)}.` : ''}`
+      : v.kind === 'no-wind'
+        ? `Prévision de vent indisponible : impossible de dire si la force ${BMS_FORCE} sera atteinte. Consultez le bulletin officiel.`
+        : v.kind === 'partial'
+          ? `Pas de force ${BMS_FORCE} prévue les jours où le vent est connu ; vent inconnu ${list(v.unknown)}.`
+          : `Pas de force ${BMS_FORCE} prévue sur la période.`;
   const rows = days.map((x) =>
     h(
       'tr',
       { class: (x.force ?? 0) >= BMS_FORCE ? 'is-strong' : undefined },
       h('th', { scope: 'row' }, formatDay(Date.parse(`${x.day}T12:00:00Z`) / 1000, 'UTC')),
-      h('td', null, x.windMax === null ? '—' : `${x.windFrom === null ? '' : compass(x.windFrom) + ' '}${speed(x.windMin).replace(/\s.*$/, '')}–${speed(x.windMax)}`),
+      h('td', null, x.windMax === null ? '—' : `${x.windFrom === null ? '' : compass(x.windFrom) + ' '}${x.windMin === null ? '—' : formatNumber(x.windMin, 'speed', prefs)}–${speed(x.windMax)}`),
       h('td', null, x.force === null ? '—' : `F${x.force}`),
       h('td', null, speed(x.gustMax)),
       h('td', null, metres(x.waveMax)),

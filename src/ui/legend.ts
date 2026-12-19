@@ -28,6 +28,14 @@ export function legendTicks(values: number[], count = 5): number[] {
   return out;
 }
 
+/**
+ * Labels for the legend ticks. Palette stops are in the map files' base units (m/s, °C, mm…):
+ * they are converted exactly once, here, into the user's units.
+ */
+export function tickLabels(stops: { value: number }[], kind: UnitKind, prefs: UnitPrefs): { index: number; label: string }[] {
+  return legendTicks(stops.map((_, i) => i)).map((i) => ({ index: i, label: formatNumber(stops[i].value, kind, prefs) }));
+}
+
 export class Legend {
   readonly el: HTMLElement;
   private bar: HTMLElement;
@@ -74,7 +82,7 @@ export class Legend {
     const pos = (i: number) => (i / Math.max(1, stops.length - 1)) * 100;
     this.bar.style.background = `linear-gradient(to right, ${stops.map((st, i) => `${rgba({ ...st, alpha: Math.max(st.alpha, 0.35) })} ${pos(i).toFixed(2)}%`).join(', ')})`;
     this.ticks.replaceChildren(
-      ...legendTicks(stops.map((_, i) => i)).map((i) => h('span', { style: { left: `${pos(i)}%` } }, formatNumber(stops[i].value, layer.unit, prefs)))
+      ...tickLabels(stops, layer.unit, prefs).map(({ index, label }) => h('span', { style: { left: `${pos(index)}%` } }, label))
     );
     this.title.textContent = layer.label;
     const label = unitLabel(layer.unit, prefs, layer.rate);

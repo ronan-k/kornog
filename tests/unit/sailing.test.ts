@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pointOfSail, seaBulletin, tideExtremes, trueWindAngle } from '../../src/panels/sailing';
+import { bulletinVerdict, pointOfSail, seaBulletin, tideExtremes, trueWindAngle, type SeaSeries } from '../../src/panels/sailing';
 
 const H = 3600;
 
@@ -42,6 +42,54 @@ describe('sea bulletin', () => {
     expect(days[0].windFrom).toBeGreaterThan(260);
     expect(days[0].windFrom).toBeLessThan(280);
     expect(days[1]).toMatchObject({ day: '1970-01-02', windMax: 3, force: 2 });
+  });
+});
+
+describe('sea bulletin across local midnight and daylight saving', () => {
+  const series = (time: number[], wind: (number | null)[]): SeaSeries => ({
+    time,
+    wind,
+    windDir: wind.map(() => 270),
+    gusts: wind,
+    wave: wind.map(() => 1),
+    swell: wind.map(() => null),
+    swellPeriod: wind.map(() => null),
+    swellDir: wind.map(() => null)
+  });
+  const at = (iso: string) => Date.parse(iso) / 1000;
+
+  it('splits days at local midnight for offsets east and west of UTC', () => {
+    const time = [at('2027-01-10T21:00:00Z'), at('2027-01-10T23:30:00Z')];
+    expect(seaBulletin(series(time, [5, 15]), 3600).map((d) => d.day)).toEqual(['2027-01-10', '2027-01-11']);
+    expect(seaBulletin(series(time, [5, 15]), -18000).map((d) => d.day)).toEqual(['2027-01-10']);
+    expect(seaBulletin(series(time, [5, 15]), 43200).map((d) => d.day)).toEqual(['2027-01-11']);
+  });
+
+  it('keeps the gale on the right day after the spring clock change in Paris', () => {
+    // 00:30 local on 29 March is 22:30 UTC on the 28th (UTC+2 since that morning)
+    const time = [at('2027-03-28T12:00:00Z'), at('2027-03-28T22:30:00Z')];
+    const days = seaBulletin(series(time, [5, 15]), 'Europe/Paris', 3600);
+    expect(days.map((d) => [d.day, d.force])).toEqual([
+      ['2027-03-28', 3],
+      ['2027-03-29', 7]
+    ]);
+  });
+});
+
+describe('bulletin verdict', () => {
+  const day = (d: string, force: number | null) => ({ day: d, force }) as Parameters<typeof bulletinVerdict>[0][number];
+
+  it('never calls unknown wind calm', () => {
+    expect(bulletinVerdict([day('a', null), day('b', null)])).toEqual({ kind: 'no-wind' });
+    expect(bulletinVerdict([day('a', 4), day('b', null)])).toEqual({ kind: 'partial', unknown: ['b'] });
+  });
+
+  it('flags force 7 days and still lists the unknown ones', () => {
+    expect(bulletinVerdict([day('a', 7), day('b', null), day('c', 3)])).toEqual({ kind: 'strong', days: ['a'], unknown: ['b'] });
+  });
+
+  it('says calm only when every day has a forecast below force 7', () => {
+    expect(bulletinVerdict([day('a', 6), day('b', 2)])).toEqual({ kind: 'calm' });
   });
 });
 
