@@ -698,9 +698,46 @@
   pointer-events: auto;
   max-width: calc(100% - var(--split) - 2 * var(--space-3));
 }
-.split__bar .select {
-  min-height: 36px;
-  max-width: 220px;
+/* One model selector on each map: left at the top-left of the left map (beside the search),
+   right at the top-right of the right map */
+.split__side {
+  position: absolute;
+  top: var(--space-3);
+  pointer-events: auto;
+  max-width: calc(var(--split) - 2 * var(--space-3));
+}
+.split__side--a {
+  left: calc(min(420px, 100% - 2 * var(--space-3)) + var(--space-5));
+}
+.split__side--b {
+  /* Wide screens: the tools take the top row, the selector sits just under them */
+  top: calc(var(--space-3) + var(--touch-target) + var(--space-2));
+  right: var(--space-3);
+  max-width: calc(100% - var(--split) - 2 * var(--space-3));
+}
+.split__side .model-chip {
+  min-height: var(--touch-target);
+  max-width: 100%;
+}
+/* The bottom chip would be a second control for side A */
+:root[data-split='on'] .bottom__row > .model-chip {
+  display: none;
+}
+@media (max-width: 1019px) {
+  .split__side--b {
+    top: var(--space-3);
+  }
+}
+:root[data-compact] .split__side--a {
+  left: var(--space-3);
+  top: calc(var(--space-3) + var(--touch-target) + var(--space-2));
+}
+:root[data-compact] .split__side .model-chip {
+  min-height: 44px;
+  padding: var(--space-1) var(--space-2);
+}
+:root[data-compact] .split__side .model-chip__meta {
+  display: none;
 }
 
 /* Dialogs */

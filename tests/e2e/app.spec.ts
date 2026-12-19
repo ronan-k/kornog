@@ -210,3 +210,25 @@ test.describe('live position', () => {
     await expect(page.locator('.live')).toBeHidden();
   });
 });
+
+test('split view: each side has its own model selector and the right one only changes the right map', async ({ page }) => {
+  await page.goto('./?couche=wind&modele=ecmwf_ifs&cmp=gfs&c=46.5,2.5,5');
+  const chipA = page.getByTestId('model-chip');
+  const chipB = page.getByTestId('model-chip-b');
+  await expect(chipB).toBeVisible();
+  await expect(chipA).toHaveCount(2);
+  // The chip of the left map sits in the split overlay; the bottom one is hidden to avoid a duplicate control
+  await expect(page.locator('.bottom__row > .model-chip')).toBeHidden();
+  await expect(page.locator('.split__side--a .model-chip')).toBeVisible();
+  await expect(chipB).toContainText('GFS');
+  const boxA = (await page.locator('.split__side--a .model-chip').boundingBox())!;
+  const boxB = (await chipB.boundingBox())!;
+  expect(boxA.x).toBeLessThan(boxB.x);
+  expect(boxA.height).toBeGreaterThanOrEqual(44);
+  expect(boxB.height).toBeGreaterThanOrEqual(44);
+  await chipB.click();
+  await page.getByRole('radio', { name: /DWD ICON(?!-)/ }).first().click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('cmp')).toBe('icon');
+  expect(new URL(page.url()).searchParams.get('modele')).toBe('ecmwf_ifs');
+  await expect(page.locator('.split__side--a .model-chip__name')).toContainText('ECMWF');
+});

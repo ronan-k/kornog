@@ -5,32 +5,33 @@
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
-import { MODELS, frenchFirst } from '../data/catalogue';
+import { MODELS } from '../data/catalogue';
 import { WeatherController } from '../layers/controller';
 import { getLayer } from '../layers/registry';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import { ModelPicker } from '../ui/model-picker';
 import { WEATHER_ANCHOR, loadBasemap } from './basemap';
 
 export class SplitView {
   readonly el: HTMLElement;
   private mapB: MapLibreMap | null = null;
   private controllerB: WeatherController | null = null;
-  private select: HTMLSelectElement;
+  private pickerA: ModelPicker;
+  private pickerB: ModelPicker;
+  // Only in the DOM while the split view is open, so the page never holds two chips by accident
+  private sideA = h('div.split__side.split__side--a');
+  private sideB = h('div.split__side.split__side--b');
   private label: HTMLElement;
   private divider: HTMLElement;
   private ratio = 0.5;
   private syncing = false;
   private unsub: (() => void)[] = [];
 
-  constructor(private ctx: AppContext, private mapHost: HTMLElement) {
-    this.select = h('select.select', {
-      'aria-label': 'Modèle de droite',
-      onchange: () => {
-        const split = this.ctx.store.get().split;
-        if (split) this.ctx.store.update({ split: { ...split, model: this.select.value } });
-      }
-    });
+  constructor(private ctx: AppContext, private mapHost: HTMLElement, private controllerA: WeatherController) {
+    // One model selector per side, each on its own map: same picker as the main chip
+    this.pickerA = new ModelPicker(ctx, null, 'a');
+    this.pickerB = new ModelPicker(ctx, null, 'b');
     this.label = h('span.split__status.small');
     this.divider = h('div.split__divider', {
       role: 'separator',
@@ -64,11 +65,12 @@ export class SplitView {
       { hidden: true },
       h('div.split__map'),
       this.divider,
+      this.sideA,
+      this.sideB,
       h(
         'div.split__bar.surface',
         null,
-        h('span.small', null, 'À droite'),
-        this.select,
+        h('span.small', null, 'Comparaison'),
         this.label,
         h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Fermer la comparaison', onclick: () => ctx.store.update({ split: null }) }, icon(ICONS.close))
       )
@@ -84,24 +86,22 @@ export class SplitView {
     this.mapB?.resize();
   }
 
-  private fillModels() {
-    const s = this.ctx.store.get();
-    const layer = getLayer(s.layer)!;
-    // Same order as the model picker: Météo-France (AROME, then ARPEGE) first
-    const models = frenchFirst(MODELS.filter((m) => m.kind === layer.kind), (m) => m.id);
-    this.select.replaceChildren(...models.map((m) => h('option', { value: m.id, selected: m.id === s.split?.model }, m.label)));
-  }
-
   private async sync() {
     const split = this.ctx.store.get().split;
     const open = Boolean(split && this.ctx.map);
     this.el.hidden = !open;
+    if (!open) delete document.documentElement.dataset.split;
     this.mapHost.classList.toggle('is-split', open);
     if (!open) {
       this.close();
       return;
     }
-    this.fillModels();
+    document.documentElement.dataset.split = 'on';
+    if (!this.sideA.hasChildNodes()) {
+      this.sideA.append(this.pickerA.chip, this.pickerA.dialog);
+      this.sideB.append(this.pickerB.chip, this.pickerB.dialog);
+    }
+    this.pickerA.setController(this.controllerA);
     if (this.mapB) return;
     const mapA = this.ctx.map!;
     const container = this.el.querySelector('.split__map') as HTMLElement;
@@ -148,6 +148,7 @@ export class SplitView {
     mapB.on('move', b2a);
     this.unsub.push(() => mapA.off('move', a2b));
     this.controllerB = new WeatherController(this.ctx, mapB, WEATHER_ANCHOR, 'b');
+    this.pickerB.setController(this.controllerB);
     this.controllerB.subscribe((s) => {
       this.label.textContent = s.kind === 'unavailable' ? (s.reason ?? '') : s.kind === 'ready' ? `${s.model.resolution}` : 'chargement…';
     });
@@ -156,6 +157,10 @@ export class SplitView {
   }
 
   private close() {
+    this.pickerA.setController(null);
+    this.pickerB.setController(null);
+    this.sideA.replaceChildren();
+    this.sideB.replaceChildren();
     this.controllerB?.dispose();
     this.controllerB = null;
     for (const u of this.unsub) u();

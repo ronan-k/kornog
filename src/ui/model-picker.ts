@@ -30,13 +30,16 @@ export class ModelPicker {
   private status: MapStatus | null = null;
   private seq = 0;
   private chipHint: HTMLElement;
+  private unsubscribe: (() => void) | null = null;
 
-  constructor(private ctx: AppContext, controller: WeatherController) {
+  /** `side` 'b' is the right map of the split view: it picks the split model instead of the main one. */
+  constructor(private ctx: AppContext, controller: WeatherController | null, private side: 'a' | 'b' = 'a') {
     this.chipName = h('span.model-chip__name');
     this.chipMeta = h('span.model-chip__meta');
     // The accessible name is the visible text plus a hidden hint, so voice control can use what is shown
     this.chipHint = h('span.sr-only');
-    this.chip = h('button.model-chip.surface', { type: 'button', 'aria-haspopup': 'dialog', title: 'Changer de modèle de prévision', onclick: () => this.openPicker() }, h('span.model-chip__text', null, this.chipName, this.chipMeta), icon(ICONS.chevron), this.chipHint);
+    const sideName = side === 'b' ? ' de droite' : '';
+    this.chip = h('button.model-chip.surface', { type: 'button', 'aria-haspopup': 'dialog', title: `Changer de modèle de prévision${sideName}`, 'data-testid': side === 'b' ? 'model-chip-b' : 'model-chip', onclick: () => this.openPicker() }, h('span.model-chip__text', null, this.chipName, this.chipMeta), icon(ICONS.chevron), this.chipHint);
     this.note = h('p.model-note.surface', { hidden: true, role: 'status', 'data-testid': 'model-switch-note' });
     const titleId = uid('models');
     this.body = h('div.picker__body');
@@ -49,7 +52,16 @@ export class ModelPicker {
     this.dialog.addEventListener('click', (e) => {
       if (e.target === this.dialog) this.dialog.close();
     });
-    controller.subscribe((s) => {
+    if (controller) this.setController(controller);
+  }
+
+  /** Follow another controller (the split view's right map comes and goes). */
+  setController(controller: WeatherController | null): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.status = null;
+    if (!controller) return;
+    this.unsubscribe = controller.subscribe((s) => {
       this.status = s;
       this.renderChip();
     });
@@ -67,7 +79,8 @@ export class ModelPicker {
     if (s.kind === 'unavailable') this.chipMeta.textContent = 'indisponible ici';
     else if (step) this.chipMeta.textContent = `prévision de ${utcHour(step.run)}, ${runAge(step.run)}`;
     else this.chipMeta.textContent = s.model.resolution;
-    this.chipHint.textContent = sw ? ` (modèle choisi : ${sw.from.label}, affiché : ${sw.to.label}) : changer de modèle` : ` (${s.model.label}) : changer de modèle`;
+    const where = this.side === 'b' ? ' de droite' : '';
+    this.chipHint.textContent = sw ? ` (modèle choisi : ${sw.from.label}, affiché : ${sw.to.label}) : changer de modèle${where}` : ` (${s.model.label}) : changer de modèle${where}`;
   }
 
   openPicker(): void {
@@ -82,7 +95,7 @@ export class ModelPicker {
     const layer = getLayer(state.layer)!;
     const kind = layer.kind;
     const variable = layerVariable(layer, state.level);
-    const current = state.models[kind];
+    const current = this.side === 'b' && state.split ? state.split.model : state.models[kind];
     const models = MODELS.filter((m) => m.kind === kind);
     const covers = (m: ModelInfo) => modelCovers(m, state.lon, state.lat);
     // Météo-France (AROME, then ARPEGE) first, then global, AI and regional models
@@ -106,7 +119,9 @@ export class ModelPicker {
                   role: 'radio',
                   'aria-checked': String(m.id === current),
                   onclick: () => {
-                    this.ctx.store.update({ models: { ...this.ctx.store.get().models, [kind]: m.id } });
+                    const split = this.ctx.store.get().split;
+                    if (this.side === 'b' && split) this.ctx.store.update({ split: { ...split, model: m.id } });
+                    else this.ctx.store.update({ models: { ...this.ctx.store.get().models, [kind]: m.id } });
                     this.ctx.announce(`Modèle : ${m.label}`);
                     this.dialog.close();
                     if (m.region && !covers(m) && this.ctx.map) {

@@ -194,7 +194,7 @@ async function boot() {
     const legend = new Legend(ctx, controller);
     const drawer = new LayerDrawer(ctx);
     const picker = new ModelPicker(ctx, controller);
-    const split = new SplitView(ctx, mapHost);
+    const split = new SplitView(ctx, mapHost, controller);
     mapHost.append(split.el);
     attachProbe(ctx, controller, mapHost);
     bindPointMarker(ctx, map, panel.el, mapHost);
