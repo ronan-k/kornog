@@ -64,6 +64,16 @@ interface ProtocolInputs {
   palette: string;
 }
 
+
+/** Which variable and contour settings an isoline kind draws (at the pressure level shown, if any). */
+export function isolineSpec(kind: string, levelId: string): { variable: string; interval: number; moduli: [number, number, number] } | null {
+  const level = levelId !== 'surface' && levelId.endsWith('hPa') ? levelId : null;
+  if (kind === 'pressure') return { variable: 'pressure_msl', interval: 4, moduli: [8, 20, 1000] };
+  if (kind === 'temperature') return { variable: level ? `temperature_${level}` : 'temperature_2m', interval: 2, moduli: [10, 20, 1000] };
+  if (kind === 'none') return null;
+  return { variable: `geopotential_height_${level ?? '500hPa'}`, interval: 40, moduli: [200, 1000, 100000] };
+}
+
 /**
  * Whether a settings change needs the GPU layers reloaded: only the palette and dark mode are part
  * of the URL parse. On a dark change side A is rebuilt by main.ts after the basemap swap, so
@@ -417,7 +427,20 @@ export class WeatherController {
           const fi = nearestStepIndex(flow.runs.steps, steps[i].time);
           files.push({ url: omFileUrl(flow.domain, flow.runs.steps[fi].run, flow.runs.steps[fi].time), variable: windVar });
         }
-        targets.push({ key: `${src.domain}|${variable}|${steps[i].time.getTime()}`, files });
+        // Isolines read the same .om files (another variable, maybe another model): warm those too
+        const st = this.ctx.store.get();
+        const iso = this.side === 'a' && this.isoSource ? isolineSpec(st.isolines, st.level) : null;
+        let isoKey = '';
+        if (iso && this.isoSource) {
+          const isoSteps = this.isoSource.runs.steps;
+          const ii = nearestStepIndex(isoSteps, steps[i].time);
+          const file = { url: omFileUrl(this.isoSource.domain, isoSteps[ii].run, isoSteps[ii].time), variable: iso.variable };
+          if (!files.some((f) => f.url === file.url && f.variable === file.variable)) {
+            files.push(file);
+            isoKey = `|iso:${this.isoSource.domain}:${iso.variable}`;
+          }
+        }
+        targets.push({ key: `${src.domain}|${variable}|${steps[i].time.getTime()}${isoKey}`, files });
       }
       return targets;
     };
@@ -590,13 +613,7 @@ export class WeatherController {
     // After the wind and the field of this step, so the model they settled on is the one we follow
     await this.gate.wait(LOAD_PRIORITY.isolines);
     if (seq !== this.isoSeq) return;
-    const level = s.level !== 'surface' && s.level.endsWith('hPa') ? s.level : null;
-    const spec =
-      s.isolines === 'pressure'
-        ? { variable: 'pressure_msl', interval: 4, moduli: [8, 20, 1000] as [number, number, number] }
-        : s.isolines === 'temperature'
-          ? { variable: level ? `temperature_${level}` : 'temperature_2m', interval: 2, moduli: [10, 20, 1000] as [number, number, number] }
-          : { variable: `geopotential_height_${level ?? '500hPa'}`, interval: 40, moduli: [200, 1000, 100000] as [number, number, number] };
+    const spec = isolineSpec(s.isolines, s.level)!;
     // Isolines follow the model actually drawn (the fallback past the chosen model's horizon)
     const atmosphere = this.status.model.kind === 'atmosphere' ? this.status.model : getModel(s.models.atmosphere)!;
     const res = await resolveSource(this.ctx.runs, atmosphere, spec.variable);
@@ -625,6 +642,8 @@ export class WeatherController {
     } catch {
       // isolines are an overlay: the field stays usable
     }
+    // Now that the isolines' source is known, the next steps can warm their files too
+    if (seq === this.isoSeq) this.resumePrefetch();
   }
 
   private offerNewRun(domain: string) {
