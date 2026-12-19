@@ -46,6 +46,8 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
     keyboard: true,
     dragRotate: true,
     renderWorldCopies: true,
+    // High-DPR phones (3x) shade 2.25x more pixels than 2x for no visible gain on a weather field
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     canvasContextAttributes: { antialias: true }
   });
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Données météo <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>' }), 'bottom-left');

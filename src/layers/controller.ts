@@ -437,7 +437,10 @@ export class WeatherController {
     if (!s.particles || this.ctx.settings.reducedMotion()) return undefined;
     const canvas = this.map.getCanvas();
     const area = (canvas.clientWidth * canvas.clientHeight) / (1280 * 800);
-    const count = Math.round(Math.min(24000, Math.max(2500, 9000 * area * this.ctx.settings.get().particleDensity)));
+    // Fewer particles on phones and low-core devices (the GPU shares the frame with the page)
+    const weak = matchMedia('(pointer: coarse)').matches ? 0.6 : 1;
+    const cores = Math.min(1, Math.max(0.5, (navigator.hardwareConcurrency || 4) / 8));
+    const count = Math.round(Math.min(24000, Math.max(2500, 9000 * area * weak * cores * this.ctx.settings.get().particleDensity)));
     const layer = getLayer(s.layer)!;
     const waves = layer.category === 'sea';
     return {
