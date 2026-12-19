@@ -24,11 +24,35 @@ export function attachProbe(ctx: AppContext, controller: WeatherController, host
   let last: MapMouseEvent | null = null;
   let seq = 0;
 
+  // The read is async and several can land within one frame (cursor, time step, layer): the DOM is
+  // written once per frame, from the latest state, so text, position and visibility change together.
+  type Paint = { hidden: true } | { hidden: false; text: string; x: number; y: number };
+  let paint: Paint | null = null;
+  let paintFrame = 0;
+  const schedule = (p: Paint) => {
+    paint = p;
+    if (paintFrame) return;
+    paintFrame = requestAnimationFrame(() => {
+      paintFrame = 0;
+      const p2 = paint;
+      paint = null;
+      if (!p2) return;
+      if (p2.hidden) {
+        tip.hidden = true;
+        return;
+      }
+      tip.textContent = p2.text;
+      tip.style.transform = `translate(${p2.x}px, ${p2.y}px)`;
+      tip.hidden = false;
+    });
+  };
+  const hide = () => schedule({ hidden: true });
+
   const show = async (e: MapMouseEvent) => {
     const url = controller.fieldUrl;
     const status = controller.status;
     if (!url || status.kind !== 'ready') {
-      tip.hidden = true;
+      hide();
       return;
     }
     const id = ++seq;
@@ -37,17 +61,15 @@ export function attachProbe(ctx: AppContext, controller: WeatherController, host
       const { value, direction } = await getValueFromLatLong(lat, lng, url, map.getZoom());
       if (id !== seq) return;
       if (value === undefined || Number.isNaN(value)) {
-        tip.hidden = true;
+        hide();
         return;
       }
       const prefs = ctx.settings.get().units;
       const layer = status.layer;
       const v = `${formatNumber(value, layer.unit, prefs)} ${unitLabel(layer.unit, prefs, layer.rate)}`;
-      tip.textContent = direction !== undefined && !Number.isNaN(direction) ? `${v}, ${compass(direction)}` : v;
-      tip.style.transform = `translate(${e.point.x + 14}px, ${e.point.y + 14}px)`;
-      tip.hidden = false;
+      schedule({ hidden: false, text: direction !== undefined && !Number.isNaN(direction) ? `${v}, ${compass(direction)}` : v, x: e.point.x + 14, y: e.point.y + 14 });
     } catch {
-      tip.hidden = true;
+      hide();
     }
   };
 
@@ -62,7 +84,7 @@ export function attachProbe(ctx: AppContext, controller: WeatherController, host
   map.getCanvasContainer().addEventListener('mouseleave', () => {
     seq++;
     last = null;
-    tip.hidden = true;
+    hide();
   });
   // The field can change under a resting cursor (time step, model, layer): read it again, or hide
   // the old value while nothing is ready. The seq guard drops reads superseded by this one.
@@ -70,7 +92,7 @@ export function attachProbe(ctx: AppContext, controller: WeatherController, host
     if (s.kind === 'ready' && last) void show(last);
     else {
       seq++;
-      tip.hidden = true;
+      hide();
     }
   });
   map.on('click', (e) => {
