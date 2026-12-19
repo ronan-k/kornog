@@ -1,0 +1,188 @@
+/**
+ * Layer chooser: a rail of categories and a drawer with that category's layers, the altitude
+ * level, and the map overlays (particles, isolines, radar and satellite, palette, globe).
+ * On small screens the rail folds into one "Couches" button and the drawer becomes a bottom sheet.
+ */
+import type { AppContext } from '../app';
+import { CATEGORY_LABELS, CATEGORY_ORDER, LAYERS, LEVELS, getLayer, type Category } from '../layers/registry';
+import type { Isolines, Observation } from '../state/store';
+import { h, icon, uid } from './dom';
+import { ICONS, type IconName } from './icons';
+
+const CATEGORY_ICONS: Record<Category, IconName> = {
+  wind: 'wind',
+  temperature: 'temperature',
+  precipitation: 'precipitation',
+  clouds: 'clouds',
+  storms: 'storms',
+  pressure: 'pressure',
+  sea: 'sea',
+  air: 'air',
+  probability: 'probability'
+};
+
+function segmented<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void): { el: HTMLElement; sync: () => void } {
+  const id = uid('seg');
+  const buttons = options.map(([value, text]) =>
+    h('button', { type: 'button', role: 'radio', dataset: { value }, onclick: () => set(value) }, text)
+  );
+  const group = h('div.segmented', { role: 'radiogroup', 'aria-labelledby': id }, buttons);
+  group.addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const i = options.findIndex(([v]) => v === get());
+    const next = options[(i + (e.key === 'ArrowRight' ? 1 : options.length - 1)) % options.length][0];
+    set(next);
+    queueMicrotask(() => (group.querySelector(`[data-value="${next}"]`) as HTMLElement | null)?.focus());
+  });
+  const sync = () => {
+    for (const b of buttons) {
+      const on = b.dataset.value === get();
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+  };
+  sync();
+  return { el: h('div.drawer__field', null, h('span.drawer__label', { id }, label), group), sync };
+}
+
+function toggle(label: string, get: () => boolean, set: (v: boolean) => void): { el: HTMLElement; sync: () => void } {
+  const input = h('input', { type: 'checkbox', role: 'switch', onchange: () => set(input.checked) });
+  const sync = () => (input.checked = get());
+  sync();
+  return { el: h('label.switch', null, input, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, label)), sync };
+}
+
+export class LayerDrawer {
+  readonly rail: HTMLElement;
+  readonly drawer: HTMLElement;
+  readonly mobileButton: HTMLButtonElement;
+  private category: Category;
+  private list: HTMLElement;
+  private heading: HTMLElement;
+  private levelField: HTMLElement;
+  private levelSelect: HTMLSelectElement;
+  private railButtons = new Map<Category, HTMLButtonElement>();
+  private syncers: (() => void)[] = [];
+  private open = false;
+
+  constructor(private ctx: AppContext) {
+    this.category = getLayer(ctx.store.get().layer)?.category ?? 'wind';
+
+    for (const c of CATEGORY_ORDER) {
+      const b = h(
+        'button.rail__btn',
+        { type: 'button', 'aria-label': CATEGORY_LABELS[c], title: CATEGORY_LABELS[c], onclick: () => this.showCategory(c, true) },
+        icon(ICONS[CATEGORY_ICONS[c]]),
+        h('span.rail__text', null, CATEGORY_LABELS[c])
+      );
+      this.railButtons.set(c, b);
+    }
+    this.rail = h('nav.rail.surface', { 'aria-label': 'Catégories de couches' }, [...this.railButtons.values()]);
+
+    this.heading = h('h2.drawer__title', { id: uid('drawer') });
+    this.list = h('div.drawer__list', { role: 'radiogroup', 'aria-labelledby': this.heading.id });
+    this.levelSelect = h('select.select', {
+      onchange: () => ctx.store.update({ level: this.levelSelect.value })
+    });
+    this.levelField = h('label.field', null, 'Altitude', this.levelSelect);
+
+    const s = () => ctx.store.get();
+    const particles = toggle('Particules de vent', () => s().particles, (v) => ctx.store.update({ particles: v }));
+    const globe = toggle('Globe 3D', () => s().projection === 'globe', (v) => ctx.store.update({ projection: v ? 'globe' : 'mercator' }));
+    const cvd = toggle('Couleurs adaptées aux daltoniens', () => s().palette === 'cvd', (v) => ctx.store.update({ palette: v ? 'cvd' : 'default' }));
+    const iso = segmented<Isolines>(
+      'Isolignes',
+      [
+        ['none', 'Aucune'],
+        ['pressure', 'Pression'],
+        ['temperature', 'Température'],
+        ['geopotential', 'Géopotentiel']
+      ],
+      () => s().isolines,
+      (v) => ctx.store.update({ isolines: v })
+    );
+    const obs = segmented<Observation>(
+      'Observations',
+      [
+        ['none', 'Aucune'],
+        ['radar', 'Radar'],
+        ['satellite', 'Satellite']
+      ],
+      () => s().obs,
+      (v) => ctx.store.update({ obs: v })
+    );
+    this.syncers.push(particles.sync, globe.sync, cvd.sync, iso.sync, obs.sync);
+
+    const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': 'Fermer le choix des couches', onclick: () => this.setOpen(false) }, icon(ICONS.close));
+    this.drawer = h(
+      'aside.drawer.surface',
+      { 'aria-label': 'Couches', hidden: true, onkeydown: (e: KeyboardEvent) => e.key === 'Escape' && this.setOpen(false, true) },
+      h('div.drawer__head', null, this.heading, close),
+      this.list,
+      this.levelField,
+      h('div.drawer__section', null, h('h3.drawer__subtitle', null, 'Sur la carte'), particles.el, iso.el, obs.el, h('h3.drawer__subtitle', null, 'Affichage'), cvd.el, globe.el)
+    );
+    this.mobileButton = h('button.btn.layers-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.setOpen(!this.open) }, icon(ICONS.layers), 'Couches');
+
+    ctx.store.on(['layer', 'level'], () => this.render());
+    ctx.store.subscribe(() => this.syncers.forEach((f) => f()));
+    this.render();
+  }
+
+  setOpen(open: boolean, restoreFocus = false): void {
+    this.open = open;
+    this.drawer.hidden = !open;
+    this.mobileButton.setAttribute('aria-expanded', String(open));
+    for (const [c, b] of this.railButtons) b.setAttribute('aria-expanded', String(open && c === this.category));
+    if (open) (this.list.querySelector('[aria-checked="true"]') as HTMLElement | null)?.focus();
+    else if (restoreFocus) (this.railButtons.get(this.category)!.offsetParent ? this.railButtons.get(this.category) : this.mobileButton)?.focus();
+  }
+
+  showCategory(c: Category, fromRail = false): void {
+    const reopen = fromRail && this.open && c === this.category;
+    this.category = c;
+    this.render();
+    this.setOpen(!reopen);
+  }
+
+  private render() {
+    const s = this.ctx.store.get();
+    const current = getLayer(s.layer)!;
+    for (const [c, b] of this.railButtons) b.setAttribute('aria-current', String(c === current.category));
+    this.heading.textContent = CATEGORY_LABELS[this.category];
+    const layers = LAYERS.filter((l) => l.category === this.category);
+    const items = layers.map((l) => {
+      const on = l.id === s.layer;
+      return h(
+        'button.layer-item',
+        {
+          type: 'button',
+          role: 'radio',
+          'aria-checked': String(on),
+          tabindex: on || (!layers.some((x) => x.id === s.layer) && l === layers[0]) ? 0 : -1,
+          dataset: { layer: l.id },
+          onclick: () => {
+            this.ctx.store.update({ layer: l.id, ...(l.levels?.includes(s.level) ? {} : { level: 'surface' }) });
+            this.ctx.announce(`Couche : ${l.label}`);
+            if (matchMedia('(max-width: 767px)').matches) this.setOpen(false);
+          }
+        },
+        h('span.layer-item__label', null, l.label),
+        l.description ? h('span.layer-item__desc', null, l.description) : null
+      );
+    });
+    this.list.replaceChildren(...items);
+    this.list.onkeydown = (e: KeyboardEvent) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      const i = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length];
+      next.click();
+      queueMicrotask(() => (this.list.querySelector(`[data-layer="${next.dataset.layer}"]`) as HTMLElement | null)?.focus());
+    };
+    const levels = current.levels ?? [];
+    this.levelField.hidden = levels.length < 2;
+    this.levelSelect.replaceChildren(...levels.map((id) => h('option', { value: id, selected: id === s.level }, LEVELS.find((x) => x.id === id)?.label ?? id)));
+  }
+}

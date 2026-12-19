@@ -1,0 +1,619 @@
+/**
+ * Shared building blocks for the point panel tabs: time charts on uPlot (loaded on demand),
+ * the accessible chart card (title, text summary, data table toggle) and the per-tab
+ * loading / error / empty / offline states.
+ */
+import type uPlot from 'uplot';
+import type { AppContext } from '../app';
+import { RateLimitedError, UpstreamError, type Result } from '../data/point-client';
+import { clear, h, icon, uid } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import { formatWait } from '../ui/notices';
+
+export type Values = (number | null)[];
+
+/** What a tab offers to the panel. */
+export interface TabView {
+  el: HTMLElement;
+  /** Re-draw from data already loaded (units, theme or size changed). */
+  render(): void;
+  destroy(): void;
+}
+
+/** Time zone of a response, for labels and day boundaries. */
+export interface TimeZoneInfo {
+  tz: string;
+  offset: number;
+}
+
+export interface OpenMeteoHourly {
+  utc_offset_seconds: number;
+  timezone: string;
+  hourly?: Record<string, Values>;
+  hourly_units?: Record<string, string>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tokens and formatting
+
+/** Current value of a design token (CSS custom property on :root). */
+export function token(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+const fmtCache = new Map<string, Intl.DateTimeFormat>();
+function dtf(tz: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = tz + JSON.stringify(opts);
+  let f = fmtCache.get(key);
+  if (!f) {
+    try {
+      f = new Intl.DateTimeFormat('fr-FR', { ...opts, timeZone: tz });
+    } catch {
+      f = new Intl.DateTimeFormat('fr-FR', { ...opts, timeZone: 'UTC' });
+    }
+    fmtCache.set(key, f);
+  }
+  return f;
+}
+
+/** « sam. 19 » */
+export function formatDay(t: number, tz: string): string {
+  return dtf(tz, { weekday: 'short', day: 'numeric' }).format(t * 1000);
+}
+/** « samedi » */
+export function formatWeekday(t: number, tz: string): string {
+  return dtf(tz, { weekday: 'long' }).format(t * 1000);
+}
+/** « 14 h » */
+export function formatHour(t: number, tz: string): string {
+  return `${dtf(tz, { hour: '2-digit', hourCycle: 'h23' }).format(t * 1000).replace(/\D/g, '')} h`;
+}
+/** « sam. 19, 14 h » */
+export function formatDayHour(t: number, tz: string): string {
+  return `${formatDay(t, tz)}, ${formatHour(t, tz)}`;
+}
+/** « 19 décembre à 14:05 » (for offline data dates, in the browser's zone). */
+export function formatFetchedAt(ms: number): string {
+  return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(ms);
+}
+
+/** Index range [min, max] of finite values, or null when there are none. */
+export function extent(values: Values): [number, number] | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (v === null || !Number.isFinite(v)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo === Infinity ? null : [lo, hi];
+}
+
+/** Index of the last non-null value, or -1. */
+export function lastIndex(values: Values): number {
+  for (let i = values.length - 1; i >= 0; i--) if (values[i] !== null && values[i] !== undefined) return i;
+  return -1;
+}
+
+export function hasData(values: Values | undefined): values is Values {
+  return !!values && values.some((v) => v !== null && v !== undefined);
+}
+
+// ---------------------------------------------------------------------------------------------
+// uPlot loading and options
+
+let uplotPromise: Promise<typeof uPlot> | null = null;
+/** uPlot and its stylesheet, loaded the first time a chart is drawn. */
+export function loadUPlot(): Promise<typeof uPlot> {
+  uplotPromise ??= Promise.all([import('uplot'), import('uplot/dist/uPlot.min.css')]).then(([m]) => m.default);
+  return uplotPromise;
+}
+
+const TICK_STEPS_H = [1, 3, 6, 12, 24, 48];
+
+/** Time ticks on local hour boundaries, spaced at least 56 px apart. */
+function timeSplits(offset: number) {
+  return (u: uPlot, _axis: number, min: number, max: number): number[] => {
+    const plotWidth = Math.max(1, u.bbox.width / devicePixelRatioSafe());
+    const pxPerHour = plotWidth / Math.max(1, (max - min) / 3600);
+    const stepH = TICK_STEPS_H.find((s) => s * pxPerHour >= 56) ?? 96;
+    const step = stepH * 3600;
+    const out: number[] = [];
+    for (let t = Math.ceil((min + offset) / step) * step - offset; t <= max; t += step) out.push(t);
+    return out;
+  };
+}
+
+function devicePixelRatioSafe(): number {
+  return typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
+}
+
+export interface BaseOptionsInput {
+  zone: TimeZoneInfo;
+  width: number;
+  height: number;
+  /** Unit label for the left axis. */
+  yLabel?: string;
+  /** Format a y value for the axis and the legend. */
+  yFormat?: (v: number) => string;
+  /** Cursor sync group (charts of one tab share their cursor). */
+  sync?: string;
+  yRange?: [number | null, number | null];
+  legend?: boolean;
+}
+
+/** Options shared by every time chart in the panel: French time axis, tokens, cursor sync. */
+export function baseOptions(input: BaseOptionsInput): uPlot.Options {
+  const axisColour = token('--color-chart-axis');
+  const grid = token('--color-chart-grid');
+  const font = `12px ${token('--font-sans') || 'sans-serif'}`;
+  const { zone } = input;
+  const yFormat = input.yFormat ?? ((v: number) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(v));
+  const [rMin, rMax] = input.yRange ?? [null, null];
+  return {
+    width: input.width,
+    height: input.height,
+    padding: [8, 8, 0, 0],
+    legend: { show: input.legend ?? true, live: true },
+    cursor: {
+      sync: input.sync ? { key: input.sync } : undefined,
+      points: { size: 6 },
+      drag: { x: false, y: false }
+    },
+    scales: {
+      x: { time: true },
+      y: {
+        range: (_u, dMin, dMax) => {
+          let lo = rMin ?? dMin;
+          let hi = rMax ?? dMax;
+          if (lo === hi || lo === null || hi === null || !Number.isFinite(lo) || !Number.isFinite(hi)) {
+            lo = (lo ?? 0) - 1;
+            hi = (hi ?? 0) + 1;
+          }
+          const pad = (hi - lo) * 0.08;
+          return [rMin ?? lo - pad, rMax ?? hi + pad];
+        }
+      }
+    },
+    axes: [
+      {
+        stroke: axisColour,
+        font,
+        grid: { stroke: grid, width: 1 },
+        ticks: { stroke: grid, width: 1 },
+        splits: timeSplits(zone.offset),
+        values: (_u, splits) =>
+          splits.map((t) => {
+            const local = (((t + zone.offset) % 86400) + 86400) % 86400;
+            return local < 1800 || local > 84600 ? formatDay(t, zone.tz) : formatHour(t, zone.tz);
+          })
+      },
+      {
+        stroke: axisColour,
+        font,
+        size: 52,
+        label: input.yLabel,
+        labelFont: font,
+        labelSize: 16,
+        grid: { stroke: grid, width: 1 },
+        ticks: { stroke: grid, width: 1 },
+        values: (_u, splits) => splits.map((v) => yFormat(v))
+      }
+    ],
+    series: [{ label: 'Heure', value: (_u, t) => (t === null ? '—' : formatDayHour(t, zone.tz)) }]
+  };
+}
+
+export interface LineSeriesInput {
+  label: string;
+  colour: string;
+  width?: number;
+  dash?: number[];
+  format?: (v: number) => string;
+  fill?: string;
+  scale?: string;
+  show?: boolean;
+}
+
+/** Drop keys whose value is undefined: uPlot merges options over its defaults, so an explicit
+ * `show: undefined` would hide the series. */
+export function defined<T extends object>(o: T): T {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+}
+
+export function lineSeries(s: LineSeriesInput): uPlot.Series {
+  return defined({
+    label: s.label,
+    stroke: s.colour,
+    width: s.width ?? 2,
+    dash: s.dash,
+    fill: s.fill,
+    scale: s.scale,
+    show: s.show,
+    spanGaps: false,
+    points: { show: false },
+    value: (_u: uPlot, v: number | null) => (v === null || v === undefined ? '—' : s.format ? s.format(v) : String(v))
+  });
+}
+
+export async function barSeries(s: LineSeriesInput): Promise<uPlot.Series> {
+  const U = await loadUPlot();
+  return {
+    ...lineSeries(s),
+    fill: s.fill ?? s.colour,
+    width: 0,
+    paths: U.paths.bars!({ size: [0.8, 18], align: 1 })
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plugins (canvas drawing in device pixels)
+
+/** Shade the hours where `isDay` is 0. */
+export function nightPlugin(time: number[], isDay: Values): uPlot.Plugin {
+  return {
+    hooks: {
+      drawClear: (u) => {
+        const { ctx, bbox } = u;
+        ctx.save();
+        ctx.fillStyle = token('--color-chart-night');
+        const half = time.length > 1 ? (time[1] - time[0]) / 2 : 1800;
+        let start: number | null = null;
+        for (let i = 0; i <= time.length; i++) {
+          const night = i < time.length && isDay[i] === 0;
+          if (night && start === null) start = time[i] - half;
+          if (!night && start !== null) {
+            const x0 = Math.max(bbox.left, u.valToPos(start, 'x', true));
+            const x1 = Math.min(bbox.left + bbox.width, u.valToPos(time[i - 1] + half, 'x', true));
+            if (x1 > x0) ctx.fillRect(x0, bbox.top, x1 - x0, bbox.height);
+            start = null;
+          }
+        }
+        ctx.restore();
+      }
+    }
+  };
+}
+
+/** Vertical line at the current time. */
+export function nowPlugin(): uPlot.Plugin {
+  return {
+    hooks: {
+      draw: (u) => {
+        const now = Date.now() / 1000;
+        const { min, max } = u.scales.x;
+        if (min === undefined || max === undefined || now < min || now > max) return;
+        const x = Math.round(u.valToPos(now, 'x', true));
+        const { ctx, bbox } = u;
+        ctx.save();
+        ctx.strokeStyle = token('--color-chart-now');
+        ctx.lineWidth = 1.5 * devicePixelRatioSafe();
+        ctx.beginPath();
+        ctx.moveTo(x, bbox.top);
+        ctx.lineTo(x, bbox.top + bbox.height);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  };
+}
+
+/** Dashed line and a small label where a model's data stops before the end of the chart. */
+export function horizonPlugin(ends: { t: number; label: string; colour?: string }[]): uPlot.Plugin {
+  return {
+    hooks: {
+      draw: (u) => {
+        const max = u.scales.x.max;
+        if (max === undefined) return;
+        const { ctx, bbox } = u;
+        const dpr = devicePixelRatioSafe();
+        ctx.save();
+        ctx.font = `${11 * dpr}px ${token('--font-sans') || 'sans-serif'}`;
+        ctx.textBaseline = 'top';
+        ends.forEach((end, i) => {
+          if (end.t >= max - 1) return;
+          const x = Math.round(u.valToPos(end.t, 'x', true));
+          ctx.strokeStyle = end.colour ?? token('--color-chart-axis');
+          ctx.setLineDash([4 * dpr, 4 * dpr]);
+          ctx.lineWidth = dpr;
+          ctx.beginPath();
+          ctx.moveTo(x, bbox.top);
+          ctx.lineTo(x, bbox.top + bbox.height);
+          ctx.stroke();
+          if (end.label) {
+            ctx.fillStyle = token('--color-chart-axis');
+            const w = ctx.measureText(end.label).width;
+            const tx = x + 4 * dpr + w < bbox.left + bbox.width ? x + 4 * dpr : x - 4 * dpr - w;
+            ctx.fillText(end.label, tx, bbox.top + (4 + i * 14) * dpr);
+          }
+        });
+        ctx.restore();
+      }
+    }
+  };
+}
+
+/**
+ * Direction arrows along the top of the plot, thinned to one every ~28 px.
+ * `from` directions (wind, waves) are drawn pointing where the flow goes.
+ */
+export function arrowsPlugin(time: number[], directions: Values, convention: 'from' | 'to', colour: string): uPlot.Plugin {
+  return {
+    hooks: {
+      draw: (u) => {
+        const { ctx, bbox } = u;
+        const dpr = devicePixelRatioSafe();
+        const spacing = 28 * dpr;
+        const y = bbox.top + 10 * dpr;
+        const len = 7 * dpr;
+        let lastX = -Infinity;
+        ctx.save();
+        ctx.strokeStyle = colour;
+        ctx.fillStyle = colour;
+        ctx.lineWidth = 1.5 * dpr;
+        for (let i = 0; i < time.length; i++) {
+          const d = directions[i];
+          if (d === null || d === undefined) continue;
+          const x = u.valToPos(time[i], 'x', true);
+          if (x < bbox.left || x > bbox.left + bbox.width || x - lastX < spacing) continue;
+          lastX = x;
+          const to = ((convention === 'from' ? d + 180 : d) * Math.PI) / 180;
+          // Screen coordinates: north is up, angles clockwise
+          const dx = Math.sin(to);
+          const dy = -Math.cos(to);
+          ctx.beginPath();
+          ctx.moveTo(x - dx * len, y - dy * len);
+          ctx.lineTo(x + dx * len, y + dy * len);
+          ctx.stroke();
+          ctx.beginPath();
+          const hx = x + dx * len;
+          const hy = y + dy * len;
+          const back = 4 * dpr;
+          ctx.moveTo(hx, hy);
+          ctx.lineTo(hx - dx * back - dy * back * 0.7, hy - dy * back + dx * back * 0.7);
+          ctx.lineTo(hx - dx * back + dy * back * 0.7, hy - dy * back - dx * back * 0.7);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chart cards and groups
+
+export interface TableSpec {
+  head: string[];
+  rows: () => string[][];
+}
+
+export interface ChartCard {
+  el: HTMLElement;
+  plot: HTMLElement;
+}
+
+/** A titled chart with its text summary and a « Voir le tableau » toggle. */
+export function chartCard(title: string, summary: string, table: TableSpec, extra?: HTMLElement | null): ChartCard {
+  const titleId = uid('chart');
+  const summaryId = uid('chart-sum');
+  const tableId = uid('chart-table');
+  const plot = h('div.chart__plot', { role: 'img', 'aria-labelledby': titleId, 'aria-describedby': summaryId });
+  const tableHost = h('div.chart__table', { id: tableId, hidden: true });
+  const toggle = h('button.btn.btn--quiet.chart__toggle', { type: 'button', 'aria-expanded': 'false', 'aria-controls': tableId }, 'Voir le tableau');
+  toggle.addEventListener('click', () => {
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? 'Masquer le tableau' : 'Voir le tableau';
+    tableHost.hidden = !open;
+    if (open && !tableHost.firstChild) tableHost.append(dataTable(title, table));
+  });
+  const el = h(
+    'figure.chart',
+    null,
+    h('div.chart__head', null, h('h3.chart__title', { id: titleId }, title), toggle),
+    h('p.chart__summary', { id: summaryId }, summary),
+    extra ?? null,
+    plot,
+    tableHost
+  );
+  return { el, plot };
+}
+
+function dataTable(caption: string, spec: TableSpec): HTMLElement {
+  return h(
+    'div.chart__table-scroll',
+    { tabindex: '0', role: 'region', 'aria-label': `Tableau : ${caption}` },
+    h(
+      'table.data-table',
+      null,
+      h('caption.sr-only', null, caption),
+      h('thead', null, h('tr', null, spec.head.map((c) => h('th', { scope: 'col' }, c)))),
+      h('tbody', null, spec.rows().map((r) => h('tr', null, r.map((c, i) => (i === 0 ? h('th', { scope: 'row' }, c) : h('td', null, c))))))
+    )
+  );
+}
+
+/** Owns the uPlot instances of one tab render: sizes them with their host, destroys them together. */
+export class ChartGroup {
+  private plots: uPlot[] = [];
+  private observers: ResizeObserver[] = [];
+  private disposed = false;
+
+  async add(host: HTMLElement, make: (width: number) => uPlot.Options, data: uPlot.AlignedData): Promise<void> {
+    const U = await loadUPlot();
+    if (this.disposed) return;
+    const width = Math.max(240, host.clientWidth || 360);
+    const opts = make(width);
+    const plot = new U(opts, data, host);
+    this.plots.push(plot);
+    if (typeof ResizeObserver === 'function') {
+      let last = width;
+      const ro = new ResizeObserver(() => {
+        const w = Math.max(240, host.clientWidth);
+        if (Math.abs(w - last) < 2) return;
+        last = w;
+        plot.setSize({ width: w, height: opts.height });
+      });
+      ro.observe(host);
+      this.observers.push(ro);
+    }
+  }
+
+  destroy(): void {
+    this.disposed = true;
+    for (const o of this.observers) o.disconnect();
+    for (const p of this.plots) p.destroy();
+    this.observers = [];
+    this.plots = [];
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tab loading states
+
+export function skeleton(count = 2): HTMLElement {
+  return h(
+    'div.tab-skeleton',
+    { 'aria-busy': 'true', role: 'status' },
+    h('span.sr-only', null, 'Chargement des prévisions'),
+    Array.from({ length: count }, () => h('div.skeleton.skeleton--chart'))
+  );
+}
+
+export function emptyState(text: string): HTMLElement {
+  return h('div.state', { role: 'status' }, h('p', null, text));
+}
+
+export function staleBanner(fetchedAt: number): HTMLElement {
+  return h('p.tab-stale', { role: 'status' }, icon(ICONS.info), `Données hors ligne du ${formatFetchedAt(fetchedAt)}`);
+}
+
+export function errorState(ctx: AppContext, err: unknown, retry: () => void): HTMLElement {
+  const button = h('button.btn', { type: 'button', onclick: retry }, icon(ICONS.refresh), 'Réessayer');
+  if (err instanceof RateLimitedError) {
+    ctx.notices.rateLimited(err, retry);
+    const until = Date.now() + err.retryAfterSeconds * 1000;
+    const wait = h('p.small', null);
+    const node = h(
+      'div.state.state--error',
+      { role: 'alert' },
+      h('p', null, err.local ? 'Zéphyr a atteint la part de l’offre gratuite qu’il s’autorise pour cet appareil.' : 'Open-Meteo limite temporairement les requêtes depuis votre connexion.'),
+      wait,
+      button
+    );
+    const tick = () => {
+      if (!node.isConnected && wait.textContent) return void clearInterval(timer);
+      const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      wait.textContent = left > 0 ? `Nouvel essai possible dans ${formatWait(left)}.` : 'Vous pouvez réessayer.';
+      if (left === 0) clearInterval(timer);
+    };
+    const timer = setInterval(tick, 1000);
+    tick();
+    return node;
+  }
+  const message =
+    err instanceof UpstreamError
+      ? `Open-Meteo a refusé la demande (${err.message}).`
+      : 'Impossible de joindre Open-Meteo. Vérifiez votre connexion.';
+  return h('div.state.state--error', { role: 'alert' }, h('p', null, message), button);
+}
+
+/** What a tab reports back to the panel. */
+export interface PlaceCallbacks {
+  /** Called with the response's time zone (IANA name and abbreviation) once known. */
+  onZone?: (tz: string, abbreviation?: string) => void;
+}
+
+/** Report the time zone of an Open-Meteo response. */
+export function reportZone(cb: PlaceCallbacks | undefined, d: Partial<OpenMeteoHourly> & { timezone_abbreviation?: string }): void {
+  if (d?.timezone) cb?.onZone?.(d.timezone, d.timezone_abbreviation);
+}
+
+export interface LoaderOptions<T> {
+  /** Performs the request (through ctx.client). */
+  fetch: () => Promise<Result<T>>;
+  /** Draws the loaded data into `body` (cleared first). */
+  draw: (data: T, body: HTMLElement, charts: ChartGroup) => void | Promise<void>;
+  /** Message when the data holds nothing for this place, or null. */
+  empty?: (data: T) => string | null;
+  /** Treat this error as « no data here » instead of a failure. */
+  emptyOnError?: (err: unknown) => string | null;
+  skeletonCount?: number;
+  /** Called once per successful load. */
+  onLoaded?: (data: T) => void;
+}
+
+/**
+ * Loading lifecycle of one tab: skeleton, then the charts, an empty state or an error with
+ * « Réessayer »; offline (stale) results carry their date.
+ */
+export class TabLoader<T> {
+  readonly el: HTMLElement;
+  private content: HTMLElement;
+  private data: Result<T> | null = null;
+  private charts = new ChartGroup();
+  private seq = 0;
+  private disposed = false;
+
+  constructor(private ctx: AppContext, private opts: LoaderOptions<T>, top?: HTMLElement) {
+    this.el = h('div.tab-body');
+    if (top) this.el.append(top);
+    this.content = h('div.tab-content', { 'aria-live': 'polite' });
+    this.el.append(this.content);
+  }
+
+  async load(): Promise<void> {
+    const seq = ++this.seq;
+    this.charts.destroy();
+    clear(this.content);
+    this.content.append(skeleton(this.opts.skeletonCount));
+    try {
+      const result = await this.opts.fetch();
+      if (this.disposed || seq !== this.seq) return;
+      this.data = result;
+      this.opts.onLoaded?.(result.data);
+      this.render();
+    } catch (err) {
+      if (this.disposed || seq !== this.seq) return;
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      const emptyText = this.opts.emptyOnError?.(err);
+      clear(this.content);
+      this.content.append(emptyText ? emptyState(emptyText) : errorState(this.ctx, err, () => void this.load()));
+    }
+  }
+
+  render(): void {
+    if (!this.data || this.disposed) return;
+    this.charts.destroy();
+    this.charts = new ChartGroup();
+    clear(this.content);
+    const { data, stale, fetchedAt } = this.data;
+    const emptyText = this.opts.empty?.(data);
+    if (emptyText) {
+      this.content.append(emptyState(emptyText));
+      return;
+    }
+    if (stale) this.content.append(staleBanner(fetchedAt));
+    const body = h('div.tab-charts');
+    this.content.append(body);
+    void Promise.resolve(this.opts.draw(data, body, this.charts)).catch((err) => {
+      console.error(err);
+      clear(this.content);
+      this.content.append(h('div.state.state--error', { role: 'alert' }, h('p', null, 'Ce graphique n’a pas pu être affiché.')));
+    });
+  }
+
+  destroy(): void {
+    this.disposed = true;
+    this.charts.destroy();
+  }
+}
+
+/** One data-table row per time step: first column is the local date and hour. */
+export function timeRows(time: number[], tz: string, columns: ((i: number) => string)[], step = 1): string[][] {
+  const rows: string[][] = [];
+  for (let i = 0; i < time.length; i += step) rows.push([formatDayHour(time[i], tz), ...columns.map((c) => c(i))]);
+  return rows;
+}

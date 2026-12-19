@@ -1,0 +1,423 @@
+/* Point forecast panel: right-hand sheet on desktop, bottom sheet on small screens. Tokens only. */
+
+.point-panel {
+  position: absolute;
+  top: calc(var(--space-3) + var(--touch-target) + var(--space-3));
+  right: var(--space-3);
+  bottom: calc(var(--timeline-height) + 3 * var(--space-3));
+  width: min(var(--panel-width), calc(100% - 2 * var(--space-3)));
+  z-index: var(--z-sheet);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-surface-solid);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  pointer-events: auto;
+}
+.point-panel[hidden] {
+  display: none;
+}
+
+.point-panel__header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-2) var(--space-4);
+}
+.point-panel__heading {
+  flex: 1;
+  min-width: 0;
+}
+.point-panel__title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+.point-panel__title:focus {
+  outline: none;
+}
+.point-panel__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.point-panel__meta > :empty {
+  display: none;
+}
+.point-panel__actions,
+.point-panel__extra {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.point-panel__tabs {
+  flex: none;
+  padding: 0 var(--space-2);
+}
+.point-panel__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.point-panel__tabpanel {
+  padding: var(--space-3) var(--space-4) var(--space-5);
+}
+.point-panel__tabpanel:focus-visible {
+  outline-offset: -3px;
+}
+
+/* Controls above a tab's charts */
+.tab-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.tab-controls--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.tab-controls .field {
+  min-width: 0;
+}
+.tab-controls .select {
+  max-width: 100%;
+}
+.field__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.input--number {
+  width: 6.5em;
+}
+.field__unit {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* Chips meet the touch target through their hit area, keeping the compact look */
+.chip-group .chip {
+  position: relative;
+}
+.chip-group .chip::after {
+  content: '';
+  position: absolute;
+  inset: calc((32px - var(--touch-target)) / 2) 0;
+}
+.chip[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.badge {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-info-soft);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+.compare__status:empty {
+  display: none;
+}
+.compare__status {
+  margin: 0;
+}
+
+/* States */
+.tab-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.skeleton--chart {
+  height: 150px;
+}
+.tab-stale {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+.point-panel .state {
+  padding-left: 0;
+  padding-right: 0;
+}
+.point-panel .state p {
+  margin: 0;
+}
+
+/* Daily summary row */
+.day-strip {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding: 0 0 var(--space-2);
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+.day-strip__day {
+  flex: none;
+  display: grid;
+  gap: 2px;
+  min-width: 84px;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  font-size: var(--font-size-sm);
+  scroll-snap-align: start;
+}
+.day-strip__name {
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text);
+}
+.day-strip__temps {
+  display: flex;
+  gap: var(--space-2);
+  font-size: var(--font-size-md);
+}
+.day-strip__min {
+  color: var(--color-text-muted);
+}
+.day-strip__max {
+  font-weight: var(--font-weight-bold);
+}
+.day-strip__rain {
+  color: var(--series-precip);
+}
+.day-strip__gust {
+  color: var(--color-text-muted);
+}
+
+/* Charts */
+.chart {
+  margin: 0 0 var(--space-5);
+}
+.chart__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.chart__title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+.chart__toggle {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-accent);
+}
+.chart__summary {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.chart__plot {
+  min-height: 96px;
+  width: 100%;
+}
+.chart__table {
+  margin-top: var(--space-2);
+}
+.chart__table-scroll {
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.chart__table-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface-solid);
+}
+.chart__table-scroll tbody th {
+  font-weight: var(--font-weight-regular);
+  white-space: nowrap;
+}
+.chart__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.chart__key li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.chart__swatch {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--swatch);
+}
+.chart__swatch--dashed {
+  height: 0;
+  border-top: 2px dashed var(--swatch);
+  background: none;
+}
+
+/* uPlot legend and axes, in the panel's typography */
+.point-panel .uplot {
+  font-family: var(--font-sans);
+}
+.point-panel .u-legend {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  text-align: left;
+  margin-top: var(--space-1);
+}
+.point-panel .u-legend .u-series {
+  padding: 0 var(--space-2) 0 0;
+}
+.point-panel .u-legend .u-series > * {
+  padding: 2px;
+}
+.point-panel .u-legend .u-value {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+.point-panel .u-legend .u-marker {
+  width: 10px;
+  height: 10px;
+}
+
+/* European air quality index */
+.aqi {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  border-left-width: 6px;
+}
+.aqi__value {
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+}
+.aqi__text {
+  display: flex;
+  flex-direction: column;
+}
+.aqi__label {
+  font-size: var(--font-size-lg);
+}
+.aqi-scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.aqi-scale li {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+}
+.aqi-scale li[aria-current='true'] {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+  border-color: var(--color-border-strong);
+}
+.aqi--1,
+.aqi--2 {
+  border-left-color: var(--color-success);
+}
+.aqi--3,
+.aqi--4 {
+  border-left-color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+.aqi--5,
+.aqi--6 {
+  border-left-color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+.aqi-scale li.aqi--1,
+.aqi-scale li.aqi--2,
+.aqi-scale li.aqi--3,
+.aqi-scale li.aqi--4,
+.aqi-scale li.aqi--5,
+.aqi-scale li.aqi--6 {
+  border-left-width: 4px;
+}
+
+/* Small screens: bottom sheet */
+@media (max-width: 767px) {
+  .point-panel {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: min(80vh, 80dvh);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .point-panel::before {
+    content: '';
+    align-self: center;
+    flex: none;
+    width: 40px;
+    height: 4px;
+    margin-top: var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--color-border-strong);
+  }
+  .point-panel__tabpanel {
+    padding: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .point-panel:not([hidden]) {
+    animation: point-panel-in var(--duration-normal) var(--easing-standard);
+  }
+}
+@keyframes point-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-3));
+  }
+}

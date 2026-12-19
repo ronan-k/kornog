@@ -1,0 +1,111 @@
+/**
+ * Settings and About dialogs (native <dialog>: focus stays inside, Escape closes).
+ */
+import type { AppContext } from '../app';
+import { CEILINGS } from '../data/point-client';
+import type { UnitPrefs } from '../data/units';
+import type { MotionPref, ThemePref } from '../state/settings';
+import { h, icon, uid } from './dom';
+import { ICONS } from './icons';
+
+function dialogShell(title: string, ...content: (Node | null)[]): HTMLDialogElement {
+  const id = uid('dlg');
+  const dialog: HTMLDialogElement = h(
+    'dialog.dialog',
+    { 'aria-labelledby': id },
+    h('div.dialog__head', null, h('h2', { id }, title), h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Fermer', onclick: () => dialog.close() }, icon(ICONS.close))),
+    h('div.dialog__body', null, content)
+  );
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+  return dialog;
+}
+
+function radioRow<T extends string>(name: string, label: string, options: [T, string][], get: () => T, set: (v: T) => void): HTMLElement {
+  const group = uid(name);
+  return h(
+    'fieldset.settings__row',
+    null,
+    h('legend', null, label),
+    h(
+      'div.segmented',
+      null,
+      options.map(([value, text]) => {
+        const input = h('input.sr-only', { type: 'radio', name: group, value, checked: get() === value, onchange: () => set(value) });
+        return h('label.segmented__opt', null, input, h('span', null, text));
+      })
+    )
+  );
+}
+
+export function createSettingsDialog(ctx: AppContext): HTMLDialogElement {
+  const s = () => ctx.settings.get();
+  const unit = <K extends keyof UnitPrefs>(key: K) => (v: UnitPrefs[K]) => ctx.settings.update({ units: { ...s().units, [key]: v } });
+  const density = h('input', {
+    type: 'range',
+    min: '0.5',
+    max: '2',
+    step: '0.25',
+    value: String(s().particleDensity),
+    oninput: () => ctx.settings.update({ particleDensity: Number(density.value) })
+  });
+  const usage = h('p.small.muted');
+  const refreshUsage = () => {
+    const u = ctx.client.budget.usage();
+    usage.textContent = `Requêtes de prévision détaillée utilisées sur cet appareil : ${Math.round(u.hour)} sur ${CEILINGS.hour} cette heure, ${Math.round(u.day)} sur ${CEILINGS.day} aujourd’hui. Les cartes ne comptent pas.`;
+  };
+  const dialog = dialogShell(
+    'Réglages',
+    h('h3', null, 'Unités'),
+    radioRow('t', 'Température', [['C', '°C'], ['F', '°F']], () => s().units.temperature, unit('temperature')),
+    radioRow('w', 'Vent', [['kmh', 'km/h'], ['ms', 'm/s'], ['kt', 'nœuds'], ['bft', 'Beaufort'], ['mph', 'mph']], () => s().units.speed, unit('speed')),
+    radioRow('p', 'Pression', [['hPa', 'hPa'], ['inHg', 'inHg'], ['mmHg', 'mmHg']], () => s().units.pressure, unit('pressure')),
+    radioRow('r', 'Précipitations', [['mm', 'mm'], ['in', 'pouces']], () => s().units.precipitation, unit('precipitation')),
+    radioRow('l', 'Hauteurs et distances', [['m', 'mètres, km'], ['ft', 'pieds, miles']], () => s().units.length, unit('length')),
+    h('h3', null, 'Affichage'),
+    radioRow<ThemePref>('th', 'Thème', [['auto', 'Comme le système'], ['light', 'Clair'], ['dark', 'Sombre']], () => s().theme, (v) => ctx.settings.update({ theme: v })),
+    radioRow<MotionPref>('mo', 'Animations', [['auto', 'Comme le système'], ['reduce', 'Réduites'], ['full', 'Complètes']], () => s().motion, (v) => ctx.settings.update({ motion: v })),
+    h('label.field', null, 'Densité des particules', density),
+    h('h3', null, 'Données'),
+    usage
+  );
+  dialog.addEventListener('toggle', refreshUsage);
+  refreshUsage();
+  return dialog;
+}
+
+export function createAboutDialog(): HTMLDialogElement {
+  const a = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+  return dialogShell(
+    'À propos de Zéphyr',
+    h('p', null, 'Zéphyr est une carte météo libre et gratuite qui fonctionne entièrement dans votre navigateur : pas de compte, pas de publicité, pas de serveur à nous. Les données viennent directement de sources ouvertes.'),
+    h('h3', null, 'Sources de données'),
+    h(
+      'ul.about__list',
+      null,
+      h('li', null, a('https://open-meteo.com/', 'Open-Meteo'), ' : cartes et prévisions de ECMWF, NOAA (GFS), Météo-France, DWD, Met Office, ECCC, JMA, KNMI, DMI, MeteoSwiss et d’autres services nationaux, sous licence CC BY 4.0. L’accès gratuit est réservé à un usage non commercial.'),
+      h('li', null, a('https://www.rainviewer.com/', 'RainViewer'), ', DWD, NOAA et EUMETSAT pour le radar ; NASA GIBS et EUMETSAT pour le satellite.'),
+      h('li', null, a('https://openfreemap.org/', 'OpenFreeMap'), ' et les contributeurs ', a('https://www.openstreetmap.org/copyright', 'OpenStreetMap'), ' pour le fond de carte.')
+    ),
+    h('h3', null, 'Ce que Zéphyr ne propose pas'),
+    h('p', null, 'Les webcams, la foudre en direct et le suivi des avions n’ont pas de source ouverte utilisable depuis un navigateur. Les cartes du modèle ICON ne sont pas publiées : ICON reste disponible en prévision détaillée et en comparaison.'),
+    h('h3', null, 'Raccourcis clavier'),
+    h(
+      'dl.about__keys',
+      null,
+      h('dt', null, 'Espace'),
+      h('dd', null, 'lancer ou arrêter l’animation'),
+      h('dt', null, '← →'),
+      h('dd', null, 'pas précédent ou suivant (sur la frise)'),
+      h('dt', null, 'Page précédente, Page suivante'),
+      h('dd', null, 'un jour plus tôt ou plus tard (sur la frise)'),
+      h('dt', null, '/'),
+      h('dd', null, 'rechercher un lieu'),
+      h('dt', null, 'Échap'),
+      h('dd', null, 'fermer le panneau ou l’outil ouvert')
+    ),
+    h('h3', null, 'Licence'),
+    h('p', null, 'Code source sous licence GPL-2.0. Police Atkinson Hyperlegible Next (SIL Open Font License).')
+  );
+}

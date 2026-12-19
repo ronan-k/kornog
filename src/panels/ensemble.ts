@@ -1,0 +1,313 @@
+/**
+ * Ensembles tab: plumes of every member with the 10–90 % and 25–75 % bands and the median,
+ * plus the probability of exceeding the user's wind and rain thresholds. Statistics are computed
+ * here, in the browser, from the raw members.
+ */
+import type uPlot from 'uplot';
+import type { AppContext } from '../app';
+import { ENSEMBLE_MODELS, type EnsembleModel } from '../data/catalogue';
+import { API, buildUrl, estimateCost } from '../data/point-client';
+import { convert, toBase, unitLabel, type UnitKind } from '../data/units';
+import { h, uid } from '../ui/dom';
+import {
+  baseOptions,
+  chartCard,
+  extent,
+  formatDayHour,
+  horizonPlugin,
+  lastIndex,
+  lineSeries,
+  nowPlugin,
+  reportZone,
+  TabLoader,
+  timeRows,
+  token,
+  type ChartGroup,
+  type OpenMeteoHourly,
+  type PlaceCallbacks,
+  type TabView,
+  type Values
+} from './charts';
+import { fmtConverted, legendKey, num } from './meteogram';
+
+// ---------------------------------------------------------------------------------------------
+// Statistics (pure)
+
+/**
+ * Members of one variable from an ensemble API `hourly` block: the control run (`<variable>`)
+ * first, then `<variable>_member01` … in order. Returns members[m][t].
+ */
+export function membersFromHourly(hourly: Record<string, Values>, variable: string): Values[] {
+  const out: Values[] = [];
+  if (Array.isArray(hourly[variable])) out.push(hourly[variable]);
+  const prefix = `${variable}_member`;
+  const keys = Object.keys(hourly)
+    .filter((k) => k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length)))
+    .sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)));
+  for (const k of keys) out.push(hourly[k]);
+  return out;
+}
+
+function valuesAt(members: Values[], t: number): number[] {
+  const vals: number[] = [];
+  for (const m of members) {
+    const v = m[t];
+    if (typeof v === 'number' && Number.isFinite(v)) vals.push(v);
+  }
+  return vals;
+}
+
+/** Linear-interpolated quantile of sorted values (same definition as NumPy's default). */
+export function quantileSorted(sorted: number[], q: number): number {
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return lo === hi ? sorted[lo] : sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+/**
+ * Quantiles of the members at every time step, ignoring null members.
+ * `members[m][t]`; returns result[q][t], null where no member has a value.
+ */
+export function ensembleStats(members: Values[], quantiles: number[]): Values[] {
+  const steps = members.reduce((n, m) => Math.max(n, m.length), 0);
+  const out: Values[] = quantiles.map(() => new Array<number | null>(steps).fill(null));
+  for (let t = 0; t < steps; t++) {
+    const vals = valuesAt(members, t).sort((a, b) => a - b);
+    if (!vals.length) continue;
+    quantiles.forEach((q, qi) => {
+      out[qi][t] = quantileSorted(vals, q);
+    });
+  }
+  return out;
+}
+
+/** Share (0–1) of non-null members strictly above `threshold` at every time step; null when none. */
+export function exceedanceProbability(members: Values[], threshold: number): Values {
+  const steps = members.reduce((n, m) => Math.max(n, m.length), 0);
+  const out: Values = new Array<number | null>(steps).fill(null);
+  for (let t = 0; t < steps; t++) {
+    const vals = valuesAt(members, t);
+    if (!vals.length) continue;
+    out[t] = vals.filter((v) => v > threshold).length / vals.length;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tab
+
+const VARIABLES = ['temperature_2m', 'precipitation', 'wind_speed_10m', 'wind_gusts_10m'] as const;
+const QUANTILES = [0.1, 0.25, 0.5, 0.75, 0.9];
+
+interface EnsembleResponse extends OpenMeteoHourly {
+  hourly: Record<string, Values>;
+}
+
+function ensembleUrl(model: EnsembleModel, lat: number, lon: number): string {
+  return buildUrl(API.ensemble, {
+    latitude: lat.toFixed(4),
+    longitude: lon.toFixed(4),
+    hourly: [...VARIABLES],
+    models: model.api,
+    forecast_days: model.days,
+    timezone: 'auto',
+    wind_speed_unit: 'ms',
+    timeformat: 'unixtime'
+  });
+}
+
+export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: number }, cb?: PlaceCallbacks): TabView {
+  let model = ENSEMBLE_MODELS[0];
+  const selectId = uid('ens-model');
+  const select = h(
+    'select.select',
+    { id: selectId },
+    ENSEMBLE_MODELS.map((m) => h('option', { value: m.api }, `${m.label} (${m.members} membres)`))
+  );
+  const windId = uid('ens-wind');
+  const rainId = uid('ens-rain');
+  const windInput = h('input.input.input--number', { id: windId, type: 'number', min: '0', step: '1', inputmode: 'decimal' });
+  const rainInput = h('input.input.input--number', { id: rainId, type: 'number', min: '0', step: '0.1', inputmode: 'decimal' });
+  const windUnit = h('span.field__unit');
+  const rainUnit = h('span.field__unit');
+
+  const syncInputs = () => {
+    const s = ctx.settings.get();
+    const u = s.units;
+    windInput.value = num(convert(s.windThresholdMs, 'speed', u), u.speed === 'ms' ? 1 : 0).replace(/\s/g, '').replace(',', '.');
+    rainInput.value = String(Math.round(convert(s.rainThresholdMm, 'precipitation', u) * 100) / 100);
+    windUnit.textContent = unitLabel('speed', u);
+    rainUnit.textContent = unitLabel('precipitation', u, true);
+    windInput.step = u.speed === 'ms' ? '0.5' : '1';
+  };
+  const commit = (input: HTMLInputElement, kind: UnitKind, key: 'windThresholdMs' | 'rainThresholdMm') => {
+    const v = Number(input.value.replace(',', '.'));
+    if (!Number.isFinite(v) || v < 0) {
+      syncInputs();
+      return;
+    }
+    ctx.settings.update({ [key]: toBase(v, kind, ctx.settings.get().units) });
+  };
+  windInput.addEventListener('change', () => commit(windInput, 'speed', 'windThresholdMs'));
+  rainInput.addEventListener('change', () => commit(rainInput, 'precipitation', 'rainThresholdMm'));
+  syncInputs();
+
+  const controls = h(
+    'div.tab-controls',
+    null,
+    h('div.field', null, h('label', { for: selectId }, 'Ensemble'), select),
+    h('div.field', null, h('label', { for: windId }, 'Seuil de vent'), h('div.field__row', null, windInput, windUnit)),
+    h('div.field', null, h('label', { for: rainId }, 'Seuil de pluie'), h('div.field__row', null, rainInput, rainUnit))
+  );
+
+  const loader = new TabLoader<EnsembleResponse>(
+    ctx,
+    {
+      skeletonCount: 3,
+      fetch: () =>
+        ctx.client.get<EnsembleResponse>(ensembleUrl(model, place.lat, place.lon), {
+          cost: estimateCost({ variables: VARIABLES.length, members: model.members, days: model.days }),
+          ttlMs: 60 * 60_000
+        }),
+      empty: (d) => (!d.hourly?.time?.length || !membersFromHourly(d.hourly, 'temperature_2m').some((m) => m.some((v) => v !== null)) ? 'Pas de données d’ensemble pour ce point.' : null),
+      onLoaded: (d) => reportZone(cb, d),
+      draw: (d, body, charts) => drawEnsemble(ctx, model, d, body, charts)
+    },
+    controls
+  );
+  select.addEventListener('change', () => {
+    model = ENSEMBLE_MODELS.find((m) => m.api === select.value) ?? ENSEMBLE_MODELS[0];
+    void loader.load();
+  });
+  void loader.load();
+  return {
+    el: loader.el,
+    render: () => {
+      syncInputs();
+      loader.render();
+    },
+    destroy: () => loader.destroy()
+  };
+}
+
+async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleResponse, body: HTMLElement, charts: ChartGroup): Promise<void> {
+  const settings = ctx.settings.get();
+  const prefs = settings.units;
+  const time = d.hourly.time.map(Number);
+  const zone = { tz: d.timezone, offset: d.utc_offset_seconds };
+  const sync = `ens-${model.api}-${time[0]}`;
+  const raw = {
+    temperature: membersFromHourly(d.hourly, 'temperature_2m'),
+    precipitation: membersFromHourly(d.hourly, 'precipitation'),
+    wind: membersFromHourly(d.hourly, 'wind_speed_10m'),
+    gust: membersFromHourly(d.hourly, 'wind_gusts_10m')
+  };
+  const memberCount = raw.temperature.length;
+  body.append(h('p.small.muted', null, `${model.label} : ${memberCount} membres${model.ai ? ', modèle IA' : ''}. Chaque trait fin est un membre ; la bande claire couvre 80 % des membres, la bande foncée 50 %, le trait épais est la médiane.`));
+
+  const last = Math.max(...raw.temperature.map(lastIndex));
+  const end = last >= 0 && last < time.length - 1 ? [{ t: time[last], label: 'fin des données du modèle' }] : [];
+  const plugins = [nowPlugin(), horizonPlugin(end)];
+
+  const plume = async (title: string, members: Values[], kind: UnitKind, rate: boolean, colourToken: string, describe: (stats: Values[]) => string) => {
+    if (!members.length || !members.some((m) => m.some((v) => v !== null))) return;
+    const conv = members.map((m) => m.map((v) => (v === null ? null : convert(v, kind, prefs))));
+    const stats = ensembleStats(conv, QUANTILES);
+    const [p10, p25, med, p75, p90] = stats;
+    const f = (v: number | null) => fmtConverted(v, kind, prefs, rate);
+    const card = chartCard(
+      title,
+      describe(stats),
+      {
+        head: ['Heure', 'p10', 'p25', 'Médiane', 'p75', 'p90'].map((c, i) => (i === 0 ? c : `${c} (${unitLabel(kind, prefs, rate)})`)),
+        rows: () => timeRows(time.slice(0, last + 1), zone.tz, [(i) => f(p10[i]), (i) => f(p25[i]), (i) => f(med[i]), (i) => f(p75[i]), (i) => f(p90[i])], 3)
+      },
+      legendKey([
+        ['Membres', '--series-member'],
+        ['10–90 %', '--series-band'],
+        ['Médiane', colourToken]
+      ])
+    );
+    body.append(card.el);
+    const memberColour = token('--series-member');
+    const band = token('--series-band');
+    await charts.add(
+      card.plot,
+      (width) => {
+        const o = baseOptions({ zone, width, height: 170, yLabel: unitLabel(kind, prefs, rate), yFormat: (v) => num(v, kind === 'precipitation' ? 1 : 0), sync, legend: false, yRange: kind === 'temperature' ? [null, null] : [0, null] });
+        for (let i = 0; i < conv.length; i++) o.series.push({ stroke: memberColour, width: 1, points: { show: false }, spanGaps: false });
+        const qStart = o.series.length;
+        o.series.push(
+          { stroke: 'transparent', points: { show: false } },
+          { stroke: 'transparent', points: { show: false } },
+          lineSeries({ label: 'Médiane', colour: token(colourToken), width: 2.5, format: f }),
+          { stroke: 'transparent', points: { show: false } },
+          { stroke: 'transparent', points: { show: false } }
+        );
+        o.bands = [
+          { series: [qStart + 4, qStart], fill: band },
+          { series: [qStart + 3, qStart + 1], fill: band }
+        ] as uPlot.Band[];
+        o.plugins = plugins;
+        return o;
+      },
+      [time, ...conv, p10, p25, med, p75, p90] as uPlot.AlignedData
+    );
+  };
+
+  const tf = (v: number | null) => fmtConverted(v, 'temperature', prefs);
+  await plume('Température, panache des membres', raw.temperature, 'temperature', false, '--series-temp', ([p10, , med, , p90]) => {
+    const e = extent(med);
+    const lo = extent(p10);
+    const hi = extent(p90);
+    return e && lo && hi ? `Médiane de ${tf(e[0])} à ${tf(e[1])} ; 80 % des membres entre ${tf(lo[0])} et ${tf(hi[1])} sur la période.` : 'Pas de données.';
+  });
+  await plume('Précipitations, panache des membres', raw.precipitation, 'precipitation', true, '--series-precip', ([, , med, , p90]) => {
+    const hi = extent(p90);
+    const m = extent(med);
+    return hi && m ? `Intensité médiane jusqu’à ${fmtConverted(m[1], 'precipitation', prefs, true)} ; les 10 % de membres les plus humides atteignent ${fmtConverted(hi[1], 'precipitation', prefs, true)}.` : 'Pas de données.';
+  });
+  await plume('Vent moyen, panache des membres', raw.wind, 'speed', false, '--series-wind', ([, , med, , p90]) => {
+    const hi = extent(p90);
+    const m = extent(med);
+    return hi && m ? `Vent médian jusqu’à ${fmtConverted(m[1], 'speed', prefs)} ; 10 % des membres dépassent ${fmtConverted(hi[1], 'speed', prefs)} au plus fort.` : 'Pas de données.';
+  });
+
+  // Probabilities
+  const windP = exceedanceProbability(raw.wind, settings.windThresholdMs).map((v) => (v === null ? null : v * 100));
+  const rainP = exceedanceProbability(raw.precipitation, settings.rainThresholdMm).map((v) => (v === null ? null : v * 100));
+  const windLabel = `Vent > ${fmtConverted(convert(settings.windThresholdMs, 'speed', prefs), 'speed', prefs)}`;
+  const rainLabel = `Pluie > ${fmtConverted(convert(settings.rainThresholdMm, 'precipitation', prefs), 'precipitation', prefs, true)}`;
+  const peak = (v: Values) => {
+    let best = -1;
+    v.forEach((x, i) => {
+      if (x !== null && (best < 0 || x > (v[best] ?? -1))) best = i;
+    });
+    return best;
+  };
+  const wi = peak(windP);
+  const ri = peak(rainP);
+  const pct = (v: number | null) => (v === null ? '—' : `${num(v, 0)} %`);
+  const phrase = (label: string, values: Values, i: number) =>
+    i < 0 || (values[i] ?? 0) === 0 ? `${label} : probabilité nulle` : `${label} : jusqu’à ${pct(values[i])} (${formatDayHour(time[i], zone.tz)})`;
+  const probCard = chartCard(
+    'Probabilité de dépassement des seuils',
+    `${phrase(windLabel, windP, wi)} ; ${phrase(rainLabel, rainP, ri)}.`,
+    { head: ['Heure', `${windLabel} (%)`, `${rainLabel} (%)`], rows: () => timeRows(time.slice(0, last + 1), zone.tz, [(i) => pct(windP[i]), (i) => pct(rainP[i])], 3) }
+  );
+  body.append(probCard.el);
+  await charts.add(
+    probCard.plot,
+    (width) => {
+      const o = baseOptions({ zone, width, height: 140, yLabel: '%', yFormat: (v) => num(v, 0), sync, yRange: [0, 100] });
+      o.series.push(
+        lineSeries({ label: windLabel, colour: token('--series-wind'), width: 2, format: (v) => pct(v) }),
+        lineSeries({ label: rainLabel, colour: token('--series-precip'), width: 2, dash: [5, 4], format: (v) => pct(v) })
+      );
+      o.plugins = plugins;
+      return o;
+    },
+    [time, windP, rainP]
+  );
+}

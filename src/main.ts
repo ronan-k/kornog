@@ -1,0 +1,267 @@
+/**
+ * Zéphyr entry point: reads the shared view from the URL, builds the shell around the map and
+ * wires every part to the one state store.
+ */
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/shell.css';
+import './styles/panels.css';
+import './styles/skewt.css';
+import './styles/tools.css';
+import './styles/observations.css';
+import type { AppContext } from './app';
+import { createCache } from './data/cache';
+import { PointClient } from './data/point-client';
+import { RunResolver } from './data/runs';
+import { WeatherController } from './layers/controller';
+import { Observations } from './layers/observations';
+import { WEATHER_ANCHOR } from './map/basemap';
+import { createMap, swapBasemap, webgl2Available } from './map/map';
+import { SplitView } from './map/split';
+import { PointPanel } from './panels/point-panel';
+import { SettingsStore } from './state/settings';
+import { DEFAULT_STATE, Store } from './state/store';
+import { bindUrl, decodeState } from './state/url';
+import { Timeline } from './timeline/timeline';
+import { Favourites, createFavouriteToggle, createFavouritesMenu } from './tools/favourites';
+import { startMeasure } from './tools/measure';
+import { startRoute } from './tools/route';
+import { createSearch } from './tools/search';
+import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
+import { h, icon } from './ui/dom';
+import { LayerDrawer } from './ui/drawer';
+import { ICONS } from './ui/icons';
+import { Legend } from './ui/legend';
+import { ModelPicker } from './ui/model-picker';
+import { Notices } from './ui/notices';
+import { attachProbe } from './ui/probe';
+import { registerServiceWorker } from './pwa';
+
+function applyTheme(settings: SettingsStore) {
+  document.documentElement.dataset.theme = settings.dark() ? 'dark' : 'light';
+  document.documentElement.dataset.motion = settings.reducedMotion() ? 'reduce' : 'full';
+}
+
+async function boot() {
+  const settings = new SettingsStore();
+  applyTheme(settings);
+
+  const { state, invalid } = decodeState(location.search);
+  const store = new Store({ ...DEFAULT_STATE, ...state });
+  const notices = new Notices();
+  const live = h('div.sr-only', { 'aria-live': 'polite', role: 'status' });
+  const client = new PointClient({ cache: createCache() });
+  const ctx: AppContext = {
+    store,
+    settings,
+    runs: new RunResolver(),
+    client,
+    notices,
+    map: null,
+    activeTool: null,
+    announce: (text) => {
+      live.textContent = '';
+      requestAnimationFrame(() => (live.textContent = text));
+    }
+  };
+  client.onRateLimited((e) => notices.rateLimited(e));
+  // Development only: lets the browser checks inspect the running app
+  if (import.meta.env.DEV) (window as unknown as { __zephyr: AppContext }).__zephyr = ctx;
+  if (invalid.length) {
+    notices.show({ id: 'invalid-link', kind: 'warning', text: `Une partie du lien partagé n’a pas pu être lue (${invalid.join(', ')}) : les réglages par défaut sont utilisés à la place.` });
+  }
+
+  const app = document.getElementById('app')!;
+  const mapHost = h('main.map', { id: 'map', 'aria-label': 'Carte météo' });
+  const chrome = h('div.chrome');
+  app.replaceChildren(mapHost, chrome, notices.el, live);
+
+  if (!webgl2Available()) {
+    chrome.append(
+      h(
+        'div.fallback.surface',
+        { role: 'alert' },
+        h('h1', null, 'Zéphyr a besoin de WebGL 2'),
+        h('p', null, 'Votre navigateur ou votre carte graphique ne permet pas d’afficher la carte animée. Vous pouvez quand même chercher un lieu et consulter sa prévision détaillée.')
+      )
+    );
+  } else {
+    try {
+      ctx.map = await createMap(mapHost, store, settings.dark());
+    } catch (e) {
+      console.error(e);
+      notices.show({ id: 'basemap', kind: 'error', text: 'Le fond de carte n’a pas pu être chargé. Vérifiez la connexion puis rechargez la page.', actions: [{ label: 'Recharger', run: () => location.reload() }] });
+    }
+  }
+
+  // Point panel and tools work without the map
+  const favourites = new Favourites();
+  const panel = new PointPanel(ctx);
+  panel.headerActions.append(createFavouriteToggle(ctx, favourites));
+  let stopTool: (() => void) | null = null;
+  const toolHost = h('div.tool-host');
+  // A tool can end from its own panel: when its panel is gone, release the toolbar buttons
+  new MutationObserver(() => {
+    if (toolHost.childElementCount === 0 && !ctx.activeTool) {
+      stopTool = null;
+      document.querySelectorAll('.toolbar [data-tool][aria-pressed="true"]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    }
+  }).observe(toolHost, { childList: true });
+
+  const settingsDialog = createSettingsDialog(ctx);
+  const aboutDialog = createAboutDialog();
+  const favMenu = createFavouritesMenu(ctx, favourites);
+  const favPopover = h('div.popover.surface', { hidden: true, id: 'favourites-menu' }, favMenu);
+
+  const toolButton = (name: 'measure' | 'route', label: string, ic: keyof typeof ICONS, start: typeof startMeasure) => {
+    const b = h('button.btn.btn--icon.surface', {
+      type: 'button',
+      'aria-label': label,
+      title: label,
+      'aria-pressed': 'false',
+      dataset: { tool: name },
+      onclick: () => {
+        const was = ctx.activeTool;
+        stopTool?.();
+        stopTool = null;
+        if (was === name) return;
+        store.update({ point: null });
+        const stop = start(ctx, toolHost);
+        stopTool = () => {
+          stop();
+          b.setAttribute('aria-pressed', 'false');
+        };
+        b.setAttribute('aria-pressed', 'true');
+      }
+    }, icon(ICONS[ic]));
+    return b;
+  };
+
+  const share = async () => {
+    const url = location.href;
+    try {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Zéphyr', url });
+      else {
+        await navigator.clipboard.writeText(url);
+        notices.show({ id: 'share', kind: 'info', text: 'Lien de cette vue copié.' });
+      }
+    } catch {
+      // user cancelled the share sheet
+    }
+  };
+
+  const favButton = h('button.btn.btn--icon.surface', {
+    type: 'button',
+    'aria-label': 'Favoris',
+    title: 'Favoris',
+    'aria-expanded': 'false',
+    'aria-controls': 'favourites-menu',
+    onclick: () => {
+      favPopover.hidden = !favPopover.hidden;
+      favButton.setAttribute('aria-expanded', String(!favPopover.hidden));
+    }
+  }, icon(ICONS.star));
+
+  const search = createSearch(ctx);
+  const brand = h('a.brand', { href: './', 'aria-label': 'Zéphyr, revenir à la vue par défaut' }, h('span.brand__mark', { 'aria-hidden': 'true' }), 'Zéphyr');
+
+  if (ctx.map) {
+    const map = ctx.map;
+    const controller = new WeatherController(ctx, map, WEATHER_ANCHOR);
+    const observations = new Observations(ctx, WEATHER_ANCHOR);
+    const timeline = new Timeline(ctx, controller);
+    const legend = new Legend(ctx, controller);
+    const drawer = new LayerDrawer(ctx);
+    const picker = new ModelPicker(ctx, controller);
+    const split = new SplitView(ctx, mapHost);
+    mapHost.append(split.el);
+    attachProbe(ctx, controller, mapHost);
+
+    controller.subscribe((s) => {
+      if (s.kind === 'error') notices.show({ id: 'layer-error', kind: 'error', text: s.reason ?? 'Erreur de chargement.', actions: [{ label: 'Réessayer', run: () => controller.retry() }] });
+      else notices.dismiss('layer-error');
+      if (s.clamped) notices.show({ id: 'clamped', kind: 'info', text: `L’heure demandée dépasse la prévision de ${s.model.short} : la plus proche est affichée.` });
+    });
+
+    const splitButton = h('button.btn.btn--icon.surface', {
+      type: 'button',
+      'aria-label': 'Comparer deux modèles',
+      title: 'Comparer deux modèles',
+      'aria-pressed': String(Boolean(store.get().split)),
+      onclick: () => store.update({ split: store.get().split ? null : { model: SplitView.defaultModel(ctx), time: null } })
+    }, icon(ICONS.split));
+    store.on(['split'], (s) => splitButton.setAttribute('aria-pressed', String(Boolean(s.split))));
+
+    chrome.append(
+      h('div.top-left', null, brand, search),
+      h('div.top-right', null, picker.chip, h('div.toolbar', { role: 'toolbar', 'aria-label': 'Outils' },
+        favButton,
+        toolButton('measure', 'Mesurer une distance', 'ruler', startMeasure),
+        toolButton('route', 'Météo sur un itinéraire', 'route', startRoute),
+        splitButton,
+        h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
+        h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
+        h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Zéphyr', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
+      ), favPopover),
+      drawer.rail,
+      drawer.drawer,
+      drawer.mobileButton,
+      h('div.bottom', null, observations.el, h('div.bottom__row', null, timeline.el, legend.el)),
+      toolHost,
+      panel.el,
+      picker.dialog,
+      settingsDialog,
+      aboutDialog
+    );
+
+    let dark = settings.dark();
+    const onTheme = () => {
+      applyTheme(settings);
+      if (settings.dark() === dark) return;
+      dark = settings.dark();
+      void swapBasemap(map, dark, () => {
+        controller.rebuild();
+        // Observation layers were dropped with the old style: re-add them
+        const obs = store.get().obs;
+        if (obs !== 'none') {
+          store.update({ obs: 'none' });
+          queueMicrotask(() => store.update({ obs }));
+        }
+      });
+    };
+    settings.subscribe(onTheme);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTheme);
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => applyTheme(settings));
+  } else {
+    chrome.append(h('div.top-left', null, brand, search), panel.el, settingsDialog, aboutDialog);
+  }
+
+  // Global keys
+  document.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement;
+    const typing = t.closest('input, textarea, select, [contenteditable]');
+    if (e.key === '/' && !typing) {
+      e.preventDefault();
+      (search.querySelector('input') as HTMLInputElement | null)?.focus();
+    }
+    if (e.key === 'Escape' && !t.closest('dialog')) {
+      if (ctx.activeTool) stopTool?.();
+      else if (!favPopover.hidden) {
+        favPopover.hidden = true;
+        favButton.focus();
+      }
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!favPopover.hidden && !favPopover.contains(e.target as Node) && !favButton.contains(e.target as Node)) {
+      favPopover.hidden = true;
+      favButton.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  const writeUrl = bindUrl(() => store.get(), 400);
+  store.subscribe(() => writeUrl());
+  registerServiceWorker(notices);
+}
+
+void boot();

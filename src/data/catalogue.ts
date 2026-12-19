@@ -20,6 +20,8 @@ export interface ModelInfo {
   /**
    * Gridded `.om` domains on the open S3 bucket, in lookup order: a variable is read from the
    * first domain that provides it (GFS keeps surface fields on 0.13° and upper air on 0.25°).
+   * The map layer loads a whole global field at once, so the lighter global grid comes first
+   * where one exists: ECMWF's 9 km field takes over a minute to load in a browser.
    */
   domains: string[];
   /** Grid spacing as shown to the user. */
@@ -37,7 +39,7 @@ export interface ModelInfo {
 
 export const MODELS: ModelInfo[] = [
   // Global, physics
-  { id: 'ecmwf_ifs', label: 'ECMWF IFS HRES 9 km', short: 'ECMWF 9 km', provider: 'ECMWF', kind: 'atmosphere', domains: ['ecmwf_ifs', 'ecmwf_ifs025'], resolution: '9 km', region: null, pointApi: 'ecmwf_ifs', featured: true },
+  { id: 'ecmwf_ifs', label: 'ECMWF IFS HRES', short: 'ECMWF', provider: 'ECMWF', kind: 'atmosphere', domains: ['ecmwf_ifs025', 'ecmwf_ifs'], resolution: '0,25° sur la carte, 9 km au point', region: null, pointApi: 'ecmwf_ifs', featured: true },
   { id: 'ecmwf_ifs025', label: 'ECMWF IFS 0,25°', short: 'ECMWF 0,25°', provider: 'ECMWF', kind: 'atmosphere', domains: ['ecmwf_ifs025'], resolution: '0,25° (~25 km)', region: null, pointApi: 'ecmwf_ifs025', featured: true },
   { id: 'gfs', label: 'NOAA GFS', short: 'GFS', provider: 'NOAA / NCEP', kind: 'atmosphere', domains: ['ncep_gfs013', 'ncep_gfs025'], resolution: '0,13° (~13 km)', region: null, pointApi: 'gfs_global', featured: true },
   { id: 'icon', label: 'DWD ICON', short: 'ICON', provider: 'DWD', kind: 'atmosphere', domains: ['dwd_icon'], resolution: '0,125° (~13 km)', region: null, pointApi: 'icon_global' },
@@ -70,7 +72,7 @@ export const MODELS: ModelInfo[] = [
   { id: 'gem_hrdps', label: 'Canada GEM HRDPS', short: 'HRDPS', provider: 'ECCC', kind: 'atmosphere', domains: ['cmc_gem_hrdps'], resolution: '2,5 km', region: [-152, 27, -40, 70], regionLabel: 'Canada', pointApi: 'gem_hrdps_continental' },
   { id: 'jma_msm', label: 'JMA MSM', short: 'MSM', provider: 'JMA', kind: 'atmosphere', domains: ['jma_msm', 'jma_msm_upper_level'], resolution: '5 km', region: [120, 22.4, 150, 47.6], regionLabel: 'Japon', pointApi: 'jma_msm' },
   // Waves
-  { id: 'ecmwf_wam', label: 'ECMWF WAM 9 km', short: 'WAM 9 km', provider: 'ECMWF', kind: 'waves', domains: ['ecmwf_wam', 'ecmwf_wam025'], resolution: '9 km', region: null, featured: true },
+  { id: 'ecmwf_wam', label: 'ECMWF WAM', short: 'WAM', provider: 'ECMWF', kind: 'waves', domains: ['ecmwf_wam025', 'ecmwf_wam'], resolution: '0,25°', region: null, featured: true },
   { id: 'gfs_wave', label: 'NOAA GFS Wave', short: 'GFS Wave', provider: 'NOAA / NCEP', kind: 'waves', domains: ['ncep_gfswave016', 'ncep_gfswave025'], resolution: '0,16°', region: null },
   { id: 'mf_wave', label: 'Météo-France MFWAM', short: 'MFWAM', provider: 'Météo-France', kind: 'waves', domains: ['meteofrance_wave'], resolution: '0,08° (~9 km)', region: null },
   { id: 'dwd_gwam', label: 'DWD GWAM', short: 'GWAM', provider: 'DWD', kind: 'waves', domains: ['dwd_gwam'], resolution: '0,25°', region: null },

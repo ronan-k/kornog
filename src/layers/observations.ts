@@ -1,0 +1,417 @@
+/**
+ * Radar and satellite loops over the forecast map. When the app state asks for observations, the
+ * sources covering the view centre are offered, the finest one is shown by default, and its recent
+ * frames are added as raster layers (one per frame, toggled by opacity so the loop is preloaded).
+ * The loop control lives in `el`; the orchestrator mounts it above the timeline.
+ */
+import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl';
+import type { AppContext } from '../app';
+import type { AppState } from '../state/store';
+import { h, icon, uid } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import '../styles/observations.css';
+import {
+  formatAge,
+  formatFrameTime,
+  loadFrames,
+  rasterSpec,
+  sourcesAt,
+  type FrameIO,
+  type ObsFrame,
+  type ObsKind,
+  type ObsSource
+} from './observation-sources';
+
+const PREFIX = 'obs-';
+const OPACITY = 0.85;
+const FRAME_MS = 700;
+/** Ticks the loop rests on its newest frame before starting over. */
+const END_HOLD_TICKS = 2;
+/** Tile errors, with no tile loaded yet, after which a source counts as down. */
+const TILE_ERRORS_BEFORE_FALLBACK = 8;
+
+const KIND_LABEL: Record<ObsKind, string> = { radar: 'radar', satellite: 'satellite' };
+
+const io: FrameIO = {
+  async fetchText(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.text();
+  },
+  now: () => new Date(),
+  async probe(url) {
+    try {
+      return (await fetch(url, { method: 'HEAD' })).ok;
+    } catch {
+      return false;
+    }
+  }
+};
+
+/** Availability documents are read once per session and source; a failure is forgotten so a retry can work. */
+const frameCache = new Map<string, Promise<ObsFrame[]>>();
+function framesFor(source: ObsSource): Promise<ObsFrame[]> {
+  let p = frameCache.get(source.id);
+  if (!p) {
+    p = loadFrames(source, io);
+    frameCache.set(source.id, p);
+    p.catch(() => frameCache.delete(source.id));
+  }
+  return p;
+}
+
+export class Observations {
+  readonly el: HTMLElement;
+  private map: MapLibreMap | null;
+  private kind: ObsKind | null = null;
+  private offered: ObsSource[] = [];
+  private source: ObsSource | null = null;
+  private frames: ObsFrame[] = [];
+  private index = 0;
+  private playing = false;
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private ageTimer: ReturnType<typeof setInterval> | undefined;
+  private hold = 0;
+  private token = 0;
+  private failed = new Set<string>();
+  private tileErrors = 0;
+  private tilesLoaded = 0;
+
+  private select: HTMLSelectElement;
+  private summary: HTMLElement;
+  private attribution: HTMLElement;
+  private prevBtn: HTMLButtonElement;
+  private playBtn: HTMLButtonElement;
+  private nextBtn: HTMLButtonElement;
+  private slider: HTMLInputElement;
+  private clock: HTMLElement;
+  private age: HTMLElement;
+  private forecastTag: HTMLElement;
+  private message: HTMLElement;
+  private live: HTMLElement;
+
+  constructor(private ctx: AppContext, private beforeId: string) {
+    this.map = ctx.map;
+    const selectId = uid('obs-source');
+    this.select = h('select.select.obs__select', { id: selectId, onchange: () => this.pick(this.select.value) });
+    this.summary = h('p.obs__summary');
+    this.attribution = h('p.obs__attribution');
+    this.prevBtn = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Image précédente', onclick: () => this.step(-1) }, icon(ICONS.prev));
+    this.playBtn = h('button.btn.btn--icon', { type: 'button', onclick: () => this.toggle() }, icon(ICONS.play));
+    this.nextBtn = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Image suivante', onclick: () => this.step(1) }, icon(ICONS.next));
+    this.slider = h('input.obs__slider', {
+      type: 'range',
+      min: '0',
+      max: '0',
+      step: '1',
+      value: '0',
+      'aria-label': 'Image affichée',
+      oninput: () => {
+        this.pause();
+        this.show(Number(this.slider.value), true);
+      }
+    });
+    this.clock = h('span.obs__clock');
+    this.age = h('span.obs__age');
+    this.forecastTag = h('span.obs__forecast', { hidden: true }, 'prévision');
+    this.message = h('p.obs__message', { role: 'status', hidden: true });
+    this.live = h('p.sr-only', { 'aria-live': 'polite' });
+
+    this.el = h(
+      'section.obs.surface',
+      { 'aria-label': 'Observations radar et satellite', hidden: true },
+      h(
+        'div.obs__head',
+        null,
+        h('label.obs__label', { for: selectId }, 'Source'),
+        this.select,
+        h('div.obs__time', null, this.clock, this.forecastTag, this.age)
+      ),
+      h('div.obs__controls', null, this.prevBtn, this.playBtn, this.nextBtn, this.slider),
+      this.summary,
+      this.attribution,
+      this.message,
+      this.live
+    );
+    this.setPlayButton();
+    this.setEnabled(false);
+
+    ctx.store.on(['obs'], (s) => this.onObs(s));
+    if (this.map) {
+      this.map.on('moveend', () => this.onMove());
+      this.map.on('error', (e) => this.onMapError(e as unknown as { sourceId?: string }));
+      this.map.on('sourcedata', (e: MapSourceDataEvent) => {
+        if (this.source && e.tile && e.sourceId?.startsWith(this.prefixFor(this.source))) this.tilesLoaded++;
+      });
+    }
+    this.onObs(ctx.store.get());
+  }
+
+  /* ---------- State ---------- */
+
+  private onObs(s: Readonly<AppState>) {
+    const kind = s.obs === 'none' || !this.map ? null : s.obs;
+    if (kind === this.kind) return;
+    this.kind = kind;
+    this.failed.clear();
+    this.source = null;
+    if (!kind) {
+      this.token++;
+      this.pause();
+      clearInterval(this.ageTimer);
+      this.removeLayers();
+      this.frames = [];
+      this.el.hidden = true;
+      return;
+    }
+    this.el.hidden = false;
+    clearInterval(this.ageTimer);
+    this.ageTimer = setInterval(() => this.renderTime(), 60_000);
+    this.refreshOffer();
+  }
+
+  private onMove() {
+    if (this.kind) this.refreshOffer();
+  }
+
+  /** Recompute the sources covering the centre; switch only when the shown one no longer covers it. */
+  private refreshOffer() {
+    if (!this.map || !this.kind) return;
+    const c = this.map.getCenter();
+    this.offered = sourcesAt(this.kind, c.lng, c.lat);
+    if (!this.source || !this.offered.includes(this.source)) {
+      const next = this.offered.find((s) => !this.failed.has(s.id));
+      if (next) {
+        this.showMessage(null);
+        void this.load(next);
+      } else {
+        this.token++;
+        this.pause();
+        this.source = null;
+        this.removeLayers();
+        this.frames = [];
+        this.setEnabled(false);
+        this.renderTime();
+        this.showMessage(
+          this.offered.length
+            ? 'Aucune source ne répond pour cette zone pour le moment.'
+            : `Aucune source ${KIND_LABEL[this.kind]} ne couvre le centre de la carte.`,
+          'error'
+        );
+      }
+    }
+    this.renderSelect();
+  }
+
+  private pick(id: string) {
+    const source = this.offered.find((s) => s.id === id);
+    if (source && source !== this.source) {
+      this.failed.delete(source.id);
+      this.showMessage(null);
+      void this.load(source);
+    }
+  }
+
+  private async load(source: ObsSource) {
+    const token = ++this.token;
+    this.pause();
+    this.removeLayers();
+    this.source = source;
+    this.frames = [];
+    this.tileErrors = 0;
+    this.tilesLoaded = 0;
+    this.setEnabled(false);
+    this.renderSelect();
+    this.renderSource();
+    this.clock.textContent = 'Chargement…';
+    this.age.textContent = '';
+    this.forecastTag.hidden = true;
+    let frames: ObsFrame[];
+    try {
+      frames = await framesFor(source);
+    } catch {
+      if (token === this.token) this.fail(source, `${source.name} ne répond pas pour le moment.`);
+      return;
+    }
+    if (token !== this.token) return;
+    if (!frames.length) {
+      this.fail(source, `${source.name} n’annonce aucune image récente.`);
+      return;
+    }
+    this.frames = frames;
+    // Start on the newest observed frame, not on a nowcast.
+    let start = frames.length - 1;
+    while (start > 0 && frames[start].forecast) start--;
+    this.index = start;
+    this.addLayers(source, frames);
+    this.slider.max = String(frames.length - 1);
+    this.setEnabled(frames.length > 1);
+    this.show(start, false);
+    if (frames.length > 1 && !this.ctx.settings.reducedMotion()) this.play();
+  }
+
+  /** The source is down: say so, and move to the next covering source if there is one. */
+  private fail(source: ObsSource, reason: string) {
+    this.failed.add(source.id);
+    this.pause();
+    this.removeLayers();
+    this.frames = [];
+    this.source = null;
+    const next = this.offered.find((s) => !this.failed.has(s.id));
+    if (next) {
+      this.showMessage(`${reason} Images ${next.name} affichées à la place.`, 'warning');
+      void this.load(next);
+    } else {
+      this.setEnabled(false);
+      this.renderSelect();
+      this.renderTime();
+      this.showMessage(`${reason} Aucune autre source ne couvre cette zone.`, 'error');
+    }
+  }
+
+  private onMapError(e: { sourceId?: string }) {
+    const source = this.source;
+    if (!source || !e.sourceId?.startsWith(this.prefixFor(source))) return;
+    this.tileErrors++;
+    if (this.tilesLoaded === 0 && this.tileErrors >= TILE_ERRORS_BEFORE_FALLBACK) {
+      frameCache.delete(source.id);
+      this.fail(source, `Les images ${source.name} ne se chargent pas.`);
+    }
+  }
+
+  /* ---------- Map layers ---------- */
+
+  private prefixFor(source: ObsSource) {
+    return `${PREFIX}${source.id}-`;
+  }
+
+  private addLayers(source: ObsSource, frames: ObsFrame[]) {
+    const map = this.map;
+    if (!map) return;
+    const before = map.getLayer(this.beforeId) ? this.beforeId : undefined;
+    frames.forEach((frame, i) => {
+      const id = `${this.prefixFor(source)}${i}`;
+      map.addSource(id, rasterSpec(source, frame));
+      map.addLayer(
+        { id, type: 'raster', source: id, paint: { 'raster-opacity': i === this.index ? OPACITY : 0, 'raster-fade-duration': 0 } },
+        before
+      );
+    });
+  }
+
+  private removeLayers() {
+    const map = this.map;
+    if (!map) return;
+    const style = map.getStyle?.();
+    if (!style) return;
+    for (const l of style.layers) if (l.id.startsWith(PREFIX)) map.removeLayer(l.id);
+    for (const id of Object.keys(style.sources)) if (id.startsWith(PREFIX)) map.removeSource(id);
+  }
+
+  /* ---------- Loop ---------- */
+
+  private show(i: number, announce: boolean) {
+    if (!this.source || !this.frames.length) return;
+    const n = this.frames.length;
+    const next = ((i % n) + n) % n;
+    const map = this.map;
+    if (map) {
+      const prefix = this.prefixFor(this.source);
+      if (map.getLayer(`${prefix}${this.index}`)) map.setPaintProperty(`${prefix}${this.index}`, 'raster-opacity', 0);
+      if (map.getLayer(`${prefix}${next}`)) map.setPaintProperty(`${prefix}${next}`, 'raster-opacity', OPACITY);
+    }
+    this.index = next;
+    this.slider.value = String(next);
+    this.renderTime();
+    if (announce) this.live.textContent = this.frameText();
+  }
+
+  private step(delta: number) {
+    this.pause();
+    this.show(this.index + delta, true);
+  }
+
+  private toggle() {
+    if (this.playing) this.pause();
+    else this.play();
+  }
+
+  private play() {
+    if (this.playing || this.frames.length < 2) return;
+    this.playing = true;
+    this.hold = 0;
+    this.timer = setInterval(() => {
+      if (this.index === this.frames.length - 1 && this.hold < END_HOLD_TICKS) {
+        this.hold++;
+        return;
+      }
+      this.hold = 0;
+      this.show(this.index + 1, false);
+    }, FRAME_MS);
+    this.setPlayButton();
+  }
+
+  private pause() {
+    if (!this.playing) return;
+    this.playing = false;
+    clearInterval(this.timer);
+    this.setPlayButton();
+  }
+
+  /* ---------- Rendering ---------- */
+
+  private frameText(): string {
+    const f = this.frames[this.index];
+    if (!f) return '';
+    const kind = f.forecast ? 'Prévision' : 'Image';
+    return `${kind} de ${formatFrameTime(f.time)}, ${formatAge(f.time, new Date())}`;
+  }
+
+  private renderTime() {
+    const f = this.frames[this.index];
+    if (!f) {
+      this.clock.textContent = this.source ? 'Chargement…' : 'Aucune image';
+      this.age.textContent = '';
+      this.forecastTag.hidden = true;
+      this.slider.removeAttribute('aria-valuetext');
+      return;
+    }
+    this.clock.textContent = formatFrameTime(f.time);
+    this.age.textContent = formatAge(f.time, new Date());
+    this.forecastTag.hidden = !f.forecast;
+    this.slider.setAttribute('aria-valuetext', this.frameText());
+  }
+
+  private renderSelect() {
+    const current = this.source?.id ?? '';
+    this.select.replaceChildren(
+      ...this.offered.map((s) =>
+        h('option', { value: s.id, selected: s.id === current }, this.failed.has(s.id) ? `${s.name} (indisponible)` : s.name)
+      )
+    );
+    this.select.value = current;
+    this.select.disabled = this.offered.length < 2;
+  }
+
+  private renderSource() {
+    const s = this.source;
+    this.summary.textContent = s?.summary ?? '';
+    // Attribution strings are authored in observation-sources.ts, never taken from a response.
+    this.attribution.innerHTML = s ? `Source : ${s.attribution}` : '';
+  }
+
+  private setPlayButton() {
+    this.playBtn.replaceChildren(icon(this.playing ? ICONS.pause : ICONS.play));
+    this.playBtn.setAttribute('aria-label', this.playing ? 'Mettre l’animation en pause' : 'Lire l’animation');
+  }
+
+  private setEnabled(on: boolean) {
+    for (const el of [this.prevBtn, this.playBtn, this.nextBtn, this.slider]) el.disabled = !on;
+  }
+
+  private showMessage(text: string | null, kind: 'warning' | 'error' = 'warning') {
+    this.message.hidden = !text;
+    this.message.textContent = text ?? '';
+    this.message.dataset.kind = kind;
+  }
+}

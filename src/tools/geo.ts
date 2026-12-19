@@ -1,0 +1,122 @@
+/** Great-circle helpers on a spherical Earth (mean radius). Pure functions, no DOM. */
+
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+export interface PathSample extends LatLon {
+  /** Distance from the start along the path, km. */
+  distKm: number;
+}
+
+/** Mean Earth radius (IUGG), km. */
+export const EARTH_RADIUS_KM = 6371.0088;
+
+const rad = (d: number) => (d * Math.PI) / 180;
+const deg = (r: number) => (r * 180) / Math.PI;
+
+/** Great-circle distance in km (haversine formula). */
+export function haversine(a: LatLon, b: LatLon): number {
+  const dLat = rad(b.lat - a.lat);
+  const dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Initial bearing from a to b, degrees clockwise from true north in [0, 360). */
+export function bearing(a: LatLon, b: LatLon): number {
+  const φ1 = rad(a.lat);
+  const φ2 = rad(b.lat);
+  const Δλ = rad(b.lon - a.lon);
+  const y = Math.sin(Δλ) * Math.cos(φ2);
+  const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+  return (deg(Math.atan2(y, x)) + 360) % 360;
+}
+
+/** Point reached from `a` after `distKm` along the great circle leaving on `bearingDeg`. */
+export function destination(a: LatLon, bearingDeg: number, distKm: number): LatLon {
+  const δ = distKm / EARTH_RADIUS_KM;
+  const θ = rad(bearingDeg);
+  const φ1 = rad(a.lat);
+  const λ1 = rad(a.lon);
+  const φ2 = Math.asin(Math.sin(φ1) * Math.cos(δ) + Math.cos(φ1) * Math.sin(δ) * Math.cos(θ));
+  const λ2 = λ1 + Math.atan2(Math.sin(θ) * Math.sin(δ) * Math.cos(φ1), Math.cos(δ) - Math.sin(φ1) * Math.sin(φ2));
+  return { lat: deg(φ2), lon: ((deg(λ2) + 540) % 360) - 180 };
+}
+
+/** Total great-circle length of a polyline, km. */
+export function pathLength(points: LatLon[]): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += haversine(points[i - 1], points[i]);
+  return total;
+}
+
+/**
+ * Points every `stepKm` along a polyline (great-circle segments), starting at the first point
+ * and always ending on the last one.
+ */
+export function samplePolyline(points: LatLon[], stepKm: number): PathSample[] {
+  if (points.length === 0) return [];
+  const first = { lat: points[0].lat, lon: points[0].lon, distKm: 0 };
+  if (points.length === 1 || !(stepKm > 0)) return [first];
+  const out: PathSample[] = [first];
+  let segStart = 0; // distance at the start of the current segment
+  let k = 1;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const len = haversine(a, b);
+    const brg = bearing(a, b);
+    // Small epsilon so a sample landing on the end of the path is not duplicated by float noise
+    while (k * stepKm < segStart + len - 1e-9) {
+      const d = k * stepKm;
+      out.push({ ...destination(a, brg, d - segStart), distKm: d });
+      k++;
+    }
+    segStart += len;
+  }
+  const last = points[points.length - 1];
+  out.push({ lat: last.lat, lon: last.lon, distKm: segStart });
+  return out;
+}
+
+/** Points spread along a polyline so it draws as great circles on a flat map. */
+export function densify(points: LatLon[], perSegment = 32): LatLon[] {
+  if (points.length < 2) return points.slice();
+  const out: LatLon[] = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const len = haversine(a, b);
+    const brg = bearing(a, b);
+    const n = len < 1 ? 1 : perSegment;
+    for (let k = 1; k < n; k++) out.push(destination(a, brg, (len * k) / n));
+    out.push(b);
+  }
+  return out;
+}
+
+const formats = new Map<number, Intl.NumberFormat>();
+function fmt(decimals: number): Intl.NumberFormat {
+  let f = formats.get(decimals);
+  if (!f) {
+    f = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    formats.set(decimals, f);
+  }
+  return f;
+}
+
+export const KM_PER_MILE = 1.609344;
+
+/** "392 km" or "243 mi", French number formatting, precision adapted to the size. */
+export function formatDistance(km: number, imperial: boolean): string {
+  const v = imperial ? km / KM_PER_MILE : km;
+  const d = v < 10 ? 2 : v < 100 ? 1 : 0;
+  return `${fmt(d).format(v)} ${imperial ? 'mi' : 'km'}`;
+}
+
+/** "45,7640° N, 4,8357° E" in French notation (O for west). */
+export function formatLatLon(lat: number, lon: number): string {
+  return `${fmt(4).format(Math.abs(lat))}° ${lat < 0 ? 'S' : 'N'}, ${fmt(4).format(Math.abs(lon))}° ${lon < 0 ? 'O' : 'E'}`;
+}

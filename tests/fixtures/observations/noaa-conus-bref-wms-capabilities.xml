@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE WMT_MS_Capabilities SYSTEM "https://opengeo.ncep.noaa.gov/geoserver/schemas/wms/1.1.1/WMS_MS_Capabilities.dtd">
+<WMT_MS_Capabilities version="1.1.1" updateSequence="18587">
+  <Capability>
+    <UserDefinedSymbolization SupportSLD="1" UserLayer="1" UserStyle="1" RemoteWFS="1"/>
+    <Layer>
+      <Title/>
+      <Abstract/>
+      <!--Limited list of EPSG projections:-->
+      <SRS>EPSG:3857</SRS>
+      <SRS>EPSG:4326</SRS>
+      <LatLonBoundingBox minx="-130.0" miny="20.000000782311" maxx="-60.0000015646219" maxy="55.0"/>
+      <Layer queryable="1" opaque="0">
+        <Name>conus_bref_qcd</Name>
+        <Title>conus_bref_qcd</Title>
+        <SRS>EPSG:4326</SRS>
+        <LatLonBoundingBox minx="-130.0" miny="20.000000782311" maxx="-60.0000015646219" maxy="55.0"/>
+        <BoundingBox SRS="EPSG:4326" minx="-130.0" miny="20.000000782311" maxx="-60.0000015646219" maxy="55.0"/>
+        <Dimension name="time" units="ISO8601"/>
+        <Extent name="time" default="2026-12-19T15:25:51Z" nearestValue="1">2026-12-19T14:07:31.000Z,2026-12-19T14:09:48.000Z,2026-12-19T14:11:43.000Z,2026-12-19T14:13:56.000Z,2026-12-19T14:15:57.000Z,2026-12-19T14:17:44.000Z,2026-12-19T14:19:54.000Z,2026-12-19T14:21:40.000Z,2026-12-19T14:24:06.000Z,2026-12-19T14:25:57.000Z,2026-12-19T14:28:08.000Z,2026-12-19T14:30:01.000Z,2026-12-19T14:32:12.000Z,2026-12-19T14:34:11.000Z,2026-12-19T14:35:58.000Z,2026-12-19T14:37:16.000Z,2026-12-19T14:39:38.000Z,2026-12-19T14:42:08.000Z,2026-12-19T14:43:45.000Z,2026-12-19T14:46:01.000Z,2026-12-19T14:47:43.000Z,2026-12-19T14:49:56.000Z,2026-12-19T14:51:43.000Z,2026-12-19T14:53:22.000Z,2026-12-19T14:55:20.000Z,2026-12-19T14:57:57.000Z,2026-12-19T14:59:57.000Z,2026-12-19T15:01:53.000Z,2026-12-19T15:03:54.000Z,2026-12-19T15:05:59.000Z,2026-12-19T15:08:02.000Z,2026-12-19T15:09:59.000Z,2026-12-19T15:11:51.000Z,2026-12-19T15:13:55.000Z,2026-12-19T15:15:48.000Z,2026-12-19T15:17:42.000Z,2026-12-19T15:20:02.000Z,2026-12-19T15:22:05.000Z,2026-12-19T15:23:39.000Z,2026-12-19T15:25:51.000Z</Extent>
+        <DataURL>
+          <Format>text/plain</Format>
+          <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://mrms.ncep.noaa.gov/data/RIDGEII/L2/CONUS/BREF_QCD"/>
+        </DataURL>
+        <Style>
+          <Name>radar_reflectivity</Name>
+          <Title>A boring default style</Title>
+          <LegendURL width="500" height="30">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/wms?request=GetLegendGraphic&amp;version=1.1.1&amp;format=image%2Fpng&amp;width=500&amp;height=30&amp;layer=conus_bref_qcd"/>
+          </LegendURL>
+        </Style>
+      </Layer>
+    </Layer>
+  </Capability>
+</WMT_MS_Capabilities>

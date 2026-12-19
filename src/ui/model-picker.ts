@@ -1,0 +1,146 @@
+/**
+ * Model chip and picker. The chip says which model draws the map, its grid and how old the run is;
+ * the picker lists every model of the layer's kind with its coverage and whether it can show the
+ * current layer, so an unavailable choice explains itself instead of failing silently.
+ */
+import type { AppContext } from '../app';
+import { resolveSource } from '../data/availability';
+import { MODELS, KIND_LABELS, modelCovers, type ModelInfo } from '../data/catalogue';
+import type { MapStatus, WeatherController } from '../layers/controller';
+import { getLayer, layerVariable } from '../layers/registry';
+import { h, icon, uid } from './dom';
+import { ICONS } from './icons';
+
+export function runAge(run: Date, now = new Date()): string {
+  const hours = Math.max(0, Math.round((now.getTime() - run.getTime()) / 3_600_000));
+  return hours < 1 ? 'il y a moins d’une heure' : `il y a ${hours} h`;
+}
+
+const utcHour = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')} UTC`;
+
+export class ModelPicker {
+  readonly chip: HTMLButtonElement;
+  readonly dialog: HTMLDialogElement;
+  private chipName: HTMLElement;
+  private chipMeta: HTMLElement;
+  private body: HTMLElement;
+  private status: MapStatus | null = null;
+  private seq = 0;
+
+  constructor(private ctx: AppContext, controller: WeatherController) {
+    this.chipName = h('span.model-chip__name');
+    this.chipMeta = h('span.model-chip__meta');
+    this.chip = h('button.model-chip.surface', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => this.openPicker() }, this.chipName, this.chipMeta);
+    const titleId = uid('models');
+    this.body = h('div.picker__body');
+    this.dialog = h(
+      'dialog.picker',
+      { 'aria-labelledby': titleId },
+      h('div.dialog__head', null, h('h2', { id: titleId }, 'Modèle de prévision'), h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Fermer', onclick: () => this.dialog.close() }, icon(ICONS.close))),
+      this.body
+    );
+    this.dialog.addEventListener('click', (e) => {
+      if (e.target === this.dialog) this.dialog.close();
+    });
+    controller.subscribe((s) => {
+      this.status = s;
+      this.renderChip();
+    });
+  }
+
+  private renderChip() {
+    const s = this.status;
+    if (!s) return;
+    this.chipName.textContent = s.model.short + (s.model.ai ? ' (IA)' : '');
+    const step = s.steps[s.stepIndex];
+    if (s.kind === 'unavailable') this.chipMeta.textContent = 'indisponible ici';
+    else if (step) this.chipMeta.textContent = `prévision de ${utcHour(step.run)}, ${runAge(step.run)}`;
+    else this.chipMeta.textContent = s.model.resolution;
+    this.chip.setAttribute('aria-label', `Modèle : ${s.model.label}. ${this.chipMeta.textContent}. Changer de modèle`);
+  }
+
+  openPicker(): void {
+    this.render();
+    this.dialog.showModal();
+    (this.body.querySelector('[aria-checked="true"]') as HTMLElement | null)?.focus();
+  }
+
+  private render() {
+    const seq = ++this.seq;
+    const state = this.ctx.store.get();
+    const layer = getLayer(state.layer)!;
+    const kind = layer.kind;
+    const variable = layerVariable(layer, state.level);
+    const current = state.models[kind];
+    const models = MODELS.filter((m) => m.kind === kind);
+    const covers = (m: ModelInfo) => modelCovers(m, state.lon, state.lat);
+    const groups: [string, ModelInfo[]][] = [
+      ['Modèles mondiaux', models.filter((m) => !m.region && !m.ai)],
+      ['Modèles d’intelligence artificielle', models.filter((m) => !m.region && m.ai)],
+      ['Modèles régionaux sur cette zone', models.filter((m) => m.region && covers(m))],
+      ['Modèles régionaux ailleurs', models.filter((m) => m.region && !covers(m))]
+    ];
+    const rows = new Map<string, HTMLElement>();
+    const sections = groups
+      .filter(([, list]) => list.length)
+      .map(([title, list]) =>
+        h(
+          'section.picker__group',
+          null,
+          h('h3', null, title),
+          h(
+            'div.picker__list',
+            { role: 'radiogroup', 'aria-label': title },
+            list.map((m) => {
+              const state = h('span.picker__state', null, 'vérification…');
+              const row = h(
+                'button.picker__row',
+                {
+                  type: 'button',
+                  role: 'radio',
+                  'aria-checked': String(m.id === current),
+                  onclick: () => {
+                    this.ctx.store.update({ models: { ...this.ctx.store.get().models, [kind]: m.id } });
+                    this.ctx.announce(`Modèle : ${m.label}`);
+                    this.dialog.close();
+                    if (m.region && !covers(m) && this.ctx.map) {
+                      const [w, s, e, n] = m.region;
+                      this.ctx.map.fitBounds([w, s, e, n], { padding: 40, duration: this.ctx.settings.reducedMotion() ? 0 : 800 });
+                    }
+                  }
+                },
+                h('span.picker__name', null, m.label, m.ai ? h('span.badge', null, 'IA') : null),
+                h('span.picker__meta', null, `${m.provider}, ${m.resolution}${m.regionLabel ? `, ${m.regionLabel}` : m.region ? '' : ', monde'}`),
+                state
+              );
+              rows.set(m.id, state);
+              return row;
+            })
+          )
+        )
+      );
+    this.body.replaceChildren(
+      h('p.muted.small', null, `Couche « ${layer.label} », ${KIND_LABELS[kind].toLowerCase()}. Chaque modèle indique s’il fournit cette couche en ce moment.`),
+      ...sections
+    );
+    // Availability is checked against what each model publishes now
+    for (const m of models) {
+      void resolveSource(this.ctx.runs, m, variable).then((r) => {
+        if (seq !== this.seq) return;
+        const el = rows.get(m.id);
+        if (!el) return;
+        const row = el.parentElement as HTMLButtonElement;
+        if (r.ok) {
+          const steps = r.source.runs.steps;
+          const days = Math.round((steps[steps.length - 1].time.getTime() - steps[0].time.getTime()) / 86_400_000);
+          el.textContent = `${days} jours, prévision de ${utcHour(r.source.runs.latest.reference)} (${runAge(r.source.runs.latest.reference)})`;
+          row.classList.remove('is-unavailable');
+        } else {
+          el.textContent = r.reason === 'no-data' ? 'cartes non publiées en ce moment' : 'ne fournit pas cette couche';
+          row.classList.add('is-unavailable');
+          row.setAttribute('aria-description', el.textContent);
+        }
+      });
+    }
+  }
+}

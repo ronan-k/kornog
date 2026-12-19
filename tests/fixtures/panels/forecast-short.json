@@ -1,0 +1,133 @@
+{
+ "latitude": 45.75,
+ "longitude": 4.85,
+ "utc_offset_seconds": 3600,
+ "timezone": "Europe/Paris",
+ "timezone_abbreviation": "GMT+1",
+ "elevation": 161,
+ "hourly_units": {
+  "time": "unixtime"
+ },
+ "hourly": {
+  "time": [
+   1797638400,
+   1797642000,
+   1797645600,
+   1797649200,
+   1797652800,
+   1797656400
+  ],
+  "temperature_2m": [
+   5,
+   6.5,
+   7,
+   8,
+   null,
+   null
+  ],
+  "dew_point_2m": [
+   2,
+   3,
+   3.5,
+   4,
+   null,
+   null
+  ],
+  "precipitation": [
+   0,
+   2,
+   0.4,
+   0,
+   null,
+   null
+  ],
+  "rain": [
+   0,
+   0.5,
+   0.4,
+   0,
+   null,
+   null
+  ],
+  "showers": [
+   0,
+   0.5,
+   0,
+   0,
+   null,
+   null
+  ],
+  "snowfall": [
+   0,
+   0.7,
+   0,
+   0,
+   null,
+   null
+  ],
+  "wind_speed_10m": [
+   10,
+   5,
+   2.5,
+   0,
+   null,
+   null
+  ],
+  "wind_gusts_10m": [
+   15,
+   8,
+   4,
+   1,
+   null,
+   null
+  ],
+  "wind_direction_10m": [
+   270,
+   250,
+   200,
+   180,
+   null,
+   null
+  ],
+  "cloud_cover_low": [
+   100,
+   50,
+   0,
+   0,
+   null,
+   null
+  ],
+  "cloud_cover_mid": [
+   0,
+   20,
+   0,
+   0,
+   null,
+   null
+  ],
+  "cloud_cover_high": [
+   0,
+   0,
+   80,
+   0,
+   null,
+   null
+  ],
+  "pressure_msl": [
+   1013.25,
+   1012,
+   1011,
+   1010,
+   null,
+   null
+  ],
+  "is_day": [
+   0,
+   0,
+   1,
+   1,
+   1,
+   0
+  ]
+ }
+}

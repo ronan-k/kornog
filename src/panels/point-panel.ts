@@ -1,0 +1,295 @@
+/**
+ * Point forecast panel: the detailed forecast for the place the user clicked.
+ *
+ * Six tabs, each fetched only when first shown (the free quota is shared by every visitor's IP):
+ * Prévision, Modèles, Ensembles, Sondage, Mer, Air. Visible when `state.point` is set.
+ */
+import type { AppContext } from '../app';
+import { API, buildUrl } from '../data/point-client';
+import { formatValue } from '../data/units';
+import type { PanelTab, PointState } from '../state/store';
+import { clear, h, icon, uid } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import { createAirTab } from './air';
+import { errorState, skeleton, type PlaceCallbacks, type TabView } from './charts';
+import { createCompareTab } from './compare';
+import { createEnsembleTab } from './ensemble';
+import { createMarineTab } from './marine';
+import { createForecastTab, num } from './meteogram';
+
+export const PANEL_TABS: { id: PanelTab; label: string }[] = [
+  { id: 'forecast', label: 'Prévision' },
+  { id: 'models', label: 'Modèles' },
+  { id: 'ensembles', label: 'Ensembles' },
+  { id: 'sounding', label: 'Sondage' },
+  { id: 'sea', label: 'Mer' },
+  { id: 'air', label: 'Air' }
+];
+
+/** « 45,76° N, 4,84° E » */
+export function formatCoordinates(lat: number, lon: number): string {
+  return `${num(Math.abs(lat), 2)}° ${lat >= 0 ? 'N' : 'S'}, ${num(Math.abs(lon), 2)}° ${lon >= 0 ? 'E' : 'O'}`;
+}
+
+interface Place {
+  lat: number;
+  lon: number;
+}
+
+export class PointPanel {
+  readonly el: HTMLElement;
+  readonly headerActions: HTMLElement;
+  private title: HTMLElement;
+  private coords: HTMLElement;
+  private elevation: HTMLElement;
+  private zone: HTMLElement;
+  private tabs = new Map<PanelTab, HTMLButtonElement>();
+  private panels = new Map<PanelTab, HTMLElement>();
+  private views = new Map<PanelTab, TabView>();
+  private place: Place | null = null;
+  private elevationM: number | null = null;
+  private active: PanelTab | null = null;
+  /** The sounding's time or units changed while another tab was shown. */
+  private soundingDirty = false;
+
+  constructor(private ctx: AppContext) {
+    const titleId = uid('point-title');
+    this.title = h('h2.point-panel__title', { id: titleId, tabindex: '-1' });
+    this.coords = h('span.point-panel__coords');
+    this.elevation = h('span.point-panel__elevation');
+    this.zone = h('span.point-panel__zone');
+    this.headerActions = h('div.point-panel__extra');
+    const close = h(
+      'button.btn.btn--icon.point-panel__close',
+      { type: 'button', 'aria-label': 'Fermer la prévision', title: 'Fermer', onclick: () => this.close() },
+      icon(ICONS.close)
+    );
+
+    const tablist = h('div.tabs.point-panel__tabs', { role: 'tablist', 'aria-label': 'Vues de la prévision' });
+    const body = h('div.point-panel__body');
+    for (const t of PANEL_TABS) {
+      const tabId = uid(`tab-${t.id}`);
+      const panelId = uid(`tabpanel-${t.id}`);
+      const button = h(
+        'button',
+        { type: 'button', role: 'tab', id: tabId, 'aria-selected': 'false', 'aria-controls': panelId, tabindex: '-1', dataset: { tab: t.id } },
+        t.label
+      );
+      button.addEventListener('click', () => this.select(t.id));
+      button.addEventListener('keydown', (e) => this.onTabKey(e, t.id));
+      tablist.append(button);
+      this.tabs.set(t.id, button);
+      const panel = h('div.point-panel__tabpanel', { role: 'tabpanel', id: panelId, 'aria-labelledby': tabId, tabindex: '0', hidden: true });
+      body.append(panel);
+      this.panels.set(t.id, panel);
+    }
+
+    this.el = h(
+      'section.point-panel',
+      { 'aria-labelledby': titleId, hidden: true },
+      h(
+        'header.point-panel__header',
+        null,
+        h('div.point-panel__heading', null, this.title, h('p.point-panel__meta', null, this.coords, this.elevation, this.zone)),
+        h('div.point-panel__actions', null, this.headerActions, close)
+      ),
+      tablist,
+      body
+    );
+    this.el.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.close();
+      }
+    });
+
+    ctx.store.on(['point'], (s) => this.sync(s.point));
+    ctx.store.on(['time'], () => {
+      // The sounding is drawn for the selected time; other tabs show the whole forecast.
+      this.refreshSounding();
+    });
+    ctx.settings.subscribe(() => {
+      // Let the theme attribute settle before reading colour tokens again.
+      requestAnimationFrame(() => this.rerender());
+    });
+    this.sync(ctx.store.get().point);
+  }
+
+  private close(): void {
+    this.ctx.store.update({ point: null });
+  }
+
+  private select(tab: PanelTab): void {
+    const point = this.ctx.store.get().point;
+    if (!point || point.tab === tab) return;
+    this.ctx.store.update({ point: { ...point, tab } });
+  }
+
+  /** Arrow keys move between tabs; Enter or Space opens the focused one (each tab costs a request). */
+  private onTabKey(e: KeyboardEvent, tab: PanelTab): void {
+    const i = PANEL_TABS.findIndex((t) => t.id === tab);
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (i + 1) % PANEL_TABS.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + PANEL_TABS.length) % PANEL_TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = PANEL_TABS.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    this.tabs.get(PANEL_TABS[next].id)!.focus();
+  }
+
+  private sync(point: PointState | null): void {
+    if (!point) {
+      this.el.hidden = true;
+      this.reset();
+      this.place = null;
+      return;
+    }
+    const wasHidden = this.el.hidden;
+    this.el.hidden = false;
+    if (!this.place || this.place.lat !== point.lat || this.place.lon !== point.lon) {
+      this.reset();
+      this.place = { lat: point.lat, lon: point.lon };
+      this.zone.textContent = '';
+      this.elevationM = null;
+      this.elevation.textContent = '';
+      void this.loadElevation(this.place);
+    }
+    this.renderHeader(point);
+    this.show(point.tab);
+    if (wasHidden) this.ctx.announce(`Prévision ouverte pour ${point.name ?? formatCoordinates(point.lat, point.lon)}`);
+  }
+
+  private renderHeader(point: PointState): void {
+    const coords = formatCoordinates(point.lat, point.lon);
+    this.title.textContent = point.name ?? coords;
+    this.coords.textContent = point.name ? coords : '';
+    this.coords.hidden = !point.name;
+    this.renderElevation();
+  }
+
+  private renderElevation(): void {
+    this.elevation.textContent = this.elevationM === null ? '' : `Altitude ${formatValue(this.elevationM, 'length', this.ctx.settings.get().units)}`;
+    this.elevation.hidden = this.elevationM === null;
+  }
+
+  private async loadElevation(place: Place): Promise<void> {
+    try {
+      const url = buildUrl(API.elevation, { latitude: place.lat.toFixed(4), longitude: place.lon.toFixed(4) });
+      const r = await this.ctx.client.get<{ elevation?: number[] }>(url, { cost: 0, ttlMs: 30 * 86_400_000 });
+      if (this.place !== place) return;
+      const v = r.data.elevation?.[0];
+      this.elevationM = typeof v === 'number' && Number.isFinite(v) ? v : null;
+      this.renderElevation();
+    } catch {
+      // The header simply goes without altitude.
+    }
+  }
+
+  private callbacks(place: Place): PlaceCallbacks {
+    return {
+      onZone: (tz, abbreviation) => {
+        if (this.place !== place) return;
+        this.zone.textContent = `Heure locale : ${tz.replace(/_/g, ' ')}${abbreviation && abbreviation !== tz ? ` (${abbreviation})` : ''}`;
+      }
+    };
+  }
+
+  private show(tab: PanelTab): void {
+    if (!this.place) return;
+    this.active = tab;
+    for (const [id, button] of this.tabs) {
+      const on = id === tab;
+      button.setAttribute('aria-selected', String(on));
+      button.tabIndex = on ? 0 : -1;
+      this.panels.get(id)!.hidden = !on;
+    }
+    if (!this.views.has(tab)) {
+      const view = this.create(tab, this.place);
+      this.views.set(tab, view);
+      this.panels.get(tab)!.append(view.el);
+      if (tab === 'sounding') this.soundingDirty = false;
+    } else if (tab === 'sounding' && this.soundingDirty) {
+      this.soundingDirty = false;
+      this.views.get(tab)!.render();
+    }
+  }
+
+  private create(tab: PanelTab, place: Place): TabView {
+    const cb = this.callbacks(place);
+    switch (tab) {
+      case 'forecast':
+        return createForecastTab(this.ctx, place, cb);
+      case 'models':
+        return createCompareTab(this.ctx, place, cb);
+      case 'ensembles':
+        return createEnsembleTab(this.ctx, place, cb);
+      case 'sounding':
+        return createSoundingTab(this.ctx, place);
+      case 'sea':
+        return createMarineTab(this.ctx, place, cb);
+      case 'air':
+        return createAirTab(this.ctx, place, cb);
+    }
+  }
+
+  private refreshSounding(): void {
+    const view = this.views.get('sounding');
+    if (!view) return;
+    if (this.active === 'sounding' && !this.el.hidden) view.render();
+    else this.soundingDirty = true;
+  }
+
+  private rerender(): void {
+    if (this.el.hidden) return;
+    const point = this.ctx.store.get().point;
+    if (point) this.renderHeader(point);
+    for (const [tab, view] of this.views) {
+      // Other tabs redraw from loaded data (no request); the sounding refetches, so only when shown.
+      if (tab === 'sounding') this.refreshSounding();
+      else view.render();
+    }
+  }
+
+  private reset(): void {
+    for (const view of this.views.values()) view.destroy();
+    this.views.clear();
+    this.soundingDirty = false;
+    for (const panel of this.panels.values()) clear(panel);
+  }
+}
+
+/** Sondage tab: delegates to the Skew-T module, which handles its own data and states. */
+function createSoundingTab(ctx: AppContext, place: Place): TabView {
+  const el = h('div.tab-body.tab-body--sounding');
+  let seq = 0;
+  let disposed = false;
+  const render = async () => {
+    const mine = ++seq;
+    const host = h('div.sounding');
+    clear(el);
+    el.append(skeleton(1));
+    try {
+      const { renderSounding } = await import('./skewt/skewt');
+      if (disposed || mine !== seq) return;
+      clear(el);
+      el.append(host);
+      const time = ctx.store.get().time;
+      await renderSounding(ctx, host, { lat: place.lat, lon: place.lon, time: time ? new Date(time) : new Date() });
+    } catch (err) {
+      if (disposed || mine !== seq) return;
+      clear(el);
+      el.append(errorState(ctx, err, () => void render()));
+    }
+  };
+  void render();
+  return {
+    el,
+    render: () => void render(),
+    destroy: () => {
+      disposed = true;
+      clear(el);
+    }
+  };
+}

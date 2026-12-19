@@ -1,0 +1,23 @@
+import { defineConfig } from '@playwright/test';
+
+// End-to-end checks run against the production build served locally (npm run build first).
+export default defineConfig({
+  testDir: 'tests/e2e',
+  timeout: 90_000,
+  expect: { timeout: 30_000 },
+  retries: 0,
+  use: {
+    baseURL: 'http://localhost:4180/',
+    // Hardware GPU in headless Chromium so the WebGL layers really render
+    launchOptions: { args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] },
+    viewport: { width: 1400, height: 900 },
+    locale: 'fr-FR',
+    timezoneId: 'Europe/Paris'
+  },
+  webServer: {
+    command: 'npm run preview',
+    url: 'http://localhost:4180/',
+    reuseExistingServer: true,
+    timeout: 60_000
+  }
+});

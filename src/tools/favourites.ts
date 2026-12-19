@@ -1,0 +1,285 @@
+/**
+ * Favourite places, kept on this device (localStorage), with JSON export and import.
+ * The menu lists them to fly there; the star toggle sits in the point panel header.
+ */
+import type { AppContext } from '../app';
+import { flyTo } from '../map/map';
+import { clear, h, icon } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import { formatLatLon } from './geo';
+
+export interface Favourite {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  /** ISO timestamp. */
+  addedAt: string;
+}
+
+type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+const KEY = 'zephyr.favourites.v1';
+/** Two places closer than this (degrees, about 10 m) are the same favourite. */
+const SAME_PLACE = 1e-4;
+
+function newId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function isLat(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= -90 && v <= 90;
+}
+function isLon(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= -180 && v <= 180;
+}
+
+export class Favourites {
+  private items: Favourite[] = [];
+  private listeners = new Set<(items: readonly Favourite[]) => void>();
+
+  constructor(private storage: KeyValueStorage | undefined = globalThis.localStorage) {
+    try {
+      const raw = storage?.getItem(KEY);
+      if (raw) this.items = parseList(JSON.parse(raw));
+    } catch {
+      this.items = [];
+    }
+  }
+
+  list(): readonly Favourite[] {
+    return this.items;
+  }
+
+  has(lat: number, lon: number): boolean {
+    return this.find(lat, lon) !== undefined;
+  }
+
+  find(lat: number, lon: number): Favourite | undefined {
+    return this.items.find((f) => Math.abs(f.lat - lat) < SAME_PLACE && Math.abs(f.lon - lon) < SAME_PLACE);
+  }
+
+  /** Add a place; returns the existing favourite when the place is already saved. */
+  add(name: string, lat: number, lon: number): Favourite {
+    const existing = this.find(lat, lon);
+    if (existing) return existing;
+    const fav: Favourite = { id: newId(), name: name.trim() || formatLatLon(lat, lon), lat, lon, addedAt: new Date().toISOString() };
+    this.items = [...this.items, fav];
+    this.commit();
+    return fav;
+  }
+
+  remove(id: string): void {
+    const next = this.items.filter((f) => f.id !== id);
+    if (next.length === this.items.length) return;
+    this.items = next;
+    this.commit();
+  }
+
+  exportJson(): string {
+    return JSON.stringify({ app: 'zephyr', version: 1, favourites: this.items }, null, 2);
+  }
+
+  /**
+   * Merge favourites from an exported file. The whole file is validated first: a malformed file
+   * throws an Error with a French message and changes nothing. Returns how many were added.
+   */
+  importJson(text: string): number {
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error('Ce fichier n’est pas un fichier de favoris Zéphyr valide (JSON illisible).');
+    }
+    const list = Array.isArray(data) ? data : (data as { favourites?: unknown } | null)?.favourites;
+    if (!Array.isArray(list)) throw new Error('Ce fichier ne contient pas de liste de favoris Zéphyr.');
+    const incoming = parseList(list, true);
+    let added = 0;
+    const next = [...this.items];
+    for (const f of incoming) {
+      if (next.some((x) => Math.abs(x.lat - f.lat) < SAME_PLACE && Math.abs(x.lon - f.lon) < SAME_PLACE)) continue;
+      next.push({ ...f, id: next.some((x) => x.id === f.id) ? newId() : f.id });
+      added++;
+    }
+    if (added > 0) {
+      this.items = next;
+      this.commit();
+    }
+    return added;
+  }
+
+  subscribe(listener: (items: readonly Favourite[]) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private commit() {
+    try {
+      this.storage?.setItem(KEY, JSON.stringify(this.items));
+    } catch {
+      // private mode or full storage: keep the list in memory for this visit
+    }
+    for (const l of this.listeners) l(this.items);
+  }
+}
+
+/** Validate a list of favourites; with `strict`, the first bad entry throws a French error. */
+function parseList(list: unknown, strict = false): Favourite[] {
+  if (!Array.isArray(list)) {
+    if (strict) throw new Error('Ce fichier ne contient pas de liste de favoris Zéphyr.');
+    return [];
+  }
+  const out: Favourite[] = [];
+  list.forEach((raw, i) => {
+    const r = raw as Partial<Favourite> | null;
+    const ok = r && typeof r === 'object' && typeof r.name === 'string' && r.name.trim() !== '' && r.name.length <= 200 && isLat(r.lat) && isLon(r.lon);
+    if (!ok) {
+      if (strict) throw new Error(`Ce fichier de favoris est invalide : l’entrée ${i + 1} n’a pas de nom ou de coordonnées valides. Aucun favori n’a été importé.`);
+      return;
+    }
+    out.push({
+      id: typeof r.id === 'string' && r.id ? r.id : newId(),
+      name: r.name!.trim(),
+      lat: r.lat!,
+      lon: r.lon!,
+      addedAt: typeof r.addedAt === 'string' && !Number.isNaN(Date.parse(r.addedAt)) ? r.addedAt : new Date().toISOString()
+    });
+  });
+  return out;
+}
+
+function openFavourite(ctx: AppContext, f: Favourite) {
+  flyTo(ctx, f.lon, f.lat, 9);
+  ctx.store.update({ point: { lat: f.lat, lon: f.lon, tab: 'forecast', name: f.name } });
+}
+
+/** Run `cleanup` once `el` has been attached and then removed from the document. */
+function whenDetached(el: HTMLElement, cleanup: () => void): () => boolean {
+  let seen = false;
+  return () => {
+    if (el.isConnected) seen = true;
+    else if (seen) {
+      cleanup();
+      return true;
+    }
+    return false;
+  };
+}
+
+export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLElement {
+  const list = h('ul.favs__list', { 'aria-label': 'Favoris' });
+  const fileInput = h('input.sr-only', { type: 'file', accept: '.json,application/json', tabindex: '-1', 'aria-hidden': 'true' });
+  const importBtn = h('button.btn', { type: 'button', onclick: () => fileInput.click() }, icon(ICONS.upload), 'Importer');
+  const exportBtn = h(
+    'button.btn',
+    {
+      type: 'button',
+      onclick: () => {
+        const blob = new Blob([favs.exportJson()], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = h('a', { href: url, download: `zephyr-favoris-${new Date().toISOString().slice(0, 10)}.json` });
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    },
+    icon(ICONS.download),
+    'Exporter'
+  );
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    try {
+      const added = favs.importJson(await file.text());
+      const text = added === 0 ? 'Aucun nouveau favori : tous étaient déjà enregistrés.' : added === 1 ? '1 favori importé.' : `${added} favoris importés.`;
+      ctx.notices.show({ id: 'favourites-import', kind: 'info', text });
+      ctx.announce(text);
+    } catch (e) {
+      ctx.notices.show({ id: 'favourites-import', kind: 'error', text: (e as Error).message });
+    }
+  });
+
+  const render = () => {
+    clear(list);
+    const items = favs.list();
+    exportBtn.disabled = items.length === 0;
+    if (items.length === 0) {
+      list.append(h('li.favs__empty.muted.small', null, 'Aucun favori pour l’instant. Ouvrez un lieu puis touchez l’étoile pour l’ajouter.'));
+      return;
+    }
+    for (const f of items) {
+      list.append(
+        h(
+          'li.favs__item',
+          null,
+          h(
+            'button.btn.btn--quiet.favs__open',
+            { type: 'button', onclick: () => openFavourite(ctx, f) },
+            icon(ICONS.star),
+            h('span.favs__text', null, h('span.favs__name', null, f.name), h('span.favs__coords.muted.small', null, formatLatLon(f.lat, f.lon)))
+          ),
+          h(
+            'button.btn.btn--icon',
+            {
+              type: 'button',
+              'aria-label': `Retirer ${f.name} des favoris`,
+              title: 'Retirer des favoris',
+              onclick: () => {
+                favs.remove(f.id);
+                ctx.announce(`${f.name} retiré des favoris.`);
+              }
+            },
+            icon(ICONS.trash)
+          )
+        )
+      );
+    }
+  };
+
+  const el = h('section.favs', { 'aria-label': 'Favoris' }, list, h('div.favs__actions', null, exportBtn, importBtn, fileInput));
+  render();
+  let unsubscribe = () => {};
+  const detached = whenDetached(el, () => unsubscribe());
+  unsubscribe = favs.subscribe(() => {
+    if (!detached()) render();
+  });
+  return el;
+}
+
+export function createFavouriteToggle(ctx: AppContext, favs: Favourites): HTMLElement {
+  const btn = h('button.btn.btn--icon.fav-toggle', { type: 'button', 'aria-label': 'Favori', 'aria-pressed': 'false' }, icon(ICONS.star));
+
+  const sync = () => {
+    const p = ctx.store.get().point;
+    btn.hidden = !p;
+    const on = !!p && favs.has(p.lat, p.lon);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.title = on ? 'Retirer des favoris' : 'Ajouter aux favoris';
+  };
+
+  btn.addEventListener('click', () => {
+    const p = ctx.store.get().point;
+    if (!p) return;
+    const existing = favs.find(p.lat, p.lon);
+    const name = p.name ?? formatLatLon(p.lat, p.lon);
+    if (existing) {
+      favs.remove(existing.id);
+      ctx.announce(`${existing.name} retiré des favoris.`);
+    } else {
+      favs.add(name, p.lat, p.lon);
+      ctx.announce(`${name} ajouté aux favoris.`);
+    }
+  });
+
+  sync();
+  const unsubs: (() => void)[] = [];
+  const detached = whenDetached(btn, () => unsubs.forEach((u) => u()));
+  const onChange = () => {
+    if (!detached()) sync();
+  };
+  unsubs.push(favs.subscribe(onChange), ctx.store.on(['point'], onChange));
+  return btn;
+}

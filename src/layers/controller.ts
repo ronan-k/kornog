@@ -3,11 +3,13 @@
  * GPU layers on the map — the coloured field, the wind particles and the isolines — and reports
  * one status the timeline, model chip and legend all read.
  */
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import { defaultOmProtocolSettings, variableHasDirections, variableUsesDeltaTime, type OmProtocolSettings } from '@openmeteo/weather-map-layer';
 import type { GpuContourStyle, GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
 import type { AppContext } from '../app';
 import { resolveSource, type ResolvedSource } from '../data/availability';
 import { getModel, type ModelInfo } from '../data/catalogue';
+import type { AppState } from '../state/store';
 import { nearestStepIndex, omFileUrl, stepHours, type Step } from '../data/runs';
 import { colorScalesFor } from './palettes';
 import { getLayer, layerVariable, type LayerDef } from './registry';
@@ -43,38 +45,75 @@ export class WeatherController {
   private listeners = new Set<(s: MapStatus) => void>();
   private seq = 0;
   status: MapStatus;
-  private pollTimer: ReturnType<typeof setInterval> | undefined;
+  private pollTimer: ReturnType<typeof setInterval> | undefined = undefined;
   private flowSource: ResolvedSource | null = null;
   private isoSource: ResolvedSource | null = null;
   private gpuFailed = false;
+  private unsubs: (() => void)[] = [];
 
-  constructor(private ctx: AppContext, beforeId: string | undefined) {
-    const map = ctx.map!;
+  /**
+   * Side 'b' is the right half of the split view: it shows the split model (and split time when
+   * set) on its own map, without isolines, and does not offer new runs.
+   */
+  constructor(private ctx: AppContext, private map: MapLibreMap, private beforeId: string | undefined, private side: 'a' | 'b' = 'a') {
     this.protocol = this.buildProtocol();
-    const onFatal = (e: Error) => this.onGpuFailure(e);
-    this.iso = new WeatherLayer(map, { id: 'wx-iso', drawRaster: false, beforeId, settings: this.protocol, onFatal });
-    // Field below isolines, particles on top of the field
-    this.field = new WeatherLayer(map, { id: 'wx-field', drawRaster: true, beforeId: 'wx-iso', settings: this.protocol, onFatal });
-    this.flow = new WeatherLayer(map, { id: 'wx-flow', drawRaster: false, beforeId: 'wx-iso', settings: this.protocol, onFatal });
+    [this.iso, this.field, this.flow] = this.createLayers();
     const s = ctx.store.get();
     const layer = getLayer(s.layer)!;
-    this.status = { kind: 'resolving', layer, model: getModel(s.models[layer.kind])!, steps: [], stepIndex: -1 };
+    this.status = { kind: 'resolving', layer, model: this.modelFor(s), steps: [], stepIndex: -1 };
 
-    ctx.store.on(['layer', 'level', 'models', 'time'], () => void this.render());
-    ctx.store.on(['particles'], () => this.applyParticles());
-    ctx.store.on(['isolines', 'level', 'models', 'time'], () => void this.renderIsolines());
-    ctx.store.on(['palette'], () => this.refreshSettings());
-    ctx.settings.subscribe(() => {
-      this.refreshSettings();
-      this.applyParticles();
-    });
+    this.unsubs.push(
+      ctx.store.on(['layer', 'level', 'models', 'time', 'split'], () => void this.render()),
+      ctx.store.on(['particles'], () => this.applyParticles()),
+      ctx.store.on(['palette'], () => this.refreshSettings()),
+      ctx.settings.subscribe(() => {
+        this.refreshSettings();
+        this.applyParticles();
+      })
+    );
     map.on('resize', () => this.applyParticles());
-    ctx.runs.onNewRun((domain) => this.offerNewRun(domain));
-    this.pollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') void ctx.runs.poll(this.activeDomains());
-    }, POLL_MS);
+    if (side === 'a') {
+      this.unsubs.push(
+        ctx.store.on(['isolines', 'level', 'models', 'time'], () => void this.renderIsolines()),
+        ctx.runs.onNewRun((domain) => this.offerNewRun(domain))
+      );
+      this.pollTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') void ctx.runs.poll(this.activeDomains());
+      }, POLL_MS);
+    }
     void this.render();
     void this.renderIsolines();
+  }
+
+  private createLayers(): [WeatherLayer, WeatherLayer, WeatherLayer] {
+    const onFatal = (e: Error) => this.onGpuFailure(e);
+    const settings = this.protocol;
+    const iso = new WeatherLayer(this.map, { id: 'wx-iso', drawRaster: false, beforeId: this.beforeId, settings, onFatal });
+    // Field below isolines, particles on top of the field
+    const field = new WeatherLayer(this.map, { id: 'wx-field', drawRaster: true, beforeId: 'wx-iso', settings, onFatal });
+    const flow = new WeatherLayer(this.map, { id: 'wx-flow', drawRaster: false, beforeId: 'wx-iso', settings, onFatal });
+    return [iso, field, flow];
+  }
+
+  /** Re-create the layers after the basemap style was replaced (theme change). */
+  rebuild(): void {
+    [this.iso, this.field, this.flow] = this.createLayers();
+    this.flowSource = null;
+    this.isoSource = null;
+    void this.render(true);
+    void this.renderIsolines(true);
+  }
+
+  private modelFor(s: Readonly<AppState>): ModelInfo {
+    const layer = getLayer(s.layer)!;
+    const id = this.side === 'b' && s.split ? s.split.model : s.models[layer.kind];
+    const model = getModel(id);
+    // The split model must serve the same kind of layer; otherwise fall back to side A's model
+    return model && model.kind === layer.kind ? model : getModel(s.models[layer.kind])!;
+  }
+
+  private timeFor(s: Readonly<AppState>): string | null {
+    return this.side === 'b' && s.split?.time ? s.split.time : s.time;
   }
 
   subscribe(listener: (s: MapStatus) => void): () => void {
@@ -152,7 +191,7 @@ export class WeatherController {
     const seq = ++this.seq;
     const s = this.ctx.store.get();
     const layer = getLayer(s.layer)!;
-    const model = getModel(s.models[layer.kind])!;
+    const model = this.modelFor(s);
     const variable = layerVariable(layer, s.level);
     const sameSource = this.status.source && this.status.layer.id === layer.id && this.status.model.id === model.id && this.status.source.variable === variable;
     if (!sameSource) this.emit({ kind: 'resolving', layer, model, reason: undefined });
@@ -174,7 +213,7 @@ export class WeatherController {
       return;
     }
     const src = res.source;
-    const { index, clamped } = this.pickIndex(src, s.time);
+    const { index, clamped } = this.pickIndex(src, this.timeFor(s));
     this.emit({ kind: 'loading', layer, model, source: src, steps: src.runs.steps, stepIndex: index, clamped, reason: undefined });
     const url = this.buildUrl(src, index, variable);
     try {
@@ -229,7 +268,7 @@ export class WeatherController {
   private particleConfig(): GpuParticleConfig | undefined {
     const s = this.ctx.store.get();
     if (!s.particles || this.ctx.settings.reducedMotion()) return undefined;
-    const canvas = this.ctx.map!.getCanvas();
+    const canvas = this.map.getCanvas();
     const area = (canvas.clientWidth * canvas.clientHeight) / (1280 * 800);
     const count = Math.round(Math.min(24000, Math.max(2500, 9000 * area * this.ctx.settings.get().particleDensity)));
     const layer = getLayer(s.layer)!;
@@ -266,7 +305,7 @@ export class WeatherController {
   async renderIsolines(force = false): Promise<void> {
     const seq = ++this.isoSeq;
     const s = this.ctx.store.get();
-    if (s.isolines === 'none') {
+    if (s.isolines === 'none' || this.side === 'b') {
       this.iso.clear();
       this.isoSource = null;
       this.iso.setContours(undefined);
@@ -338,6 +377,8 @@ export class WeatherController {
 
   dispose(): void {
     clearInterval(this.pollTimer);
+    for (const u of this.unsubs) u();
+    this.listeners.clear();
     for (const l of [this.field, this.flow, this.iso]) l.remove();
   }
 }

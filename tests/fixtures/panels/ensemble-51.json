@@ -1,0 +1,528 @@
+{
+ "latitude": 45.75,
+ "longitude": 4.85,
+ "utc_offset_seconds": 3600,
+ "timezone": "Europe/Paris",
+ "hourly_units": {
+  "time": "unixtime",
+  "temperature_2m": "°C",
+  "wind_speed_10m": "m/s"
+ },
+ "hourly": {
+  "time": [
+   1797638400,
+   1797642000,
+   1797645600
+  ],
+  "temperature_2m": [
+   0,
+   -20,
+   null
+  ],
+  "wind_speed_10m": [
+   0,
+   5,
+   null
+  ],
+  "temperature_2m_member01": [
+   7,
+   6,
+   null
+  ],
+  "wind_speed_10m_member01": [
+   0.4,
+   5,
+   null
+  ],
+  "temperature_2m_member02": [
+   14,
+   32,
+   null
+  ],
+  "wind_speed_10m_member02": [
+   0.8,
+   5,
+   null
+  ],
+  "temperature_2m_member03": [
+   21,
+   58,
+   null
+  ],
+  "wind_speed_10m_member03": [
+   1.2,
+   5,
+   null
+  ],
+  "temperature_2m_member04": [
+   28,
+   -18,
+   null
+  ],
+  "wind_speed_10m_member04": [
+   1.6,
+   5,
+   null
+  ],
+  "temperature_2m_member05": [
+   35,
+   8,
+   null
+  ],
+  "wind_speed_10m_member05": [
+   2,
+   5,
+   null
+  ],
+  "temperature_2m_member06": [
+   42,
+   34,
+   null
+  ],
+  "wind_speed_10m_member06": [
+   2.4,
+   5,
+   null
+  ],
+  "temperature_2m_member07": [
+   49,
+   60,
+   null
+  ],
+  "wind_speed_10m_member07": [
+   2.8,
+   5,
+   null
+  ],
+  "temperature_2m_member08": [
+   5,
+   -16,
+   null
+  ],
+  "wind_speed_10m_member08": [
+   3.2,
+   5,
+   null
+  ],
+  "temperature_2m_member09": [
+   12,
+   10,
+   null
+  ],
+  "wind_speed_10m_member09": [
+   3.6,
+   5,
+   null
+  ],
+  "temperature_2m_member10": [
+   19,
+   36,
+   0
+  ],
+  "wind_speed_10m_member10": [
+   4,
+   5,
+   10.29
+  ],
+  "temperature_2m_member11": [
+   26,
+   62,
+   1
+  ],
+  "wind_speed_10m_member11": [
+   4.4,
+   5,
+   10.29
+  ],
+  "temperature_2m_member12": [
+   33,
+   -14,
+   2
+  ],
+  "wind_speed_10m_member12": [
+   4.8,
+   5,
+   10.29
+  ],
+  "temperature_2m_member13": [
+   40,
+   12,
+   3
+  ],
+  "wind_speed_10m_member13": [
+   5.2,
+   5,
+   10.29
+  ],
+  "temperature_2m_member14": [
+   47,
+   38,
+   4
+  ],
+  "wind_speed_10m_member14": [
+   5.6,
+   5,
+   10.29
+  ],
+  "temperature_2m_member15": [
+   3,
+   64,
+   5
+  ],
+  "wind_speed_10m_member15": [
+   6,
+   5,
+   10.29
+  ],
+  "temperature_2m_member16": [
+   10,
+   -12,
+   6
+  ],
+  "wind_speed_10m_member16": [
+   6.4,
+   5,
+   10.29
+  ],
+  "temperature_2m_member17": [
+   17,
+   14,
+   7
+  ],
+  "wind_speed_10m_member17": [
+   6.8,
+   5,
+   10.29
+  ],
+  "temperature_2m_member18": [
+   24,
+   40,
+   8
+  ],
+  "wind_speed_10m_member18": [
+   7.2,
+   5,
+   10.29
+  ],
+  "temperature_2m_member19": [
+   31,
+   66,
+   9
+  ],
+  "wind_speed_10m_member19": [
+   7.6,
+   5,
+   10.29
+  ],
+  "temperature_2m_member20": [
+   38,
+   -10,
+   10
+  ],
+  "wind_speed_10m_member20": [
+   8,
+   5,
+   10.29
+  ],
+  "temperature_2m_member21": [
+   45,
+   16,
+   11
+  ],
+  "wind_speed_10m_member21": [
+   8.4,
+   5,
+   10.29
+  ],
+  "temperature_2m_member22": [
+   1,
+   42,
+   12
+  ],
+  "wind_speed_10m_member22": [
+   8.8,
+   5,
+   10.29
+  ],
+  "temperature_2m_member23": [
+   8,
+   68,
+   13
+  ],
+  "wind_speed_10m_member23": [
+   9.2,
+   5,
+   10.29
+  ],
+  "temperature_2m_member24": [
+   15,
+   -8,
+   14
+  ],
+  "wind_speed_10m_member24": [
+   9.6,
+   5,
+   10.29
+  ],
+  "temperature_2m_member25": [
+   22,
+   18,
+   15
+  ],
+  "wind_speed_10m_member25": [
+   10,
+   5,
+   10.29
+  ],
+  "temperature_2m_member26": [
+   29,
+   44,
+   16
+  ],
+  "wind_speed_10m_member26": [
+   10.4,
+   5,
+   10.29
+  ],
+  "temperature_2m_member27": [
+   36,
+   70,
+   17
+  ],
+  "wind_speed_10m_member27": [
+   10.8,
+   5,
+   10.29
+  ],
+  "temperature_2m_member28": [
+   43,
+   -6,
+   18
+  ],
+  "wind_speed_10m_member28": [
+   11.2,
+   5,
+   10.29
+  ],
+  "temperature_2m_member29": [
+   50,
+   20,
+   19
+  ],
+  "wind_speed_10m_member29": [
+   11.6,
+   5,
+   10.29
+  ],
+  "temperature_2m_member30": [
+   6,
+   46,
+   20
+  ],
+  "wind_speed_10m_member30": [
+   12,
+   5,
+   12
+  ],
+  "temperature_2m_member31": [
+   13,
+   72,
+   21
+  ],
+  "wind_speed_10m_member31": [
+   12.4,
+   5,
+   12
+  ],
+  "temperature_2m_member32": [
+   20,
+   -4,
+   22
+  ],
+  "wind_speed_10m_member32": [
+   12.8,
+   5,
+   12
+  ],
+  "temperature_2m_member33": [
+   27,
+   22,
+   23
+  ],
+  "wind_speed_10m_member33": [
+   13.2,
+   5,
+   12
+  ],
+  "temperature_2m_member34": [
+   34,
+   48,
+   24
+  ],
+  "wind_speed_10m_member34": [
+   13.6,
+   5,
+   12
+  ],
+  "temperature_2m_member35": [
+   41,
+   74,
+   25
+  ],
+  "wind_speed_10m_member35": [
+   14,
+   5,
+   12
+  ],
+  "temperature_2m_member36": [
+   48,
+   -2,
+   26
+  ],
+  "wind_speed_10m_member36": [
+   14.4,
+   5,
+   12
+  ],
+  "temperature_2m_member37": [
+   4,
+   24,
+   27
+  ],
+  "wind_speed_10m_member37": [
+   14.8,
+   5,
+   12
+  ],
+  "temperature_2m_member38": [
+   11,
+   50,
+   28
+  ],
+  "wind_speed_10m_member38": [
+   15.2,
+   5,
+   12
+  ],
+  "temperature_2m_member39": [
+   18,
+   76,
+   29
+  ],
+  "wind_speed_10m_member39": [
+   15.6,
+   5,
+   12
+  ],
+  "temperature_2m_member40": [
+   25,
+   0,
+   30
+  ],
+  "wind_speed_10m_member40": [
+   16,
+   5,
+   12
+  ],
+  "temperature_2m_member41": [
+   32,
+   26,
+   31
+  ],
+  "wind_speed_10m_member41": [
+   16.4,
+   5,
+   12
+  ],
+  "temperature_2m_member42": [
+   39,
+   52,
+   32
+  ],
+  "wind_speed_10m_member42": [
+   16.8,
+   5,
+   12
+  ],
+  "temperature_2m_member43": [
+   46,
+   78,
+   33
+  ],
+  "wind_speed_10m_member43": [
+   17.2,
+   5,
+   12
+  ],
+  "temperature_2m_member44": [
+   2,
+   2,
+   34
+  ],
+  "wind_speed_10m_member44": [
+   17.6,
+   5,
+   12
+  ],
+  "temperature_2m_member45": [
+   9,
+   28,
+   35
+  ],
+  "wind_speed_10m_member45": [
+   18,
+   5,
+   12
+  ],
+  "temperature_2m_member46": [
+   16,
+   54,
+   36
+  ],
+  "wind_speed_10m_member46": [
+   18.4,
+   5,
+   12
+  ],
+  "temperature_2m_member47": [
+   23,
+   80,
+   37
+  ],
+  "wind_speed_10m_member47": [
+   18.8,
+   5,
+   12
+  ],
+  "temperature_2m_member48": [
+   30,
+   4,
+   38
+  ],
+  "wind_speed_10m_member48": [
+   19.2,
+   5,
+   12
+  ],
+  "temperature_2m_member49": [
+   37,
+   30,
+   39
+  ],
+  "wind_speed_10m_member49": [
+   19.6,
+   5,
+   12
+  ],
+  "temperature_2m_member50": [
+   44,
+   56,
+   40
+  ],
+  "wind_speed_10m_member50": [
+   20,
+   5,
+   12
+  ]
+ }
+}

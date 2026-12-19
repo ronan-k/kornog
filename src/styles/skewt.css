@@ -1,0 +1,132 @@
+/* Sounding diagram. Only tokens: the SVG reads the --skewt-* colours at draw time. */
+.skewt {
+  --skewt-grid: var(--color-chart-grid);
+  --skewt-grid-strong: var(--color-border-strong);
+  --skewt-axis: var(--color-chart-axis);
+  --skewt-text: var(--color-text);
+  --skewt-dry-adiabat: var(--series-band);
+  --skewt-moist-adiabat: var(--series-cloud);
+  --skewt-mixing-ratio: var(--series-3);
+  --skewt-zero: var(--series-1);
+  --skewt-temperature: var(--series-temp);
+  --skewt-dewpoint: var(--series-dew);
+  --skewt-parcel: var(--color-text-muted);
+  --skewt-cape: var(--color-danger-soft);
+  --skewt-cin: var(--color-info-soft);
+  --skewt-wind: var(--series-wind);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.skewt__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.skewt__stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.skewt__time {
+  min-width: 9.5em;
+  text-align: center;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.skewt__skeleton {
+  width: 100%;
+  aspect-ratio: 480 / 440;
+}
+
+.skewt__figure {
+  margin: 0;
+}
+
+.skewt__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: var(--font-numeric);
+}
+
+/* Sizes in viewBox units (480 wide) */
+.skewt__tick {
+  font-size: 12px;
+}
+.skewt__label {
+  font-size: 13px;
+  font-weight: var(--font-weight-bold);
+}
+.skewt__tiny {
+  font-size: 10px;
+}
+
+.skewt__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.skewt__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.skewt__swatch {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 3px solid var(--skewt-temperature);
+}
+.skewt__swatch--dewpoint {
+  border-top-color: var(--skewt-dewpoint);
+}
+.skewt__swatch--parcel {
+  border-top: 2px dashed var(--skewt-parcel);
+}
+.skewt__swatch--cape,
+.skewt__swatch--cin {
+  height: 12px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--skewt-cape);
+}
+.skewt__swatch--cin {
+  background: var(--skewt-cin);
+}
+
+.skewt__stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.skewt__stats dt {
+  color: var(--color-text-muted);
+}
+.skewt__stats dd {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.skewt__toggle {
+  align-self: flex-start;
+}
+
+.skewt__table {
+  overflow-x: auto;
+}

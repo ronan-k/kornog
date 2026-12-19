@@ -1,0 +1,312 @@
+/**
+ * The timeline, drawn like barograph paper: an hour ruler with day labels, night bands for the
+ * place at the map centre, the "now" mark and the seam where an older run takes over. Play is the
+ * one emphasised control. The ruler is a slider: ←/→ one step, PageUp/PageDown one day, Home/End.
+ */
+import type { AppContext } from '../app';
+import { runSeams, type Step } from '../data/runs';
+import type { MapStatus, WeatherController } from '../layers/controller';
+import { h, icon } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import { nightIntervals } from './sun';
+
+const SVG = 'http://www.w3.org/2000/svg';
+const PLAY_MS = 900;
+
+const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric' });
+const longFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const runFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', timeZone: 'UTC' });
+
+function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  return el;
+}
+
+export function relativeLabel(time: Date, now = new Date()): string {
+  const hours = Math.round((time.getTime() - now.getTime()) / 3_600_000);
+  if (hours === 0) return 'maintenant';
+  const abs = Math.abs(hours);
+  const span = abs < 48 ? `${abs} h` : `${Math.round(abs / 24)} jours`;
+  return hours > 0 ? `dans ${span}` : `il y a ${span}`;
+}
+
+export class Timeline {
+  readonly el: HTMLElement;
+  private ruler: HTMLElement;
+  private svgEl: SVGSVGElement;
+  private playBtn: HTMLButtonElement;
+  private timeLabel: HTMLElement;
+  private relLabel: HTMLElement;
+  private runLabel: HTMLElement;
+  private steps: Step[] = [];
+  private index = -1;
+  private playing = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private status: MapStatus | null = null;
+  private dragging = false;
+
+  constructor(private ctx: AppContext, controller: WeatherController) {
+    this.playBtn = h('button.btn.timeline__play', { type: 'button', 'aria-label': 'Lancer l’animation', onclick: () => this.toggle() }, icon(ICONS.play));
+    const prev = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Pas précédent', onclick: () => this.step(-1) }, icon(ICONS.prev));
+    const next = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Pas suivant', onclick: () => this.step(1) }, icon(ICONS.next));
+    this.timeLabel = h('span.timeline__time', null, '—');
+    this.relLabel = h('span.timeline__rel', null, '');
+    this.runLabel = h('span.timeline__run', null, '');
+    this.svgEl = svg('svg', { class: 'timeline__svg', 'aria-hidden': 'true' });
+    this.ruler = h(
+      'div.timeline__ruler',
+      {
+        role: 'slider',
+        tabindex: 0,
+        'aria-label': 'Heure de la prévision',
+        'aria-valuemin': 0,
+        'aria-valuemax': 0,
+        'aria-valuenow': 0,
+        onkeydown: (e: KeyboardEvent) => this.onKey(e),
+        onpointerdown: (e: PointerEvent) => this.onPointer(e, 'down'),
+        onpointermove: (e: PointerEvent) => this.onPointer(e, 'move'),
+        onpointerup: (e: PointerEvent) => this.onPointer(e, 'up'),
+        onpointercancel: () => (this.dragging = false)
+      },
+      this.svgEl
+    );
+    this.el = h(
+      'section.timeline.surface',
+      { 'aria-label': 'Frise temporelle' },
+      h('div.timeline__controls', null, this.playBtn, prev, next),
+      h('div.timeline__readout', null, this.timeLabel, h('span.timeline__sub', null, this.relLabel, this.runLabel)),
+      this.ruler
+    );
+
+    controller.subscribe((s) => this.onStatus(s));
+    new ResizeObserver(() => this.draw()).observe(this.ruler);
+    ctx.store.on(['lat', 'lon'], () => this.draw());
+    document.addEventListener('keydown', (e) => {
+      const t = e.target as HTMLElement;
+      if (e.key === ' ' && !t.closest('input, textarea, select, button, [role="slider"], [role="tab"], [contenteditable]')) {
+        e.preventDefault();
+        this.toggle();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.pause();
+    });
+  }
+
+  private onStatus(s: MapStatus) {
+    this.status = s;
+    const changed = s.steps !== this.steps;
+    this.steps = s.steps;
+    this.index = s.stepIndex;
+    if (changed) this.draw();
+    else this.drawThumb();
+    this.updateReadout();
+    if (this.playing && s.kind === 'ready') this.scheduleNext();
+    if (s.kind === 'unavailable' || s.kind === 'error') this.pause();
+  }
+
+  private updateReadout() {
+    const step = this.steps[this.index];
+    this.ruler.setAttribute('aria-valuemax', String(Math.max(0, this.steps.length - 1)));
+    this.ruler.setAttribute('aria-valuenow', String(Math.max(0, this.index)));
+    if (!step) {
+      this.timeLabel.textContent = '—';
+      this.relLabel.textContent = '';
+      this.runLabel.textContent = '';
+      this.ruler.setAttribute('aria-valuetext', 'Aucune donnée');
+      return;
+    }
+    const text = longFmt.format(step.time);
+    this.timeLabel.textContent = text.charAt(0).toUpperCase() + text.slice(1);
+    this.relLabel.textContent = relativeLabel(step.time);
+    this.runLabel.textContent = `prévision du ${runFmt.format(step.run)} UTC`;
+    this.ruler.setAttribute('aria-valuetext', `${text}, ${relativeLabel(step.time)}`);
+  }
+
+  /** Position of a time on the ruler, 0..width. */
+  private x(t: number, width: number): number {
+    const a = this.steps[0].time.getTime();
+    const b = this.steps[this.steps.length - 1].time.getTime();
+    return ((t - a) / (b - a || 1)) * width;
+  }
+
+  private draw() {
+    const svgEl = this.svgEl;
+    while (svgEl.firstChild) svgEl.firstChild.remove();
+    const width = this.ruler.clientWidth;
+    const height = this.ruler.clientHeight;
+    if (!width || this.steps.length < 2) return;
+    svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svgEl.setAttribute('width', String(width));
+    svgEl.setAttribute('height', String(height));
+    const a = this.steps[0].time.getTime();
+    const b = this.steps[this.steps.length - 1].time.getTime();
+    const { lat, lon } = this.ctx.store.get();
+    const base = height - 14;
+
+    // Night bands
+    for (const [s, e] of nightIntervals(a, b, lat, lon)) {
+      svgEl.append(svg('rect', { class: 'tl-night', x: this.x(s, width), y: 0, width: Math.max(1, this.x(e, width) - this.x(s, width)), height: base }));
+    }
+    // Hour ticks and day labels (local time)
+    const pxPerHour = width / ((b - a) / 3_600_000);
+    const tickEvery = pxPerHour >= 6 ? 1 : pxPerHour >= 2 ? 3 : 6;
+    const first = new Date(a);
+    first.setMinutes(0, 0, 0);
+    for (let t = first.getTime(); t <= b; t += 3_600_000) {
+      if (t < a) continue;
+      const d = new Date(t);
+      const hr = d.getHours();
+      if (hr % tickEvery !== 0) continue;
+      const x = this.x(t, width);
+      const major = hr === 0;
+      const mid = hr % 6 === 0;
+      svgEl.append(svg('line', { class: major ? 'tl-tick tl-tick--day' : 'tl-tick', x1: x, x2: x, y1: major ? 0 : mid ? base - 9 : base - 5, y2: base }));
+      if (major) {
+        const label = svg('text', { class: 'tl-day', x: x + 4, y: height - 2 });
+        label.textContent = dayFmt.format(d);
+        if (x + 50 < width) svgEl.append(label);
+      }
+    }
+    svgEl.append(svg('line', { class: 'tl-base', x1: 0, x2: width, y1: base, y2: base }));
+    // Run seams
+    for (const i of runSeams(this.steps)) {
+      const x = this.x(this.steps[i].time.getTime(), width);
+      svgEl.append(svg('line', { class: 'tl-seam', x1: x, x2: x, y1: 2, y2: base }));
+      const label = svg('text', { class: 'tl-seam-label', x: x + 4, y: 11 });
+      label.textContent = `prévision du ${runFmt.format(this.steps[i].run)}`;
+      svgEl.append(label);
+    }
+    // Now
+    const now = Date.now();
+    if (now >= a && now <= b) {
+      const x = this.x(now, width);
+      svgEl.append(svg('line', { class: 'tl-now', x1: x, x2: x, y1: 0, y2: base }));
+    }
+    // Thumb
+    svgEl.append(svg('g', { class: 'tl-thumb' }));
+    this.drawThumb();
+  }
+
+  private drawThumb() {
+    const g = this.svgEl.querySelector('.tl-thumb');
+    const step = this.steps[this.index];
+    if (!g || !step) return;
+    while (g.firstChild) g.firstChild.remove();
+    const width = this.ruler.clientWidth;
+    const height = this.ruler.clientHeight;
+    const base = height - 14;
+    const x = this.x(step.time.getTime(), width);
+    g.append(svg('line', { class: 'tl-thumb-line', x1: x, x2: x, y1: 0, y2: base }));
+    g.append(svg('path', { class: 'tl-thumb-head', d: `M${x - 6},0 L${x + 6},0 L${x},8 Z` }));
+    const loading = this.status?.kind === 'loading' || this.status?.kind === 'resolving';
+    this.el.classList.toggle('is-loading', loading);
+  }
+
+  private setIndex(i: number, announce = false) {
+    if (!this.steps.length) return;
+    const index = Math.max(0, Math.min(this.steps.length - 1, i));
+    if (index === this.index) return;
+    this.index = index;
+    this.drawThumb();
+    this.updateReadout();
+    this.ctx.store.update({ time: this.steps[index].time.toISOString() });
+    if (announce) this.ctx.announce(this.ruler.getAttribute('aria-valuetext') ?? '');
+  }
+
+  step(delta: number): void {
+    this.pause();
+    this.setIndex(this.index + delta);
+  }
+
+  /** Index of the step about `hours` away from the current one (steps can be 1, 3 or 6 h apart). */
+  private offsetBy(hours: number): number {
+    const t = this.steps[this.index].time.getTime() + hours * 3_600_000;
+    let best = this.index;
+    for (let i = 0; i < this.steps.length; i++) if (Math.abs(this.steps[i].time.getTime() - t) < Math.abs(this.steps[best].time.getTime() - t)) best = i;
+    return best;
+  }
+
+  private onKey(e: KeyboardEvent) {
+    if (!this.steps.length) return;
+    const map: Record<string, () => number> = {
+      ArrowLeft: () => this.index - 1,
+      ArrowDown: () => this.index - 1,
+      ArrowRight: () => this.index + 1,
+      ArrowUp: () => this.index + 1,
+      PageUp: () => this.offsetBy(24),
+      PageDown: () => this.offsetBy(-24),
+      Home: () => 0,
+      End: () => this.steps.length - 1
+    };
+    if (e.key === ' ') {
+      e.preventDefault();
+      this.toggle();
+      return;
+    }
+    const fn = map[e.key];
+    if (!fn) return;
+    e.preventDefault();
+    this.pause();
+    this.setIndex(fn(), true);
+  }
+
+  private onPointer(e: PointerEvent, phase: 'down' | 'move' | 'up') {
+    if (phase === 'down') {
+      this.dragging = true;
+      this.pause();
+      this.ruler.setPointerCapture(e.pointerId);
+    }
+    if (!this.dragging) return;
+    if (phase === 'up') this.dragging = false;
+    if (this.steps.length < 2) return;
+    const rect = this.ruler.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const a = this.steps[0].time.getTime();
+    const b = this.steps[this.steps.length - 1].time.getTime();
+    const t = a + f * (b - a);
+    let best = 0;
+    for (let i = 1; i < this.steps.length; i++) if (Math.abs(this.steps[i].time.getTime() - t) < Math.abs(this.steps[best].time.getTime() - t)) best = i;
+    this.setIndex(best);
+  }
+
+  toggle(): void {
+    if (this.playing) this.pause();
+    else this.play();
+  }
+
+  play(): void {
+    if (this.steps.length < 2) return;
+    this.playing = true;
+    this.playBtn.replaceChildren(icon(ICONS.pause));
+    this.playBtn.setAttribute('aria-label', 'Mettre l’animation en pause');
+    this.el.classList.add('is-playing');
+    // Shorter cross-fade while playing keeps the motion readable
+    if (this.index >= this.steps.length - 1) this.setIndex(0);
+    else this.scheduleNext();
+  }
+
+  pause(): void {
+    if (!this.playing) return;
+    this.playing = false;
+    clearTimeout(this.timer);
+    this.playBtn.replaceChildren(icon(ICONS.play));
+    this.playBtn.setAttribute('aria-label', 'Lancer l’animation');
+    this.el.classList.remove('is-playing');
+  }
+
+  /** Advance once the current step is shown, so playback never outruns the downloads. */
+  private scheduleNext() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      if (!this.playing) return;
+      if (this.status?.kind !== 'ready') return; // resumed by onStatus when ready
+      if (this.index >= this.steps.length - 1) {
+        this.pause();
+        return;
+      }
+      this.setIndex(this.index + 1);
+    }, PLAY_MS);
+  }
+}

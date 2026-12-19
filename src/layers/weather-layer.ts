@@ -58,12 +58,26 @@ export class WeatherLayer {
       return;
     }
     try {
-      const commit = await this.gpu.prepareUrl(url, abort.signal);
-      if (commit && this.url === url) commit();
+      // setUrl keeps only the latest load and swaps it in on the next frame
+      await this.gpu.setUrl(url, abort.signal);
+      this.nudge();
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return;
       throw e;
     }
+  }
+
+  /**
+   * Keep the map drawing for the cross-fade: the swapped-in field is uploaded and faded in over
+   * several frames, and an idle map would otherwise not draw again until the user moves it.
+   */
+  private nudge(ms = 4000) {
+    const end = performance.now() + ms;
+    const tick = () => {
+      this.map.triggerRepaint();
+      if (performance.now() < end) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
 
   clear(): void {

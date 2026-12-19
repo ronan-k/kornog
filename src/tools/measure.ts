@@ -1,0 +1,296 @@
+/**
+ * Distance measurement, plus the pieces every map tool shares: one active tool at a time, map
+ * waypoints drawn as GeoJSON ('tool-' sources and layers) that are added by click or tap, moved
+ * by drag and removed from the tool panel.
+ */
+import type { GeoJSONSource, Map as MapLibreMap, MapLayerMouseEvent, MapLayerTouchEvent, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
+import type { AppContext } from '../app';
+import { compass } from '../data/units';
+import { clear, h, icon } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import { bearing, densify, formatDistance, formatLatLon, haversine, type LatLon } from './geo';
+
+/* ------------------------------------------------------------------ tool mode */
+
+let activeStop: (() => void) | null = null;
+
+/**
+ * Enter tool mode: stops the tool already running, marks `ctx.activeTool`, and wires Escape.
+ * Returns the idempotent stop function, which runs `teardown` once.
+ */
+export function claimTool(ctx: AppContext, name: 'measure' | 'route', teardown: () => void): () => void {
+  activeStop?.();
+  let stopped = false;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && !e.defaultPrevented) {
+      e.preventDefault();
+      stop();
+    }
+  };
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    document.removeEventListener('keydown', onKey);
+    teardown();
+    if (activeStop === stop) activeStop = null;
+    if (ctx.activeTool === name) ctx.activeTool = null;
+  };
+  document.addEventListener('keydown', onKey);
+  ctx.activeTool = name;
+  activeStop = stop;
+  return stop;
+}
+
+/** A design token's current value, for map paint (re-read after a theme change). */
+export function token(name: string, fallbackVar = '--color-text'): string {
+  const style = getComputedStyle(document.documentElement);
+  return style.getPropertyValue(name).trim() || style.getPropertyValue(fallbackVar).trim();
+}
+
+/* ------------------------------------------------------------------ waypoints */
+
+const emptyFc = (): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: [] });
+
+/**
+ * Waypoints on the map for one tool. Sources and layers are named `tool-<prefix>-…` and are
+ * re-added after a basemap swap (theme change replaces the style).
+ */
+export class Waypoints {
+  points: LatLon[] = [];
+  private ids: { line: string; points: string; hover: string };
+  private dragIndex = -1;
+  private hover: LatLon | null = null;
+  private prevCursor = '';
+  private offs: (() => void)[] = [];
+
+  constructor(private map: MapLibreMap | null, prefix: string, private onChange: () => void) {
+    this.ids = { line: `tool-${prefix}-line`, points: `tool-${prefix}-points`, hover: `tool-${prefix}-hover` };
+    if (!map) return;
+    this.prevCursor = map.getCanvas().style.cursor;
+    map.getCanvas().style.cursor = 'crosshair';
+    this.addLayers();
+    const onClick = (e: MapMouseEvent) => {
+      if (this.hitPoint(e.point)) return;
+      this.add({ lat: e.lngLat.lat, lon: ((e.lngLat.lng + 540) % 360) - 180 });
+    };
+    const onDown = (e: MapLayerMouseEvent | MapLayerTouchEvent) => {
+      if ('points' in e && e.points.length !== 1) return;
+      const i = Number(e.features?.[0]?.properties?.index);
+      if (!Number.isInteger(i)) return;
+      e.preventDefault(); // keeps the map from panning while the point moves
+      this.dragIndex = i;
+      map.getCanvas().style.cursor = 'grabbing';
+    };
+    const onMove = (e: MapMouseEvent | MapTouchEvent) => {
+      if (this.dragIndex < 0) return;
+      this.points[this.dragIndex] = { lat: e.lngLat.lat, lon: ((e.lngLat.lng + 540) % 360) - 180 };
+      this.render();
+    };
+    const onUp = () => {
+      if (this.dragIndex < 0) return;
+      this.dragIndex = -1;
+      map.getCanvas().style.cursor = 'crosshair';
+      this.render();
+      this.onChange();
+    };
+    const onStyle = () => this.addLayers();
+    map.on('click', onClick);
+    map.on('mousedown', this.ids.points, onDown);
+    map.on('touchstart', this.ids.points, onDown);
+    map.on('mousemove', onMove);
+    map.on('touchmove', onMove);
+    map.on('mouseup', onUp);
+    map.on('touchend', onUp);
+    map.on('style.load', onStyle);
+    this.offs.push(() => {
+      map.off('click', onClick);
+      map.off('mousedown', this.ids.points, onDown);
+      map.off('touchstart', this.ids.points, onDown);
+      map.off('mousemove', onMove);
+      map.off('touchmove', onMove);
+      map.off('mouseup', onUp);
+      map.off('touchend', onUp);
+      map.off('style.load', onStyle);
+    });
+  }
+
+  private hitPoint(p: { x: number; y: number }): boolean {
+    if (!this.map?.getLayer(this.ids.points)) return false;
+    const pad = 6;
+    return this.map.queryRenderedFeatures([[p.x - pad, p.y - pad], [p.x + pad, p.y + pad]], { layers: [this.ids.points] }).length > 0;
+  }
+
+  private addLayers() {
+    const map = this.map;
+    if (!map) return;
+    const accent = token('--color-accent');
+    const halo = token('--color-surface-solid', '--color-bg');
+    const highlight = token('--color-chart-now', '--color-accent');
+    for (const id of [this.ids.line, this.ids.points, this.ids.hover]) {
+      if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: emptyFc() });
+    }
+    if (!map.getLayer(this.ids.line))
+      map.addLayer({ id: this.ids.line, type: 'line', source: this.ids.line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': 3, 'line-dasharray': [2, 1.5] } });
+    if (!map.getLayer(this.ids.points))
+      map.addLayer({
+        id: this.ids.points,
+        type: 'circle',
+        source: this.ids.points,
+        // Large radius so a finger can grab the point
+        paint: { 'circle-radius': ['case', ['get', 'end'], 9, 7], 'circle-color': accent, 'circle-stroke-color': halo, 'circle-stroke-width': 3 }
+      });
+    if (!map.getLayer(this.ids.hover))
+      map.addLayer({ id: this.ids.hover, type: 'circle', source: this.ids.hover, paint: { 'circle-radius': 8, 'circle-color': highlight, 'circle-stroke-color': halo, 'circle-stroke-width': 3 } });
+    this.render();
+  }
+
+  add(p: LatLon) {
+    this.points = [...this.points, p];
+    this.render();
+    this.onChange();
+  }
+
+  removeAt(i: number) {
+    this.points = this.points.filter((_, k) => k !== i);
+    this.render();
+    this.onChange();
+  }
+
+  setHover(p: LatLon | null) {
+    this.hover = p;
+    const src = this.map?.getSource(this.ids.hover) as GeoJSONSource | undefined;
+    src?.setData(p ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }] } : emptyFc());
+  }
+
+  render() {
+    const map = this.map;
+    if (!map) return;
+    const line = map.getSource(this.ids.line) as GeoJSONSource | undefined;
+    const pts = map.getSource(this.ids.points) as GeoJSONSource | undefined;
+    const coords = densify(this.points).map((p) => [p.lon, p.lat]);
+    line?.setData(coords.length > 1 ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }] } : emptyFc());
+    pts?.setData({
+      type: 'FeatureCollection',
+      features: this.points.map((p, i) => ({ type: 'Feature', properties: { index: i, end: i === 0 || i === this.points.length - 1 }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))
+    });
+    this.setHover(this.hover);
+  }
+
+  destroy() {
+    for (const off of this.offs) off();
+    this.offs = [];
+    const map = this.map;
+    if (!map) return;
+    map.getCanvas().style.cursor = this.prevCursor;
+    for (const id of [this.ids.hover, this.ids.points, this.ids.line]) {
+      if (map.getLayer(id)) map.removeLayer(id);
+      if (map.getSource(id)) map.removeSource(id);
+    }
+  }
+}
+
+/** Whether lengths show in miles (the user chose feet for heights). */
+export function imperial(ctx: AppContext): boolean {
+  return ctx.settings.get().units.length === 'ft';
+}
+
+/** The shared tool panel frame: title, hint, body, actions with « Terminer ». */
+export function toolPanel(title: string, hint: string, onDone: () => void): { root: HTMLElement; body: HTMLElement; actions: HTMLElement } {
+  const body = h('div.tool__body');
+  const actions = h('div.tool__actions', null, h('button.btn', { type: 'button', onclick: onDone }, icon(ICONS.check), 'Terminer'));
+  const root = h('section.tool.surface', { 'aria-label': title }, h('header.tool__head', null, h('h2.tool__title', null, title), h('p.tool__hint.muted.small', null, hint)), body, actions);
+  return { root, body, actions };
+}
+
+/** The waypoint list with a remove button per point and a keyboard way to add the map centre. */
+export function waypointList(ctx: AppContext, wp: Waypoints, describe: (i: number) => (Node | string)[]): HTMLElement {
+  const ol = h('ol.tool__points');
+  if (wp.points.length === 0) {
+    ol.append(h('li.tool__empty.muted.small', null, 'Aucun point pour l’instant.'));
+  }
+  wp.points.forEach((p, i) => {
+    const label = `Point ${i + 1}`;
+    ol.append(
+      h(
+        'li.tool__point',
+        null,
+        h('span.tool__badge', { 'aria-hidden': 'true' }, String(i + 1)),
+        h('span.tool__point-text', null, h('span.sr-only', null, `${label} : `), h('span.tool__coords.small.muted', null, formatLatLon(p.lat, p.lon)), ...describe(i)),
+        h(
+          'button.btn.btn--icon',
+          {
+            type: 'button',
+            'aria-label': `Retirer le point ${i + 1}`,
+            title: 'Retirer ce point',
+            dataset: { toolRemove: String(i) },
+            onclick: () => {
+              wp.removeAt(i);
+              ctx.announce(`Point ${i + 1} retiré.`);
+              // The list was rebuilt: keep focus on the next remove button, or on « Ajouter »
+              const next = Math.min(i, wp.points.length - 1);
+              (document.querySelector<HTMLElement>(`[data-tool-remove="${next}"]`) ?? document.querySelector<HTMLElement>('[data-tool-add]'))?.focus();
+            }
+          },
+          icon(ICONS.trash)
+        )
+      )
+    );
+  });
+  const addCentre = ctx.map
+    ? h(
+        'button.btn',
+        {
+          type: 'button',
+          dataset: { toolAdd: '' },
+          onclick: () => {
+            const c = ctx.map!.getCenter();
+            wp.add({ lat: c.lat, lon: ((c.lng + 540) % 360) - 180 });
+            ctx.announce(`Point ${wp.points.length} ajouté au centre de la carte.`);
+          }
+        },
+        icon(ICONS.plus),
+        'Ajouter le centre de la carte'
+      )
+    : null;
+  return h('div.tool__waypoints', null, ol, addCentre);
+}
+
+/* ------------------------------------------------------------------ measure */
+
+const degFmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+
+export function startMeasure(ctx: AppContext, host: HTMLElement): () => void {
+  let wp: Waypoints;
+  const stop = claimTool(ctx, 'measure', () => {
+    wp.destroy();
+    clear(host);
+    unsubscribeSettings();
+    ctx.announce('Mesure terminée.');
+  });
+  const panel = toolPanel('Mesurer une distance', 'Touchez la carte pour poser des points, faites-les glisser pour les déplacer.', stop);
+  const total = h('p.tool__total', { 'aria-live': 'polite' });
+
+  const render = () => {
+    const mi = imperial(ctx);
+    clear(panel.body);
+    const list = waypointList(ctx, wp, (i) => {
+      if (i === 0) return [];
+      const a = wp.points[i - 1];
+      const b = wp.points[i];
+      const brg = bearing(a, b);
+      return [h('span.tool__segment', null, `${formatDistance(haversine(a, b), mi)} depuis le point ${i}, cap ${degFmt.format(brg)}° (${compass(brg)})`)];
+    });
+    let sum = 0;
+    for (let i = 1; i < wp.points.length; i++) sum += haversine(wp.points[i - 1], wp.points[i]);
+    total.textContent = wp.points.length < 2 ? 'Posez au moins deux points.' : `Distance totale : ${formatDistance(sum, mi)}`;
+    panel.body.append(total, list);
+  };
+
+  wp = new Waypoints(ctx.map, 'measure', render);
+  const unsubscribeSettings = ctx.settings.subscribe(render);
+  clear(host);
+  host.append(panel.root);
+  render();
+  ctx.announce('Mesure de distance : touchez la carte pour poser des points. Échap pour terminer.');
+  return stop;
+}

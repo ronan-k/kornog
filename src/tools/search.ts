@@ -1,0 +1,241 @@
+/**
+ * Place search: an ARIA 1.2 combobox over the Open-Meteo geocoding API (French names), which
+ * also accepts typed coordinates, plus a « Ma position » button.
+ */
+import type { AppContext } from '../app';
+import { API, buildUrl } from '../data/point-client';
+import { formatValue } from '../data/units';
+import { flyTo } from '../map/map';
+import { h, icon, uid } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import { formatLatLon } from './geo';
+
+interface GeoResult {
+  id?: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  elevation?: number;
+  country?: string;
+  admin1?: string;
+}
+
+interface Option {
+  name: string;
+  lat: number;
+  lon: number;
+  detail: string;
+}
+
+const DEBOUNCE_MS = 250;
+const NUM = String.raw`(-?\d{1,3}(?:[.,]\d+)?)`;
+const COORDS = new RegExp(String.raw`^\s*${NUM}\s*[,;\s]\s*${NUM}\s*$`);
+
+/** « 45.76, 4.84 », « 45,76 4,84 » or « 45,76; 4,84 » as latitude then longitude, or null. */
+export function parseCoordinates(text: string): { lat: number; lon: number } | null {
+  const m = COORDS.exec(text);
+  if (!m) return null;
+  const lat = Number(m[1].replace(',', '.'));
+  const lon = Number(m[2].replace(',', '.'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
+
+export function createSearch(ctx: AppContext): HTMLElement {
+  const listId = uid('search-list');
+  const statusId = uid('search-status');
+  const input = h('input.input.search__input', {
+    type: 'search',
+    role: 'combobox',
+    placeholder: 'Rechercher un lieu',
+    'aria-label': 'Rechercher un lieu',
+    'aria-autocomplete': 'list',
+    'aria-expanded': 'false',
+    'aria-controls': listId,
+    'aria-describedby': statusId,
+    autocomplete: 'off',
+    spellcheck: 'false',
+    enterkeyhint: 'search'
+  });
+  const listbox = h('ul.search__list.surface', { id: listId, role: 'listbox', 'aria-label': 'Lieux trouvés', hidden: true });
+  const status = h('div.sr-only', { id: statusId, role: 'status' });
+  const locate = h('button.btn.btn--icon.search__locate', { type: 'button', 'aria-label': 'Ma position', title: 'Ma position' }, icon(ICONS.locate));
+
+  let options: Option[] = [];
+  let active = -1;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: AbortController | null = null;
+  let seq = 0;
+
+  const close = () => {
+    listbox.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    active = -1;
+  };
+
+  const setActive = (i: number) => {
+    active = i;
+    [...listbox.children].forEach((li, k) => li.setAttribute('aria-selected', String(k === i)));
+    const li = listbox.children[i] as HTMLElement | undefined;
+    if (li) {
+      input.setAttribute('aria-activedescendant', li.id);
+      li.scrollIntoView?.({ block: 'nearest' });
+    } else input.removeAttribute('aria-activedescendant');
+  };
+
+  const render = (message?: string) => {
+    listbox.replaceChildren();
+    active = -1;
+    input.removeAttribute('aria-activedescendant');
+    if (message) {
+      listbox.append(h('li.search__message.muted.small', { role: 'presentation' }, message));
+    }
+    options.forEach((o, i) => {
+      listbox.append(
+        h(
+          'li.search__option',
+          {
+            id: `${listId}-${i}`,
+            role: 'option',
+            'aria-selected': 'false',
+            // mousedown keeps focus in the input; the pick happens on click
+            onmousedown: (e: Event) => e.preventDefault(),
+            onclick: () => pick(o)
+          },
+          h('span.search__name', null, o.name),
+          o.detail ? h('span.search__detail.muted.small', null, o.detail) : null
+        )
+      );
+    });
+    const open = options.length > 0 || !!message;
+    listbox.hidden = !open;
+    input.setAttribute('aria-expanded', String(open));
+    status.textContent = message ?? (options.length === 1 ? '1 lieu trouvé.' : `${options.length} lieux trouvés.`);
+  };
+
+  const pick = (o: Option) => {
+    input.value = o.name;
+    close();
+    flyTo(ctx, o.lon, o.lat, 9);
+    ctx.store.update({ point: { lat: o.lat, lon: o.lon, tab: 'forecast', name: o.name } });
+    ctx.announce(`${o.name} : prévisions ouvertes.`);
+  };
+
+  const query = async (text: string) => {
+    const mySeq = ++seq;
+    abort?.abort();
+    abort = null;
+    const coords = parseCoordinates(text);
+    const coordOption: Option[] = coords ? [{ name: formatLatLon(coords.lat, coords.lon), lat: coords.lat, lon: coords.lon, detail: 'Coordonnées' }] : [];
+    if (coords || text.trim().length < 2) {
+      options = coordOption;
+      if (options.length) render();
+      else close();
+      return;
+    }
+    const ctrl = new AbortController();
+    abort = ctrl;
+    try {
+      const url = buildUrl(API.geocoding, { name: text.trim(), count: 8, language: 'fr', format: 'json' });
+      const res = await ctx.client.get<{ results?: GeoResult[] }>(url, { cost: 0, signal: ctrl.signal, ttlMs: 7 * 86_400_000 });
+      if (mySeq !== seq) return;
+      const units = ctx.settings.get().units;
+      options = (res.data.results ?? []).map((r) => ({
+        name: r.name,
+        lat: r.latitude,
+        lon: r.longitude,
+        detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? '', typeof r.elevation === 'number' ? `altitude ${formatValue(r.elevation, 'length', units)}` : ''].filter(Boolean).join(', ')
+      }));
+      render(options.length ? undefined : 'Aucun lieu trouvé.');
+    } catch (e) {
+      if (mySeq !== seq || (e as { name?: string })?.name === 'AbortError') return;
+      options = [];
+      render('La recherche n’a pas abouti. Vérifiez la connexion puis réessayez.');
+    }
+  };
+
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const text = input.value;
+    timer = setTimeout(() => void query(text), DEBOUNCE_MS);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    const n = options.length;
+    switch (e.key) {
+      case 'ArrowDown':
+        e.preventDefault();
+        if (listbox.hidden && n) render();
+        if (n) setActive(active < n - 1 ? active + 1 : 0);
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        if (listbox.hidden && n) render();
+        if (n) setActive(active > 0 ? active - 1 : n - 1);
+        break;
+      case 'Enter': {
+        if (active >= 0 && options[active]) {
+          e.preventDefault();
+          pick(options[active]);
+        } else {
+          // Enter without a highlighted option: search now, or take typed coordinates
+          e.preventDefault();
+          clearTimeout(timer);
+          const coords = parseCoordinates(input.value);
+          if (coords) pick({ name: formatLatLon(coords.lat, coords.lon), lat: coords.lat, lon: coords.lon, detail: '' });
+          else if (n) pick(options[0]);
+          else void query(input.value);
+        }
+        break;
+      }
+      case 'Escape':
+        if (!listbox.hidden) {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        } else if (input.value) {
+          e.preventDefault();
+          e.stopPropagation();
+          input.value = '';
+          options = [];
+        }
+        break;
+      default:
+        break;
+    }
+  });
+
+  input.addEventListener('blur', () => {
+    // Let a click on an option land first
+    setTimeout(close, 150);
+  });
+
+  locate.addEventListener('click', () => {
+    if (!('geolocation' in navigator)) {
+      ctx.notices.show({ id: 'geolocation', kind: 'warning', text: 'Votre navigateur ne permet pas de vous localiser. Recherchez un lieu à la place.' });
+      return;
+    }
+    locate.setAttribute('aria-busy', 'true');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        locate.removeAttribute('aria-busy');
+        pick({ name: 'Ma position', lat: pos.coords.latitude, lon: pos.coords.longitude, detail: '' });
+        input.value = '';
+      },
+      (err) => {
+        locate.removeAttribute('aria-busy');
+        const text =
+          err.code === err.PERMISSION_DENIED
+            ? 'Localisation refusée. Autorisez-la pour Zéphyr dans les réglages du navigateur, ou recherchez un lieu.'
+            : err.code === err.TIMEOUT
+              ? 'La localisation a pris trop de temps. Réessayez ou recherchez un lieu.'
+              : 'Votre position n’a pas pu être déterminée. Recherchez un lieu à la place.';
+        ctx.notices.show({ id: 'geolocation', kind: 'warning', text });
+      },
+      { enableHighAccuracy: false, timeout: 15_000, maximumAge: 300_000 }
+    );
+  });
+
+  return h('div.search', { role: 'search' }, h('span.search__icon', { 'aria-hidden': 'true' }, icon(ICONS.search)), input, locate, listbox, status);
+}

@@ -1,0 +1,158 @@
+/**
+ * Split view: a second map on the right showing the same layer from another model (or another
+ * time), with both cameras locked together. The divider can be dragged, or moved with ←/→.
+ */
+import * as maplibregl from 'maplibre-gl';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { AppContext } from '../app';
+import { MODELS } from '../data/catalogue';
+import { WeatherController } from '../layers/controller';
+import { getLayer } from '../layers/registry';
+import { h, icon } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import { WEATHER_ANCHOR, loadBasemap } from './basemap';
+
+export class SplitView {
+  readonly el: HTMLElement;
+  private mapB: MapLibreMap | null = null;
+  private controllerB: WeatherController | null = null;
+  private select: HTMLSelectElement;
+  private label: HTMLElement;
+  private divider: HTMLElement;
+  private ratio = 0.5;
+  private syncing = false;
+  private unsub: (() => void)[] = [];
+
+  constructor(private ctx: AppContext, private mapHost: HTMLElement) {
+    this.select = h('select.select', {
+      'aria-label': 'Modèle de droite',
+      onchange: () => {
+        const split = this.ctx.store.get().split;
+        if (split) this.ctx.store.update({ split: { ...split, model: this.select.value } });
+      }
+    });
+    this.label = h('span.split__status.small');
+    this.divider = h('div.split__divider', {
+      role: 'separator',
+      tabindex: 0,
+      'aria-orientation': 'vertical',
+      'aria-label': 'Séparation entre les deux cartes',
+      'aria-valuemin': 10,
+      'aria-valuemax': 90,
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key === 'ArrowLeft') this.setRatio(this.ratio - 0.05);
+        else if (e.key === 'ArrowRight') this.setRatio(this.ratio + 0.05);
+        else return;
+        e.preventDefault();
+      },
+      onpointerdown: (e: PointerEvent) => {
+        this.divider.setPointerCapture(e.pointerId);
+        const move = (ev: PointerEvent) => {
+          const r = this.mapHost.getBoundingClientRect();
+          this.setRatio((ev.clientX - r.left) / r.width);
+        };
+        const up = () => {
+          this.divider.removeEventListener('pointermove', move);
+          this.divider.removeEventListener('pointerup', up);
+        };
+        this.divider.addEventListener('pointermove', move);
+        this.divider.addEventListener('pointerup', up);
+      }
+    });
+    this.el = h(
+      'div.split',
+      { hidden: true },
+      h('div.split__map'),
+      this.divider,
+      h(
+        'div.split__bar.surface',
+        null,
+        h('span.small', null, 'À droite'),
+        this.select,
+        this.label,
+        h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Fermer la comparaison', onclick: () => ctx.store.update({ split: null }) }, icon(ICONS.close))
+      )
+    );
+    ctx.store.on(['split', 'layer'], () => void this.sync());
+    void this.sync();
+  }
+
+  private setRatio(r: number) {
+    this.ratio = Math.min(0.9, Math.max(0.1, r));
+    this.divider.setAttribute('aria-valuenow', String(Math.round(this.ratio * 100)));
+    this.el.style.setProperty('--split', `${this.ratio * 100}%`);
+    this.mapB?.resize();
+  }
+
+  private fillModels() {
+    const s = this.ctx.store.get();
+    const layer = getLayer(s.layer)!;
+    const models = MODELS.filter((m) => m.kind === layer.kind);
+    this.select.replaceChildren(...models.map((m) => h('option', { value: m.id, selected: m.id === s.split?.model }, m.label)));
+  }
+
+  private async sync() {
+    const split = this.ctx.store.get().split;
+    const open = Boolean(split && this.ctx.map);
+    this.el.hidden = !open;
+    this.mapHost.classList.toggle('is-split', open);
+    if (!open) {
+      this.close();
+      return;
+    }
+    this.fillModels();
+    if (this.mapB) return;
+    const mapA = this.ctx.map!;
+    const container = this.el.querySelector('.split__map') as HTMLElement;
+    const style = await loadBasemap(this.ctx.settings.dark());
+    const mapB = new maplibregl.Map({
+      container,
+      style,
+      center: mapA.getCenter(),
+      zoom: mapA.getZoom(),
+      bearing: mapA.getBearing(),
+      pitch: mapA.getPitch(),
+      attributionControl: false,
+      interactive: true
+    });
+    this.mapB = mapB;
+    await new Promise<void>((r) => mapB.once('load', () => r()));
+    if (this.mapB !== mapB) return;
+    if (this.ctx.store.get().projection === 'globe') mapB.setProjection({ type: 'globe' });
+    const follow = (from: MapLibreMap, to: MapLibreMap) => () => {
+      if (this.syncing) return;
+      this.syncing = true;
+      to.jumpTo({ center: from.getCenter(), zoom: from.getZoom(), bearing: from.getBearing(), pitch: from.getPitch() });
+      this.syncing = false;
+    };
+    const a2b = follow(mapA, mapB);
+    const b2a = follow(mapB, mapA);
+    mapA.on('move', a2b);
+    mapB.on('move', b2a);
+    this.unsub.push(() => mapA.off('move', a2b));
+    this.controllerB = new WeatherController(this.ctx, mapB, WEATHER_ANCHOR, 'b');
+    this.controllerB.subscribe((s) => {
+      this.label.textContent = s.kind === 'unavailable' ? (s.reason ?? '') : s.kind === 'ready' ? `${s.model.resolution}` : 'chargement…';
+    });
+    this.setRatio(this.ratio);
+    mapA.resize();
+  }
+
+  private close() {
+    this.controllerB?.dispose();
+    this.controllerB = null;
+    for (const u of this.unsub) u();
+    this.unsub = [];
+    this.mapB?.remove();
+    this.mapB = null;
+    this.ctx.map?.resize();
+  }
+
+  /** Default comparison: the first featured model of the same kind other than the current one. */
+  static defaultModel(ctx: AppContext): string {
+    const s = ctx.store.get();
+    const layer = getLayer(s.layer)!;
+    const current = s.models[layer.kind];
+    return (MODELS.find((m) => m.kind === layer.kind && m.featured && m.id !== current) ?? MODELS.find((m) => m.kind === layer.kind && m.id !== current) ?? MODELS[0]).id;
+  }
+}
