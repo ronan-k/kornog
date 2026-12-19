@@ -6,11 +6,11 @@
  *    pages are network-first, hashed assets cache-first. Basemap style, glyphs and sprites are
  *    served stale-while-revalidate. Weather data is not cached here: the app keeps its own cache.
  */
-const SHELL = 'kornog-shell-v1';
+const SHELL = 'kornog-shell-v2';
 const BASEMAP = 'kornog-basemap-v1';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './icon.svg'])).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './favicon.svg', './icons/icon-192.png'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

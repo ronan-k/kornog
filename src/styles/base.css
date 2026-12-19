@@ -36,6 +36,8 @@ a {
 :focus-visible {
   outline: var(--focus-ring-width) solid var(--color-focus);
   outline-offset: 2px;
+  /* A surface-coloured halo outside the ring keeps it visible over any weather colour */
+  box-shadow: var(--focus-halo);
 }
 
 .sr-only {
@@ -99,12 +101,12 @@ a {
   cursor: not-allowed;
 }
 .btn--primary {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--color-accent-fill);
+  border-color: var(--color-accent-fill);
   color: var(--color-accent-contrast);
 }
 .btn--primary:hover {
-  background: var(--color-accent-hover);
+  background: var(--color-accent-fill-hover);
 }
 .btn--quiet {
   background: transparent;
@@ -123,7 +125,7 @@ a {
 .btn[aria-checked='true'],
 .btn[aria-current='true'] {
   background: var(--color-accent-soft);
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-fill);
   color: var(--color-text);
 }
 
@@ -142,7 +144,7 @@ a {
 }
 .chip[aria-pressed='true'] {
   background: var(--color-accent-soft);
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-fill);
 }
 
 /* Form fields */
@@ -210,7 +212,7 @@ a {
 }
 .tabs [role='tab'][aria-selected='true'] {
   color: var(--color-text);
-  border-bottom-color: var(--color-accent);
+  border-bottom-color: var(--color-accent-fill);
 }
 
 /* Loading skeleton */

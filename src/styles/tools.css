@@ -66,7 +66,7 @@
 }
 .search__option[aria-selected='true'] {
   background: var(--color-accent-soft);
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-fill);
   outline-offset: -2px;
 }
 .search__name {
@@ -226,7 +226,7 @@
   width: 24px;
   height: 24px;
   border-radius: var(--radius-pill);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: var(--color-accent-contrast);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-bold);
@@ -282,7 +282,7 @@
 .route__polar input[type='range'] {
   width: 100%;
   min-height: var(--touch-target);
-  accent-color: var(--color-accent);
+  accent-color: var(--color-accent-fill);
 }
 .route__file {
   max-width: 100%;
@@ -329,7 +329,7 @@
 }
 .route__progress progress {
   width: 100%;
-  accent-color: var(--color-accent);
+  accent-color: var(--color-accent-fill);
 }
 
 .route__results {
@@ -647,7 +647,7 @@
   font-variant-numeric: tabular-nums;
 }
 .polar__cell--edited {
-  border-bottom-color: var(--color-accent);
+  border-bottom-color: var(--color-accent-fill);
   background: var(--color-accent-soft);
   font-weight: var(--font-weight-bold);
 }
@@ -815,7 +815,7 @@
 }
 .plan__leg .plan__row[data-selected] {
   background: var(--color-accent-soft);
-  box-shadow: inset 3px 0 0 var(--color-accent);
+  box-shadow: inset 3px 0 0 var(--color-accent-fill);
 }
 .plan__go,
 .plan__more {
@@ -831,8 +831,8 @@
   cursor: pointer;
 }
 .plan__go[aria-pressed='true'] {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--color-accent-fill);
+  border-color: var(--color-accent-fill);
   color: var(--color-accent-contrast);
 }
 .plan__day {

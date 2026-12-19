@@ -16,6 +16,7 @@ export const ICONS = {
   star: s('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>'),
   play: s('<path d="M8 5l11 7-11 7z" fill="currentColor"/>'),
   pause: s('<path d="M8 5v14M16 5v14" stroke-width="3"/>'),
+  chevron: s('<path d="M7 10l5 5 5-5"/>'),
   prev: s('<path d="M15 6l-6 6 6 6"/>'),
   next: s('<path d="M9 6l6 6-6 6"/>'),
   close: s('<path d="M6 6l12 12M18 6L6 18"/>'),
@@ -45,3 +46,17 @@ export const ICONS = {
   sparkle: s('<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>')
 } as const;
 export type IconName = keyof typeof ICONS;
+
+/** The Kornog mark: a K whose arms are three isobars that also read as a swell (the top one in the accent).
+ * Colours come from the --brand-* tokens; public/favicon.svg carries the same drawing with literal colours. */
+export const BRAND_MARK =
+  '<svg class="brand__svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect class="brand__badge" width="512" height="512" rx="112"/><g transform="translate(18 0)"><path class="brand__stem" d="M150 112V400"/><path class="brand__iso brand__iso--gust" d="M170 244C250 244 290 108 396 108"/><path class="brand__iso" d="M170 264C250 232 310 296 396 264"/><path class="brand__iso" d="M170 284C250 284 290 420 396 420"/></g></svg>';
+
+/** The mark as a ready element (header brand and About dialog). */
+export function brandMarkElement(): HTMLElement {
+  const mark = document.createElement('span');
+  mark.className = 'brand__mark';
+  mark.setAttribute('aria-hidden', 'true');
+  mark.innerHTML = BRAND_MARK;
+  return mark;
+}

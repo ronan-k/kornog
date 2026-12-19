@@ -489,7 +489,7 @@
   border-left: 3px solid var(--color-border-strong);
 }
 .tide-list__item--high {
-  border-left-color: var(--color-accent);
+  border-left-color: var(--color-accent-fill);
 }
 .tide-list__kind {
   color: var(--color-text-muted);
@@ -546,7 +546,7 @@
   background: var(--color-surface-hover);
 }
 .window-card[aria-pressed='true'] {
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-fill);
   background: var(--color-accent-soft-solid);
 }
 .window-card__title {
@@ -611,7 +611,7 @@
   background: var(--color-danger-soft);
 }
 .window-strip__cell.is-picked {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-fill);
   outline-offset: 1px;
   position: relative;
 }

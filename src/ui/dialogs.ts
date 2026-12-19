@@ -6,7 +6,7 @@ import { CEILINGS } from '../data/point-client';
 import type { UnitPrefs } from '../data/units';
 import type { MotionPref, ThemePref } from '../state/settings';
 import { h, icon, uid } from './dom';
-import { ICONS } from './icons';
+import { ICONS, brandMarkElement } from './icons';
 
 function dialogShell(title: string, ...content: (Node | null)[]): HTMLDialogElement {
   const id = uid('dlg');
@@ -79,6 +79,7 @@ export function createAboutDialog(): HTMLDialogElement {
   const a = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   return dialogShell(
     'À propos de Kornog',
+    h('div.brand-lockup', { 'aria-hidden': 'true' }, brandMarkElement(), h('span.brand__name', null, 'Kornog')),
     h('p', null, 'Kornog est une carte météo libre et gratuite qui fonctionne entièrement dans votre navigateur : pas de compte, pas de publicité, pas de serveur à nous. Les données viennent directement de sources ouvertes.'),
     h('p', null, 'Kornog, c’est le vent d’ouest en breton : celui qui amène la météo sur la Bretagne.'),
     h('h3', null, 'Sources de données'),
@@ -88,7 +89,8 @@ export function createAboutDialog(): HTMLDialogElement {
       h('li', null, a('https://open-meteo.com/', 'Open-Meteo'), ' : cartes et prévisions de ECMWF, NOAA (GFS), Météo-France, DWD, Met Office, ECCC, JMA, KNMI, DMI, MeteoSwiss et d’autres services nationaux, sous licence CC BY 4.0. L’accès gratuit est réservé à un usage non commercial.'),
       h('li', null, a('https://www.rainviewer.com/', 'RainViewer'), ', DWD, NOAA et EUMETSAT pour le radar ; NASA GIBS et EUMETSAT pour le satellite.'),
       h('li', null, a('https://openfreemap.org/', 'OpenFreeMap'), ' et les contributeurs ', a('https://www.openstreetmap.org/copyright', 'OpenStreetMap'), ' pour le fond de carte.'),
-      h('li', null, a('https://www.openseamap.org/', 'OpenSeaMap'), ' (© OpenSeaMap contributors) pour les balises, phares et marques de navigation.')
+      h('li', null, a('https://www.openseamap.org/', 'OpenSeaMap'), ' (© OpenSeaMap contributors) pour les balises, phares et marques de navigation.'),
+      h('li', null, 'Couleurs : combinaison n° 2 du Dictionary of Color Combinations de Sanzo Wada (via ', a('https://colors.elwyn.co/', 'colors.elwyn.co'), ').')
     ),
     h('h3', null, 'Ce que Kornog ne propose pas'),
     h('p', null, 'Les webcams, la foudre en direct et le suivi des avions n’ont pas de source ouverte utilisable depuis un navigateur. Les cartes du modèle ICON ne sont pas publiées : ICON reste disponible en prévision détaillée et en comparaison.'),

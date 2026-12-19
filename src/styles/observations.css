@@ -64,7 +64,7 @@
   min-width: 6rem;
   min-height: var(--touch-target);
   margin: 0 var(--space-2);
-  accent-color: var(--color-accent);
+  accent-color: var(--color-accent-fill);
   cursor: pointer;
 }
 .obs__slider:disabled {

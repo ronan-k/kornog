@@ -9,6 +9,7 @@
   /* Typography */
   --font-sans: 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-numeric: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --font-size-2xs: 0.6875rem;
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.8125rem;
   --font-size-md: 0.9375rem;
@@ -31,19 +32,25 @@
   --space-6: 2rem;
   --space-7: 3rem;
 
-  /* Radii */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
+  /* Brand (logo): literals shared with public/favicon.svg, which cannot read CSS variables.
+     Dark Tyrian Blue + Yellow Orange: combination no. 2 of Sanzo Wada's Dictionary of Color Combinations. */
+  --brand-ink: #12354e;
+  --brand-paper: #eef4f8;
+  --brand-accent: #f99d1b;
+
+  /* Radii: controls < surfaces < sheets */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
   --radius-pill: 999px;
 
   /* Sizes */
   --touch-target: 44px;
-  --rail-width: 64px;
+  --rail-width: 72px;
   --drawer-width: 320px;
   --panel-width: 440px;
   --timeline-height: 76px;
-  --attribution-clearance: 2rem;
+  --attribution-clearance: 3rem;
   --focus-ring-width: 3px;
   --loadbar-height: 3px;
 
@@ -81,40 +88,44 @@
   --z-cockpit: 36;
 
   /* Colour — light theme */
-  --color-bg: #f4f6f8;
-  --color-surface: rgb(255 255 255 / 0.92);
+  --color-bg: #edf1f5;
+  --color-surface: rgb(255 255 255 / 0.94);
   --color-surface-solid: #ffffff;
   --color-surface-raised: #ffffff;
-  --color-surface-sunken: #e9edf1;
-  --color-surface-hover: rgb(15 23 42 / 0.06);
-  --color-surface-active: rgb(15 23 42 / 0.1);
-  --color-border: rgb(15 23 42 / 0.12);
-  --color-border-strong: rgb(15 23 42 / 0.28);
-  --color-text: #0f172a;
-  --color-text-muted: #475569;
-  --color-text-subtle: #64748b;
+  --color-surface-sunken: #dfe7ee;
+  --color-surface-hover: rgb(18 53 78 / 0.06);
+  --color-surface-active: rgb(18 53 78 / 0.1);
+  --color-border: rgb(18 53 78 / 0.14);
+  --color-border-strong: rgb(18 53 78 / 0.55);
+  --color-text: #0c2234;
+  --color-text-muted: #3d5568;
+  --color-text-subtle: #526a7d;
   --color-text-inverse: #ffffff;
-  --color-accent: #1d4fc4;
-  --color-accent-hover: #173fa0;
-  --color-accent-soft: rgb(11 99 206 / 0.12);
-  --color-accent-contrast: #ffffff;
+  --color-accent: #8a4b00;
+  --color-accent-hover: #6e3b00;
+  /* Fill grade of the accent: Yellow Orange for buttons, selection, bars. Never text on light surfaces
+     (--color-accent is its text-grade shade); dark text (--color-accent-contrast) goes on top. */
+  --color-accent-fill: #f99d1b;
+  --color-accent-fill-hover: #e58b0a;
+  --color-accent-soft: rgb(249 157 27 / 0.18);
+  --color-accent-contrast: #12354e;
   /* Opaque twin of --color-accent-soft (accent at 12 % over surface-solid): text on it has a fixed,
      measurable contrast whatever the map shows behind. Literal on purpose: computed colour-mix() values
      are not understood by every contrast checker. */
-  --color-accent-soft-solid: #e4eaf8;
-  --color-focus: #1d4fc4;
-  --color-success: #11733f;
-  --color-warning: #8a5a00;
-  --color-warning-soft: rgb(242 176 41 / 0.18);
-  --color-danger: #b42318;
-  --color-danger-soft: rgb(180 35 24 / 0.12);
-  --color-info-soft: rgb(11 99 206 / 0.1);
-  --color-scrim: rgb(15 23 42 / 0.4);
-  --color-chart-grid: rgb(15 23 42 / 0.1);
-  --color-chart-axis: #475569;
-  --color-chart-night: rgb(15 23 42 / 0.05);
-  --color-chart-now: #b42318;
-  --color-skeleton: rgb(15 23 42 / 0.08);
+  --color-accent-soft-solid: #fdedd6;
+  --color-focus: #f99d1b;
+  --color-success: #0e6b4d;
+  --color-warning: #8a4b00;
+  --color-warning-soft: rgb(249 157 27 / 0.22);
+  --color-danger: #b3261e;
+  --color-danger-soft: rgb(179 38 30 / 0.12);
+  --color-info-soft: rgb(18 53 78 / 0.08);
+  --color-scrim: rgb(12 34 52 / 0.45);
+  --color-chart-grid: rgb(18 53 78 / 0.1);
+  --color-chart-axis: #3d5568;
+  --color-chart-night: rgb(18 53 78 / 0.05);
+  --color-chart-now: #b3261e;
+  --color-skeleton: rgb(18 53 78 / 0.08);
   --color-skeleton-shine: rgb(255 255 255 / 0.6);
 
   /* Chart series (Okabe–Ito based, colour-blind safe) */
@@ -136,47 +147,54 @@
   --series-member: rgb(0 114 178 / 0.18);
 
   /* Basemap (read by src/map/basemap.ts) */
-  --map-coast: rgb(15 23 42 / 0.55);
-  --map-label: #0f172a;
+  --map-coast: rgb(18 53 78 / 0.88);
+  --map-coast-casing: rgb(255 255 255 / 0.6);
+  --map-boundary: rgb(18 53 78 / 0.5);
+  --map-label: #0c2234;
   --map-halo: rgb(255 255 255 / 0.9);
 
-  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.12);
-  --shadow-md: 0 4px 16px rgb(15 23 42 / 0.14), 0 1px 3px rgb(15 23 42 / 0.1);
-  --shadow-lg: 0 16px 48px rgb(15 23 42 / 0.22);
+  --shadow-sm: 0 1px 2px rgb(18 53 78 / 0.14);
+  --shadow-md: 0 4px 16px rgb(18 53 78 / 0.16), 0 1px 3px rgb(18 53 78 / 0.12);
+  --shadow-lg: 0 16px 48px rgb(18 53 78 / 0.26);
+  /* Overlays over the map (point panel, tool panels, drawer): large soft shadow plus a hairline ring */
+  --shadow-overlay: var(--shadow-lg), 0 0 0 1px var(--color-border);
+  --focus-halo: 0 0 0 2px var(--brand-ink);
   --backdrop-blur: blur(14px) saturate(1.4);
 }
 
 :root[data-theme='dark'] {
-  --color-bg: #0b1120;
-  --color-surface: rgb(17 24 39 / 0.88);
-  --color-surface-solid: #111827;
-  --color-surface-raised: #1b2435;
-  --color-surface-sunken: #0b1120;
+  --color-bg: #08161f;
+  --color-surface: rgb(13 36 52 / 0.9);
+  --color-surface-solid: #0d2434;
+  --color-surface-raised: #143348;
+  --color-surface-sunken: #08161f;
   --color-surface-hover: rgb(255 255 255 / 0.07);
   --color-surface-active: rgb(255 255 255 / 0.12);
-  --color-border: rgb(255 255 255 / 0.12);
-  --color-border-strong: rgb(255 255 255 / 0.3);
-  --color-text: #f1f5f9;
-  --color-text-muted: #b6c2d2;
-  --color-text-subtle: #94a3b8;
-  --color-text-inverse: #0f172a;
-  --color-accent: #6fb1ff;
-  --color-accent-hover: #93c5ff;
-  --color-accent-soft: rgb(111 177 255 / 0.16);
-  --color-accent-contrast: #0b1120;
-  --color-accent-soft-solid: #203149; /* accent at 16 % over surface-solid */
-  --color-focus: #93c5ff;
-  --color-success: #4ade80;
-  --color-warning: #fbbf24;
-  --color-warning-soft: rgb(251 191 36 / 0.16);
-  --color-danger: #f87171;
-  --color-danger-soft: rgb(248 113 113 / 0.16);
-  --color-info-soft: rgb(111 177 255 / 0.14);
+  --color-border: rgb(232 240 246 / 0.13);
+  --color-border-strong: rgb(232 240 246 / 0.5);
+  --color-text: #e8f0f6;
+  --color-text-muted: #a7bccb;
+  --color-text-subtle: #8aa2b4;
+  --color-text-inverse: #0c2234;
+  --color-accent: #ffae3d;
+  --color-accent-hover: #ffc473;
+  --color-accent-fill: #f99d1b;
+  --color-accent-fill-hover: #ffb23e;
+  --color-accent-soft: rgb(249 157 27 / 0.16);
+  --color-accent-contrast: #12354e;
+  --color-accent-soft-solid: #333730; /* accent at 16 % over surface-solid */
+  --color-focus: #f99d1b;
+  --color-success: #4fd1a0;
+  --color-warning: #ffae3d;
+  --color-warning-soft: rgb(249 157 27 / 0.16);
+  --color-danger: #f98b82;
+  --color-danger-soft: rgb(249 139 130 / 0.16);
+  --color-info-soft: rgb(232 240 246 / 0.08);
   --color-scrim: rgb(0 0 0 / 0.55);
   --color-chart-grid: rgb(255 255 255 / 0.1);
-  --color-chart-axis: #b6c2d2;
+  --color-chart-axis: #a7bccb;
   --color-chart-night: rgb(255 255 255 / 0.04);
-  --color-chart-now: #f87171;
+  --color-chart-now: #f98b82;
   --color-skeleton: rgb(255 255 255 / 0.08);
   --color-skeleton-shine: rgb(255 255 255 / 0.14);
 
@@ -197,13 +215,16 @@
   --series-band: rgb(86 180 233 / 0.22);
   --series-member: rgb(86 180 233 / 0.2);
 
-  --map-coast: rgb(255 255 255 / 0.55);
-  --map-label: #f1f5f9;
-  --map-halo: rgb(11 17 32 / 0.85);
+  --map-coast: rgb(222 238 248 / 0.9);
+  --map-coast-casing: rgb(8 22 31 / 0.65);
+  --map-boundary: rgb(222 238 248 / 0.5);
+  --map-label: #e8f0f6;
+  --map-halo: rgb(8 22 31 / 0.85);
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 4px 16px rgb(0 0 0 / 0.45);
   --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.55);
+  --brand-ink: #1a4767;
 }
 
 /* Cockpit night mode: red on black keeps the night vision. Only reds, no blue or white. */

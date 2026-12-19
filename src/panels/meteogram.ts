@@ -7,7 +7,7 @@ import type uPlot from 'uplot';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
-import { convert, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
+import { compass, convert, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import { clear, h } from '../ui/dom';
 import {
   arrowsPlugin,
@@ -358,7 +358,7 @@ function pendingCard(title: string, plotHeight: number, phase: Phase, state: Dra
   const failed = state.failed[phase];
   return h(
     'figure.chart.chart--pending',
-    { 'aria-busy': failed ? 'false' : 'true' },
+    { 'aria-busy': failed ? 'false' : 'true', ...(phase === 'wind' ? { 'data-lead': 'wind' } : {}) },
     h('div.chart__head', null, h('h3.chart__title', null, title)),
     failed
       ? h('div.state.state--error', { role: 'alert', style: `min-height: ${plotHeight}px` }, h('p', null, 'Cette partie de la prévision n’a pas pu être chargée.'), h('button.btn', { type: 'button', onclick: () => state.retry(phase) }, 'Réessayer'))
@@ -372,6 +372,20 @@ function rainSummary(days: DaySummary[], tz: string): string {
   const total = days.reduce((s, d) => s + d.precipitation, 0);
   if (wettest.precipitation < 0.5 * (total > 0 ? 1 : 0) || total < 1) return 'pas de pluie notable';
   return `pluie surtout ${formatWeekday(wettest.start, tz)}`;
+}
+
+/** « À l’heure affichée : 24 nd de NO, rafales 31 nd. » The one number a sailor opens the panel for. */
+function atShown(m: ReturnType<typeof prepareMeteogram>, shown: string | null, speed: (v: number | null) => string): string {
+  const target = (shown ? Date.parse(shown) : Date.now()) / 1000;
+  let best = -1;
+  for (let i = 0; i < m.time.length; i++) {
+    if (m.windSpeed[i] === null || m.windSpeed[i] === undefined) continue;
+    if (best < 0 || Math.abs(m.time[i] - target) < Math.abs(m.time[best] - target)) best = i;
+  }
+  if (best < 0 || Math.abs(m.time[best] - target) > 3600 * 3) return '';
+  const dir = m.windDirection[best];
+  const gust = m.windGusts[best];
+  return `${shown ? 'À l’heure affichée' : 'Maintenant'} : ${speed(m.windSpeed[best])}${dir === null || dir === undefined ? '' : ` de ${compass(dir)}`}${gust === null || gust === undefined ? '' : `, rafales ${speed(gust)}`}. `;
 }
 
 async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: HTMLElement, charts: ChartGroup, state: DrawState): Promise<void> {
@@ -481,12 +495,14 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const windExt = extent(m.windGusts) ?? extent(m.windSpeed);
   const windCard = chartCard(
     'Vent et rafales',
-    windExt ? `Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Flèches dans le sens où souffle le vent : un vent d’ouest (O) pointe vers l’est.` : 'Pas de données de vent.',
+    windExt ? `${atShown(m, ctx.store.get().time, s)}Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Flèches dans le sens où souffle le vent : un vent d’ouest (O) pointe vers l’est.` : 'Pas de données de vent.',
     {
       head: ['Heure', `Vent (${unitLabel('speed', prefs)})`, `Rafales (${unitLabel('speed', prefs)})`, 'Direction'],
       rows: rows([(i) => s(m.windSpeed[i]), (i) => s(m.windGusts[i]), (i) => formatValue(m.windDirection[i], 'direction', prefs)])
     }
   );
+  // A sailor reads the wind first: shown right under the daily summary (order set in panels.css)
+  windCard.el.dataset.lead = 'wind';
   body.append(windCard.el);
   await charts.add(
     windCard.plot,
