@@ -4,7 +4,7 @@
  */
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
-import { compass, convert, formatNumber, formatValue, unitLabel, type UnitKind } from '../data/units';
+import { compass, convert, formatNumber, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import {
   arrowsPlugin,
   baseOptions,
@@ -118,6 +118,22 @@ export function mergeWind(sea: MarineResponse, wind: MarineResponse | null): Mar
   return { ...sea, hourly };
 }
 
+const currentFormat = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** Current speed already in the user's unit, one decimal (none for Beaufort). */
+function currentText(converted: number | null | undefined, prefs: UnitPrefs): string {
+  if (converted === null || converted === undefined || Number.isNaN(converted)) return '—';
+  return `${prefs.speed === 'bft' ? Math.round(converted) : currentFormat.format(converted)} ${unitLabel('speed', prefs)}`;
+}
+
+/** Current speed (m/s in) with one decimal in the user's unit: 0,25 m/s reads « 0,5 nd », not « 0 nd ». */
+export function formatCurrent(ms: number | null | undefined, prefs: UnitPrefs): string {
+  return currentText(ms === null || ms === undefined ? null : convert(ms, 'speed', prefs), prefs);
+}
+
+const TIDE_DATUM_NOTE =
+  'Hauteurs par rapport au niveau moyen de la mer, pas au zéro des cartes : ne pas s’en servir pour calculer une profondeur. Pour la navigation, utilisez l’annuaire des marées du SHOM.';
+
 async function drawMarine(ctx: AppContext, d: MarineResponse, body: HTMLElement, charts: ChartGroup): Promise<void> {
   const prefs = ctx.settings.get().units;
   const time = d.hourly.time.map(Number);
@@ -132,12 +148,13 @@ async function drawMarine(ctx: AppContext, d: MarineResponse, body: HTMLElement,
     kind: UnitKind,
     lines: { key: string; label: string; colour: string; dash?: number[] }[],
     describe: string,
-    arrows?: { key: string; convention: 'from' | 'to'; label: string }
+    arrows?: { key: string; convention: 'from' | 'to'; label: string },
+    fmtOverride?: (v: number | null) => string
   ) => {
     const present = lines.filter((l) => hasData(d.hourly[l.key]));
     if (!present.length) return;
     const series = present.map((l) => conv(l.key, kind));
-    const f = (v: number | null) => fmtConverted(v, kind, prefs);
+    const f = fmtOverride ?? ((v: number | null) => fmtConverted(v, kind, prefs));
     const last = Math.max(...series.map(lastIndex));
     const directions = arrows ? get(arrows.key) : null;
     const card = chartCard(title, describe, {
@@ -171,7 +188,7 @@ async function drawMarine(ctx: AppContext, d: MarineResponse, body: HTMLElement,
       { key: 'swell_wave_height', label: 'Houle', colour: '--series-3', dash: [6, 3] },
       { key: 'wind_wave_height', label: 'Mer du vent', colour: '--series-5', dash: [2, 3] }
     ],
-    hExt ? `Hauteur significative de ${height(hExt[0])} à ${height(hExt[1])}. Les flèches indiquent où vont les vagues.` : 'Pas de données de hauteur de vagues.',
+    hExt ? `Hauteur significative de ${height(hExt[0])} à ${height(hExt[1])}. Flèches dans le sens où vont les vagues : des vagues venant de l’ouest (O) pointent vers l’est.` : 'Pas de données de hauteur de vagues.',
     { key: 'wave_direction', convention: 'from', label: 'Provenance des vagues' }
   );
   const pExt = extent(get('wave_period'));
@@ -197,8 +214,9 @@ async function drawMarine(ctx: AppContext, d: MarineResponse, body: HTMLElement,
     'Courants de surface',
     'speed',
     [{ key: 'ocean_current_velocity', label: 'Vitesse', colour: '--series-wind' }],
-    cur ? `Courant jusqu’à ${formatValue(cur[1], 'speed', prefs)}. Les flèches indiquent où porte le courant.` : 'Pas de données de courant.',
-    { key: 'ocean_current_direction', convention: 'to', label: 'Direction du courant' }
+    cur ? `Courant jusqu’à ${formatCurrent(cur[1], prefs)}. Flèches dans le sens où porte le courant : un courant portant à l’est (E) pointe vers l’est.` : 'Pas de données de courant.',
+    { key: 'ocean_current_direction', convention: 'to', label: 'Direction du courant' },
+    (v) => currentText(v, prefs)
   );
 }
 
@@ -285,15 +303,15 @@ async function drawTide(
   const height = (v: number) => formatValue(v, 'waveHeight', prefs);
   const list = h(
     'ol.tide-list',
-    { 'aria-label': 'Prochaines pleines et basses mers' },
+    { 'aria-label': 'Prochaines pleines et basses mers, hauteurs par rapport au niveau moyen de la mer et non au zéro des cartes' },
     ...upcoming.map((e) =>
       h('li', { class: `tide-list__item tide-list__item--${e.kind}` }, h('span.tide-list__kind', null, e.kind === 'high' ? 'Pleine mer' : 'Basse mer'), h('span', null, `${formatDay(e.t, zone.tz)} ${clock(e.t)}`), h('span.tide-list__h', null, height(e.h)))
     )
   );
   const next = upcoming.find((e) => e.t >= now);
   const summary = next
-    ? `Prochaine ${next.kind === 'high' ? 'pleine mer' : 'basse mer'} ${formatDay(next.t, zone.tz)} à ${clock(next.t)}. Hauteur par rapport au niveau moyen, marée et surcote comprises ; indicatif, ne remplace pas l’annuaire des marées.`
-    : 'Marée indicative, ne remplace pas l’annuaire des marées.';
+    ? `Prochaine ${next.kind === 'high' ? 'pleine mer' : 'basse mer'} ${formatDay(next.t, zone.tz)} à ${clock(next.t)}. ${TIDE_DATUM_NOTE}`
+    : `Marée indicative. ${TIDE_DATUM_NOTE}`;
   const last = lastIndex(level);
   const card = chartCard('Marée', summary, {
     head: ['Heure', `Hauteur (${unitLabel('waveHeight', prefs)})`],

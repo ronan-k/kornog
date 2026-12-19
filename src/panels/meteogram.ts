@@ -328,7 +328,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const windExt = extent(m.windGusts) ?? extent(m.windSpeed);
   const windCard = chartCard(
     'Vent et rafales',
-    windExt ? `Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Les flèches indiquent où va le vent.` : 'Pas de données de vent.',
+    windExt ? `Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Flèches dans le sens où souffle le vent : un vent d’ouest (O) pointe vers l’est.` : 'Pas de données de vent.',
     {
       head: ['Heure', `Vent (${unitLabel('speed', prefs)})`, `Rafales (${unitLabel('speed', prefs)})`, 'Direction'],
       rows: rows([(i) => s(m.windSpeed[i]), (i) => s(m.windGusts[i]), (i) => formatValue(m.windDirection[i], 'direction', prefs)])

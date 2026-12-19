@@ -115,6 +115,15 @@ function fmt(decimals: number): Intl.NumberFormat {
 }
 
 export const KM_PER_MILE = 1.609344;
+/** International nautical mile, km. */
+export const KM_PER_NM = 1.852;
+
+/** "12,5 NM": nautical miles, French number formatting, precision adapted to the size. */
+export function formatNauticalMiles(km: number): string {
+  const v = km / KM_PER_NM;
+  const d = v < 10 ? 2 : v < 100 ? 1 : 0;
+  return `${fmt(d).format(v)} NM`;
+}
 
 /** "392 km" or "243 mi", French number formatting, precision adapted to the size. */
 export function formatDistance(km: number, imperial: boolean): string {

@@ -8,7 +8,7 @@ import { formatValue } from '../data/units';
 import { flyTo } from '../map/map';
 import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
-import { formatLatLon } from './geo';
+import { formatLatLon, haversine, type LatLon } from './geo';
 
 interface GeoResult {
   id?: number;
@@ -18,6 +18,7 @@ interface GeoResult {
   elevation?: number;
   country?: string;
   admin1?: string;
+  population?: number;
 }
 
 interface Option {
@@ -39,6 +40,17 @@ export function parseCoordinates(text: string): { lat: number; lon: number } | n
   const lon = Number(m[2].replace(',', '.'));
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   return { lat, lon };
+}
+
+/**
+ * Geocoding results nearest the given point first (great-circle distance), so « Brest » finds
+ * the Breton port when the map shows France. Ties: larger population, then the API's order.
+ */
+export function rankGeocoding<T extends { latitude: number; longitude: number; population?: number }>(results: readonly T[], centre: LatLon): T[] {
+  return results
+    .map((r, i) => ({ r, i, d: haversine(centre, { lat: r.latitude, lon: r.longitude }) }))
+    .sort((a, b) => a.d - b.d || (b.r.population ?? 0) - (a.r.population ?? 0) || a.i - b.i)
+    .map((x) => x.r);
 }
 
 export function createSearch(ctx: AppContext): HTMLElement {
@@ -125,6 +137,8 @@ export function createSearch(ctx: AppContext): HTMLElement {
     flyTo(ctx, o.lon, o.lat, 9);
     ctx.store.update({ point: { lat: o.lat, lon: o.lon, tab: 'forecast', name: o.name } });
     ctx.announce(`${o.name} : prévisions ouvertes.`);
+    // Keyboard users land on the forecast: the panel renders after the store update
+    setTimeout(() => document.querySelector<HTMLElement>('.point-panel__title')?.focus(), 0);
   };
 
   const query = async (text: string) => {
@@ -146,7 +160,9 @@ export function createSearch(ctx: AppContext): HTMLElement {
       const res = await ctx.client.get<{ results?: GeoResult[] }>(url, { cost: 0, signal: ctrl.signal, ttlMs: 7 * 86_400_000 });
       if (mySeq !== seq) return;
       const units = ctx.settings.get().units;
-      options = (res.data.results ?? []).map((r) => ({
+      const c = ctx.map?.getCenter();
+      const found = res.data.results ?? [];
+      options = (c ? rankGeocoding(found, { lat: c.lat, lon: c.lng }) : found).map((r) => ({
         name: r.name,
         lat: r.latitude,
         lon: r.longitude,

@@ -11,7 +11,7 @@ import { compass, convert, formatValue, unitLabel } from '../data/units';
 import { clear, h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } from '../panels/sailing';
-import { formatDistance, KM_PER_MILE, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
+import { formatDistance, formatNauticalMiles, KM_PER_MILE, KM_PER_NM, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
 import { claimTool, imperial, token, toolPanel, waypointList, Waypoints } from './measure';
 
 /** Most forecast locations sampled along one route. */
@@ -35,7 +35,7 @@ export const MODES: TravelMode[] = [
   { id: 'walk', label: 'Marche', speed: 5 },
   { id: 'bike', label: 'Vélo', speed: 18 },
   { id: 'car', label: 'Voiture', speed: 80 },
-  { id: 'boat', label: 'Bateau', speed: 6 * 1.852 }, // 6 nœuds
+  { id: 'boat', label: 'Bateau', speed: 6 * KM_PER_NM }, // 6 nœuds
   { id: 'plane', label: 'Avion', speed: 750 }
 ];
 
@@ -52,6 +52,18 @@ export interface RouteRow extends RouteSample {
   wind: number | null;
   gusts: number | null;
   direction: number | null;
+}
+
+/** Rain sentence: the detailed one from 0.1 mm/h, otherwise a calm « nothing notable ». */
+export function rainSentence(maxMmPerHour: number | null, strongest: string): string {
+  return (maxMmPerHour ?? 0) >= 0.1 ? strongest : 'Pas de précipitations notables.';
+}
+
+/** « Température autour de 11 °C » when the extremes read the same, else the range. */
+export function temperatureSentence(min: number, max: number, fmt: (v: number) => string): string {
+  const lo = fmt(min);
+  const hi = fmt(max);
+  return lo === hi ? `Température autour de ${lo}.` : `Températures de ${lo} à ${hi}.`;
 }
 
 /** Sampling step (km): a round 1-2-5 value, at least 1 km, keeping at most MAX_SAMPLES points. */
@@ -207,7 +219,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   /* Speed */
   const speedId = uid('route-speed');
   // Boats are entered in knots, everything else in km/h; `speed` stays in km/h
-  const KT = 1.852;
+  const KT = KM_PER_NM;
   const inKnots = () => mode.id === 'boat';
   const shownSpeed = () => (inKnots() ? String(Math.round((speed / KT) * 10) / 10) : String(speed));
   const speedInput = h('input.input.route__speed', { id: speedId, type: 'number', inputmode: 'decimal', min: '0.5', max: '1200', step: 'any', value: shownSpeed() });
@@ -266,6 +278,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   modeGroup.setAttribute('aria-labelledby', `${depId}-mode`);
   modeGroup.removeAttribute('aria-label');
 
+  /** Distance text: nautical miles in boat mode, else km or miles per the user's units. */
+  const dstr = (km: number, mi: boolean) => (mode.id === 'boat' ? formatNauticalMiles(km) : formatDistance(km, mi));
+
   function renderSummaryLine() {
     const mi = imperial(ctx);
     const len = pathLength(wp.points);
@@ -279,9 +294,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     const n = samplePolyline(wp.points, step).length;
     totalLine.textContent =
       mode.id === 'boat'
-        ? `Trajet : ${numFmt.format(len / 1.852)} milles nautiques (${formatDistance(len, mi)}), environ ${formatDuration(len / speed)} à ${(speed / 1.852).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} nœuds.`
+        ? `Trajet : ${formatNauticalMiles(len)}, environ ${formatDuration(len / speed)} à ${(speed / KM_PER_NM).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} nœuds.`
         : `Trajet : ${formatDistance(len, mi)}, environ ${formatDuration(len / speed)} à ${numFmt.format(speed)} km/h.`;
-    capNote.textContent = `Météo relevée tous les ${formatDistance(step, mi)} (${n} points ; 100 points au plus).`;
+    capNote.textContent = `Météo relevée tous les ${dstr(step, mi)} (${n} points ; 100 points au plus).`;
     computeBtn.disabled = false;
   }
 
@@ -290,7 +305,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     clear(listHost);
     let cum = 0;
     const dists = wp.points.map((p, i) => (i === 0 ? 0 : (cum += pathLength([wp.points[i - 1], p]))));
-    listHost.append(waypointList(ctx, wp, (i) => (i === 0 ? [h('span.tool__segment', null, 'Départ')] : [h('span.tool__segment', null, `à ${formatDistance(dists[i], mi)}`)])));
+    listHost.append(waypointList(ctx, wp, (i) => (i === 0 ? [h('span.tool__segment', null, 'Départ')] : [h('span.tool__segment', null, `à ${dstr(dists[i], mi)}`)])));
     renderSummaryLine();
   }
 
@@ -335,8 +350,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
   async function renderResults(rows: RouteRow[], staleSince: number | null = null) {
     const units = ctx.settings.get().units;
     const mi = imperial(ctx);
-    const distUnit = mi ? 'mi' : 'km';
-    const dist = (km: number) => (mi ? km / KM_PER_MILE : km);
+    const boat = mode.id === 'boat';
+    const distUnit = boat ? 'NM' : mi ? 'mi' : 'km';
+    const kmPerUnit = boat ? KM_PER_NM : mi ? KM_PER_MILE : 1;
+    const dist = (km: number) => km / kmPerUnit;
     const multiDay = new Date(rows[0].etaMs).toDateString() !== new Date(rows[rows.length - 1].etaMs).toDateString();
     const fmtTime = (ms: number) => (multiDay ? dayTimeFmt : timeFmt).format(ms);
     const conv = (v: number | null, kind: 'speed' | 'precipitation' | 'temperature') => (v === null ? null : convert(v, kind, units));
@@ -350,11 +367,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
     const gustMax = maxBy('gusts');
     const rainMax = maxBy('precipitation');
     const last = rows[rows.length - 1];
-    const parts: string[] = [`${formatDistance(last.distKm, mi)}, arrivée prévue ${dayTimeFmt.format(last.etaMs)}.`];
-    if (windMax) parts.push(`Vent le plus fort ${formatValue(windMax.wind, 'speed', units)} vers ${formatDistance(windMax.distKm, mi)} (${fmtTime(windMax.etaMs)})${gustMax?.gusts != null ? `, rafales jusqu’à ${formatValue(gustMax.gusts, 'speed', units)}` : ''}.`);
-    if (rainMax && (rainMax.precipitation ?? 0) > 0) parts.push(`Précipitations les plus fortes ${formatValue(rainMax.precipitation, 'precipitation', units, true)} vers ${formatDistance(rainMax.distKm, mi)}.`);
-    else if (have.length) parts.push('Pas de précipitations prévues.');
-    if (temps.length) parts.push(`Températures de ${formatValue(Math.min(...temps), 'temperature', units)} à ${formatValue(Math.max(...temps), 'temperature', units)}.`);
+    const parts: string[] = [`${dstr(last.distKm, mi)}, arrivée prévue ${dayTimeFmt.format(last.etaMs)}.`];
+    if (windMax) parts.push(`Vent le plus fort ${formatValue(windMax.wind, 'speed', units)} vers ${dstr(windMax.distKm, mi)} (${fmtTime(windMax.etaMs)})${gustMax?.gusts != null ? `, rafales jusqu’à ${formatValue(gustMax.gusts, 'speed', units)}` : ''}.`);
+    if (have.length) parts.push(rainSentence(rainMax?.precipitation ?? null, rainMax ? `Précipitations les plus fortes ${formatValue(rainMax.precipitation, 'precipitation', units, true)} vers ${dstr(rainMax.distKm, mi)}.` : ''));
+    if (temps.length) parts.push(temperatureSentence(Math.min(...temps), Math.max(...temps), (v) => formatValue(v, 'temperature', units)));
     if (missing > 0) parts.push(`Pas de prévision pour ${missing} point${missing > 1 ? 's' : ''} : l’heure de passage sort de la période couverte (16 jours au plus).`);
     /* Sailing: wind angle on the heading of each leg */
     const sailing = mode.id === 'boat';
@@ -373,6 +389,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
         if (share('debout') > 0) parts.push('Des passages face au vent demanderont de tirer des bords : la distance réelle sera plus longue.');
       }
     }
+    if (boat) parts.push('Trajet en ligne droite entre vos points : il ne contourne pas les côtes. Placez des étapes pour éviter la terre.');
+    parts.push('La carte montre l’heure choisie dans la frise, pas l’heure de passage.');
     const summary = h('p.route__summary', null, parts.join(' '));
 
     /* Data table */
@@ -404,7 +422,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
           h(
             'tr',
             null,
-            h('th', { scope: 'row' }, formatDistance(r.distKm, mi)),
+            h('th', { scope: 'row' }, dstr(r.distKm, mi)),
             h('td', null, fmtTime(r.etaMs)),
             h('td', null, formatValue(r.wind, 'speed', units)),
             h('td', null, formatValue(r.gusts, 'speed', units)),
@@ -444,7 +462,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement): () => void {
         rows.map((r) => conv(r.precipitation, 'precipitation')),
         rows.map((r) => conv(r.temperature, 'temperature'))
       ];
-      const etaAt = (d: number) => departure + ((mi ? d * KM_PER_MILE : d) / speed) * HOUR;
+      const etaAt = (d: number) => departure + ((d * kmPerUnit) / speed) * HOUR;
       const width = Math.max(280, chartHost.clientWidth || results.clientWidth || 360);
       chart = new uPlot(
         {
