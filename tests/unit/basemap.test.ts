@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { StyleSpecification } from 'maplibre-gl';
-import { prepareStyle } from '../../src/map/basemap';
+import { POLE_FADE, WEATHER_ANCHOR, prepareStyle, setPoleFade } from '../../src/map/basemap';
 
 const style = {
   version: 8,
@@ -37,5 +37,30 @@ describe('basemap colours come from design tokens', () => {
   it('does not depend on the dark flag: the tokens already switch with the theme', () => {
     root.style.setProperty('--map-coast', 'red');
     expect(paint('kornog-coastline', true)['line-color']).toBe(paint('kornog-coastline', false)['line-color']);
+  });
+});
+
+describe('polar blend of the globe', () => {
+  it('adds hidden cap-coloured rings above the weather anchor, rising toward the Mercator limit', () => {
+    root.style.setProperty('--map-cap', '#c3d6e4');
+    const out = prepareStyle(structuredClone(style));
+    const ids = out.layers.map((l) => l.id);
+    expect(ids.indexOf(POLE_FADE)).toBeGreaterThan(ids.indexOf(WEATHER_ANCHOR));
+    const layer = out.layers.find((l) => l.id === POLE_FADE)!;
+    expect(layer.layout?.visibility).toBe('none');
+    expect((layer.paint as Record<string, unknown>)['fill-color']).toBe('#c3d6e4');
+    const src = out.sources[POLE_FADE] as unknown as { data: { features: { properties: { a: number } }[] } };
+    const a = src.data.features.map((f) => f.properties.a);
+    expect([...a].sort((x, y) => x - y)).toEqual(a);
+    expect(a[0]).toBeLessThan(0.05);
+    expect(a[a.length - 1]).toBe(1);
+  });
+
+  it('is shown on the globe only', () => {
+    const calls: string[] = [];
+    const map = { getLayer: () => ({}), setLayoutProperty: (_id: string, _n: string, v: string) => calls.push(v) };
+    setPoleFade(map, true);
+    setPoleFade(map, false);
+    expect(calls).toEqual(['visible', 'none']);
   });
 });

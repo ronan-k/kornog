@@ -14,6 +14,12 @@ export const BASEMAP_URLS = {
 /** Id of the layer the weather layers are inserted before. */
 export const WEATHER_ANCHOR = 'kornog-weather-anchor';
 export const COASTLINE = 'kornog-coastline';
+export const POLE_FADE = 'kornog-pole-fade';
+/** Where the weather field stops (Web Mercator limit): the polar cap starts here. */
+const MERCATOR_LIMIT = 85.0511;
+/** The blend into the cap starts this far south of the limit, in degrees of latitude. */
+const POLE_FADE_SPAN = 6;
+const POLE_FADE_BANDS = 30;
 
 const ABOVE_WEATHER = /^(tunnel|highway|railway|road|bridge|aeroway|boundary)/;
 
@@ -62,6 +68,30 @@ export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpe
     paint: { 'line-color': coast, 'line-width': width([0.6, 1, 1.5, 2], [0.4, 0.7, 1, 1.4]) }
   } as unknown as LayerSpecification;
 
+  // Past 85 degrees the field stops and the cap colour starts: a hard edge on the globe. Thin rings of the cap
+  // colour whose opacity rises (smoothstep) toward the limit blend the field into it. Globe only: see setPoleFade.
+  const south = MERCATOR_LIMIT - POLE_FADE_SPAN;
+  const ring = (a: number, b: number) => [[[-180, a], [-90, a], [0, a], [90, a], [180, a], [180, b], [90, b], [0, b], [-90, b], [-180, b], [-180, a]]];
+  const poleFade = {
+    id: POLE_FADE,
+    type: 'fill',
+    source: POLE_FADE,
+    layout: { visibility: 'none' },
+    paint: { 'fill-color': cap, 'fill-opacity': ['get', 'a'], 'fill-antialias': false }
+  } as unknown as LayerSpecification;
+  const poleFadeSource = {
+    type: 'geojson',
+    data: {
+      type: 'FeatureCollection',
+      features: Array.from({ length: POLE_FADE_BANDS }, (_, i) => {
+        const a = south + (POLE_FADE_SPAN * i) / POLE_FADE_BANDS;
+        const b = i === POLE_FADE_BANDS - 1 ? MERCATOR_LIMIT : south + (POLE_FADE_SPAN * (i + 1)) / POLE_FADE_BANDS;
+        const t = (i + 1) / POLE_FADE_BANDS;
+        return { type: 'Feature', properties: { a: +(t * t * (3 - 2 * t)).toFixed(3) }, geometry: { type: 'Polygon', coordinates: ring(a, b) } };
+      })
+    }
+  };
+
   const adjusted = layers.map((l): LayerSpecification => {
     if (l.type === 'background') {
       return { ...l, paint: { ...(l.paint ?? {}), 'background-color': cap } } as LayerSpecification;
@@ -94,7 +124,8 @@ export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpe
 
   return {
     ...style,
-    layers: [...adjusted.slice(0, firstAbove), anchor, coastCasing, coastline, ...adjusted.slice(firstAbove)]
+    sources: { ...style.sources, [POLE_FADE]: poleFadeSource as unknown as StyleSpecification['sources'][string] },
+    layers: [...adjusted.slice(0, firstAbove), anchor, coastCasing, coastline, poleFade, ...adjusted.slice(firstAbove)]
   };
 }
 
@@ -110,4 +141,9 @@ export async function loadBasemap(dark: boolean): Promise<StyleSpecification> {
     cache.set(key, style);
   }
   return prepareStyle(structuredClone(style), dark);
+}
+
+/** The polar blend belongs to the globe only: in Mercator the field simply ends at the map edge. */
+export function setPoleFade(map: { getLayer(id: string): unknown; setLayoutProperty(id: string, name: string, value: string): unknown }, globe: boolean): void {
+  if (map.getLayer(POLE_FADE)) map.setLayoutProperty(POLE_FADE, 'visibility', globe ? 'visible' : 'none');
 }

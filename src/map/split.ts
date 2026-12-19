@@ -11,7 +11,7 @@ import { getLayer } from '../layers/registry';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { ModelPicker } from '../ui/model-picker';
-import { WEATHER_ANCHOR, loadBasemap } from './basemap';
+import { WEATHER_ANCHOR, loadBasemap, setPoleFade } from './basemap';
 
 export class SplitView {
   readonly el: HTMLElement;
@@ -136,6 +136,7 @@ export class SplitView {
     }
     if (this.mapB !== mapB) return;
     if (this.ctx.store.get().projection === 'globe') mapB.setProjection({ type: 'globe' });
+    setPoleFade(mapB, this.ctx.store.get().projection === 'globe');
     const follow = (from: MapLibreMap, to: MapLibreMap) => () => {
       if (this.syncing) return;
       this.syncing = true;

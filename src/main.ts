@@ -19,7 +19,7 @@ import { RunResolver } from './data/runs';
 import { WeatherController } from './layers/controller';
 import { Observations } from './layers/observations';
 import { bindSeamarks } from './layers/seamarks';
-import { WEATHER_ANCHOR, loadBasemap } from './map/basemap';
+import { WEATHER_ANCHOR, loadBasemap, setPoleFade } from './map/basemap';
 import { createMap, webgl2Available } from './map/map';
 import { SplitView } from './map/split';
 import { bindPointMarker } from './map/point-marker';
@@ -362,6 +362,7 @@ async function boot() {
         await loaded;
         if (mine !== swapSeq) return;
         shown = target;
+        setPoleFade(map, store.get().projection === 'globe');
         notices.dismiss('basemap-swap');
         controller.rebuild();
         // Seamarks went with the old style: add them back above the rebuilt weather layers

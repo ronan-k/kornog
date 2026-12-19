@@ -12,7 +12,7 @@ import { omProtocol } from '@openmeteo/weather-map-layer';
 import { detectGpuSupport } from '@openmeteo/weather-map-layer/gpu';
 import type { AppContext } from '../app';
 import type { Store } from '../state/store';
-import { loadBasemap } from './basemap';
+import { loadBasemap, setPoleFade } from './basemap';
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
@@ -54,6 +54,7 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
   await new Promise<void>((resolve) => map.once('load', () => resolve()));
   if (s.projection === 'globe') map.setProjection({ type: 'globe' });
+  setPoleFade(map, s.projection === 'globe');
   bindCamera(map, store);
   return map;
 }
@@ -76,6 +77,7 @@ function bindCamera(map: MapLibreMap, store: Store) {
   });
   store.on(['projection'], (s) => {
     map.setProjection({ type: s.projection === 'globe' ? 'globe' : 'mercator' });
+    setPoleFade(map, s.projection === 'globe');
   });
 }
 
