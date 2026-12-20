@@ -425,15 +425,16 @@ export class WeatherController {
         const files = [{ url: omFileUrl(src.domain, steps[i].run, steps[i].time), variable }];
         if (flow && windVar) {
           const fi = nearestStepIndex(flow.runs.steps, steps[i].time);
-          files.push({ url: omFileUrl(flow.domain, flow.runs.steps[fi].run, flow.runs.steps[fi].time), variable: windVar });
+          if (fi >= 0) files.push({ url: omFileUrl(flow.domain, flow.runs.steps[fi].run, flow.runs.steps[fi].time), variable: windVar });
         }
         // Isolines read the same .om files (another variable, maybe another model): warm those too
         const st = this.ctx.store.get();
         const iso = this.side === 'a' && this.isoSource ? isolineSpec(st.isolines, st.level) : null;
         let isoKey = '';
-        if (iso && this.isoSource) {
-          const isoSteps = this.isoSource.runs.steps;
-          const ii = nearestStepIndex(isoSteps, steps[i].time);
+        const isoSteps = this.isoSource?.runs.steps ?? [];
+        const ii = nearestStepIndex(isoSteps, steps[i].time);
+        // An empty step list gives -1: nothing to warm for that source
+        if (iso && this.isoSource && ii >= 0) {
           const file = { url: omFileUrl(this.isoSource.domain, isoSteps[ii].run, isoSteps[ii].time), variable: iso.variable };
           if (!files.some((f) => f.url === file.url && f.variable === file.variable)) {
             files.push(file);
