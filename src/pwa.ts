@@ -5,16 +5,36 @@
  */
 import type { Notices } from './ui/notices';
 
+const RELOAD_FLAG = 'kornog.coi-reload';
+
+function reloadDone(): boolean {
+  try {
+    return localStorage.getItem(RELOAD_FLAG) !== null;
+  } catch {
+    return true; // cannot remember it, so never risk a reload loop
+  }
+}
+
+/** True once the flag is stored; false when storage is unavailable (then no reload happens). */
+function markReloadDone(): boolean {
+  try {
+    localStorage.setItem(RELOAD_FLAG, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function registerServiceWorker(notices: Notices): void {
   if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
   window.addEventListener('load', async () => {
     try {
       const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-      // First visit: reload once so the page itself is served cross-origin isolated
-      if (!crossOriginIsolated && !sessionStorage.getItem('kornog.coi-reload')) {
+      // First visit: reload once so the page itself is served cross-origin isolated. One-off per
+      // installation: a browser that never becomes isolated must not reload at every session.
+      if (!crossOriginIsolated && !reloadDone()) {
         await navigator.serviceWorker.ready;
-        if (navigator.serviceWorker.controller) {
-          sessionStorage.setItem('kornog.coi-reload', '1');
+        if (navigator.serviceWorker.controller && markReloadDone()) {
           location.reload();
           return;
         }

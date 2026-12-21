@@ -6,6 +6,7 @@ import type { AppContext } from '../app';
 import { flyTo } from '../map/map';
 import { clear, h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import { safeStorage } from '../state/storage';
 import { formatLatLon } from './geo';
 
 export interface Favourite {
@@ -38,7 +39,7 @@ export class Favourites {
   private items: Favourite[] = [];
   private listeners = new Set<(items: readonly Favourite[]) => void>();
 
-  constructor(private storage: KeyValueStorage | undefined = globalThis.localStorage) {
+  constructor(private storage: KeyValueStorage | undefined = safeStorage()) {
     try {
       const raw = storage?.getItem(KEY);
       if (raw) this.items = parseList(JSON.parse(raw));

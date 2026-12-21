@@ -1,0 +1,217 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+
+const SOURCE = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
+const BASE = 'https://example.test/kornog/';
+
+type Handler = (event: any) => void;
+
+const norm = (x: string | Request) => new URL(typeof x === 'string' ? x : x.url, BASE).href;
+
+class FakeCache {
+  store = new Map<string, Response>();
+  async match(req: string | Request) {
+    return this.store.get(norm(req));
+  }
+  async put(req: string | Request, res: Response) {
+    this.store.set(norm(req), res);
+  }
+  async addAll(urls: string[]) {
+    for (const u of urls) this.store.set(norm(u), new Response('precached ' + u));
+  }
+}
+
+class FakeCaches {
+  all = new Map<string, FakeCache>();
+  async open(name: string) {
+    if (!this.all.has(name)) this.all.set(name, new FakeCache());
+    return this.all.get(name)!;
+  }
+  async keys() {
+    return [...this.all.keys()];
+  }
+  async delete(name: string) {
+    return this.all.delete(name);
+  }
+}
+
+function load(fetchImpl: (req: Request, init?: RequestInit) => Promise<Response>) {
+  const handlers: Record<string, Handler> = {};
+  const caches = new FakeCaches();
+  const self = {
+    location: new URL('sw.js', BASE),
+    addEventListener: (type: string, fn: Handler) => (handlers[type] = fn),
+    skipWaiting: vi.fn(async () => undefined),
+    clients: { claim: vi.fn(async () => undefined) }
+  };
+  const fetchMock = vi.fn(fetchImpl);
+  new Function('self', 'caches', 'fetch', SOURCE)(self, caches, fetchMock);
+  const dispatch = async (url: string, init: { method?: string; mode?: string } = {}) => {
+    const request = new Request(url, { method: init.method ?? 'GET' });
+    if (init.mode) Object.defineProperty(request, 'mode', { value: init.mode });
+    let promise: Promise<Response> | undefined;
+    handlers.fetch({ request, respondWith: (p: Promise<Response>) => (promise = p) });
+    return promise ? { handled: true as const, response: await promise } : { handled: false as const, response: undefined };
+  };
+  const lifecycle = async (type: 'install' | 'activate') => {
+    let promise: Promise<unknown> = Promise.resolve();
+    handlers[type]({ waitUntil: (p: Promise<unknown>) => (promise = p) });
+    await promise;
+  };
+  return { caches, self, fetchMock, dispatch, lifecycle };
+}
+
+const ok = (body = 'net', headers: Record<string, string> = {}) => new Response(body, { status: 200, headers });
+
+describe('service worker: isolation headers', () => {
+  it('adds COOP and COEP to a same-origin response', async () => {
+    const sw = load(async () => ok('hello'));
+    const { response } = await sw.dispatch(BASE + 'index.html', { mode: 'navigate' });
+    expect(response!.headers.get('Cross-Origin-Embedder-Policy')).toBe('credentialless');
+    expect(response!.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
+    expect(await response!.text()).toBe('hello');
+  });
+
+  it('passes an opaque or status 0 response through untouched', async () => {
+    const opaque = { status: 0, type: 'opaque', headers: new Headers() } as unknown as Response;
+    const sw = load(async () => ({ ...opaque, ok: false, clone: () => opaque }) as unknown as Response);
+    const { response } = await sw.dispatch(BASE + 'assets/x-1.js');
+    expect((response as any).type).toBe('opaque');
+    expect(response!.headers.get('Cross-Origin-Embedder-Policy')).toBeNull();
+  });
+
+  it('ignores non-GET requests', async () => {
+    const sw = load(async () => ok());
+    const r = await sw.dispatch(BASE + 'index.html', { method: 'POST' });
+    expect(r.handled).toBe(false);
+  });
+});
+
+describe('service worker: network-first', () => {
+  it('falls back to the cached copy when offline', async () => {
+    const sw = load(async () => {
+      throw new TypeError('offline');
+    });
+    const cache = await sw.caches.open('kornog-shell-v2');
+    await cache.put(BASE + 'index.html', new Response('cached page'));
+    const { response } = await sw.dispatch(BASE + 'index.html', { mode: 'navigate' });
+    expect(await response!.text()).toBe('cached page');
+    expect(response!.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
+  });
+
+  it('rejects when offline and nothing is cached', async () => {
+    const sw = load(async () => {
+      throw new TypeError('offline');
+    });
+    await sw.caches.open('kornog-shell-v2');
+    await expect(sw.dispatch(BASE + 'other.html', { mode: 'navigate' })).rejects.toThrow('offline');
+  });
+
+  it('falls back to the cache once the 4 s timeout aborts a slow network', async () => {
+    vi.useFakeTimers();
+    try {
+      const sw = load(
+        (_req, init) =>
+          new Promise<Response>((_res, rej) => {
+            init?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')));
+          })
+      );
+      const cache = await sw.caches.open('kornog-shell-v2');
+      await cache.put(BASE + 'index.html', new Response('cached page'));
+      const pending = sw.dispatch(BASE + 'index.html', { mode: 'navigate' });
+      await vi.advanceTimersByTimeAsync(3900);
+      let settled = false;
+      void pending.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      const { response } = await pending;
+      expect(await response!.text()).toBe('cached page');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stores a successful network answer in the shell cache', async () => {
+    const sw = load(async () => ok('fresh'));
+    await sw.dispatch(BASE + 'index.html', { mode: 'navigate' });
+    const cache = await sw.caches.open('kornog-shell-v2');
+    expect(await (await cache.match(BASE + 'index.html'))!.text()).toBe('fresh');
+  });
+});
+
+describe('service worker: routing', () => {
+  it('serves /assets/ cache-first without touching the network on a hit', async () => {
+    const sw = load(async () => ok('net'));
+    const cache = await sw.caches.open('kornog-shell-v2');
+    await cache.put(BASE + 'assets/app-abc.js', new Response('cached js'));
+    const { response } = await sw.dispatch(BASE + 'assets/app-abc.js');
+    expect(await response!.text()).toBe('cached js');
+    expect(sw.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('fetches and caches an /assets/ miss', async () => {
+    const sw = load(async () => ok('net js'));
+    const { response } = await sw.dispatch(BASE + 'assets/app-new.js');
+    expect(await response!.text()).toBe('net js');
+    const cache = await sw.caches.open('kornog-shell-v2');
+    expect(await (await cache.match(BASE + 'assets/app-new.js'))!.text()).toBe('net js');
+  });
+
+  it('serves the basemap style stale-while-revalidate', async () => {
+    const sw = load(async () => ok('new style'));
+    const url = 'https://tiles.openfreemap.org/styles/liberty';
+    const cache = await sw.caches.open('kornog-basemap-v1');
+    await cache.put(url, new Response('old style'));
+    const { response } = await sw.dispatch(url);
+    expect(await response!.text()).toBe('old style');
+    await vi.waitFor(async () => expect(await (await cache.match(url))!.text()).toBe('new style'));
+  });
+
+  it('handles glyphs and sprites on the basemap host the same way', async () => {
+    const sw = load(async () => ok('x'));
+    expect((await sw.dispatch('https://tiles.openfreemap.org/fonts/a/0-255.pbf')).handled).toBe(true);
+    expect((await sw.dispatch('https://tiles.openfreemap.org/sprites/ofm/sprite.json')).handled).toBe(true);
+  });
+
+  it('leaves other cross-origin hosts and other openfreemap paths alone', async () => {
+    const sw = load(async () => ok('x'));
+    expect((await sw.dispatch('https://tiles.openfreemap.org/planet/20260101/0/0/0.pbf')).handled).toBe(false);
+    expect((await sw.dispatch('https://api.open-meteo.com/v1/forecast')).handled).toBe(false);
+    expect((await sw.dispatch('https://other.test/styles/liberty')).handled).toBe(false);
+    expect(sw.fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('service worker: activation', () => {
+  it('removes only stale shell and basemap caches and keeps the weather block cache', async () => {
+    const sw = load(async () => ok());
+    for (const name of ['kornog-shell-v1', 'kornog-shell-v2', 'kornog-basemap-v0', 'kornog-basemap-v1', 'kornog-om-256k', 'other-app']) {
+      await sw.caches.open(name);
+    }
+    await sw.lifecycle('activate');
+    expect(await sw.caches.keys()).toEqual(['kornog-shell-v2', 'kornog-basemap-v1', 'kornog-om-256k', 'other-app']);
+    expect(sw.self.clients.claim).toHaveBeenCalled();
+  });
+
+  it('precaches the shell and takes over on install', async () => {
+    const sw = load(async () => ok());
+    await sw.lifecycle('install');
+    const cache = await sw.caches.open('kornog-shell-v2');
+    expect(await cache.match('./index.html')).toBeDefined();
+    expect(sw.self.skipWaiting).toHaveBeenCalled();
+  });
+});
+
+describe('service worker: offline fallback (current behaviour)', () => {
+  it('answers an offline non-page same-origin request with the cached index.html', async () => {
+    const sw = load(async () => {
+      throw new TypeError('offline');
+    });
+    const cache = await sw.caches.open('kornog-shell-v2');
+    await cache.put('./index.html', new Response('<html>'));
+    const { response } = await sw.dispatch(BASE + 'data.json');
+    expect(await response!.text()).toBe('<html>');
+  });
+});

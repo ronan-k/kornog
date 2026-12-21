@@ -4,6 +4,7 @@
  */
 import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
 import { DEFAULT_WINDOW_LIMITS, sanitizeLimits, type WindowLimits } from '../panels/window';
+import { parseStoredObject, safeStorage } from './storage';
 
 export type ThemePref = 'auto' | 'light' | 'dark';
 export type MotionPref = 'auto' | 'reduce' | 'full';
@@ -40,14 +41,15 @@ export class SettingsStore {
   private value: Settings;
   private listeners = new Set<(s: Settings) => void>();
 
-  constructor(private storage: Pick<Storage, 'getItem' | 'setItem'> | undefined = globalThis.localStorage) {
-    let stored: Partial<Settings> = {};
+  constructor(private storage: Pick<Storage, 'getItem' | 'setItem'> | undefined = safeStorage()) {
+    let raw: string | null | undefined;
     try {
-      stored = JSON.parse(storage?.getItem(KEY) ?? '{}') as Partial<Settings>;
+      raw = storage?.getItem(KEY);
     } catch {
-      stored = {};
+      raw = undefined;
     }
-    this.value = { ...DEFAULT_SETTINGS, ...stored, units: { ...DEFAULT_UNITS, ...(stored.units ?? {}) }, window: sanitizeLimits(stored.window) };
+    const stored = parseStoredObject(raw) as Partial<Settings>;
+    this.value = { ...DEFAULT_SETTINGS, ...stored, units: { ...DEFAULT_UNITS, ...(stored.units && typeof stored.units === 'object' ? stored.units : {}) }, window: sanitizeLimits(stored.window) };
   }
 
   get(): Readonly<Settings> {

@@ -23,9 +23,12 @@ export class SplitView {
   private sideA = h('div.split__side.split__side--a');
   private sideB = h('div.split__side.split__side--b');
   private label: HTMLElement;
+  private retryBtn: HTMLButtonElement;
   private divider: HTMLElement;
   private ratio = 0.5;
   private syncing = false;
+  /** Bumped by every sync(): a sync that finds itself superseded after an await stops there. */
+  private gen = 0;
   private unsub: (() => void)[] = [];
 
   constructor(private ctx: AppContext, private mapHost: HTMLElement, private controllerA: WeatherController) {
@@ -33,6 +36,7 @@ export class SplitView {
     this.pickerA = new ModelPicker(ctx, null, 'a');
     this.pickerB = new ModelPicker(ctx, null, 'b');
     this.label = h('span.split__status.small');
+    this.retryBtn = h('button.btn.btn--small', { type: 'button', hidden: true, onclick: () => this.controllerB?.retry() }, 'Réessayer') as HTMLButtonElement;
     this.divider = h('div.split__divider', {
       role: 'separator',
       tabindex: 0,
@@ -72,6 +76,7 @@ export class SplitView {
         null,
         h('span.small', null, 'Comparaison'),
         this.label,
+        this.retryBtn,
         h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Fermer la comparaison', onclick: () => ctx.store.update({ split: null }) }, icon(ICONS.close))
       )
     );
@@ -87,6 +92,7 @@ export class SplitView {
   }
 
   private async sync() {
+    const gen = ++this.gen;
     const split = this.ctx.store.get().split;
     const open = Boolean(split && this.ctx.map);
     this.el.hidden = !open;
@@ -114,6 +120,11 @@ export class SplitView {
       this.ctx.loading.fail('split-basemap');
       throw e;
     }
+    // Closed or re-synced during the style load: a newer sync owns the outcome
+    if (gen !== this.gen) {
+      this.ctx.loading.end('split-basemap');
+      return;
+    }
     const mapB = new maplibregl.Map({
       container,
       style,
@@ -124,17 +135,20 @@ export class SplitView {
       attributionControl: false,
       interactive: true
     });
-    this.mapB = mapB;
     try {
       await new Promise<void>((r) => {
         mapB.once('load', () => r());
-        // Closed before it loaded: the map is removed and 'load' never comes
         mapB.once('remove', () => r());
       });
     } finally {
       this.ctx.loading.end('split-basemap');
     }
-    if (this.mapB !== mapB) return;
+    // Closed or re-synced while the map loaded: this map is no longer wanted
+    if (gen !== this.gen) {
+      mapB.remove();
+      return;
+    }
+    this.mapB = mapB;
     if (this.ctx.store.get().projection === 'globe') mapB.setProjection({ type: 'globe' });
     setPoleFade(mapB, this.ctx.store.get().projection === 'globe');
     const follow = (from: MapLibreMap, to: MapLibreMap) => () => {
@@ -151,7 +165,9 @@ export class SplitView {
     this.controllerB = new WeatherController(this.ctx, mapB, WEATHER_ANCHOR, 'b');
     this.pickerB.setController(this.controllerB);
     this.controllerB.subscribe((s) => {
-      this.label.textContent = s.kind === 'unavailable' ? (s.reason ?? '') : s.kind === 'ready' ? `${s.model.resolution}` : 'chargement…';
+      const failed = s.kind === 'unavailable' || s.kind === 'error';
+      this.label.textContent = failed ? (s.reason ?? 'Données indisponibles') : s.kind === 'ready' ? `${s.model.resolution}` : 'chargement…';
+      this.retryBtn.hidden = !failed || typeof this.controllerB?.retry !== 'function';
     });
     this.setRatio(this.ratio);
     mapA.resize();
@@ -168,6 +184,8 @@ export class SplitView {
     this.unsub = [];
     this.mapB?.remove();
     this.mapB = null;
+    this.label.textContent = '';
+    this.retryBtn.hidden = true;
     this.ctx.map?.resize();
   }
 
