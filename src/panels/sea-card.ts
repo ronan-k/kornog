@@ -6,7 +6,8 @@
 import type { AppContext } from '../app';
 import { estimateCost, type Result } from '../data/point-client';
 import { compass, convert, formatValue, unitLabel, type UnitPrefs } from '../data/units';
-import { arrowsPlugin, baseOptions, chartCard, extent, hasData, horizonPlugin, lastIndex, lineSeries, nowPlugin, timeRows, token, type ChartGroup, type Values } from './charts';
+import { arrowsPlugin, baseOptions, chartCard, extent, hasData, horizonPlugin, lastIndex, lineSeries, nowPlugin, timeRows, type ChartGroup, type Values } from './charts';
+import { token } from '../ui/dom';
 import { hasMarineData, marineUrl, type MarineResponse } from './marine';
 import { fmtConverted, num } from './meteogram';
 

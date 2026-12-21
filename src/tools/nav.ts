@@ -7,19 +7,17 @@
 import type { GeoJSONSource } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { estimateCost } from '../data/point-client';
-import { beaufort, compass } from '../data/units';
+import { beaufort, compass, KN_PER_MS } from '../data/units';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { type ForecastResponse } from '../panels/meteogram';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle } from '../panels/sailing';
 import { beaufortName, indexAt, quantisePlace } from '../ui/cockpit-data';
-import { clear, h, icon } from '../ui/dom';
+import { clear, h, icon, token } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { densify, type LatLon } from './geo';
-import { token } from './measure';
 import { advanceLegs, bearingDeg, crossTrack, distanceNm, etaMs, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, xteSide, type WindPoint } from './nav-math';
 import { activeAlerts, loadNavSettings, saveNavSettings, type AlertKind, type NavSettings } from './nav-settings';
 import { loadPolarPrefs, resolvePolar, sailSettings, sailSpeed } from './polars';
-import { KN_PER_MS } from './routing/wind';
 import { formatCog, formatSog, type LivePosition, type LiveState } from './position';
 
 export const NAV_DISCLAIMER = 'Aide à la navigation, ne remplace pas la veille ni les instruments du bord.';
@@ -418,7 +416,7 @@ export class Navigator {
   private addLayers(): void {
     const map = this.ctx.map;
     if (!map || !this.active) return;
-    const accent = token('--color-accent');
+    const accent = token('--color-accent', '--color-text');
     const halo = token('--color-surface-solid', '--color-bg');
     const now = token('--color-chart-now', '--color-accent');
     const empty = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;

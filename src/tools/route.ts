@@ -7,12 +7,12 @@
 import type uPlotType from 'uplot';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, RateLimitedError, type PointClient } from '../data/point-client';
-import { compass, convert, formatValue, unitLabel } from '../data/units';
-import { clear, h, icon, uid } from '../ui/dom';
+import { compass, convert, formatValue, KN_PER_MS, unitLabel } from '../data/units';
+import { clear, h, icon, token, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } from '../panels/sailing';
 import { formatDistance, formatNauticalMiles, KM_PER_MILE, KM_PER_NM, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
-import { claimTool, convertTo, imperial, token, toolPanel, waypointList, Waypoints } from './measure';
+import { claimTool, convertTo, imperial, toolPanel, waypointList, Waypoints } from './measure';
 import { requestNavigation, setNavRoute } from './nav';
 import { renderPlan } from './plan-view';
 import { createPolarPanel } from './polar-view';
@@ -22,7 +22,7 @@ import { RoutingOverlay } from './routing/overlay';
 import { assumptions, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFromTimeStep, parseGpx, summarize, type PlanLeg } from './routing/plan';
 import { runIsochrone } from './routing/runner';
 import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/timestep';
-import { alongRouteWind, KN_PER_MS, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
+import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
 
 /** Most forecast locations sampled along one route. */
@@ -914,8 +914,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const speedU = unitLabel('speed', units);
       const precipU = unitLabel('precipitation', units, true);
       const tempU = unitLabel('temperature', units);
-      const axis = token('--color-chart-axis');
-      const grid = token('--color-chart-grid');
+      const axis = token('--color-chart-axis', '--color-text');
+      const grid = token('--color-chart-grid', '--color-text');
       const font = `12px ${getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'sans-serif'}`;
       const data: uPlotType.AlignedData = [
         rows.map((r) => dist(r.distKm)),
@@ -935,10 +935,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
           scales: { x: { time: false }, speed: { range: (_u, _min, max) => [0, Math.max(5, max ?? 0) * 1.1] }, precip: { range: (_u, _min, max) => [0, Math.max(2, max ?? 0) * 1.2] } },
           series: [
             { label: 'Distance', value: (_u, v) => (v == null ? '—' : `${numFmt.format(v)} ${distUnit}, ${fmtTime(etaAt(v))}`) },
-            { label: `Vent (${speedU})`, scale: 'speed', stroke: token('--series-wind'), width: 2, value: (_u, v) => (v == null ? '—' : numFmt.format(v)) },
-            { label: `Rafales (${speedU})`, scale: 'speed', stroke: token('--series-gust'), width: 1.5, dash: [5, 4], value: (_u, v) => (v == null ? '—' : numFmt.format(v)) },
-            { label: `Précipitations (${precipU})`, scale: 'precip', stroke: token('--series-precip'), fill: token('--series-band'), paths: uPlot.paths.bars!({ size: [0.7, 24] }), value: (_u, v) => (v == null ? '—' : v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })) },
-            { label: `Température (${tempU})`, scale: 'temp', stroke: token('--series-temp'), width: 2, value: (_u, v) => (v == null ? '—' : numFmt.format(v)) }
+            { label: `Vent (${speedU})`, scale: 'speed', stroke: token('--series-wind', '--color-text'), width: 2, value: (_u, v) => (v == null ? '—' : numFmt.format(v)) },
+            { label: `Rafales (${speedU})`, scale: 'speed', stroke: token('--series-gust', '--color-text'), width: 1.5, dash: [5, 4], value: (_u, v) => (v == null ? '—' : numFmt.format(v)) },
+            { label: `Précipitations (${precipU})`, scale: 'precip', stroke: token('--series-precip', '--color-text'), fill: token('--series-band', '--color-text'), paths: uPlot.paths.bars!({ size: [0.7, 24] }), value: (_u, v) => (v == null ? '—' : v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })) },
+            { label: `Température (${tempU})`, scale: 'temp', stroke: token('--series-temp', '--color-text'), width: 2, value: (_u, v) => (v == null ? '—' : numFmt.format(v)) }
           ],
           axes: [
             { stroke: axis, grid: { stroke: grid }, ticks: { stroke: grid }, font, size: 48, values: (_u, splits) => splits.map((d) => `${numFmt.format(d)} ${distUnit}\n${fmtTime(etaAt(d))}`) },

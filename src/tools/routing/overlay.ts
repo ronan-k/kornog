@@ -4,7 +4,7 @@
  */
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import { bearing, densify, type LatLon } from '../geo';
-import { token } from '../measure';
+import { token } from '../../ui/dom';
 
 const ISO = 'tool-route-iso';
 const OPT = 'tool-route-opt';
@@ -34,11 +34,11 @@ export class RoutingOverlay {
     // Under the waypoint dots, over everything else
     const before = map.getLayer('tool-route-points') ? 'tool-route-points' : undefined;
     if (!map.getLayer(ISO))
-      map.addLayer({ id: ISO, type: 'line', source: ISO, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': token('--color-text-muted'), 'line-width': 0.8, 'line-opacity': 0.7 } }, before);
+      map.addLayer({ id: ISO, type: 'line', source: ISO, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': token('--color-text-muted', '--color-text'), 'line-width': 0.8, 'line-opacity': 0.7 } }, before);
     if (!map.getLayer(CASING))
       map.addLayer({ id: CASING, type: 'line', source: OPT, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': token('--color-surface-solid', '--color-bg'), 'line-width': 7, 'line-opacity': 0.85 } }, before);
     if (!map.getLayer(OPT))
-      map.addLayer({ id: OPT, type: 'line', source: OPT, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': token('--color-accent'), 'line-width': 4, 'line-dasharray': [3, 1.5] } }, before);
+      map.addLayer({ id: OPT, type: 'line', source: OPT, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': token('--color-accent', '--color-text'), 'line-width': 4, 'line-dasharray': [3, 1.5] } }, before);
     if (!map.getLayer(HL))
       map.addLayer({ id: HL, type: 'line', source: HL, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': token('--color-chart-now', '--color-accent'), 'line-width': 7, 'line-opacity': 0.9 } }, before);
     this.render();

@@ -6,7 +6,7 @@ import type { AppContext } from '../app';
 import { bboxContains, DEFAULT_COMPARE, frenchFirst, METEO_FRANCE_FIRST_API, POINT_MODELS, type PointModel } from '../data/catalogue';
 import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
 import { convert, unitLabel, type UnitKind } from '../data/units';
-import { h } from '../ui/dom';
+import { h, token } from '../ui/dom';
 import {
   baseOptions,
   chartCard,
@@ -18,7 +18,6 @@ import {
   reportZone,
   TabLoader,
   timeRows,
-  token,
   type ChartGroup,
   type OpenMeteoHourly,
   type PlaceCallbacks,

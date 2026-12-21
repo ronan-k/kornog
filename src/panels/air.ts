@@ -4,7 +4,7 @@
  */
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
-import { h } from '../ui/dom';
+import { h, token } from '../ui/dom';
 import {
   baseOptions,
   chartCard,
@@ -18,7 +18,6 @@ import {
   reportZone,
   TabLoader,
   timeRows,
-  token,
   type ChartGroup,
   type OpenMeteoHourly,
   type PlaceCallbacks,

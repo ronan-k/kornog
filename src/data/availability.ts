@@ -47,17 +47,3 @@ export async function resolveSource(resolver: RunResolver, model: ModelInfo, var
   // A domain that could not be reached may hold the variable and is not "not published": say so, so the user can retry
   return { ok: false, reason: network ? 'network' : anyData ? 'no-variable' : 'no-data', detail };
 }
-
-/** Synchronous check against already-resolved domains (for menus); undefined when not yet known. */
-export function knownAvailability(resolver: RunResolver, model: ModelInfo, variable: string): boolean | undefined {
-  let unknown = false;
-  for (const domain of model.domains) {
-    const s = resolver.state(domain);
-    if (!s || s.status === 'loading') {
-      unknown = true;
-      continue;
-    }
-    if (s.status === 'ready' && provides(s.runs.variables, variable)) return true;
-  }
-  return unknown ? undefined : false;
-}

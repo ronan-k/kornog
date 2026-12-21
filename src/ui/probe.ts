@@ -10,12 +10,6 @@ import { compass, formatNumber, unitLabel } from '../data/units';
 import type { WeatherController } from '../layers/controller';
 import { h } from './dom';
 
-const coordFmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
-
-export function formatCoords(lat: number, lon: number): string {
-  return `${coordFmt.format(Math.abs(lat))}° ${lat >= 0 ? 'N' : 'S'}, ${coordFmt.format(Math.abs(lon))}° ${lon >= 0 ? 'E' : 'O'}`;
-}
-
 export function attachProbe(ctx: AppContext, controller: WeatherController, host: HTMLElement): void {
   const map = ctx.map!;
   const tip = h('div.probe', { 'aria-hidden': 'true', hidden: true });

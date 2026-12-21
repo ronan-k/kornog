@@ -15,8 +15,8 @@ export interface PathSample extends LatLon {
 /** Mean Earth radius (IUGG), km. */
 export const EARTH_RADIUS_KM = 6371.0088;
 
-const rad = (d: number) => (d * Math.PI) / 180;
-const deg = (r: number) => (r * 180) / Math.PI;
+export const rad = (d: number) => (d * Math.PI) / 180;
+export const deg = (r: number) => (r * 180) / Math.PI;
 
 /** Great-circle distance in km (haversine formula). */
 export function haversine(a: LatLon, b: LatLon): number {

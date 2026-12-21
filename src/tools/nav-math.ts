@@ -7,9 +7,8 @@
  * Cross-track error is positive to starboard (the boat is to the right of the track, looking
  * from the leg start to the leg end) and negative to port.
  */
-import { bearing, EARTH_RADIUS_KM, haversine, KM_PER_NM, type LatLon } from './geo';
+import { bearing, EARTH_RADIUS_KM, haversine, KM_PER_NM, rad, type LatLon } from './geo';
 
-const rad = (d: number) => (d * Math.PI) / 180;
 const R_NM = EARTH_RADIUS_KM / KM_PER_NM;
 
 /** Default arrival circle radius, NM. */

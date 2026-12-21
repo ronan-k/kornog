@@ -5,6 +5,7 @@
  * All values are in base units (m/s, m, mm/h). A missing value never counts as within limits:
  * an hour with a gap is a no-go, whatever the other values say.
  */
+import { KN_PER_MS } from '../data/units';
 
 /** What can stop (or nearly stop) an hour. */
 export type Factor = 'windMin' | 'windMax' | 'gust' | 'wave' | 'rain' | 'night' | 'missing';
@@ -27,9 +28,9 @@ export interface WindowLimits {
 
 /** 8 kt, 20 kt, 25 kt. */
 export const DEFAULT_WINDOW_LIMITS: WindowLimits = {
-  windMin: 8 / 1.943844,
-  windMax: 20 / 1.943844,
-  gustMax: 25 / 1.943844,
+  windMin: 8 / KN_PER_MS,
+  windMax: 20 / KN_PER_MS,
+  gustMax: 25 / KN_PER_MS,
   waveMax: 2,
   rainMax: 1,
   durationH: 4,

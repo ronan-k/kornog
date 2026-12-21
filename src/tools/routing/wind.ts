@@ -3,7 +3,7 @@
  * interpolated in space, and the along-the-route variant. Pure functions and plain data, so the
  * isochrone search can run in a Web Worker. A missing value is null, never a calm.
  */
-import type { LatLon } from '../geo';
+import { rad, type LatLon } from '../geo';
 
 export interface WindAt {
   /** True wind speed, knots. */
@@ -23,10 +23,6 @@ export interface HourlySeries {
   dir: (number | null)[];
 }
 
-/** Open-Meteo wind in m/s to knots. */
-export const KN_PER_MS = 1.943844;
-
-const rad = (d: number) => (d * Math.PI) / 180;
 
 interface Vec {
   u: number;

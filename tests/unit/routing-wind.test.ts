@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { alongRouteWind, KN_PER_MS, planGrid, seriesFromBlock, WindGrid, windFromSeries, type HourlySeries } from '../../src/tools/routing/wind';
+import { KN_PER_MS } from '../../src/data/units';
+import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, windFromSeries, type HourlySeries } from '../../src/tools/routing/wind';
 
 const H = 3_600_000;
 const T0 = Date.UTC(2026, 11, 19, 0, 0);
@@ -36,7 +37,7 @@ describe('seriesFromBlock', () => {
   it('converts unix seconds and m/s to ms and knots', () => {
     const s = seriesFromBlock({ time: [T0 / 1000, T0 / 1000 + 3600], wind_speed_10m: [5, null], wind_direction_10m: [200, 210] }, KN_PER_MS)!;
     expect(s.timesMs).toEqual([T0, T0 + H]);
-    expect(s.speedKn[0]).toBeCloseTo(5 * 1.943844, 6);
+    expect(s.speedKn[0]).toBeCloseTo(5 * KN_PER_MS, 6);
     expect(s.speedKn[1]).toBeNull();
     expect(s.dir).toEqual([200, 210]);
   });

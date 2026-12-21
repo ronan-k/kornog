@@ -6,6 +6,7 @@
  * built-in profiles and the user's persisted choices. Speeds and wind are in knots, angles in
  * degrees; the TWA is the angle between the heading and where the wind comes from.
  */
+import { rad } from './geo';
 
 export interface Polar {
   id: string;
@@ -18,7 +19,6 @@ export interface Polar {
   speeds: number[][];
 }
 
-const rad = (d: number) => (d * Math.PI) / 180;
 
 /** TWA folded to 0-180: a wind from port reads like a wind from starboard. */
 function foldAngle(twa: number): number {

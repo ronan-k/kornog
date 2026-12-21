@@ -26,6 +26,9 @@ export interface UnitPrefs {
   length: 'm' | 'ft';
 }
 
+/** Knots per metre per second (1 kn = 1852 m/h). */
+export const KN_PER_MS = 3600 / 1852;
+
 export const DEFAULT_UNITS: UnitPrefs = { temperature: 'C', speed: 'kt', pressure: 'hPa', precipitation: 'mm', length: 'm' };
 
 const BEAUFORT_LIMITS = [0.5, 1.6, 3.4, 5.5, 8, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7];
@@ -44,7 +47,7 @@ export function convert(value: number, kind: UnitKind, prefs: UnitPrefs): number
         case 'kmh':
           return value * 3.6;
         case 'kt':
-          return value * 1.943844;
+          return value * KN_PER_MS;
         case 'mph':
           return value * 2.236936;
         case 'bft':
@@ -79,7 +82,7 @@ export function toBase(value: number, kind: UnitKind, prefs: UnitPrefs): number 
         case 'kmh':
           return value / 3.6;
         case 'kt':
-          return value / 1.943844;
+          return value / KN_PER_MS;
         case 'mph':
           return value / 2.236936;
         case 'bft':

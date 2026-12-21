@@ -8,7 +8,7 @@ import type { AppContext } from '../app';
 import { ENSEMBLE_MODELS, type EnsembleModel } from '../data/catalogue';
 import { API, buildUrl, estimateCost } from '../data/point-client';
 import { convert, toBase, unitLabel, type UnitKind } from '../data/units';
-import { h, uid } from '../ui/dom';
+import { h, token, uid } from '../ui/dom';
 import {
   baseOptions,
   chartCard,
@@ -21,7 +21,6 @@ import {
   reportZone,
   TabLoader,
   timeRows,
-  token,
   type ChartGroup,
   type OpenMeteoHourly,
   type PlaceCallbacks,

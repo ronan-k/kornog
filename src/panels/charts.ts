@@ -6,7 +6,7 @@
 import type uPlot from 'uplot';
 import type { AppContext } from '../app';
 import { RateLimitedError, UpstreamError, type Result } from '../data/point-client';
-import { clear, h, icon, uid } from '../ui/dom';
+import { clear, h, icon, token, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { formatWait } from '../ui/notices';
 
@@ -37,11 +37,6 @@ export interface OpenMeteoHourly {
 
 // ---------------------------------------------------------------------------------------------
 // Tokens and formatting
-
-/** Current value of a design token (CSS custom property on :root). */
-export function token(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
 function dtf(tz: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
@@ -176,7 +171,7 @@ export function baseOptions(input: BaseOptionsInput): uPlot.Options {
     padding: [8, 8, 0, 0],
     legend: { show: input.legend ?? true, live: true },
     cursor: {
-      sync: input.sync ? { key: input.sync } : undefined,
+      ...(input.sync ? { sync: { key: input.sync } } : {}),
       points: { size: 6 },
       drag: { x: false, y: false }
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { beaufort, convert, DEFAULT_UNITS } from '../../src/data/units';
+import { beaufort, convert, DEFAULT_UNITS, KN_PER_MS } from '../../src/data/units';
 import { createEnsembleTab } from '../../src/panels/ensemble';
 import { limitToBase } from '../../src/panels/window-tab';
 import { SettingsStore } from '../../src/state/settings';
@@ -71,7 +71,7 @@ describe('Beaufort limits in the Fenêtre tab', () => {
   });
 
   it('leaves other units and other fields alone', () => {
-    expect(limitToBase('windMax', 20, 'speed', DEFAULT_UNITS)).toBeCloseTo(20 / 1.943844, 6);
+    expect(limitToBase('windMax', 20, 'speed', DEFAULT_UNITS)).toBeCloseTo(20 / KN_PER_MS, 6);
     expect(limitToBase('waveMax', 2, 'waveHeight', bft)).toBe(2);
   });
 });

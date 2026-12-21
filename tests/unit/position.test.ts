@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MS_TO_KT, errorMessage, haversineM, initialBearing, motionFromFix, type Fix } from '../../src/tools/position';
+import { KN_PER_MS } from '../../src/data/units';
+import { bearing as initialBearing, haversine } from '../../src/tools/geo';
+import { errorMessage, motionFromFix, type Fix } from '../../src/tools/position';
 
 const fix = (lat: number, lon: number, t: number, extra: Partial<Fix> = {}): Fix => ({ lat, lon, t, accuracy: 8, speed: null, heading: null, ...extra });
 
 describe('great-circle helpers', () => {
   it('one minute of latitude is one nautical mile (1852 m)', () => {
-    expect(haversineM({ lat: 48, lon: -4 }, { lat: 48 + 1 / 60, lon: -4 })).toBeCloseTo(1852, -1);
+    expect(haversine({ lat: 48, lon: -4 }, { lat: 48 + 1 / 60, lon: -4 }) * 1000).toBeCloseTo(1852, -1);
   });
   it('bearings: north, east, south, west', () => {
     const o = { lat: 48, lon: -4 };
@@ -19,7 +21,7 @@ describe('great-circle helpers', () => {
 describe('motionFromFix', () => {
   it('prefers the speed and heading the device reports', () => {
     const m = motionFromFix(fix(48, -4, 10_000, { speed: 3.0864, heading: 123 }), fix(47.9, -4, 0));
-    expect(m.sogKt).toBeCloseTo(3.0864 * MS_TO_KT, 6);
+    expect(m.sogKt).toBeCloseTo(3.0864 * KN_PER_MS, 6);
     expect(m.sogKt).toBeCloseTo(6, 1); // 3.0864 m/s is 6 kt
     expect(m.cogDeg).toBe(123);
     expect(m.source).toBe('device');
@@ -39,7 +41,7 @@ describe('motionFromFix', () => {
   });
   it('has no course when almost stopped (GPS jitter), but keeps a speed', () => {
     const m = motionFromFix(fix(48, -4, 5000, { speed: 0.1 }), null);
-    expect(m.sogKt).toBeCloseTo(0.1 * MS_TO_KT, 6);
+    expect(m.sogKt).toBeCloseTo(0.1 * KN_PER_MS, 6);
     expect(m.cogDeg).toBeNull();
     expect(m.moving).toBe(false);
   });

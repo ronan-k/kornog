@@ -6,7 +6,7 @@
 import type { GeoJSONSource, Map as MapLibreMap, MapLayerMouseEvent, MapLayerTouchEvent, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { compass } from '../data/units';
-import { clear, h, icon } from '../ui/dom';
+import { clear, h, icon, token } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { bearing, densify, formatDistance, formatLatLon, haversine, type LatLon } from './geo';
 import { insertBetween, movePoint, takeHandoff, toRouteHandoff } from './waypoint-ops';
@@ -40,12 +40,6 @@ export function claimTool(ctx: AppContext, name: 'measure' | 'route', teardown: 
   ctx.activeTool = name;
   activeStop = stop;
   return stop;
-}
-
-/** A design token's current value, for map paint (re-read after a theme change). */
-export function token(name: string, fallbackVar = '--color-text'): string {
-  const style = getComputedStyle(document.documentElement);
-  return style.getPropertyValue(name).trim() || style.getPropertyValue(fallbackVar).trim();
 }
 
 /* ------------------------------------------------------------------ waypoints */
@@ -124,7 +118,7 @@ export class Waypoints {
   private addLayers() {
     const map = this.map;
     if (!map) return;
-    const accent = token('--color-accent');
+    const accent = token('--color-accent', '--color-text');
     const halo = token('--color-surface-solid', '--color-bg');
     const highlight = token('--color-chart-now', '--color-accent');
     for (const id of [this.ids.line, this.ids.points, this.ids.hover]) {

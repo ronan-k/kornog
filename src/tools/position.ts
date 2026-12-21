@@ -7,11 +7,11 @@
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
-import { compass } from '../data/units';
+import { compass, KN_PER_MS } from '../data/units';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import { bearing, haversine, rad } from './geo';
 
-export const MS_TO_KT = 3600 / 1852;
 /** Below this speed (about 1 kn) a course is GPS jitter, not a heading. */
 export const MOVING_MS = 0.5;
 
@@ -37,30 +37,6 @@ export interface Motion {
   source: 'device' | 'computed' | 'none';
 }
 
-const R = 6_371_008.8;
-const rad = (d: number) => (d * Math.PI) / 180;
-const deg = (r: number) => (r * 180) / Math.PI;
-
-interface LL {
-  lat: number;
-  lon: number;
-}
-
-/** Great-circle distance in metres. */
-export function haversineM(a: LL, b: LL): number {
-  const dLat = rad(b.lat - a.lat);
-  const dLon = rad(b.lon - a.lon);
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(x)));
-}
-
-/** Initial great-circle bearing from a to b, degrees true in [0, 360). */
-export function initialBearing(a: LL, b: LL): number {
-  const y = Math.sin(rad(b.lon - a.lon)) * Math.cos(rad(b.lat));
-  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lon - a.lon));
-  return (deg(Math.atan2(y, x)) + 360) % 360;
-}
-
 const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** SOG and COG of a fix: the device's own values when it gives them, else computed from the previous fix. */
@@ -71,7 +47,7 @@ export function motionFromFix(fix: Fix, prev: Fix | null): Motion {
     ms = fix.speed;
     source = 'device';
   } else if (prev && fix.t > prev.t) {
-    ms = haversineM(prev, fix) / ((fix.t - prev.t) / 1000);
+    ms = (haversine(prev, fix) * 1000) / ((fix.t - prev.t) / 1000);
     source = 'computed';
   }
   if (ms === null) return { sogKt: null, cogDeg: null, moving: false, source: 'none' };
@@ -79,9 +55,9 @@ export function motionFromFix(fix: Fix, prev: Fix | null): Motion {
   let cog: number | null = null;
   if (moving) {
     if (finite(fix.heading) && fix.heading >= 0 && fix.heading <= 360) cog = fix.heading % 360;
-    else if (prev && fix.t > prev.t && haversineM(prev, fix) > 0) cog = initialBearing(prev, fix);
+    else if (prev && fix.t > prev.t && haversine(prev, fix) > 0) cog = bearing(prev, fix);
   }
-  return { sogKt: ms * MS_TO_KT, cogDeg: cog, moving, source };
+  return { sogKt: ms * KN_PER_MS, cogDeg: cog, moving, source };
 }
 
 /** French wording of a GeolocationPositionError code, with what to do about it. */

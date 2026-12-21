@@ -8,7 +8,7 @@ import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { beaufort, compass, convert, toBase, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
-import { clear, debounced, h } from '../ui/dom';
+import { clear, debounced, h, token } from '../ui/dom';
 import type { MarineResponse } from './marine';
 import { drawSeaCard, fetchSea } from './sea-card';
 import {
@@ -30,7 +30,6 @@ import {
   staleBanner,
   skeleton,
   timeRows,
-  token,
   ChartGroup,
   type OpenMeteoHourly,
   type PlaceCallbacks,
@@ -328,6 +327,9 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const seq: Record<Phase, number> = { wind: 0, rest: 0 };
   /** Waves and swell for coastal points: the Mer tab's own request, fetched once the wind is in. */
   let sea: MarineResponse | null = null;
+  /** Age of the sea response: a cached copy must not pass for live next to fresh wind. */
+  let seaStale = false;
+  let seaFetchedAt = 0;
   let seaRequested = false;
 
   const draw = () => {
@@ -348,7 +350,9 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
       return;
     }
     const stale = [phases.wind.result, phases.rest.result].filter((r): r is Result<ForecastResponse> => !!r && r.stale);
-    if (stale.length) content.append(staleBanner(Math.min(...stale.map((r) => r.fetchedAt))));
+    const staleAt = stale.map((r) => r.fetchedAt);
+    if (sea && seaStale) staleAt.push(seaFetchedAt);
+    if (staleAt.length) content.append(staleBanner(Math.min(...staleAt)));
     const body = h('div.tab-charts');
     content.append(body);
     const pending = (p: Phase) => phases[p].result === null && phases[p].error === null;
@@ -386,6 +390,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
             void fetchSea(ctx, place).then((r) => {
               if (disposed || !r) return;
               sea = r.data;
+              seaStale = r.stale;
+              seaFetchedAt = r.fetchedAt;
               draw();
             });
           }

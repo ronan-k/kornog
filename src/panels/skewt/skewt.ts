@@ -8,7 +8,7 @@ import { scaleLinear, scaleLog } from 'd3-scale';
 import { area, line } from 'd3-shape';
 import type { AppContext } from '../../app';
 import { API, buildUrl, estimateCost, NetworkError, RateLimitedError, UpstreamError } from '../../data/point-client';
-import { compass, convert, formatValue, toBase, type UnitPrefs } from '../../data/units';
+import { compass, convert, formatValue, KN_PER_MS, toBase, type UnitPrefs } from '../../data/units';
 import { clear, h, icon, uid } from '../../ui/dom';
 import { ICONS } from '../../ui/icons';
 import {
@@ -287,7 +287,6 @@ const T_MIN = -40;
 const T_MAX = 50;
 /** Isotherms rise one unit right per unit up: 45° on screen. */
 const SKEW = 1;
-const KT_PER_MS = 1.943844;
 
 function wind(ws: number, wd: number) {
   const r = (wd * Math.PI) / 180;
@@ -478,7 +477,7 @@ function drawSounding(
   for (const l of s.levels) {
     if (l.ws === null || l.wd === null) continue;
     const g = svg('g', { transform: `translate(${bx},${y(l.p)}) rotate(${l.wd})` });
-    const b = barbPath(l.ws * KT_PER_MS, side);
+    const b = barbPath(l.ws * KN_PER_MS, side);
     if (b) {
       g.append(svg('path', { d: b.staff, fill: 'none' }));
       if (b.flags) g.append(svg('path', { d: b.flags, stroke: 'none' }));

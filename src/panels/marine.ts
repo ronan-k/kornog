@@ -20,7 +20,6 @@ import {
   reportZone,
   TabLoader,
   timeRows,
-  token,
   type ChartGroup,
   type OpenMeteoHourly,
   type PlaceCallbacks,
@@ -29,7 +28,7 @@ import {
 } from './charts';
 import { fmtConverted, num } from './meteogram';
 import { BMS_FORCE, bulletinVerdict, seaBulletin, tideExtremes } from './sailing';
-import { h } from '../ui/dom';
+import { h, token } from '../ui/dom';
 
 const VARIABLES = [
   'wave_height',
