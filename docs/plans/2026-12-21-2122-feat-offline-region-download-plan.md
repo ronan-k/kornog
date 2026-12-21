@@ -105,18 +105,18 @@ Reading weather offline also carries a safety risk the online app does not have:
 - KTD1. **One Cache API cache per region, named `kornog-offline-<id>`, holding everything of that region.** Basemap responses under their real URLs, weather blocks under the reader's synthetic block URLs, one metadata entry per `.om` file under its real URL, point forecasts under their API URLs. Deleting a region is one `caches.delete`. The `activate` cleanup in `public/sw.js` only removes `kornog-shell-*` and `kornog-basemap-*`, so these caches survive a worker update. Rejected: writing into the existing rolling caches, whose eviction (oldest block first, 300 newest responses) would drop pinned data.
 - KTD2. **A manifest index in `localStorage` (`kornog.offline.v1`) describes every region; the caches hold the bytes.** The index is read synchronously at boot for the badge, the list and the in-page lookups. At boot each region is reconciled with `caches.has`: an index entry without its cache becomes `erased` (R13). When `localStorage` is unavailable (`safeStorage()` returns undefined) the feature is disabled with a message.
 - KTD3. **Weather blocks are read through a pinned block cache that wraps the rolling one.** `omBlockCache()` returns a `BlockCache<string>` that, for a file listed in a region, reads the block from that region's cache and otherwise delegates to the existing `BrowserBlockCache`. During a download it runs in capture mode for the files of the plan: it calls the block's fetch function itself under its own limit of 6 parallel fetches, writes the block only to the region cache with the same headers the library writes (`X-Om-File-Size`, `X-Om-Created-At`), and counts bytes and failures. This is needed because `BrowserBlockCache.prefetch` swallows every error, so the library alone cannot tell the downloader that a step is incomplete. Blocks are stored as synthetic `200` responses, so the Cache API's refusal of `206` responses does not apply.
-- KTD4. **The service worker answers the `.om` `HEAD` request offline.** `OmHttpBackend.asCachedReader` issues a `HEAD` for the file size before any cached block is used, so a fully cached file is unreadable offline without it. The worker tries the network first and, on failure, builds a `200` response with `Content-Length` and `Last-Modified` from the region's metadata entry for that URL.
+- KTD4. **The service worker answers the `.om` `HEAD` request offline.** `OmHttpBackend.asCachedReader` issues a `HEAD` for the file size before any cached block is used, so a fully cached file is unreadable offline without it. The worker answers from the region first: when a region holds the metadata entry for that URL it builds a `200` response with `Content-Length` and `Last-Modified` from it at once (a published run file never changes, and a phone with a signal that never answers would otherwise stall the reader for its 30 s timeout per attempt); with no entry the request goes to the network untouched.
 - KTD5. **The service worker serves OpenFreeMap from any cache on a miss and never writes tiles itself.** Style, TileJSON (`/planet`), glyphs and sprites stay stale-while-revalidate, with a fallback to `caches.match` across all caches; the TileJSON path is added to that rule. Tiles (`/planet/<version>/z/x/y.pbf`, `/natural_earth/…`) are cache-first across all caches, then network, without a write: only a user-started download stores tiles (R14, R15).
-- KTD6. **Offline is a connectivity state fed by the browser and by the data clients.** `navigator.onLine` and the `online`/`offline` events set it; a reporting wrapper around the fetch functions injected into `RunResolver` and `PointClient` records each network failure and success, so neither class changes for this and a phone that claims to be online with no signal still turns the badge on after a failed request and off after the next success.
+- KTD6. **Offline is a connectivity state fed by the browser and by the data clients.** `navigator.onLine` and the `online`/`offline` events set it; a reporting wrapper around the fetch functions injected into `RunResolver` and `PointClient` records each network failure and success, so neither class changes for this and a phone that claims to be online with no signal still turns the badge on after a failed request and off after the next success. A request that ends on its own timeout counts as a failure. The state drives the badge and the fallbacks; it never stops a network attempt by itself (U7).
 - KTD7. **Basemap content and limits.** For the region's bbox: every tile from zoom 0 up to the highest zoom, at most 14, whose cumulative tile count stays at or under 3,000; the positron and dark styles; the TileJSON; the sprite sheets at 1x and 2x; glyph ranges 0-255, 256-511 and 8192-8447 of the three font stacks the styles use; the Natural Earth raster tiles up to zoom 6. Four parallel requests at most, a 50 MB ceiling per region, CORS mode only, and a response that is not `ok` or is `opaque` is treated as a failure. These are OpenFreeMap's published limits for offline downloads; a web app is exempt from the unique User-Agent rule. Larger areas are saved as several regions, each started by the user. A bbox wider than 8° or taller than 6° is refused.
-- KTD8. **Offline, the basemap style is pinned to the region.** `loadBasemap` replaces the vector source's TileJSON `url` with the region's recorded tile template and sets `maxzoom` to the region's highest downloaded zoom, so MapLibre overzooms the deepest stored tile instead of requesting missing ones, and a newer weekly tile version in the cached TileJSON cannot point at tiles that were never stored. Applied only while the connectivity state is offline and the map centre is inside a region; the basemap is reloaded when the state changes.
+- KTD8. **Offline, the basemap style is pinned to the region.** `loadBasemap` replaces the vector source's TileJSON `url` with the region's recorded tile template and sets `maxzoom` to the region's highest downloaded zoom, so MapLibre overzooms the deepest stored tile instead of requesting missing ones, and a newer weekly tile version in the cached TileJSON cannot point at tiles that were never stored. The pinned source keeps the attribution recorded from the TileJSON at download time. Applied only while the connectivity state is offline and the map centre is inside a region. `loadBasemap` asks a region provider registered at boot, so the first load of an app opened offline, a theme change, the split view and a connectivity change all pin the same way; the basemap is reloaded when the state has held for 5 s after a change, so a marginal signal does not make it flash.
 - KTD9. **Budgets.** Per region: basemap as in KTD7; weather at most 150 MB; at most 12 pinned places. Across regions: 500 MB. A download is refused when its estimate exceeds 80 % of `quota − usage` from `navigator.storage.estimate()`. During a download, measured bytes replace estimates; crossing a budget or a `QuotaExceededError` stops the download and leaves the region incomplete.
 - KTD10. **Size estimate method.** Basemap: tile count per zoom from the bbox times a per-zoom average (zoom ≤ 8: 90 KB, 9–10: 45 KB, 11–14: 15 KB), plus 1.5 MB for style assets. Weather, per source: one `HEAD` on one file of the run gives its length; bytes per step = `length ÷ published variable count × raw variables read × 1.5 + 512 KB`, capped at the file length; times the number of steps. Points: 120 KB per place. After the first step of each source is stored, its measured size replaces the estimate for the remaining steps.
 - KTD11. **Weather content.** Sources are resolved with `resolveSource` exactly as the map does: the atmosphere model for `wind_speed_10m` and `wind_gusts_10m`, the selected wave model for `wave_height`. Steps are every published step from the one before now to now + 48 h (or 24 h), limited to the chosen model's own horizon. Each step is stored with the same call the timeline prefetch uses, `prefetchVariable(url, variable, null)`, one file at a time.
 - KTD12. **The run index offline comes from the manifest.** The manifest stores each source's run description (reference time, valid times, variables, extension run). When `RunResolver.load` fails with a connection error and a region holds that domain, the resolver returns runs rebuilt from it, flagged with the download time. A definite miss (404, invalid document) keeps its current meaning. When connectivity returns, flagged states are dropped so the next render resolves live.
 - KTD13. **Point forecasts are pinned behind the existing `ResponseCache` interface.** A composite cache returns the newer of the IndexedDB entry and the region entry; `PointClient` is unchanged, so its existing stale path (`stale: true`, `fetchedAt`) produces the « Données hors ligne du … » banners already in the panels. Per place the downloader requests the three URLs the point panel uses (`forecastWindUrl`, `forecastRestUrl`, `marineUrl`) through `PointClient.get`, one after the other, so each is counted by the ledger: about 3.6 weighted calls per place, 43 for 12 places, against ceilings of 500 per minute.
 - KTD14. **Storage persistence and screen.** On « Télécharger », call `navigator.storage.persist()` and record the answer. Hold a screen wake lock for the duration, following `acquire`/`release` in `src/tools/position.ts`. On `visibilitychange` to hidden the download pauses; on return it resumes and re-requests the lock. Resume is a re-run of the same plan that skips every tile, block and response already in the region cache.
-- KTD15. **« Mettre à jour » replaces the weather and points, keeps the tiles.** The new run is downloaded into the same cache; the old run's blocks and metadata entries are deleted only after the new download completes, so a failed update in port leaves the previous forecast usable.
+- KTD15. **« Mettre à jour » replaces the weather and points, keeps the tiles.** The new run is downloaded into the same cache; only after the new download completes are the entries of files that the new plan does not list deleted, and the previous run description stays in the manifest until then, so a failed update in port leaves the previous forecast usable and an update with no newer run published deletes nothing.
 
 ### High-Level Technical Design
 
@@ -188,7 +188,7 @@ Default region (ECMWF + WAM): about 90 MB. With AROME: about 125 MB. A 5° × 3.
 
 ### Assumptions
 
-- The reader used by the map takes the cache instance passed in `fileReaderConfig.cache` from the page (`buildProtocol` in `src/layers/controller.ts`), so replacing what `omBlockCache()` returns redirects every block read. Read from the library's sources; U3 confirms it first.
+- The reader used by the map takes the cache instance passed in `fileReaderConfig.cache` from the page (`buildProtocol` in `src/layers/controller.ts`), so replacing what `omBlockCache()` returns redirects every block read. Confirmed on 2026-12-21 in `om-protocol.mjs` of 0.3.4: the protocol builds one shared reader on the page from the first settings it receives and keeps that `cache` instance, so the wrapper must be what `omBlockCache()` returns from its first call.
 - The S3 bucket exposes `Content-Length` and `Last-Modified` to cross-origin `HEAD` requests (both are CORS-safelisted). An unexposed `ETag` reads as null in the library and is not needed.
 - MapLibre overzooms a vector source whose `maxzoom` is lowered in the style (KTD8). Standard behaviour; U8 checks it in a browser.
 - Whole-field block counts follow KTD10 closely enough for a pre-download estimate; the measured correction after the first step covers the error.
@@ -274,15 +274,15 @@ U2 shares no code with the page: the cache name prefix `kornog-offline-` and the
 **Approach:**
 1. Extend the OpenFreeMap rule: the TileJSON path joins stale-while-revalidate; a network failure with no entry in `kornog-basemap-v1` falls back to `caches.match` over all caches.
 2. Add the tile rule of KTD5 (cache-first over all caches, then network, no write).
-3. Handle `HEAD` for `openmeteo.s3.amazonaws.com` paths ending in `.om`: network first, then the synthetic response of KTD4; no entry means the original failure propagates.
+3. Handle `HEAD` for `openmeteo.s3.amazonaws.com` paths ending in `.om`: the synthetic response of KTD4 when a region holds the metadata entry, otherwise the network, whose failure propagates.
 4. Update the header comment of the file; leave `SHELL`, `BASEMAP` and the `activate` filter as they are.
 **Patterns to follow:** the `load()` harness with `FakeCaches` in `tests/unit/service-worker.test.ts`; extend `FakeCaches` with a global `match`.
 **Test scenarios:**
 - A tile present in a `kornog-offline-x` cache is returned without a network call.
 - A tile absent from every cache is fetched and nothing is written to any cache.
 - The TileJSON is served from `kornog-basemap-v1` when the network fails, and from a region cache when the basemap cache has no entry.
-- A `.om` `HEAD` with the network up returns the network response untouched.
-- A `.om` `HEAD` with the network down and a metadata entry returns status 200 with that `Content-Length` and `Last-Modified`.
+- A `.om` `HEAD` with no metadata entry and the network up returns the network response untouched.
+- A `.om` `HEAD` with a metadata entry returns status 200 with that `Content-Length` and `Last-Modified` without a network call, whether the network is up, down or never answering.
 - A `.om` `HEAD` with the network down and no entry rejects.
 - A `GET` range request to a `.om` file is not handled by the worker.
 - `activate` keeps `kornog-offline-*` caches alongside `kornog-om-*`.
@@ -320,7 +320,7 @@ U2 shares no code with the page: the cache name prefix `kornog-offline-` and the
 **Dependencies:** U1.
 **Files:** `src/offline/connectivity.ts`, `src/data/runs.ts`, `src/app.ts`, `tests/unit/connectivity.test.ts`, `tests/unit/runs.test.ts`.
 **Approach:**
-1. `connectivity.ts`: state `online | offline` with subscribers, fed by an injected navigator and window and by `reportFailure()` / `reportSuccess()`; a `reportingFetch(connectivity, fetch)` helper that calls them (a rejection is a failure, any HTTP response a success, a caller abort neither).
+1. `connectivity.ts`: state `online | offline` with subscribers, fed by an injected navigator and window and by `reportFailure()` / `reportSuccess()`; a `reportingFetch(connectivity, fetch)` helper that calls them (a rejection is a failure, any HTTP response a success, an abort whose `signal.reason` is a `TimeoutError` a failure, any other abort neither).
 2. `runs.ts`: `RunResolver` takes an optional offline provider (`runsFor(domain)` returning the stored run description and download time); on a connection failure it returns flagged runs per KTD12; `DomainRuns` gains an optional `offline: { savedAt }`; a method drops flagged states.
 3. `app.ts`: `AppContext` gains optional `connectivity` and `offline` (the U1 store) fields so later units compile before U9 wires them.
 **Patterns to follow:** injected fetcher and `isDefinitiveMiss` in `src/data/runs.ts`; listener sets as in `RunResolver.onNewRun`.
@@ -328,6 +328,7 @@ U2 shares no code with the page: the cache name prefix `kornog-offline-` and the
 - `offline` event sets the state to offline; `online` sets it back; subscribers hear each change once.
 - `navigator.onLine` true and one reported failure gives offline; the next reported success gives online.
 - `reportingFetch` reports a rejection as a failure and a 404 as a success, and reports nothing when the caller's signal aborted.
+- A request aborted by the timeout of `withTimeout` is reported as a failure.
 - A fetch rejection with a stored run for the domain resolves to runs whose steps equal the stored valid times, flagged with the download time.
 - A fetch rejection with no stored run keeps the current behaviour (null, transient failure recorded).
 - A 404 with a stored run still marks the domain unavailable.
@@ -394,7 +395,8 @@ start(plan):
 - `persist()` returning false is recorded in the manifest.
 - A place whose marine request fails (inland, HTTP 400) still pins its two forecast responses.
 - A stale result from the point client is not pinned.
-- Update: the old run's blocks and metadata entries are deleted only after the new run completes; a failed update leaves the old steps readable.
+- Update: entries of files absent from the new plan are deleted only after the new run completes; a failed update leaves the old steps readable.
+- Update with the same run still current: no block is fetched again, nothing is deleted and the region stays complete with its weather readable.
 - Remove deletes the cache and the manifest entry, including for an erased region.
 - With 30 favourites in the bbox and a 3-waypoint route, the 12 places are the 3 waypoints and the 9 favourites nearest the centre.
 **Verification:** unit tests pass with fakes only; no network in the test run.
@@ -404,13 +406,13 @@ start(plan):
 **Goal:** the map and the timeline tell the truth about downloaded, missing and expired steps.
 **Requirements:** R6, R7, R9, R10, KTD12.
 **Dependencies:** U1, U4.
-**Files:** `src/layers/controller.ts`, `src/timeline/timeline.ts`, `tests/unit/controller.test.ts`, `tests/unit/timeline-offline.test.ts`.
+**Files:** `src/layers/controller.ts`, `src/timeline/timeline.ts`, `src/styles/mobile.css`, `tests/unit/controller.test.ts`, `tests/unit/timeline-offline.test.ts`.
 **Approach:**
-1. `MapStatus` gains `offline?: { savedAt: number; from: number; to: number }` when the source's runs are flagged (U4), with the window taken from the region.
-2. Before loading a step while connectivity is offline, the controller asks the store whether the file and variable are stored. A missing step, layer or model clears the field, flow and isolines and emits `unavailable` with the reason of R6 or R7.
+1. `MapStatus` gains `offline?: { savedAt: number; steps: number[] }` whenever connectivity is offline and the store holds the shown step's file, with the download time and the stored step times taken from that region. It does not depend on the runs being flagged: an app that was open when the signal dropped has unflagged runs and must still show the download time (R9).
+2. While connectivity is offline, the controller asks the store whether the file and variable are stored. When `navigator.onLine` is false and the step, layer or model is not stored, it clears the field, flow and isolines and emits `unavailable` with the reason of R6 or R7 without a request. When the offline state comes only from a reported request failure, or no region exists, the load is attempted as today, and the not-downloaded reason replaces the network error only if that load fails and the file is not stored.
 3. With `time === null` and flagged runs, a nearest step more than 3 h before now emits `unavailable` with the reason of R10; `pickIndex` reports it instead of returning silently.
 4. The timeline prefetch is skipped while offline.
-5. Timeline: a band over the downloaded window, drawn like the horizon mark; the run label becomes « prévision du … UTC · téléchargée le … » when `status.offline` is set.
+5. Timeline: a band drawn like the horizon mark over the stored steps only, so a step that failed to download leaves a gap; the run label becomes « prévision du … UTC · téléchargée le … » when `status.offline` is set, and on compact screens that line stays visible in the collapsed bottom bar while `status.offline` is set (`src/styles/mobile.css` hides `.timeline__sub` there today).
 6. On a connectivity change to online, flagged resolver states are dropped and the current view re-rendered.
 **Patterns to follow:** the `network` error branch and `horizonEnd` handling in `renderStep`; `tl-horizon` drawing in `src/timeline/timeline.ts`; the harness in `tests/unit/controller.test.ts`.
 **Test scenarios:**
@@ -420,7 +422,9 @@ start(plan):
 - Covers AE4. Offline with « maintenant » 12 h past the last stored step, the status is `unavailable` with the ended reason; 2 h past, the last step is drawn.
 - Online with the same region present, a step outside the window loads from the network as before.
 - No prefetch runs while offline.
-- Timeline: the band spans the first to the last stored step; the label carries the download date only when `status.offline` is set.
+- Timeline: the band covers each stored step and leaves a gap over a missing middle step; the label carries the download date only when `status.offline` is set, and the timeline root carries the class that keeps it visible on compact screens.
+- With `navigator.onLine` true, one reported failure and no region, a step loads from the network as before.
+- Runs resolved online, then connectivity offline: a stored step emits `ready` with `offline.savedAt` set.
 - Going online drops the flag and the next status has no `offline` field.
 **Verification:** existing controller tests pass; the new cases pass.
 
@@ -430,14 +434,15 @@ start(plan):
 **Requirements:** R5, KTD8.
 **Dependencies:** U1.
 **Files:** `src/map/basemap.ts`, `tests/unit/basemap.test.ts`.
-**Approach:** a pure `pinStyle(style, region)` that swaps the vector source to the region's tile template with its highest zoom and caps the raster source at its stored zoom; `loadBasemap` takes an optional region and applies it before `prepareStyle`. The in-module style cache keeps the unpinned style.
+**Approach:** a pure `pinStyle(style, region)` that swaps the vector source to the region's tile template with its highest zoom and caps the raster source at its stored zoom; `pinStyle` sets the attribution recorded in the manifest on the pinned source. `loadBasemap` asks a provider set through an exported `setBasemapRegionProvider` for the region to pin (none by default) and applies it before `prepareStyle`, so its three callers (`src/map/map.ts`, `src/map/split.ts`, the theme swap in `src/main.ts`) need no change. The in-module style cache keeps the unpinned style.
 **Patterns to follow:** `prepareStyle` and its tests.
 **Test scenarios:**
-- The pinned vector source has `tiles` equal to the region's template, the region's `maxzoom` and no `url`.
+- The pinned vector source has `tiles` equal to the region's template, the region's `maxzoom`, the recorded attribution and no `url`.
+- With a provider returning a region, `loadBasemap` returns the pinned style; with the default provider it returns the unpinned one.
 - Without a region the style is unchanged.
 - Pinning then preparing keeps the coastline layers on the vector source.
 - The cached unpinned style is not mutated by a pinned load.
-**Verification:** unit tests pass; in a browser with the network disabled after a manual download, zooming past the stored zoom shows overzoomed tiles rather than blanks.
+**Verification:** unit tests pass. The browser check of overzoom is part of U9, because the service worker is not registered in the dev server and no region can be downloaded before U6 and U9.
 
 ### U9. Badge, regions dialog, wiring
 
@@ -446,9 +451,9 @@ start(plan):
 **Dependencies:** U4, U6, U7, U8.
 **Files:** `src/ui/offline-badge.ts`, `src/ui/offline-dialog.ts`, `src/ui/icons.ts`, `src/styles/offline.css`, `src/main.ts`, `tests/unit/offline-ui.test.ts`.
 **Approach:**
-1. `main.ts`: build the store, connectivity, pinned response cache (around `createCache()`), downloader; give `RunResolver` the store as its offline provider and a `reportingFetch`, give `PointClient` the pinned cache and a `reportingFetch`; reconcile at boot; reload the basemap with the covering region when connectivity changes; add the toolbar entry « Zones hors ligne » and the badge to the top bar, in both the map and the no-map shells.
+1. `main.ts`: build the store, connectivity, pinned response cache (around `createCache()`), downloader; give `RunResolver` the store as its offline provider and a `reportingFetch`, give `PointClient` the pinned cache and a `reportingFetch`; reconcile at boot; register the basemap region provider (KTD8) before `createMap`; reload the basemap once the connectivity state has held for 5 s after a change; show the controller's offline `unavailable` reason as a persistent notice with a stable id, removed when the status is ready again (the legend line that carries it is hidden under 767 px); add the toolbar entry « Zones hors ligne » and the badge to the top bar, in both the map and the no-map shells.
 2. Badge: hidden online; « Hors ligne » offline, with the covering region's name when the map centre is inside one; a button that opens the dialog; announced through `ctx.announce` on change.
-3. Dialog (native `dialog`, as the settings and about dialogs): « Nouvelle zone » form (name, 24 h / 48 h, model, gusts and waves checkboxes), the estimate block of R2 refreshed on each change, the install and persistence hint of R12, then the progress view with « Annuler »; below, the list of R4 with its actions and a confirmation before delete.
+3. Dialog (native `dialog`, as the settings and about dialogs): « Nouvelle zone » form (name, 24 h / 48 h, model, gusts and waves checkboxes), the estimate block of R2 refreshed on each change, the install and persistence hint of R12, then the progress view with « Annuler »; below, the list of R4 with its actions and a confirmation before delete. The hint says to add Kornog to the home screen first and download from the installed app, because on iPhone a region saved in Safari does not carry over to it. Closing the dialog does not cancel a download: a persistent notice shows its progress with « Ouvrir », then its completion or the reason it stopped, also through `ctx.announce`; reopening the dialog returns to the progress view and an incomplete row says why it stopped. Offline, the list comes first, the form is replaced by « Connexion nécessaire pour télécharger » and the download, update and resume actions are disabled (delete stays). Online, the estimate shows « Estimation en cours… » with the button disabled until it arrives, and a failed estimate shows a message with « Réessayer ».
 4. French strings only; sizes in Mo with one decimal under 10 Mo; dates with `Intl.DateTimeFormat('fr-FR')`.
 **Patterns to follow:** `src/ui/dialogs.ts`, `src/ui/notices.ts`, the `h()` helper and `ICONS`, token usage in `src/styles/tools.css`; all controls keyboard-operable with visible focus.
 **Test scenarios:**
@@ -462,7 +467,11 @@ start(plan):
 - The badge is hidden online, visible offline, and names the region covering the map centre.
 - With `persist()` refused and no standalone display mode, the 7-day hint is shown; in standalone mode it is not.
 - With storage unavailable the toolbar entry opens a message instead of the form.
-**Verification:** in the dev server, a small region downloads with visible progress, appears in the list and can be deleted; `tsc` is clean with the optional context fields now always set.
+- Closing the dialog during a download leaves it running and shows the progress notice; completion and failure each raise their notice.
+- Offline, the list precedes a « Connexion nécessaire » line and the download, update and resume buttons are disabled.
+- A pending estimate disables the button; a failed estimate shows « Réessayer ».
+- An offline `unavailable` status raises the persistent notice and a `ready` status removes it.
+**Verification:** in the dev server, a small region downloads with visible progress, appears in the list and can be deleted; on the production preview build (`npm run build`, then `npm run preview`), with the network disabled after a download and the page reloaded, the basemap draws and zooming past the stored zoom shows overzoomed tiles rather than blanks; `tsc` is clean with the optional context fields now always set.
 
 ### U10. Offline end-to-end scenario and documentation
 
@@ -472,7 +481,7 @@ start(plan):
 **Files:** `tests/e2e/offline.spec.ts`, `README.md`, `src/ui/dialogs.ts`.
 **Approach:**
 1. One Playwright scenario on the production build with the service worker active: open a small view near Brest with one favourite seeded in `localStorage`; create a region with 24 h, wind only; wait for « complète »; `context.setOffline(true)`; reload.
-2. Assert: the badge reads « Hors ligne »; the map status is ready and the timeline label contains « téléchargée le »; the map canvas has non-empty pixels; stepping past the window shows the not-downloaded message; the favourite's panel shows « Données hors ligne du »; then `setOffline(false)` and the badge disappears.
+2. Assert: the badge reads « Hors ligne »; the map status is ready and the timeline label contains « téléchargée le »; the map canvas has non-empty pixels; stepping past the window shows the not-downloaded message; the favourite's panel shows « Données hors ligne du »; then `setOffline(false)` and the badge disappears. The offline assertions run at an iPhone viewport and check that the download-date line and the not-downloaded message are visible, not only present. Offline is produced with `context.setOffline(true)` and, in the same step, by aborting every request to the weather, tile and API hosts with `context.route`, in case `setOffline` does not cut the service worker's own requests (not verified).
 3. The scenario uses the live services like the rest of the suite, with a longer timeout; it is the only place that proves the service worker's `HEAD` answer and the reader's block path together.
 4. `README.md`: a short section on offline regions, their limits and the iPhone checklist below. « À propos »: one sentence on offline copies of the basemap and forecasts and their attribution.
 **Test scenarios:**
@@ -492,7 +501,7 @@ start(plan):
 | Licences | `npm run licenses` | once at the end; no dependency is added |
 
 Manual iPhone check, by the owner, on iOS 18.4 or later, in Safari and in the home-screen app:
-1. In port, on Wi-Fi: open « Zones hors ligne », save the visible area, confirm the size shown, let it finish with the screen staying on.
+1. In port, on Wi-Fi, in the app where the region will be used (a region saved in Safari is not in the home-screen app): open « Zones hors ligne », save the visible area, confirm the size shown, let it finish with the screen staying on.
 2. Switch to another app mid-download and return: the download resumes and the counter does not restart.
 3. Airplane mode, close and reopen the app: the badge shows, the basemap and wind draw, the timeline band matches the list's end time, a favourite's panel carries its offline date.
 4. Step past the window: the not-downloaded message appears and no field is drawn.
