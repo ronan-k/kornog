@@ -8,7 +8,7 @@ import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { beaufort, compass, convert, toBase, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
-import { clear, h } from '../ui/dom';
+import { clear, debounced, h } from '../ui/dom';
 import type { MarineResponse } from './marine';
 import { drawSeaCard, fetchSea } from './sea-card';
 import {
@@ -271,8 +271,29 @@ export function forecastRestUrl(lat: number, lon: number): string {
 export function mergeForecast(wind: ForecastResponse | null, rest: ForecastResponse | null): ForecastResponse | null {
   const first = wind ?? rest;
   if (!first) return null;
-  return { ...(rest ?? first), ...(wind ?? first), hourly: { ...(rest?.hourly ?? {}), ...(wind?.hourly ?? {}), time: (wind ?? rest)!.hourly.time } };
+  const time = (wind ?? rest)!.hourly.time;
+  return { ...(rest ?? first), ...(wind ?? first), hourly: { ...alignOnto(time, rest?.hourly), ...(wind?.hourly ?? {}), time } };
 }
+
+/** The series of `hourly` on the hours of `time`, joined by timestamp (null where an hour is absent). */
+function alignOnto(time: ForecastResponse['hourly']['time'], hourly: ForecastResponse['hourly'] | undefined): Record<string, unknown> {
+  if (!hourly) return {};
+  const own = hourly.time ?? [];
+  if (own.length === time.length && own.every((t, i) => Number(t) === Number(time[i]))) return hourly;
+  const at = new Map(own.map((t, i) => [Number(t), i]));
+  const out: Record<string, unknown> = {};
+  for (const [key, series] of Object.entries(hourly)) {
+    if (key === 'time' || !Array.isArray(series)) continue;
+    out[key] = time.map((t) => {
+      const i = at.get(Number(t));
+      return i === undefined ? null : (series[i] ?? null);
+    });
+  }
+  return out;
+}
+
+/** Scrubbing the timeline steps through many hours: redraw once it settles. */
+const TIME_REDRAW_MS = 300;
 
 type Phase = 'wind' | 'rest';
 interface PhaseState {
@@ -296,6 +317,11 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   };
   let charts = new ChartGroup();
   let disposed = false;
+  // The wind sentence names the displayed hour: follow the timeline from loaded data (no request)
+  const redrawSoon = debounced(() => {
+    if (!suspended && (phases.wind.result || phases.rest.result)) draw();
+  }, TIME_REDRAW_MS);
+  const stopTime = ctx.store.on(['time'], () => redrawSoon());
   /** Tab left: no chart is drawn (or kept) until it is shown again. */
   let suspended = false;
   let zoneReported = false;
@@ -395,6 +421,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     },
     destroy: () => {
       disposed = true;
+      stopTime();
+      redrawSoon.cancel();
       charts.destroy();
     }
   };
@@ -504,7 +532,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const windEnd = windLast >= 0 && windLast < m.time.length - 1 ? [{ t: m.time[windLast], label: 'fin des données du modèle' }] : [];
   const windCommon = [nightPlugin(m.time, m.isDay), nowPlugin(), horizonPlugin(windEnd)];
   const tempExt = extent([...m.temperature, ...m.dewPoint]);
-  const rows = (cols: ((i: number) => string)[]) => () => timeRows(m.time.slice(0, m.lastIndex + 1), tz, cols);
+  const rows = (cols: ((i: number) => string)[], last = m.lastIndex) => () => timeRows(m.time.slice(0, last + 1), tz, cols);
 
   // Temperature and dew point, then precipitation (second request)
   if (!haveRest) {
@@ -577,7 +605,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
     windExt ? `${atShown(m, ctx.store.get().time, s)}Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Flèches dans le sens où souffle le vent : un vent d’ouest (O) pointe vers l’est.` : 'Pas de données de vent.',
     {
       head: ['Heure', `Vent (${unitLabel('speed', prefs)})`, `Rafales (${unitLabel('speed', prefs)})`, 'Direction'],
-      rows: rows([(i) => s(m.windSpeed[i]), (i) => s(m.windGusts[i]), (i) => formatValue(m.windDirection[i], 'direction', prefs)])
+      rows: rows([(i) => s(m.windSpeed[i]), (i) => s(m.windGusts[i]), (i) => formatValue(m.windDirection[i], 'direction', prefs)], windLast)
     }
   );
   // A sailor reads the wind first: shown right under the daily summary (order set in panels.css)

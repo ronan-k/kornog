@@ -148,6 +148,8 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
       return;
     }
     ctx.settings.update({ [key]: toBase(v, kind, ctx.settings.get().units) });
+    // The probability chart is drawn for the threshold: redraw from loaded data (no request)
+    loader.render();
   };
   windInput.addEventListener('change', () => commit(windInput, 'speed', 'windThresholdMs'));
   rainInput.addEventListener('change', () => commit(rainInput, 'precipitation', 'rainThresholdMm'));

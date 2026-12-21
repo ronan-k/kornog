@@ -171,6 +171,20 @@ const FIELDS: FieldSpec[] = [
   { key: 'rainMax', label: 'Pluie max', kind: 'precipitation', rate: true, step: (p) => (p.precipitation === 'in' ? '0.01' : '0.1') }
 ];
 
+/**
+ * A typed limit in base units. In Beaufort a minimum is the lower bound of the typed force (what
+ * toBase gives), but a maximum must let force N itself through: it is stored as the upper bound of
+ * force N, which still reads N in the field.
+ */
+export function limitToBase(key: FieldSpec['key'], value: number, kind: UnitKind, prefs: UnitPrefs): number {
+  if (prefs.speed === 'bft' && kind === 'speed' && (key === 'windMax' || key === 'gustMax')) {
+    const force = Math.max(0, Math.min(12, Math.round(value)));
+    // Force 12 has no upper bound: any storm stays within it
+    return force >= 12 ? toBase(12, kind, prefs) * 2 : toBase(force + 1, kind, prefs) - 0.01;
+  }
+  return toBase(value, kind, prefs);
+}
+
 /** The limits form, in the user's units, saved to the settings on every change. */
 function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElement; sync: () => void } {
   const prefs = () => ctx.settings.get().units;
@@ -191,7 +205,7 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     input.addEventListener('change', () => {
       const v = Number(input.value.replace(',', '.'));
       if (!Number.isFinite(v) || v < 0) return sync();
-      save({ [spec.key]: toBase(v, spec.kind, prefs()) });
+      save({ [spec.key]: limitToBase(spec.key, v, spec.kind, prefs()) });
     });
     inputs.set(spec.key, { input, unit, spec });
     return h('div.field', null, h('label', { for: id }, spec.label), h('div.field__row', null, input, unit));
