@@ -34,6 +34,23 @@ export interface DomainRuns {
 
 export class RunMetaError extends Error {}
 
+/** A latest.json / meta.json request answered with an HTTP error status. */
+export class RunHttpError extends RunMetaError {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+/**
+ * Whether a failure is a definite "this domain is not published": the file is absent (404/403) or
+ * the document is not a valid run description. Anything else (fetch rejection, timeout, 5xx, a body
+ * cut short) is a connection problem that a later call may overcome.
+ */
+function isDefinitiveMiss(e: unknown): boolean {
+  if (e instanceof RunHttpError) return e.status === 404 || e.status === 403;
+  return e instanceof RunMetaError || e instanceof SyntaxError;
+}
+
 function parseDate(s: unknown): Date {
   if (typeof s !== 'string') throw new RunMetaError('date manquante');
   // S3 times come as "2026-12-19T06:00Z" or "2026-12-19T06:00:00Z"
@@ -124,7 +141,7 @@ const FETCH_TIMEOUT_MS = 10_000;
 
 async function fetchJson(fetcher: Fetcher, url: string, signal?: AbortSignal): Promise<unknown> {
   const r = await fetcher(url, { signal: withTimeout(signal, FETCH_TIMEOUT_MS), cache: 'no-cache' });
-  if (!r.ok) throw new RunMetaError(`HTTP ${r.status}`);
+  if (!r.ok) throw new RunHttpError(r.status);
   return r.json();
 }
 
@@ -138,11 +155,18 @@ export class RunResolver {
   private states = new Map<string, DomainState>();
   private newRunListeners = new Set<(domain: string, runs: DomainRuns) => void>();
   private pending = new Map<string, DomainRuns>();
+  /** Last transient failure per domain (not cached as a state: the next resolve() retries). */
+  private failures = new Map<string, string>();
 
   constructor(private fetcher: Fetcher = (u, i) => fetch(u, i)) {}
 
   state(domain: string): DomainState | undefined {
     return this.states.get(domain);
+  }
+
+  /** Reason of the last connection failure of a domain, until a later resolve() succeeds. */
+  transientFailure(domain: string): string | undefined {
+    return this.failures.get(domain);
   }
 
   get(domain: string): DomainRuns | undefined {
@@ -159,13 +183,22 @@ export class RunResolver {
     const promise = this.load(domain, signal).then(
       (runs) => {
         this.states.set(domain, { status: 'ready', runs });
+        this.failures.delete(domain);
         return runs;
       },
       (e: unknown) => {
         const reason = e instanceof Error ? e.message : String(e);
-        // A caller abort must not poison the cache; a timeout (the caller did not abort) is a real failure
-        if (signal?.aborted) this.states.delete(domain);
-        else this.states.set(domain, { status: 'unavailable', reason });
+        if (signal?.aborted) {
+          // A caller abort must not poison the cache
+          this.states.delete(domain);
+        } else if (isDefinitiveMiss(e)) {
+          this.states.set(domain, { status: 'unavailable', reason });
+          this.failures.delete(domain);
+        } else {
+          // Connection trouble (rejection, timeout, 5xx): not cached, the next resolve() retries
+          this.states.delete(domain);
+          this.failures.set(domain, reason);
+        }
         return null;
       }
     );

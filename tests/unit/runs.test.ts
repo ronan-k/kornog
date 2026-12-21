@@ -61,6 +61,36 @@ describe('RunResolver', () => {
     expect(r.state('x')?.status).toBe('unavailable');
   });
 
+  it('does not cache a rejected fetch or a 5xx: the next resolve() retries', async () => {
+    let mode: 'reject' | '503' | 'ok' = 'reject';
+    const r = new RunResolver(() => (mode === 'reject' ? Promise.reject(new TypeError('Failed to fetch')) : mode === '503' ? json({}, 503) : json(ifs00)));
+    expect(await r.resolve('d')).toBeNull();
+    expect(r.state('d')).toBeUndefined();
+    expect(r.transientFailure('d')).toBe('Failed to fetch');
+    mode = '503';
+    expect(await r.resolve('d')).toBeNull();
+    expect(r.state('d')).toBeUndefined();
+    expect(r.transientFailure('d')).toBe('HTTP 503');
+    mode = 'ok';
+    expect(await r.resolve('d')).not.toBeNull();
+    expect(r.state('d')?.status).toBe('ready');
+  });
+
+  it('caches a 404, a 403 and an invalid document as unavailable', async () => {
+    for (const status of [404, 403]) {
+      let calls = 0;
+      const r = new RunResolver(() => (calls++, json({}, status)));
+      expect(await r.resolve('d')).toBeNull();
+      expect(await r.resolve('d')).toBeNull();
+      expect(calls).toBe(1);
+      expect(r.state('d')?.status).toBe('unavailable');
+      expect(r.transientFailure('d')).toBeUndefined();
+    }
+    const bad = new RunResolver(() => Promise.resolve(new Response('<html>', { status: 200 })));
+    expect(await bad.resolve('d')).toBeNull();
+    expect(bad.state('d')?.status).toBe('unavailable');
+  });
+
   it('shares concurrent resolutions and holds newer runs until accepted', async () => {
     let calls = 0;
     let doc: unknown = ifs00;
@@ -85,7 +115,7 @@ describe('RunResolver', () => {
     const hang = (_u: string, init?: RequestInit) =>
       new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
 
-    it('turns a stalled latest.json into unavailable after 10 s, and retry() can recover', async () => {
+    it('a stalled latest.json fails after 10 s without being cached, so the next resolve() retries', async () => {
       vi.useFakeTimers();
       let stall = true;
       const r = new RunResolver((u, i) => (stall ? hang(u, i) : json(ifs00)));
@@ -93,10 +123,11 @@ describe('RunResolver', () => {
       expect(r.state('d')?.status).toBe('loading');
       await vi.advanceTimersByTimeAsync(10_001);
       expect(await p).toBeNull();
-      expect(r.state('d')?.status).toBe('unavailable');
+      expect(r.state('d')).toBeUndefined();
+      expect(r.transientFailure('d')).toBeDefined();
       stall = false;
-      r.retry('d');
       expect(await r.resolve('d')).not.toBeNull();
+      expect(r.transientFailure('d')).toBeUndefined();
     });
 
     it('a caller abort still leaves the domain retryable, not unavailable', async () => {

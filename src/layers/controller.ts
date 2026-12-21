@@ -311,6 +311,27 @@ export class WeatherController {
     if (!sameSource) this.emit({ kind: 'resolving', layer, model: chosen, chosen, switched: undefined, reason: undefined });
     const res = await resolveSource(this.ctx.runs, chosen, variable);
     if (seq !== this.seq) return;
+    if (!res.ok && res.reason === 'network') {
+      // Not "unavailable": the source could not be reached, which "Réessayer" can overcome
+      this.field.clear();
+      this.flow.clear();
+      this.flowSource = null;
+      this.emit({
+        kind: 'error',
+        layer,
+        model: chosen,
+        chosen,
+        switched: undefined,
+        source: undefined,
+        steps: [],
+        stepIndex: -1,
+        timeline: [],
+        timelineIndex: -1,
+        horizonEnd: undefined,
+        reason: `Les cartes de ${chosen.short} n’ont pas pu être téléchargées. Vérifiez la connexion puis réessayez.`
+      });
+      return 'error';
+    }
     if (!res.ok) {
       this.field.clear();
       this.flow.clear();
@@ -523,7 +544,11 @@ export class WeatherController {
     try {
       await this.flow.show(this.buildUrl(res.source, idx, windVar));
     } catch {
-      // particles are decorative: a failure leaves the field visible
+      // The field stays visible, but the previous step's wind must not stay drawn as current
+      if (seq === this.seq) {
+        this.flow.clear();
+        this.flowSource = null;
+      }
     }
     this.applyParticles();
   }
@@ -641,7 +666,11 @@ export class WeatherController {
     try {
       await this.iso.show(url);
     } catch {
-      // isolines are an overlay: the field stays usable
+      // The field stays usable, but the previous step's isolines must not stay drawn as current
+      if (seq === this.isoSeq) {
+        this.iso.clear();
+        this.isoSource = null;
+      }
     }
     // Now that the isolines' source is known, the next steps can warm their files too
     if (seq === this.isoSeq) this.resumePrefetch();
@@ -671,8 +700,11 @@ export class WeatherController {
 
   /** Retry after an error or for an unavailable domain. */
   retry(): void {
-    for (const d of this.status.model.domains) this.ctx.runs.retry(d);
+    const atmosphere = getModel(this.ctx.store.get().models.atmosphere);
+    const domains = new Set([...this.status.model.domains, ...(atmosphere?.domains ?? []), ...this.activeDomains()]);
+    for (const d of domains) this.ctx.runs.retry(d);
     void this.render(true);
+    void this.renderIsolines(true);
   }
 
   /** Fade the forecast under observations (radar, satellite) so they stay readable. */

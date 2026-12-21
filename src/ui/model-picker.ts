@@ -157,7 +157,7 @@ export class ModelPicker {
           el.textContent = `${days} jours, prévision de ${utcHour(r.source.runs.latest.reference)} (${runAge(r.source.runs.latest.reference)})`;
           row.classList.remove('is-unavailable');
         } else {
-          el.textContent = r.reason === 'no-data' ? 'cartes non publiées en ce moment' : 'ne fournit pas cette couche';
+          el.textContent = r.reason === 'network' ? 'connexion impossible' : r.reason === 'no-data' ? 'cartes non publiées en ce moment' : 'ne fournit pas cette couche';
           row.classList.add('is-unavailable');
           row.setAttribute('aria-description', el.textContent);
         }
