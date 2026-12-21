@@ -84,6 +84,17 @@ describe('PointClient', () => {
   });
 });
 
+describe('PointClient storage', () => {
+  it('a second client sharing the storage sees the ledger and the 429 block of the first', async () => {
+    const storage = new MemStorage();
+    const first = client([() => new Response('{}', { status: 429, headers: { 'retry-after': '30' } })], storage);
+    await first.c.get('https://x/s', { cost: 3 }).catch(() => undefined);
+    const second = new PointClient({ cache: new MemoryCache(), storage, fetcher: async () => new Response('{}'), sleep: async () => {} });
+    expect(second.budget.usage().hour).toBeCloseTo(3, 5);
+    expect(second.budget.waitFor(1)).toBeGreaterThanOrEqual(29);
+  });
+});
+
 describe('PointClient resilience', () => {
   afterEach(() => vi.useRealTimers());
 
@@ -184,6 +195,41 @@ describe('PointClient resilience', () => {
     const p = c.get('https://x/h2', ttl);
     await vi.advanceTimersByTimeAsync(15_001);
     expect(await p).toMatchObject({ data: { v: 'old' }, stale: true });
+  });
+
+  it('serves the stale entry when the body stalls after the headers (timeout during the read)', async () => {
+    vi.useFakeTimers();
+    const stalledBody = (_u: string, init?: RequestInit) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: () => new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Timeout', 'TimeoutError'))))
+      } as unknown as Response);
+    const { c } = await staleClient(stalledBody, 'https://x/b1');
+    const p = c.get('https://x/b1', ttl);
+    await vi.advanceTimersByTimeAsync(15_001);
+    expect(await p).toMatchObject({ data: { v: 'old' }, stale: true });
+    const fresh = new PointClient({ cache: new MemoryCache(), storage: new MemStorage(), fetcher: stalledBody, sleep: async () => {} });
+    const q = fresh.get('https://x/b1', { cost: 1 }).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(15_001);
+    expect(await q).toBeInstanceOf(NetworkError);
+  });
+
+  it('serves the stale entry when a 200 body is not valid JSON, else throws UpstreamError', async () => {
+    const bad = async () => new Response('<html>truncated', { status: 200 });
+    const { c } = await staleClient(bad, 'https://x/b2');
+    expect(await c.get('https://x/b2', ttl)).toMatchObject({ data: { v: 'old' }, stale: true });
+    const fresh = new PointClient({ cache: new MemoryCache(), storage: new MemStorage(), fetcher: bad, sleep: async () => {} });
+    await expect(fresh.get('https://x/b2', { cost: 1 })).rejects.toBeInstanceOf(UpstreamError);
+  });
+
+  it('lets a caller abort during the body read surface as AbortError, even with a stale entry', async () => {
+    const ctl = new AbortController();
+    const { c } = await staleClient(async () => {
+      return { ok: true, status: 200, headers: new Headers(), json: async () => { ctl.abort(); throw new DOMException('Aborted', 'AbortError'); } } as unknown as Response;
+    }, 'https://x/b3');
+    await expect(c.get('https://x/b3', { ...ttl, signal: ctl.signal })).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it('keeps waiting for budget after a sleep that was not enough, then records', async () => {

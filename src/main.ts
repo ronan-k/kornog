@@ -72,7 +72,14 @@ async function boot() {
   const store = new Store({ ...DEFAULT_STATE, ...state });
   const notices = new Notices();
   const live = h('div.sr-only', { 'aria-live': 'polite', role: 'status' });
-  const client = new PointClient({ cache: createCache() });
+  // Persist the API budget ledger and the 429 block across reloads; storage can throw (private mode)
+  let storage: Storage | undefined;
+  try {
+    storage = window.localStorage;
+  } catch {
+    storage = undefined;
+  }
+  const client = new PointClient({ cache: createCache(), storage });
   const ctx: AppContext = {
     store,
     settings,
@@ -316,7 +323,13 @@ async function boot() {
     // Phones: the point panel and the layer drawer are bottom sheets with three snap points
     const panelSheet = attachSheet(panel.el, 'half');
     attachSheet(drawer.drawer, 'half');
-    store.on(['point'], (s) => s.point && panelSheet.setSnap('half'));
+    // Back to half height when the panel opens or the place changes, not on a tab switch
+    let sheetPlace: string | null = null;
+    store.on(['point'], (s) => {
+      const place = s.point ? `${s.point.lat},${s.point.lon}` : null;
+      if (place && place !== sheetPlace) panelSheet.setSnap('half');
+      sheetPlace = place;
+    });
     // With the point panel open the toolbar slides left of it (wide screens, see shell.css). Where it
     // would sit under the panel instead (bottom sheet, or a panel too wide to leave room), it is made
     // inert so Tab and screen readers never land on a button nobody can see.

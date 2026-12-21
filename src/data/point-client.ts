@@ -279,7 +279,18 @@ export class PointClient {
     }
     const actual = Number(response.headers.get('x-ratelimit-cost'));
     if (cost > 0 && Number.isFinite(actual) && actual > 0 && actual !== cost) this.budget.correctLast(cost, actual);
-    const data = (await response.json()) as T;
+    let data: T;
+    try {
+      data = (await response.json()) as T;
+    } catch (e) {
+      // The timeout signal stays attached to the body: a stalled or cut-off body is a connection
+      // failure like one in the header phase. Only a caller abort surfaces as such.
+      if (signal?.aborted) throw e;
+      const s = stale();
+      if (s) return s;
+      if (e instanceof SyntaxError) throw new UpstreamError(response.status, 'Réponse illisible');
+      throw new NetworkError('Connexion impossible');
+    }
     await this.opts.cache.set(url, data);
     return { data, stale: false, fetchedAt: (this.opts.now ?? Date.now)() };
   }
