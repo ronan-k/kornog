@@ -147,6 +147,39 @@ describe('GPX', () => {
     const w = parseGpx(`<gpx><wpt lat="9" lon="9"/><wpt lat="8" lon="8"/></gpx>`);
     expect(w.ok && w.kind).toBe('wpt');
   });
+  it('imports only the first route and reports how many others were ignored', () => {
+    const r = parseGpx(`<gpx><rte><name>A</name><rtept lat="1" lon="2"/><rtept lat="1.5" lon="2.5"/></rte><rte><name>B</name><rtept lat="5" lon="5"/><rtept lat="6" lon="6"/></rte></gpx>`);
+    if (!r.ok) throw new Error('should parse');
+    expect(r.kind).toBe('rte');
+    expect(r.points).toHaveLength(2);
+    expect(r.points[1].lat).toBeCloseTo(1.5, 6);
+    expect(r.name).toBe('A');
+    expect(r.ignored).toBe(1);
+  });
+  it('imports the first track with all its segments and ignores the other tracks', () => {
+    const r = parseGpx(`<gpx><trk><trkseg><trkpt lat="1" lon="2"/><trkpt lat="1.1" lon="2.1"/></trkseg><trkseg><trkpt lat="1.2" lon="2.2"/></trkseg></trk><trk><trkseg><trkpt lat="7" lon="7"/><trkpt lat="8" lon="8"/></trkseg></trk></gpx>`);
+    if (!r.ok) throw new Error('should parse');
+    expect(r.kind).toBe('trk');
+    expect(r.points.map((p) => p.lat)).toEqual([1, 1.1, 1.2]);
+    expect(r.ignored).toBe(1);
+  });
+  it('counts routes and tracks left behind when a route is imported', () => {
+    const r = parseGpx(`<gpx><rte><rtept lat="1" lon="2"/><rtept lat="1.5" lon="2.5"/></rte><trk><trkseg><trkpt lat="7" lon="7"/><trkpt lat="8" lon="8"/></trkseg></trk></gpx>`);
+    if (!r.ok) throw new Error('should parse');
+    expect(r.kind).toBe('rte');
+    expect(r.ignored).toBe(1);
+  });
+  it('reports no ignored route for a single one', () => {
+    const r = parseGpx(`<gpx><rte><rtept lat="1" lon="2"/><rtept lat="1.5" lon="2.5"/></rte></gpx>`);
+    if (!r.ok) throw new Error('should parse');
+    expect(r.ignored).toBeUndefined();
+  });
+  it('refuses a point whose lat or lon attribute is missing instead of reading it as 0', () => {
+    for (const bad of ['<gpx><rte><rtept lon="2"/><rtept lat="1" lon="2"/></rte></gpx>', '<gpx><rte><rtept lat="1" lon="2"/><rtept lat="1"/></rte></gpx>', '<gpx><wpt lat="" lon="2"/><wpt lat="1" lon="2"/></gpx>']) {
+      const r = parseGpx(bad);
+      expect(r.ok).toBe(false);
+    }
+  });
   it('thins a long track to at most 100 points keeping both ends', () => {
     const body = Array.from({ length: 1000 }, (_, i) => `<trkpt lat="${40 + i / 1000}" lon="${i / 1000}"/>`).join('');
     const r = parseGpx(`<gpx><trk><trkseg>${body}</trkseg></trk></gpx>`);
@@ -162,6 +195,19 @@ describe('GPX', () => {
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.length).toBeGreaterThan(10);
     }
+  });
+});
+
+describe('motor hours', () => {
+  it('sums the motoring time actually spent in each leg, not whole legs', () => {
+    const base = legsFromTimeStep(twoLegs().points, twoLegs().r.legs);
+    const legs = [{ ...base[0], durationH: 10, motor: true, motorH: 1 / 3 }, { ...base[1], durationH: 4, motor: false, motorH: 0 }];
+    expect(summarize(legs, DEP, 0).motorH).toBeCloseTo(1 / 3, 6);
+  });
+  it('carries the time-step motor hours onto the plan legs', () => {
+    const { points, r } = twoLegs();
+    const legs = legsFromTimeStep(points, r.legs);
+    legs.forEach((pl, i) => expect(pl.motorH).toBe(r.legs[i].motorH));
   });
 });
 

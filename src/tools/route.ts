@@ -495,7 +495,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const before = wp.points.slice();
     wp.replace(parsed.points);
     const what = parsed.kind === 'rte' ? 'route' : parsed.kind === 'trk' ? 'trace' : 'repères';
-    say(`GPX importé : ${parsed.points.length} points (${what})${parsed.thinnedFrom ? `, réduits de ${parsed.thinnedFrom} à ${parsed.points.length} pour rester dans la limite de 100 points` : ''}.`, false, before);
+    say(`GPX importé : ${parsed.points.length} points (${what})${parsed.thinnedFrom ? `, réduits de ${parsed.thinnedFrom} à ${parsed.points.length} pour rester dans la limite de 100 points` : ''}.${parsed.ignored ? ` Seule la première ${parsed.kind === 'rte' ? 'route' : 'trace'} a été importée : ${parsed.ignored} autre${parsed.ignored > 1 ? 's' : ''} ${parsed.ignored > 1 ? 'itinéraires ignorés' : 'itinéraire ignoré'}.` : ''}`, false, before);
     if (ctx.map) {
       const lats = parsed.points.map((p) => p.lat);
       const lons = parsed.points.map((p) => p.lon);

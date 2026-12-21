@@ -72,6 +72,8 @@ export class Navigator {
   private next = 1;
   private finished = false;
   private ignoreIdx = -1;
+  /** After « Précédent »: true once the boat has left the arrival circle of the waypoint chosen by hand. */
+  private ignoreArmed = false;
   private unsub: (() => void) | null = null;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private state: LiveState | null = null;
@@ -101,12 +103,15 @@ export class Navigator {
 
   start(points: LatLon[]): void {
     if (points.length < 2) return;
+    // A restart keeps the ownership of a GPS watch this navigation started
+    const ownsGps = this.active && this.startedGps;
     if (this.active) this.teardown(false);
     this.active = true;
     this.points = points.map((p) => ({ ...p }));
     this.next = 1;
     this.finished = false;
     this.ignoreIdx = -1;
+    this.ignoreArmed = false;
     this.heading = null;
     this.wind = null;
     this.windNote = '';
@@ -122,7 +127,7 @@ export class Navigator {
     } catch {
       this.audio = null;
     }
-    this.startedGps = false;
+    this.startedGps = ownsGps;
     if (this.live.state.status === 'off' || this.live.state.status === 'error') {
       this.live.start();
       this.startedGps = true;
@@ -198,7 +203,17 @@ export class Navigator {
     if (this.settings.headingUp && !s.following && this.heading !== null) this.ctx.map?.easeTo({ bearing: this.heading, duration: this.ctx.settings.reducedMotion() ? 0 : 500 });
     // Automatic advance
     if (!this.finished) {
-      if (this.ignoreIdx === this.next && distanceNm(boat, this.points[this.next]) > this.settings.arrivalNm * 2) this.ignoreIdx = -1;
+      if (this.ignoreIdx === this.next) {
+        // Manual choice: the perpendicular rule is off. Back before the perpendicular of the leg end
+        // (sailing the leg again) or a return into the arrival circle hands the decision back.
+        const target = this.points[this.next];
+        const outside = distanceNm(boat, target) > this.settings.arrivalNm;
+        const ct = crossTrack(boat, this.points[this.next - 1], target);
+        if (outside) {
+          this.ignoreArmed = true;
+          if (ct.legNm > 0 && ct.alongNm < ct.legNm) this.ignoreIdx = -1;
+        } else if (this.ignoreArmed) this.ignoreIdx = -1;
+      }
       if (this.ignoreIdx !== this.next) {
         const adv = advanceLegs(this.points, this.next, boat, this.settings.arrivalNm);
         for (const idx of adv.reached) this.reached(idx, adv.finished && idx === this.points.length - 1);
@@ -224,9 +239,11 @@ export class Navigator {
     } else if (this.finished) {
       this.finished = false;
       this.ignoreIdx = this.next;
+      this.ignoreArmed = false;
     } else if (this.next > 1) {
       this.next--;
       this.ignoreIdx = this.next;
+      this.ignoreArmed = false;
     }
     this.event = '';
     this.ctx.announce(`Vers le point ${this.next + 1} sur ${this.points.length}.`);
@@ -354,11 +371,12 @@ export class Navigator {
       text('sog', formatSog(this.state?.motion ?? null));
       text('cog', formatCog(this.state?.motion ?? null));
       text('vmg', c.vmg === null ? '—' : `${nm1.format(c.vmg)} nd`);
-      const side = xteSide(c.xte);
-      text('xte', side === 'centre' ? 'Sur la route' : `${nm2.format(Math.abs(c.xte))} NM à ${side}`);
+      const xte = this.finished ? 0 : c.xte;
+      const side = xteSide(xte);
+      text('xte', this.finished ? 'Arrivé' : side === 'centre' ? 'Sur la route' : `${nm2.format(Math.abs(xte))} NM à ${side}`);
       const span = Math.max(0.01, this.settings.xteNm * 2);
-      r.marker.style.left = `${50 + Math.max(-1, Math.min(1, c.xte / span)) * 50}%`;
-      r.bar.dataset.over = String(Math.abs(c.xte) > this.settings.xteNm);
+      r.marker.style.left = `${50 + Math.max(-1, Math.min(1, xte / span)) * 50}%`;
+      r.bar.dataset.over = String(Math.abs(xte) > this.settings.xteNm);
       text('toEnd', `Reste ${nm(c.toEnd)} jusqu’à l’arrivée`);
     }
     // Forecast wind where the boat is
@@ -377,7 +395,7 @@ export class Navigator {
     text('windNote', this.wind ? this.windNote : '');
     // Alerts: a new condition signals once, a standing one stays displayed
     const fixAge = Date.now() - this.lastFixAt;
-    const now = new Set(activeAlerts({ xteNm: c?.xte ?? 0, fixAgeMs: fixAge, wind: this.wind }, this.settings));
+    const now = new Set(activeAlerts({ xteNm: this.finished ? 0 : (c?.xte ?? 0), fixAgeMs: fixAge, wind: this.wind }, this.settings));
     const fresh = [...now].filter((k) => !this.alerts.has(k));
     this.alerts = now;
     if (fresh.length) this.signal();

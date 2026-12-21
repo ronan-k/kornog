@@ -37,6 +37,8 @@ export interface PlanLeg {
   alongKn: number;
   mode: 'direct' | 'tack' | 'gybe';
   motor: boolean;
+  /** Hours of the leg actually spent under engine. */
+  motorH: number;
   maneuvers: { tacks: number; gybes: number };
   lostS: number;
 }
@@ -64,6 +66,7 @@ export function legsFromTimeStep(points: LatLon[], legs: TimeStepLeg[]): PlanLeg
       alongKn: l.alongKn,
       mode: l.mode,
       motor: l.motor,
+      motorH: l.motorH,
       maneuvers: l.maneuvers,
       lostS: l.lostS
     };
@@ -102,6 +105,7 @@ export function legsFromIsochrone(path: RoutePoint[], sail: Pick<SailSettings, '
       alongKn: durationH > 0 ? dist / KM_PER_NM / durationH : 0,
       mode: 'direct',
       motor: b.motor === true,
+      motorH: b.motor === true ? durationH : 0,
       maneuvers: { tacks: tack ? 1 : 0, gybes: gybe ? 1 : 0 },
       lostS: tack ? sail.tackLossS : gybe ? sail.gybeLossS : 0
     });
@@ -178,7 +182,7 @@ export function summarize(legs: PlanLeg[], departureMs: number, marginPct: numbe
     tacks: legs.reduce((a, l) => a + l.maneuvers.tacks, 0),
     gybes: legs.reduce((a, l) => a + l.maneuvers.gybes, 0),
     lostS: legs.reduce((a, l) => a + l.lostS, 0),
-    motorH: legs.reduce((a, l) => a + (l.motor ? l.durationH : 0), 0)
+    motorH: legs.reduce((a, l) => a + l.motorH, 0)
   };
 }
 
@@ -238,7 +242,7 @@ ${plan.points.map((p, i) => pt('rtept', p, i, '    ')).join('\n')}
 `;
 }
 
-export type GpxResult = { ok: true; points: LatLon[]; kind: 'rte' | 'trk' | 'wpt'; name: string | null; thinnedFrom?: number } | { ok: false; error: string };
+export type GpxResult = { ok: true; points: LatLon[]; kind: 'rte' | 'trk' | 'wpt'; name: string | null; thinnedFrom?: number; ignored?: number } | { ok: false; error: string };
 
 export const GPX_MAX_POINTS = 100;
 
@@ -256,25 +260,35 @@ export function parseGpx(text: string): GpxResult {
   if (!text.trim()) return fail('Le fichier est vide.');
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.querySelector('parsererror') || !doc.documentElement) return fail('Ce fichier n’est pas un GPX lisible (XML invalide).');
-  const read = (selector: string): LatLon[] | string => {
+  const tags = (root: Document | Element, tag: string) => Array.from(root.getElementsByTagNameNS('*', tag));
+  const read = (els: Element[]): LatLon[] | string => {
     const out: LatLon[] = [];
-    for (const el of Array.from(doc.getElementsByTagNameNS('*', selector))) {
-      const lat = Number(el.getAttribute('lat'));
-      const lon = Number(el.getAttribute('lon'));
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return `Coordonnées hors limites dans le GPX (« ${el.getAttribute('lat')} ; ${el.getAttribute('lon')} »).`;
+    for (const el of els) {
+      const rawLat = el.getAttribute('lat');
+      const rawLon = el.getAttribute('lon');
+      const lat = rawLat === null || rawLat.trim() === '' ? NaN : Number(rawLat);
+      const lon = rawLon === null || rawLon.trim() === '' ? NaN : Number(rawLon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return `Coordonnées absentes ou hors limites dans le GPX (« ${rawLat ?? 'manquant'} ; ${rawLon ?? 'manquant'} »).`;
       out.push({ lat, lon });
     }
     return out;
   };
-  for (const [tag, kind] of [['rtept', 'rte'], ['trkpt', 'trk'], ['wpt', 'wpt']] as const) {
-    const pts = read(tag);
+  const routes = tags(doc, 'rte');
+  const tracks = tags(doc, 'trk');
+  // Only the first route (or, without one, the first track with all its segments) is imported
+  const candidates: { kind: 'rte' | 'trk' | 'wpt'; els: Element[]; container: Element | undefined; ignored: number }[] = [
+    { kind: 'rte', els: routes[0] ? tags(routes[0], 'rtept') : [], container: routes[0], ignored: routes.length - 1 + tracks.length },
+    { kind: 'trk', els: tracks[0] ? tags(tracks[0], 'trkpt') : [], container: tracks[0], ignored: tracks.length - 1 },
+    { kind: 'wpt', els: tags(doc, 'wpt'), container: tags(doc, 'metadata')[0], ignored: 0 }
+  ];
+  for (const { kind, els, container, ignored } of candidates) {
+    const pts = read(els);
     if (typeof pts === 'string') return fail(pts);
     if (pts.length === 0) continue;
     if (pts.length < 2) return fail('Le GPX ne contient qu’un seul point : il en faut au moins deux pour un itinéraire.');
-    const container = kind === 'rte' ? 'rte' : kind === 'trk' ? 'trk' : 'metadata';
-    const nameEl = doc.getElementsByTagNameNS('*', container)[0]?.getElementsByTagNameNS('*', 'name')[0];
+    const nameEl = container ? tags(container, 'name')[0] : undefined;
     const thinned = thin(pts, GPX_MAX_POINTS);
-    return { ok: true, points: thinned, kind, name: nameEl?.textContent?.trim() || null, ...(thinned.length < pts.length ? { thinnedFrom: pts.length } : {}) };
+    return { ok: true, points: thinned, kind, name: nameEl?.textContent?.trim() || null, ...(thinned.length < pts.length ? { thinnedFrom: pts.length } : {}), ...(ignored > 0 ? { ignored } : {}) };
   }
   return fail('Aucun point d’itinéraire, de trace ou de repère dans ce GPX.');
 }
