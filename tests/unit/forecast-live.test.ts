@@ -110,3 +110,35 @@ describe('wind card in the Prévision tab', () => {
     tab.destroy();
   });
 });
+
+describe('stale banner of the Prévision tab', () => {
+  const t = times(24);
+  const wind = { ...base, hourly: { time: t, wind_speed_10m: t.map(() => 5), wind_direction_10m: t.map(() => 270), wind_gusts_10m: t.map(() => 8) } };
+  const sea = { ...base, hourly: { time: t, wave_height: t.map(() => 1.2), swell_wave_height: t.map(() => 0.8) } };
+  const mount = (seaResult: { stale: boolean; fetchedAt: number }) => {
+    const { ctx } = harness(null, 'pending');
+    (ctx.client.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+      if (url.includes('wave_height')) return Promise.resolve({ data: sea, ...seaResult });
+      if (url.includes('wind_speed_10m') && !url.includes('temperature_2m')) return Promise.resolve({ data: wind, stale: false, fetchedAt: Date.now() });
+      return new Promise(() => {});
+    });
+    return createForecastTab(ctx as never, { lat: 48, lon: -4 });
+  };
+  const seaCard = (tab: { el: HTMLElement }) => [...tab.el.querySelectorAll('figure.chart')].some((f) => /mer|houle/i.test(f.querySelector('.chart__title')?.textContent ?? ''));
+
+  it('a cached sea response next to fresh wind shows the offline banner', async () => {
+    const tab = mount({ stale: true, fetchedAt: Date.parse('2026-05-30T08:00:00Z') });
+    await until(() => seaCard(tab));
+    expect(seaCard(tab)).toBe(true);
+    expect(tab.el.querySelector('.tab-stale')?.textContent).toContain('Données hors ligne');
+    tab.destroy();
+  });
+
+  it('a live sea response with fresh wind shows no banner', async () => {
+    const tab = mount({ stale: false, fetchedAt: Date.now() });
+    await until(() => seaCard(tab));
+    expect(seaCard(tab)).toBe(true);
+    expect(tab.el.querySelector('.tab-stale')).toBeNull();
+    tab.destroy();
+  });
+});

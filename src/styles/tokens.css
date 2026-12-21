@@ -249,3 +249,14 @@
   --cockpit-focus: #ff8f7f;
   --cockpit-skeleton: rgb(255 90 74 / 0.18);
 }
+
+/* Phones and tablets: a blurred backdrop over the always-animating map is costly on mobile GPUs.
+   Drop the blur and use the opaque surface colour (same hue as the translucent one, so text
+   contrast is unchanged). Listed per theme: the dark selector is more specific than :root. */
+@media (pointer: coarse), (max-width: 899px) {
+  :root,
+  :root[data-theme='dark'] {
+    --backdrop-blur: none;
+    --color-surface: var(--color-surface-solid);
+  }
+}

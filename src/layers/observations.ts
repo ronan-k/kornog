@@ -82,6 +82,9 @@ export class Observations {
   private playing = false;
   private timer: ReturnType<typeof setInterval> | undefined;
   private ageTimer: ReturnType<typeof setInterval> | undefined;
+  private refreshTimer: ReturnType<typeof setInterval> | undefined;
+  /** A refresh tick fell in a hidden tab: run it as soon as the tab is visible again. */
+  private refreshDue = false;
   private hold = 0;
   private token = 0;
   private failed = new Set<string>();
@@ -170,6 +173,7 @@ export class Observations {
       this.token++;
       this.pause();
       clearInterval(this.ageTimer);
+      this.stopRefresh();
       this.removeLayers();
       this.frames = [];
       this.el.hidden = true;
@@ -178,7 +182,64 @@ export class Observations {
     this.el.hidden = false;
     clearInterval(this.ageTimer);
     this.ageTimer = setInterval(() => this.renderTime(), 60_000);
+    this.startRefresh();
     this.refreshOffer();
+  }
+
+  /* ---------- Refresh of an open loop ---------- */
+
+  private startRefresh() {
+    this.stopRefresh();
+    this.refreshTimer = setInterval(() => this.refreshTick(), FRAME_CACHE_MS);
+    document.addEventListener('visibilitychange', this.onVisibility);
+  }
+
+  private stopRefresh() {
+    clearInterval(this.refreshTimer);
+    this.refreshTimer = undefined;
+    this.refreshDue = false;
+    document.removeEventListener('visibilitychange', this.onVisibility);
+  }
+
+  private onVisibility = () => {
+    if (!document.hidden && this.refreshDue) this.refreshTick();
+  };
+
+  /** No request from a hidden tab: the refresh is remembered and runs when the tab is shown again. */
+  private refreshTick() {
+    if (!this.kind) return;
+    if (document.hidden) {
+      this.refreshDue = true;
+      return;
+    }
+    this.refreshDue = false;
+    void this.refreshFrames();
+  }
+
+  /** Ask the current source for its frames again; reload the loop only when a newer frame exists. */
+  private async refreshFrames() {
+    const source = this.source;
+    const token = this.token;
+    if (!source || !this.frames.length) return;
+    // The cache entry may be a few ms younger than the interval: force a real re-read
+    frameCache.delete(source.id);
+    let frames: ObsFrame[];
+    try {
+      frames = await framesFor(source);
+    } catch {
+      return; // keep the loop on screen; the next tick tries again
+    }
+    if (token !== this.token || this.source !== source || !frames.length) return;
+    const newest = frames[frames.length - 1].time.getTime();
+    if (newest === this.frames[this.frames.length - 1]?.time.getTime()) return;
+    const wasPlaying = this.playing;
+    this.token++;
+    this.pause();
+    this.removeLayers();
+    this.tileErrors = 0;
+    this.tilesLoaded = 0;
+    this.applyFrames(source, frames);
+    if (wasPlaying) this.play();
   }
 
   private onMove() {
@@ -263,6 +324,12 @@ export class Observations {
       this.fail(source, `${source.name} n’annonce aucune image récente.`);
       return this.source ? undefined : 'error';
     }
+    this.applyFrames(source, frames);
+    if (frames.length > 1 && !this.ctx.settings.reducedMotion()) this.play();
+  }
+
+  /** Show a frame list: layers added, slider sized, newest observed frame selected. */
+  private applyFrames(source: ObsSource, frames: ObsFrame[]) {
     this.frames = frames;
     // Start on the newest observed frame, not on a nowcast.
     let start = frames.length - 1;
@@ -273,7 +340,6 @@ export class Observations {
     this.slider.max = String(frames.length - 1);
     this.setEnabled(frames.length > 1);
     this.show(start, false);
-    if (frames.length > 1 && !this.ctx.settings.reducedMotion()) this.play();
   }
 
   /** The source is down: say so, and move to the next covering source if there is one. */

@@ -185,6 +185,99 @@ describe('Observations control', () => {
   });
 });
 
+describe('Observations refresh while open', () => {
+  it('re-reads the frames every cache period, reloads on a newer frame keeping play state, and stays quiet when hidden or off', async () => {
+    vi.useFakeTimers();
+    // Earlier tests may have filled the module's frame cache: start past its lifetime
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const { Observations, FRAME_CACHE_MS } = await import('../../src/layers/observations');
+    const { Store, DEFAULT_STATE } = await import('../../src/state/store');
+    const base = JSON.parse(fixture('rainviewer-weather-maps.json')) as RainViewerManifest;
+    let manifest = base;
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(manifest), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    const layers: { id: string }[] = [{ id: 'kornog-weather-anchor' }];
+    const sources: Record<string, unknown> = {};
+    const added: string[] = [];
+    const map = {
+      on: () => map,
+      once: (_e: string, cb: () => void) => {
+        cb();
+        return map;
+      },
+      getCenter: () => ({ lng: LYON.lon, lat: LYON.lat }),
+      getLayer: (id: string) => layers.find((l) => l.id === id),
+      addSource: (id: string, spec: unknown) => (sources[id] = spec),
+      addLayer: (l: { id: string }, before?: string) => {
+        layers.splice(before ? layers.findIndex((x) => x.id === before) : layers.length, 0, { id: l.id });
+        added.push(l.id);
+      },
+      setPaintProperty: () => {},
+      getStyle: () => ({ layers: [...layers], sources: { ...sources } }),
+      removeLayer: (id: string) => layers.splice(layers.findIndex((l) => l.id === id), 1),
+      removeSource: (id: string) => delete sources[id]
+    };
+    const store = new Store({ ...DEFAULT_STATE, lat: LYON.lat, lon: LYON.lon });
+    const ctx = { store, map, loading: new LoadingTracker(), settings: { reducedMotion: () => false }, announce: () => {} } as unknown as import('../../src/app').AppContext;
+    const obs = new Observations(ctx, 'kornog-weather-anchor');
+    const playLabel = 'Mettre l’animation en pause';
+    const isPlaying = () => obs.el.querySelector(`button[aria-label="${playLabel}"]`) !== null;
+    try {
+      store.update({ obs: 'radar' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(layers.length).toBeGreaterThan(2);
+      expect(isPlaying()).toBe(true);
+
+      // Same newest frame: the list is asked again but nothing is reloaded
+      added.length = 0;
+      await vi.advanceTimersByTimeAsync(FRAME_CACHE_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(added).toHaveLength(0);
+
+      // Newer frame while playing: layers rebuilt, still playing
+      const last = base.radar.past[base.radar.past.length - 1];
+      manifest = { ...base, radar: { ...base.radar, past: [...base.radar.past, { time: last.time + 600, path: last.path + 'x' }] } };
+      await vi.advanceTimersByTimeAsync(FRAME_CACHE_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(added.length).toBeGreaterThan(0);
+      expect(isPlaying()).toBe(true);
+
+      // Paused stays paused across a reload
+      (obs.el.querySelector(`button[aria-label="${playLabel}"]`) as HTMLButtonElement).click();
+      expect(isPlaying()).toBe(false);
+      manifest = { ...manifest, radar: { ...manifest.radar, past: [...manifest.radar.past, { time: last.time + 1200, path: last.path + 'y' }] } };
+      added.length = 0;
+      await vi.advanceTimersByTimeAsync(FRAME_CACHE_MS);
+      expect(added.length).toBeGreaterThan(0);
+      expect(isPlaying()).toBe(false);
+
+      // Hidden tab: no request; one refresh when it becomes visible again
+      hidden = true;
+      const before = fetchMock.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(FRAME_CACHE_MS * 2);
+      expect(fetchMock.mock.calls.length).toBe(before);
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock.mock.calls.length).toBe(before + 1);
+
+      // Observations off: the timer is gone
+      store.update({ obs: 'none' });
+      await vi.advanceTimersByTimeAsync(0);
+      const off = fetchMock.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(FRAME_CACHE_MS * 3);
+      expect(fetchMock.mock.calls.length).toBe(off);
+    } finally {
+      delete (document as unknown as { hidden?: boolean }).hidden;
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('observations frame cache and io timeouts', () => {
   it('re-reads availability after 5 minutes and shares it before', async () => {
     const { framesFor, FRAME_CACHE_MS } = await import('../../src/layers/observations');
