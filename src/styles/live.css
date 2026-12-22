@@ -498,3 +498,102 @@ html[data-cockpit='on'] body {
     animation: none !important;
   }
 }
+
+/* ---------- Mouillage and Journal de bord (inside the live readout) ---------- */
+.anchor-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.live__more {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+.live__more > summary {
+  cursor: pointer;
+  font-weight: var(--font-weight-bold);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.live__more > :not(summary) {
+  margin-top: var(--space-2);
+}
+.anchor__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.anchor__radius {
+  min-height: 44px;
+}
+.anchor__status {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.anchor__status--alarm {
+  color: var(--color-danger, var(--color-text));
+  font-weight: var(--font-weight-bold);
+}
+.anchor-alarm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-soft);
+  border: 2px solid var(--color-danger, currentColor);
+  color: var(--color-text);
+  font-weight: var(--font-weight-bold);
+}
+.anchor-alarm[hidden] {
+  display: none;
+}
+.anchor-alarm svg {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .anchor-alarm {
+    animation: anchor-pulse 1s ease-in-out infinite alternate;
+  }
+}
+@keyframes anchor-pulse {
+  to {
+    background: var(--color-surface, transparent);
+  }
+}
+
+/* Anchor marker: swinging circle and the anchor glyph */
+.anchor-mark {
+  position: relative;
+  width: var(--space-5);
+  height: var(--space-5);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.anchor-mark__circle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px dashed var(--color-accent, currentColor);
+  background: color-mix(in srgb, var(--color-accent, #f99d1b) 10%, transparent);
+}
+.anchor-mark--alarm .anchor-mark__circle {
+  border-color: var(--color-danger, red);
+  border-style: solid;
+  background: color-mix(in srgb, var(--color-danger, red) 18%, transparent);
+}
+.anchor-mark__glyph {
+  position: relative;
+  font-size: 18px;
+  line-height: 1;
+  text-shadow: 0 0 3px var(--color-surface, #fff);
+}

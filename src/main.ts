@@ -44,6 +44,7 @@ import { startMeasure } from './tools/measure';
 import { startRoute } from './tools/route';
 import { lastRouteStart, placeRoutePoints, setStartFirst, toRouteHandoff } from './tools/waypoint-ops';
 import { LivePosition, createLiveControls } from './tools/position';
+import { createAnchorLogControls } from './tools/anchor-log-ui';
 import { Navigator, lastNavRoute, requestNavigation, setNavigator } from './tools/nav';
 import { Cockpit } from './ui/cockpit';
 import { createSearch } from './tools/search';
@@ -348,6 +349,7 @@ async function boot() {
 
     const live = new LivePosition(ctx, map);
     const liveControls = createLiveControls(ctx, live);
+    liveControls.readout.insertBefore(createAnchorLogControls(ctx, live, map), liveControls.readout.querySelector('.live__privacy'));
     const cockpit = new Cockpit(ctx, live, [chrome, mapHost]);
     app.append(cockpit.el);
     const nav = new Navigator(ctx, live);
@@ -546,6 +548,7 @@ async function boot() {
     chrome.hidden = true;
     const live = new LivePosition(ctx, null);
     const liveControls = createLiveControls(ctx, live);
+    liveControls.readout.insertBefore(createAnchorLogControls(ctx, live, null), liveControls.readout.querySelector('.live__privacy'));
     const page = h('div.nomap');
     const cockpit = new Cockpit(ctx, live, [page]);
     app.append(cockpit.el);
