@@ -260,10 +260,14 @@ export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi'; 
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** <type> of the turns added around the coast: named « 1a », worked out again when Kornog reads the file. */
+const COAST_TURN = 'kornog-coast-turn';
+const isTurnName = (name: string | undefined) => /^\d+[a-z]+$/.test(name ?? '');
+
 /** A GPX 1.1 file: the points as waypoints and as one route, with the passage time of each in <time> when known. */
 export function buildGpx(plan: { name: string; points: LatLon[]; etasMs?: number[]; names?: string[] }): string {
   const pt = (tag: 'wpt' | 'rtept', p: LatLon, i: number, indent: string) =>
-    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${indent}  <name>${i === 0 ? 'Départ' : `Point ${plan.names?.[i] ?? i + 1}`}</name>\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}</${tag}>`;
+    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}  <name>${i === 0 ? 'Départ' : `Point ${plan.names?.[i] ?? i + 1}`}</name>\n${isTurnName(plan.names?.[i]) ? `${indent}  <type>${COAST_TURN}</type>\n` : ''}${indent}</${tag}>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Kornog" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata><name>${xml(plan.name)}</name></metadata>
@@ -311,7 +315,7 @@ export function parseGpx(text: string): GpxResult {
   const tracks = tags(doc, 'trk');
   // Only the first route (or, without one, the first track with all its segments) is imported
   const candidates: { kind: 'rte' | 'trk' | 'wpt'; els: Element[]; container: Element | undefined; ignored: number }[] = [
-    { kind: 'rte', els: routes[0] ? tags(routes[0], 'rtept') : [], container: routes[0], ignored: routes.length - 1 + tracks.length },
+    { kind: 'rte', els: routes[0] ? tags(routes[0], 'rtept').filter((p) => tags(p, 'type')[0]?.textContent !== COAST_TURN) : [], container: routes[0], ignored: routes.length - 1 + tracks.length },
     { kind: 'trk', els: tracks[0] ? tags(tracks[0], 'trkpt') : [], container: tracks[0], ignored: tracks.length - 1 },
     { kind: 'wpt', els: tags(doc, 'wpt'), container: tags(doc, 'metadata')[0], ignored: 0 }
   ];

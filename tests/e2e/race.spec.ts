@@ -107,9 +107,10 @@ test('start: line pinged from the boat, clock kept through a reload, over at the
 
   await wait(page, [0, -80], (await clock(page)) - 24);
   await sail(page, [0, -60], [0, 20], 6);
-  await expect(page.getByTestId('race-verdict')).toContainText('Au-dessus');
+  await expect(page.getByTestId('race-ocs')).toBeVisible();
+  await expect(page.getByTestId('race-ocs')).toContainText('Au-dessus');
   await sail(page, [0, 20], [0, -30], 4);
-  await expect(page.getByTestId('race-verdict')).toBeHidden();
+  await expect(page.getByTestId('race-ocs')).toBeHidden();
 });
 
 test('course placed on the map comes back after a theme change and a lost map context', async ({ page }) => {

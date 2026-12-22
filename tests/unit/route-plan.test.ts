@@ -131,6 +131,19 @@ describe('GPX', () => {
   it('omits <time> without ETAs', () => {
     expect(buildGpx({ name: 'x', points: pts })).not.toContain('<time>');
   });
+  it('gives back the points placed by hand, not the turns Kornog added around the coast', () => {
+    const [a, b] = pts;
+    const turn = { lat: 47.65, lon: -3.45 };
+    const file = buildGpx({ name: 'x', points: [a, turn, b], names: ['1', '1a', '2'] });
+    // Another chart plotter still gets the turn: without it the route crosses the land
+    expect(file.match(/<rtept/g)).toHaveLength(3);
+    const back = parseGpx(file);
+    expect(back.ok && back.points).toEqual([a, b]);
+    expect(back.ok && back.ignored).toBeFalsy();
+  });
+  it('writes the time before the name, in the order of the GPX schema', () => {
+    expect(buildGpx({ name: 'x', points: pts, etasMs: [DEP, DEP + H] })).toMatch(/<rtept[^>]*>\s*<time>[^<]*<\/time>\s*<name>/);
+  });
   it('round-trips through parseGpx', () => {
     const back = parseGpx(buildGpx({ name: 'Mon plan', points: pts, etasMs: [DEP, DEP + H] }));
     expect(back.ok).toBe(true);
