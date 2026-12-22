@@ -29,3 +29,19 @@ describe('window limits in settings', () => {
     expect(w.gustMax).toBe(DEFAULT_WINDOW_LIMITS.gustMax);
   });
 });
+
+describe('limits chosen or not', () => {
+  const store = (raw: object | null) => new SettingsStore({ getItem: () => (raw ? JSON.stringify(raw) : null), setItem: () => undefined });
+  it('are not chosen on a first visit, and are once the sailor picks any, the standard ones included', () => {
+    const s = store(null);
+    expect(s.get().windowChosen).toBe(false);
+    s.update({ theme: 'dark' });
+    expect(s.get().windowChosen).toBe(false);
+    s.update({ window: s.get().window });
+    expect(s.get().windowChosen).toBe(true);
+  });
+  it('count as chosen when an earlier version stored other values', () => {
+    expect(store({ window: { ...store(null).get().window, gustMax: 9 } }).get().windowChosen).toBe(true);
+    expect(store({ window: store(null).get().window }).get().windowChosen).toBe(false);
+  });
+});

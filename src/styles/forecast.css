@@ -660,6 +660,19 @@ button.day-strip__day:hover {
   }
 }
 
+/* ---------- Large text on a narrow screen: one column, and hours wide enough for two digits ---------- */
+@container panel (max-width: 19rem) {
+  .today__now {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ribbon {
+    overflow-x: auto;
+  }
+  .ribbon__row {
+    min-width: 34rem;
+  }
+}
+
 /* ---------- Wide panel, or the page without a map ---------- */
 @container panel (min-width: 680px) {
   .today {
@@ -727,6 +740,15 @@ button.day-strip__day:hover {
   /* As wide as the card, never the other way round */
   width: 0;
   min-width: 100%;
+}
+.day-strip__verdict {
+  max-width: 11rem;
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  color: var(--color-text);
+  white-space: normal;
 }
 .day-strip__scope,
 .day-strip__model {

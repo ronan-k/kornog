@@ -36,7 +36,7 @@ import { lastRouteStart, placeRoutePoints, setStartFirst, toRouteHandoff } from 
 import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
 import { debounced, h, icon } from './ui/dom';
-import { BackGuard, type Closable } from './ui/back-guard';
+import { BackGuard, holdWhile, LEAVE_MS, type Closable } from './ui/back-guard';
 import { createHelpDialog } from './ui/help';
 import { createNoMapBanner } from './ui/nomap';
 import { attachSheet } from './ui/sheet';
@@ -301,6 +301,21 @@ async function boot() {
   back.watch(document.body);
   document.addEventListener('click', () => setTimeout(() => back.check()));
   store.on(['point'], () => back.check());
+  /** Leaving the page ends the anchor watch or the navigation: never on one stray press. */
+  const keepWatchOnBack = (live: { anchored: boolean; subscribe: (l: () => void) => unknown }, navigating: () => boolean) => {
+    const busy = () => live.anchored || navigating();
+    closables.push(
+      holdWhile(busy, () => {
+        notices.show({ id: 'leave', kind: 'warning', timeout: LEAVE_MS, text: live.anchored ? 'Le mouillage est surveillé. Quitter Kornog arrête l’alarme : appuyez encore sur Retour pour quitter.' : 'La navigation est en cours. Appuyez encore sur Retour pour quitter Kornog.' });
+        setTimeout(() => back.check(), LEAVE_MS + 100);
+      })
+    );
+    live.subscribe(() => back.check());
+    // Reload, closed tab: the browser asks by itself where it can
+    addEventListener('beforeunload', (e) => {
+      if (busy()) e.preventDefault();
+    });
+  };
 
   const writeUrl = bindUrl(() => store.get(), 400);
   store.subscribe(() => writeUrl());
@@ -474,6 +489,7 @@ async function boot() {
     setNavigator(nav);
     app.append(nav.el);
     const race = mountRace(ctx, live, map);
+    keepWatchOnBack(live, () => nav.active);
     // Toolbar entry (the Outils sheet on phones): navigates the route being built, else asks for one
     const navButton = h('button.btn.btn--icon.surface', {
       type: 'button',
@@ -677,6 +693,7 @@ async function boot() {
     const cockpit = new Cockpit(ctx, live, [page]);
     app.append(cockpit.el);
     const race = mountRace(ctx, live, null);
+    keepWatchOnBack(live, () => false);
     // "Ma position" has no map to show: the first fix opens that place's forecast instead
     let hadFix = false;
     live.subscribe((st) => {

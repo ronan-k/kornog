@@ -8,6 +8,24 @@ export interface Closable {
   close(): void;
 }
 
+/** Time left to press Back again and really leave. */
+export const LEAVE_MS = 5000;
+
+/**
+ * Bottom layer for what a stray Back must not end (an anchor watch, a navigation): the first press
+ * only warns, a second one within a few seconds goes through.
+ */
+export function holdWhile(active: () => boolean, warn: () => void, now: () => number = Date.now): Closable {
+  let leaveUntil = -Infinity;
+  return {
+    isOpen: () => active() && now() >= leaveUntil,
+    close: () => {
+      leaveUntil = now() + LEAVE_MS;
+      warn();
+    }
+  };
+}
+
 const MARK = 'kornogBack';
 const marked = (state: unknown) => Boolean((state as Record<string, unknown> | null)?.[MARK]);
 

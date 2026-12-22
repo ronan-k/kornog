@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BackGuard } from '../../src/ui/back-guard';
+import { BackGuard, holdWhile } from '../../src/ui/back-guard';
 
 /** A browser history reduced to what the guard uses. Going back past the first entry leaves the page. */
 function fakeWindow() {
@@ -79,5 +79,28 @@ describe('browser Back', () => {
     s.open.add('panel');
     s.back();
     expect(s.url()).toBe('/?couche=now');
+  });
+});
+
+describe('Back while something must not stop by accident', () => {
+  it('warns first and stays, leaves on a second press, and guards again later', () => {
+    const w = fakeWindow();
+    let now = 0;
+    let watching = true;
+    const said: string[] = [];
+    const hold = holdWhile(() => watching, () => void said.push('warned'), () => now);
+    const guard = new BackGuard(w.win, [hold], () => '/');
+    guard.check();
+    w.win.history.back();
+    expect(said).toEqual(['warned']);
+    expect(w.hasLeft()).toBe(false);
+    now = 3000;
+    w.win.history.back();
+    expect(w.hasLeft()).toBe(true);
+
+    now = 10_000;
+    expect(hold.isOpen()).toBe(true);
+    watching = false;
+    expect(hold.isOpen()).toBe(false);
   });
 });

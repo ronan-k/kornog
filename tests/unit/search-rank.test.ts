@@ -48,6 +48,14 @@ describe('fallbackQueries', () => {
     expect(fallbackQueries('st malo')[0]).toBe('saint malo');
     expect(fallbackQueries('Ste-Marine')[0]).toBe('sainte-Marine');
   });
+  it('puts back a missing apostrophe', () => {
+    expect(fallbackQueries('ile d aix')[0]).toBe("ile d'aix");
+    expect(fallbackQueries('l aber wrach')[0]).toBe("l'aber wrach");
+  });
+  it('looks for what a bay or an island is named after', () => {
+    expect(fallbackQueries('baie de Quiberon')).toContain('Quiberon');
+    expect(fallbackQueries("rade d'Hyères")).toContain('Hyères');
+  });
   it('shortens a word with a typo at its end, never below 4 letters', () => {
     expect(fallbackQueries('la rochele')).toEqual(['la rochel', 'la roche']);
     expect(fallbackQueries('brst')).toEqual([]);

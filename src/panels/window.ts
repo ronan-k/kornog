@@ -219,8 +219,12 @@ export function limitingFactorSummary(blockers: Blocker[], l: WindowLimits, tota
     night: 'il fait nuit',
     missing: 'des données manquent'
   };
-  const often = top.hours / totalHours > 0.5 ? 'la plupart du temps' : 'le plus souvent';
-  return `Aucun créneau : ${what[top.factor]} ${often}.`;
+  const often = `${what[top.factor]} ${top.hours / totalHours > 0.5 ? 'la plupart du temps' : 'le plus souvent'}`;
+  // A limit crossed by too much is always told, and before the rest, even when it is not the most frequent reason
+  const danger = (b: Blocker) => b.factor === 'windMax' || b.factor === 'gust' || b.factor === 'wave';
+  const others = blockers.filter((b) => b !== top && danger(b)).map((b) => `${what[b.factor]} (${b.hours} h)`);
+  const parts = danger(top) ? [often, ...others] : [...others, often];
+  return `Aucun créneau : ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')}, et ${parts[parts.length - 1]}` : parts[0]}.`;
 }
 
 /** Limits read back from storage: any missing or nonsensical field falls back to its default. */

@@ -276,7 +276,7 @@ function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineRespons
     'p.today__outing',
     { class: found.length ? 'is-ok' : undefined },
     h('span', null, h('strong', null, verdict), glue(text.replace(/^Aucun créneau : /, ''))),
-    h('button.today__limits', { type: 'button', onclick: open, title: 'Voir et changer vos limites de vent, de mer et de pluie' }, 'Mes limites')
+    h('button.today__limits', { type: 'button', onclick: open, title: 'Voir et changer vos limites de vent, de mer et de pluie' }, settings.windowChosen ? 'Mes limites' : 'Choisir mon niveau')
   );
 }
 
@@ -286,9 +286,9 @@ function caveat(): HTMLElement {
 }
 
 function limitsLine(ctx: AppContext): HTMLElement {
-  const { units: prefs, window: l } = ctx.settings.get();
+  const { units: prefs, window: l, windowChosen } = ctx.settings.get();
   const speed = (v: number) => formatValue(v, 'speed', prefs);
-  return h('p.today__my-limits', null, glue(`Vos limites : vent ${formatNumber(l.windMin, 'speed', prefs)} à ${speed(l.windMax)}, rafales ${speed(l.gustMax)}, mer ${formatValue(l.waveMax, 'waveHeight', prefs)}.`));
+  return h('p.today__my-limits', null, glue(`${windowChosen ? 'Vos limites' : 'Limites par défaut, pour un équipage habitué'} : vent ${formatNumber(l.windMin, 'speed', prefs)} à ${speed(l.windMax)}, rafales ${speed(l.gustMax)}, mer ${formatValue(l.waveMax, 'waveHeight', prefs)}.`));
 }
 
 function events(d: TodayData, place: { lat: number; lon: number }, now: number, tz: string): HTMLElement {

@@ -32,6 +32,18 @@ test('anchor alarm: drop at the boat, the circle shows, dragging sounds the alar
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('one press on Back does not end the anchor watch', async ({ page }) => {
+    await page.goto('./?c=48.39,-4.49,15');
+    await page.getByRole('button', { name: 'Outils', exact: true }).click();
+    await page.getByRole('button', { name: 'Alarme de mouillage' }).click();
+    await expect(page.locator('.live__status')).toHaveText('Position active');
+    await page.getByTestId('anchor-drop').click();
+    await expect(page.getByTestId('anchor-status')).toContainText('Au mouillage');
+    await page.evaluate(() => history.back());
+    await expect(page.locator('.notice[data-id="leave"]')).toContainText('Le mouillage est surveillé');
+    await expect(page.getByTestId('anchor-status')).toContainText('Au mouillage');
+    await expect(page.getByTestId('anchor-health')).not.toContainText('NON surveillé');
+  });
   test('anchor alarm: found in Outils, leaves the map free, and says when it no longer watches', async ({ page, context }) => {
     test.setTimeout(150_000);
     await page.goto('./?c=48.39,-4.49,15');

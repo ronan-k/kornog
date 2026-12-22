@@ -74,6 +74,11 @@
   bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
 }
 
+/* The list of places found must be seen and tapped, whatever sheet is open under the search */
+:root[data-compact] .top-left:has(.search__input[aria-expanded='true']) {
+  z-index: calc(var(--z-overlay) + 2);
+}
+
 /* Bottom bar: the timeline alone; model chip and legend open with the chevron */
 :root[data-compact] .bottom:not(.is-expanded) .model-chip,
 :root[data-compact] .bottom:not(.is-expanded) .legend,

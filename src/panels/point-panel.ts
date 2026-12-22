@@ -258,6 +258,8 @@ export class PointPanel {
       void this.loadElevation(this.place);
       this.landNote = createLandNote(this.place, searchSea, (sea) => this.openAtSea(sea));
       this.body.prepend(this.landNote);
+      // A new place starts at its top, not where the last one was left
+      this.body.scrollTop = 0;
     }
     this.renderHeader(point);
     this.show(point.tab);
@@ -318,6 +320,7 @@ export class PointPanel {
         this.suspended.add(this.active);
       }
     }
+    if (this.active !== tab) this.body.scrollTop = 0;
     this.active = tab;
     for (const [id, button] of this.tabs) {
       const on = id === tab;

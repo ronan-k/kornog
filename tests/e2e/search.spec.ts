@@ -24,4 +24,20 @@ test.describe('search on a phone', () => {
     await page.getByRole('combobox', { name: 'Rechercher un lieu' }).fill('la rochele');
     await expect(page.getByRole('option').first()).toContainText('La Rochelle');
   });
+
+  test('the places found are above a forecast opened to its full height', async ({ page }) => {
+    await page.goto('./?pt=46.16,-1.15&nom=La%20Rochelle');
+    const handle = page.locator('.point-panel .sheet__handle');
+    await handle.waitFor();
+    await handle.press('ArrowUp');
+    await expect(page.locator('.point-panel')).toHaveAttribute('data-snap', 'full');
+    await page.getByRole('combobox', { name: 'Rechercher un lieu' }).fill("Ile d'Aix");
+    const first = page.getByRole('option').first();
+    await expect(first).toBeVisible();
+    const seen = await first.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    });
+    expect(seen).toBe(true);
+  });
 });

@@ -29,12 +29,13 @@ const forecast = (over: Record<string, unknown> = {}, n = 72) => ({
 });
 const sea = { ...base, hourly: { time, wave_height: time.map(() => 1.4), wave_period: time.map(() => 9), wave_direction: time.map(() => 270) } };
 
+let chosen = true;
 function context(get = vi.fn()) {
   const update = vi.fn();
   const ctx = {
     client: { get },
     loading: { begin: vi.fn(), end: vi.fn(), fail: vi.fn() },
-    settings: { get: () => ({ units: { ...DEFAULT_UNITS, speed: 'kt' }, window: { ...DEFAULT_WINDOW_LIMITS, daylightOnly: false } }), dark: () => false },
+    settings: { get: () => ({ units: { ...DEFAULT_UNITS, speed: 'kt' }, window: { ...DEFAULT_WINDOW_LIMITS, daylightOnly: false }, windowChosen: chosen }), dark: () => false },
     store: { get: () => ({ time: null, palette: 'default' }), on: () => () => {}, update }
   };
   return { ctx: ctx as never, get, update };
@@ -97,6 +98,19 @@ describe('today', () => {
     const el = show({ forecast: forecast({ wind_gusts_10m: time.map(() => 20) }) });
     expect(text(el.querySelector('.today__outing'))).toMatch(/^Hors de vos limites : les rafales dépassent 25 nd/);
     expect(el.querySelector('.today__outing')!.classList.contains('is-ok')).toBe(false);
+  });
+
+  it('gives the risky reason first when a calm day has strong gusts', () => {
+    const mixed = { wind_speed_10m: time.map(() => 2), wind_gusts_10m: time.map((_, i) => (i % 4 === 0 ? 20 : 3)) };
+    expect(text(show({ forecast: forecast(mixed) }).querySelector('.today__outing'))).toMatch(/^Hors de vos limites : les rafales dépassent 25 nd/);
+  });
+
+  it('says the limits are only the default ones until the sailor sets them', () => {
+    chosen = false;
+    const el = show({});
+    chosen = true;
+    expect(text(el.querySelector('.today__my-limits'))).toMatch(/^Limites par défaut/);
+    expect(text(el.querySelector('.today__limits'))).toBe('Choisir mon niveau');
   });
 
   it('does not make a calm day sound dangerous', () => {

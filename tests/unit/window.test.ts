@@ -171,6 +171,13 @@ describe('which limit blocks most often', () => {
     expect(limitingFactorSummary(b2, limits, 10, fmt)).toContain('le plus souvent');
   });
 
+  it('tells what is too strong before what is merely calm, however rare', () => {
+    const data = hours(10, (i) => (i < 2 ? { gust: 20, wave: 3 } : { wind: 2 }));
+    const { blockers } = findWindows(data, limits);
+    const fmt = { speed: (v: number) => `${v} ms`, wave: (v: number) => `${v} m`, rain: (v: number) => `${v} mm/h` };
+    expect(limitingFactorSummary(blockers, limits, 10, fmt)).toBe('Aucun créneau : les rafales dépassent 13 ms (2 h), la mer dépasse 2 m (2 h), et le vent moyen reste sous 4 ms la plupart du temps.');
+  });
+
   it('has sensible defaults: 8 to 20 kt, gusts 25 kt, sea 2 m, rain 1 mm/h, 4 h, daylight only', () => {
     expect(DEFAULT_WINDOW_LIMITS.windMin * 1.943844).toBeCloseTo(8, 1);
     expect(DEFAULT_WINDOW_LIMITS.windMax * 1.943844).toBeCloseTo(20, 1);

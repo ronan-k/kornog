@@ -58,12 +58,13 @@ export function rankGeocoding<T extends { latitude: number; longitude: number; p
     .map((x) => x.r);
 }
 
-/** Other spellings to try when a name finds nothing: « st » in full, then the end cut by 1 and 2 letters. */
+/** Other spellings to try when a name finds nothing: « st » in full, a missing apostrophe, the port a bay is named after, then the end cut by 1 and 2 letters. */
 export function fallbackQueries(text: string): string[] {
   const t = text.trim();
-  const full = t.replace(/(^|[\s-])st(?=[\s-])/gi, '$1saint').replace(/(^|[\s-])ste(?=[\s-])/gi, '$1sainte');
+  const full = t.replace(/(^|[\s-])st(?=[\s-])/gi, '$1saint').replace(/(^|[\s-])ste(?=[\s-])/gi, '$1sainte').replace(/(^|\s)([dl])\s(?=[aeiouyhàâéèêëîïôœùû])/gi, "$1$2'");
+  const named = full.replace(/^(?:baie|rade|golfe|anse|pertuis|port|pointe|cap|île|ile|phare)\s+(?:de\s+la\s+|de\s+l['’]|des\s+|du\s+|de\s+|d['’])/i, '');
   const cut = [1, 2].map((n) => full.slice(0, -n).trim()).filter((q) => q.length >= 4);
-  return [...new Set([full, ...cut])].filter((q) => q !== t);
+  return [...new Set([full, named, ...cut])].filter((q) => q !== t);
 }
 
 export function createSearch(ctx: AppContext): HTMLElement {
@@ -189,7 +190,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
         lat: r.latitude,
         lon: r.longitude,
         region: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? ''].filter(Boolean).join(', ') || undefined,
-        detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? '', typeof r.elevation === 'number' ? `altitude ${formatValue(r.elevation, 'length', units)}` : ''].filter(Boolean).join(', ')
+        detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? '', typeof r.elevation === 'number' && r.elevation > -500 ? `altitude ${formatValue(r.elevation, 'length', units)}` : ''].filter(Boolean).join(', ')
       }));
       render(!options.length ? 'Aucun lieu trouvé.' : other ? `Rien pour « ${text.trim()} ». Lieux proches :` : undefined);
     } catch (e) {

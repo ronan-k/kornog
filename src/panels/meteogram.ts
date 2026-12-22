@@ -43,6 +43,7 @@ import { fetchSources, modelsBetween, sourceText, withRun, WAVE_MODEL, type Sour
 import { TimeWindow } from './time-window';
 import { fromCompass } from './sailing';
 import { createToday } from './today';
+import { classifyHour, dayReason, samplesFromResponses } from './window';
 
 export interface ForecastResponse extends OpenMeteoHourly {
   elevation?: number;
@@ -633,6 +634,16 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const haveWind = !state.pending.wind && !state.failed.wind;
   const hole = (phase: Phase) => h('span.skeleton.skeleton--text', { 'aria-hidden': 'true' }, state.failed[phase] ? '—' : '');
 
+  // Each day against the sailor's limits, once wind, rain and waves are all there
+  const samples = state.sea && haveWind && haveRest ? samplesFromResponses(response, state.sea, Date.now() / 1000) : [];
+  const limits = ctx.settings.get().window;
+  const verdictOf = (start: number): string => {
+    const key = dayKey(start, tz || zone.offset, zone.offset);
+    const day = samples.filter((x) => dayKey(x.t, tz || zone.offset, zone.offset) === key);
+    // Past the end of the wave model there is nothing to judge
+    return day.some((x) => x.wave !== null) ? dayReason(day.map((x) => classifyHour(x, limits))) : '';
+  };
+
   // Daily summary row
   state.strip.append(
     h('p.day-strip__caption', null, 'Jour par jour, de minuit à minuit : vent et rafales au plus fort.'),
@@ -663,6 +674,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
           h('span.day-strip__gust', null, 'rafales ', haveWind ? s(d.gust) : hole('wind')),
           h('span.day-strip__temps', null, haveRest ? [h('span.day-strip__min', null, t(d.min)), h('span.day-strip__max', null, t(d.max))] : hole('rest')),
           h('span.day-strip__rain', null, h('span.sr-only', null, 'Précipitations '), haveRest ? p(d.precipitation) : hole('rest')),
+          verdictOf(d.start) ? h('span.day-strip__verdict', null, h('span.sr-only', null, 'Selon vos limites : '), verdictOf(d.start)) : null,
           h('span.day-strip__model', { dataset: { from: String(d.start) } }))
         )
       )
