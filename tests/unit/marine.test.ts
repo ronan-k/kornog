@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { hasMarineData, mergeWind } from '../../src/panels/marine';
+import { DEFAULT_UNITS } from '../../src/data/units';
+import { hasMarineData, knownWithoutNetwork, mergeWind } from '../../src/panels/marine';
 
 type R = Parameters<typeof mergeWind>[0];
 const H = 3600;
@@ -39,5 +40,19 @@ describe('mergeWind', () => {
   it('does not count tide height alone as marine data', () => {
     const d = { hourly: { time: [0], sea_level_height_msl: [1.2] } } as unknown as R;
     expect(hasMarineData(d)).toBe(false);
+  });
+});
+
+describe('a place opened without network', () => {
+  const now = Date.UTC(2026, 11, 23, 5) / 1000;
+  it('still gives the tide and the stream, both computed on the device', () => {
+    const at = (lat: number, lon: number) => knownWithoutNetwork({ lat, lon }, DEFAULT_UNITS, now, 'Europe/Paris')!.textContent!;
+    expect(at(48.277, -4.596)).toMatch(/Sans réseau.*Marée à Brest.*Pleine mer.*Goulet de Brest.*Au plus faible/s);
+    // No port near enough to the Raz: its stream alone
+    expect(at(48.04, -4.75)).toMatch(/Sans réseau.*Raz de Sein.*Au plus faible/s);
+  });
+  it('has nothing to add far from any port', () => {
+    expect(knownWithoutNetwork({ lat: 45.76, lon: 4.83 }, DEFAULT_UNITS, now, 'Europe/Paris')).toBeNull();
+    expect(knownWithoutNetwork({ lat: 47, lon: -30 }, DEFAULT_UNITS, now, 'Europe/Paris')).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ensembleStats, exceedanceProbability, membersFromHourly } from '../../src/panels/ensemble';
+import { peakIndex } from '../../src/panels/ensemble';
 import fixture from '../fixtures/panels/ensemble-51.json';
 
 /*
@@ -66,5 +67,16 @@ describe('exceedance probability', () => {
 
   it('ignores null members and is strict at the threshold', () => {
     expect(exceedanceProbability(wind, 10.29)[2]).toBeCloseTo(21 / 41, 10);
+  });
+});
+
+describe('highest probability of the period on screen', () => {
+  const time = [0, 3600, 7200, 10800];
+  it('ignores the hours outside it', () => {
+    expect(peakIndex([90, 10, 30, 80], time, 3600, 7200)).toBe(2);
+    expect(peakIndex([90, 10, 30, 80], time, 3600, Infinity)).toBe(3);
+  });
+  it('says nothing when the period holds no value', () => {
+    expect(peakIndex([90, null, null, 80], time, 3600, 7200)).toBe(-1);
   });
 });

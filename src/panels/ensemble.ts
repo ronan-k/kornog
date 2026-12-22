@@ -226,6 +226,15 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
   };
 }
 
+/** Hour of the highest value between two times, the first of equals; -1 when there is none. */
+export function peakIndex(values: Values, time: number[], from: number, to: number): number {
+  let best = -1;
+  values.forEach((x, i) => {
+    if (x !== null && time[i] >= from && time[i] <= to && (best < 0 || x > values[best]!)) best = i;
+  });
+  return best;
+}
+
 async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleResponse, body: HTMLElement, charts: ChartGroup, gustMs: number): Promise<void> {
   const settings = ctx.settings.get();
   const prefs = settings.units;
@@ -307,30 +316,26 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
   const rainLabel = `Pluie > ${fmtConverted(convert(settings.rainThresholdMm, 'precipitation', prefs), 'precipitation', prefs, true)}`;
   // Only the hours ahead: the night before is in the data too
   const now = Date.now() / 1000 - 3600;
-  const from = Math.max(0, time.findIndex((t) => t > now));
-  const peak = (v: Values) => {
-    let best = -1;
-    v.forEach((x, i) => {
-      if (i >= from && x !== null && (best < 0 || x > (v[best] ?? -1))) best = i;
-    });
-    return best;
-  };
-  const gi = peak(gustP);
-  const wi = peak(windP);
-  const ri = peak(rainP);
   const pct = (v: number | null) => (v === null ? '—' : `${num(v, 0)} %`);
-  const phrase = (label: string, values: Values, i: number) =>
-    i < 0 ? `${label} : donnée manquante` : (values[i] ?? 0) === 0 ? `${label} : aucun membre` : `${label} : jusqu’à ${pct(values[i])} (${formatDayHour(time[i], zone.tz)})`;
+  const phrase = (label: string, values: Values) => {
+    // The period on screen: « 48 h » must not announce a gale of next week
+    const span = charts.window?.span;
+    const i = peakIndex(values, time, Math.max(now, span?.min ?? now), span?.max ?? Infinity);
+    return i < 0 ? `${label} : donnée manquante` : (values[i] ?? 0) === 0 ? `${label} : aucun membre` : `${label} : jusqu’à ${pct(values[i])} (${formatDayHour(time[i], zone.tz)})`;
+  };
+  const summary = () =>
+    `Sur la période affichée : ${hasGusts ? `${phrase(gustLabel, gustP)} ; ` : ''}${phrase(windLabel, windP)} ; ${phrase(rainLabel, rainP)}. Une probabilité est la part des ${memberCount} membres au-dessus du seuil.`;
   if (!hasGusts) {
     const others = ENSEMBLE_MODELS.filter((m) => !WITHOUT_GUSTS.has(m.api) && m.api !== model.api).map((m) => m.label);
     body.append(h('p.ensemble__nogust', { role: 'note' }, h('strong', null, `${model.label} ne donne pas de rafales ici. `), `Leur probabilité ne peut pas être calculée : le vent moyen seul ne dit rien des rafales. Ensembles avec rafales : ${others.join(', ')}.`));
   }
   const probCard = chartCard(
     hasGusts ? 'Probabilité de rafales, de vent et de pluie au-dessus des seuils' : 'Probabilité de vent et de pluie au-dessus des seuils',
-    `${hasGusts ? `${phrase(gustLabel, gustP, gi)} ; ` : ''}${phrase(windLabel, windP, wi)} ; ${phrase(rainLabel, rainP, ri)}. Une probabilité est la part des ${memberCount} membres au-dessus du seuil.`,
+    summary(),
     { head: ['Heure', ...(hasGusts ? [`${gustLabel} (%)`] : []), `${windLabel} (%)`, `${rainLabel} (%)`], rows: () => timeRows(time.slice(0, last + 1), zone.tz, [...(hasGusts ? [(i: number) => pct(gustP[i])] : []), (i) => pct(windP[i]), (i) => pct(rainP[i])], 3) }
   );
   body.append(probCard.el);
+  charts.onWindow(() => (probCard.el.querySelector('.chart__summary')!.textContent = summary()));
   await charts.add(
     probCard.plot,
     (width) => {

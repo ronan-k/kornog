@@ -548,6 +548,16 @@ export class ChartGroup {
       );
   }
 
+  /** The period on screen, shared by the charts of the tab. */
+  get window(): TimeWindow | undefined {
+    return this.options.window;
+  }
+
+  /** Called when that period changes, until the charts go away. */
+  onWindow(fn: () => void): void {
+    if (this.options.window) this.stops.push(this.options.window.subscribe(fn));
+  }
+
   private applyWindow(): void {
     this.frame = 0;
     const span = this.options.window?.span;
@@ -725,6 +735,8 @@ export interface LoaderOptions<T> {
   empty?: (data: T) => string | null;
   /** Treat this error as « no data here » instead of a failure. */
   emptyOnError?: (err: unknown) => string | null;
+  /** What the device can work out by itself, shown under the failure. */
+  withoutData?: () => HTMLElement | null;
   skeletonCount?: number;
   /** Time charts: zoomable together, opening on this preset. */
   zoom?: Preset;
@@ -818,6 +830,8 @@ export class TabLoader<T> {
       failed = !emptyText;
       clear(this.content);
       this.content.append(emptyText ? emptyState(emptyText) : errorState(this.ctx, err, () => void this.load()));
+      const known = failed ? this.opts.withoutData?.() : null;
+      if (known) this.content.append(known);
     } finally {
       if (failed) this.ctx.loading.fail('tab');
       else this.ctx.loading.end('tab');

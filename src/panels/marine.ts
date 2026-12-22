@@ -108,6 +108,7 @@ export function createMarineTab(ctx: AppContext, place: { lat: number; lon: numb
     },
     empty: (d) => (hasMarineData(d) ? null : NO_MARINE_DATA),
     emptyOnError: (err) => (err instanceof UpstreamError && err.status >= 400 && err.status < 500 ? NO_MARINE_DATA : null),
+    withoutData: () => knownWithoutNetwork(place, ctx.settings.get().units, Date.now() / 1000, Intl.DateTimeFormat().resolvedOptions().timeZone),
     onLoaded: (d) => reportZone(cb, d),
     draw: (d, body, charts) => drawMarine(ctx, place, d, body, charts)
   });
@@ -287,6 +288,24 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
       ),
       h('p.small.muted', null, 'Vent moyen à 10 m (modèles météo), mer et houle : hauteur significative maximale du jour.')
     )
+  );
+}
+
+/** Tide of the port nearby and stream of the narrows need no network: only the forecast does. */
+export function knownWithoutNetwork(place: { lat: number; lon: number }, prefs: UnitPrefs, now: number, tz: string): HTMLElement | null {
+  const tides = placeTides(place.lat, place.lon, [], null, now - 3 * 3600, now + 48 * 3600);
+  const stream = streamSentence(place.lat, place.lon, now, tz, prefs);
+  if (tides.kind !== 'port' && !stream) return null;
+  return h(
+    'section.offline-known',
+    null,
+    h('p', null, h('strong', null, 'Sans réseau, Kornog calcule encore ceci. '), 'Heures à l’heure de cet appareil.'),
+    tides.kind === 'port'
+      ? h('div', null, h('h3.chart__title', null, tideTitle(tides)), h('p.chart__summary', null, tideNotes(tides)), tideList(tides, place, tz, prefs), tideSource(tides, coefficientLabel(place, now) !== null))
+      : null,
+    stream
+      ? h('div', null, h('h3.chart__title', null, 'Courant de marée'), h('p.chart__summary', null, `${stream} ${slackSentence(place.lat, place.lon, now, tz, prefs) ?? ''}`), streamSource(slackSentence(place.lat, place.lon, now, tz, prefs) !== null))
+      : null
   );
 }
 
