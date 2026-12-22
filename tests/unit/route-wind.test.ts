@@ -4,9 +4,9 @@ import { departureLead, renderDepartures } from '../../src/tools/departure-view'
 import { destination, KM_PER_NM } from '../../src/tools/geo';
 import { renderPlan } from '../../src/tools/plan-view';
 import { DEFAULT_SAIL } from '../../src/tools/polars';
-import { limitFromInput, limitInForce, limitShown, windText, windWords } from '../../src/tools/route-wind';
+import { limitFromInput, limitShown, windText, windWords } from '../../src/tools/route-wind';
 import { optimisedNames } from '../../src/tools/route-coast';
-import { scoreDepartures, type DepartureEval } from '../../src/tools/routing/departures';
+import { judgeDepartures, type DepartureEval } from '../../src/tools/routing/departures';
 import { attachField, attachGusts, buildCsv, legsFromIsochrone, legsFromTimeStep, summarize } from '../../src/tools/routing/plan';
 import { timeStepRoute } from '../../src/tools/routing/timestep';
 import { seriesFromBlock, WindGrid } from '../../src/tools/routing/wind';
@@ -31,8 +31,6 @@ describe('wind in the chosen unit', () => {
     expect(limitShown(25, DEFAULT_UNITS)).toBe(25);
     expect(limitFromInput(25, DEFAULT_UNITS)).toBe(25);
     expect(limitShown(25, BFT)).toBe(6);
-    expect(limitInForce(25, BFT)).toBeGreaterThan(26.9);
-    expect(limitInForce(25, BFT)).toBeLessThan(27.1);
     expect(limitShown(limitFromInput(5, BFT), BFT)).toBe(5);
     expect(limitShown(limitFromInput(40, KMH), KMH)).toBe(40);
   });
@@ -76,14 +74,15 @@ describe('plan view', () => {
 });
 
 describe('departure table', () => {
-  const ok = (maxWindKn: number, maxGustKn: number): DepartureEval => ({ ok: true, departureMs: DEP, etaMs: DEP + H, durationH: 1, maxWindKn, maxGustKn, gustGaps: 0, beatingShare: 0, motorH: 0 });
+  const ok = (maxWindKn: number, maxGustKn: number): DepartureEval => ({ ok: true, departureMs: DEP, etaMs: DEP + H, durationH: 1, maxWindKn, maxGustKn, gustGaps: 0, maxWaveM: 1, waveGaps: 0, light: { departureDark: false, arrivalDark: false, darkMs: 0, durationMs: H, sunset: null, sunrise: null }, passages: [], beatingShare: 0, motorH: 0 });
   it('speaks the chosen unit and names the period searched', () => {
-    const s = scoreDepartures([ok(17, 22)], 25);
-    const t = renderDepartures({ ...s, maxWindKn: 25, units: BFT, period: '5 jours à partir du mer. 23', onChoose: vi.fn() }).textContent!;
+    const limits = { windMaxKn: 20, gustMaxKn: 25, waveMaxM: 2, daylightOnly: true };
+    const s = judgeDepartures([ok(17, 22)], limits);
+    const t = renderDepartures({ ...s, limits, limitsChosen: true, wavesKnown: true, onEditLimits: vi.fn(), units: BFT, period: '5 jours à partir du mer. 23', onChoose: vi.fn() }).textContent!;
     expect(t).toContain('5 / 6 Bft');
     expect(t).not.toMatch(/nœuds|\bnd\b/);
     expect(t).toContain('des 5 jours à partir du mer. 23');
-    expect(departureLead(scoreDepartures([ok(30, 40)], 25), 25, DEFAULT_UNITS, '5 jours à partir du mer. 23')).toContain('sur les 5 jours à partir du mer. 23');
+    expect(departureLead(judgeDepartures([ok(30, 40)], limits), limits, DEFAULT_UNITS, '5 jours à partir du mer. 23')).toContain('sur les 5 jours à partir du mer. 23');
   });
 });
 

@@ -79,6 +79,32 @@ describe('plan view', () => {
     expect(el.textContent).toContain('Arrivée avec marge de 10 %');
     expect(el.querySelector('.plan__row td:nth-child(4)')?.textContent).not.toMatch(/NM/);
   });
+  it('says that the arrival is in the dark, with the time of sunset', () => {
+    // 12 NM at 6 kn: two hours. Sunset is about 16:23 UTC there
+    const shift = Date.UTC(2026, 11, 19, 15) - dep;
+    const late = legs.map((l) => ({ ...l, startMs: l.startMs + shift, endMs: l.endMs + shift }));
+    const el = renderPlan({ legs: late, summary: summarize(late, dep + shift, 0), assumptions: [], distUnit: 'NM', multiDay: false, onSelect: vi.fn() });
+    const set = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const said = el.querySelector('.plan__light')!;
+    expect(said.textContent).toMatch(/^Arrivée de nuit, coucher du soleil \d\d:\d\d\.$/);
+    expect([20, 21, 22, 23, 24, 25, 26].map((m) => set.format(Date.UTC(2026, 11, 19, 16, m))).some((t) => said.textContent!.includes(t))).toBe(true);
+    expect(said.classList.contains('plan__light--night')).toBe(true);
+  });
+  it('a passage by day gives the sunset, and warns when only the margin brings it into the night', () => {
+    expect(build().querySelector('.plan__light')!.textContent).toMatch(/^Trajet de jour\. Coucher du soleil à/);
+    const shift = Date.UTC(2026, 11, 19, 14, 25) - dep;
+    const late = legs.map((l) => ({ ...l, startMs: l.startMs + shift, endMs: l.endMs + shift }));
+    const el = renderPlan({ legs: late, summary: summarize(late, dep + shift, 50), assumptions: [], distUnit: 'NM', multiDay: false, onSelect: vi.fn() });
+    expect(el.querySelector('.plan__light')!.textContent).toContain('Avec la marge, l’arrivée se ferait de nuit.');
+  });
+  it('lists the warnings it is given, above the figures', () => {
+    const el = renderPlan({ legs, summary: summarize(legs, dep, 0), assumptions: [], distUnit: 'NM', multiDay: false, onSelect: vi.fn(), warnings: [{ text: 'Raz de Sein de 14:39 à 15:23 : courant 3,1 nd contre.', danger: true }, { text: 'Une note.' }] });
+    const items = [...el.querySelectorAll('.plan__warnings li')];
+    expect(items.map((x) => x.textContent)).toEqual(['Raz de Sein de 14:39 à 15:23 : courant 3,1 nd contre.', 'Une note.']);
+    expect(items.map((x) => x.classList.contains('plan__warning--danger'))).toEqual([true, false]);
+    expect(el.querySelector('.plan__warnings')!.compareDocumentPosition(el.querySelector('.plan__stats')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(build().querySelector('.plan__warnings')).toBeNull();
+  });
   it('selects a leg on click, again to deselect, and reports it', () => {
     const onSelect = vi.fn();
     const el = build(onSelect);

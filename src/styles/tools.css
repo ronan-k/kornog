@@ -833,8 +833,8 @@
 }
 .plan__scroll {
   max-height: 22rem;
-  overflow-y: auto;
-  overflow-x: hidden;
+  /* Large text on a small phone: the last columns are reached sideways, not cut */
+  overflow: auto;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
 }
@@ -999,9 +999,10 @@
 .departures__badge {
   display: block;
   width: fit-content;
+  max-width: 100%;
   margin-top: 2px;
   padding: 0 var(--space-1);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
 }
@@ -1017,31 +1018,105 @@
   display: block;
   color: var(--color-text-muted);
 }
-.departures__score {
+/* Three columns that wrap: nothing is cut, even with large text on a small phone */
+.departures__table th,
+.departures__table tbody td {
+  white-space: normal;
+  overflow-wrap: break-word;
+  vertical-align: top;
+}
+.departures__table th:first-child {
+  width: 38%;
+}
+.departures__lead--none {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.departures__lead--none svg {
+  flex: none;
+  color: var(--color-danger);
+}
+.departures__least {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-soft);
+  font-size: var(--font-size-sm);
+}
+.departures__limits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.departures__limits p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+.route__limits > summary {
+  padding: var(--space-3) 0;
+  cursor: pointer;
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+.route__limit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--space-2);
+}
+.route__daylight {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+  color: var(--color-text);
+}
+.route__daylight input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-accent-fill);
+}
+.route__limits p {
+  margin: 0;
+}
+.route__return {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.route__return span {
+  flex: 1 1 12rem;
+}
+.plan__light {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.plan__warnings,
+.departures__passages {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+.plan__warning--danger,
+.plan__light--night {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-soft);
   font-weight: var(--font-weight-bold);
-}
-.departures__meter {
-  display: block;
-  width: 3rem;
-  height: 4px;
-  margin-left: auto;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-sunken);
-}
-.departures__meter > span {
-  display: block;
-  height: 100%;
-  background: var(--color-accent-fill);
-}
-.departures__table tbody th {
-  white-space: nowrap;
 }
 .departures__choose {
   display: block;
-  min-height: 32px;
+  min-height: var(--touch-target);
   margin-top: var(--space-1);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-3);
 }
 .departures__all > summary {
   cursor: pointer;

@@ -1,0 +1,180 @@
+/**
+ * The known narrows a route goes through (Raz de Sein, Chenal du Four…), when, and what the tidal
+ * stream does there at that time. The atlas gives one figure per narrows, the strongest cell: right
+ * to say what the boat will meet at worst, wrong as a current over the whole approach. It is
+ * therefore told and judged, and never enters the time of arrival.
+ */
+import { narrowsNear, streamAt } from '../../data/streams';
+import { DEFAULT_UNITS, KN_PER_MS, type UnitPrefs } from '../../data/units';
+import { streamSpeed } from '../../panels/tide-view';
+import type { Narrows } from '../../data/stream-atlas';
+import { bearing, destination, haversine, KM_PER_NM, rad, type LatLon } from '../geo';
+import { windText } from '../route-wind';
+import type { TrackPoint } from './timestep';
+
+const HOUR = 3_600_000;
+const STEP_MS = 5 * 60_000;
+const TURN_STEP_MS = 10 * 60_000;
+/** A stream turns within about six hours and a quarter. */
+const TURN_WITHIN_MS = 8 * HOUR;
+/** Too much against the boat from this many knots; against or on the beam, from this share of its speed. */
+export const STREAM_AGAINST_KN = 2;
+export const STREAM_SHARE = 0.5;
+/** Wind against stream raises a short, breaking sea: from this wind on this stream, knots. */
+export const ROUGH_WIND_KN = 15;
+export const ROUGH_STREAM_KN = 2;
+/** Share of the reach of a narrows a route must come within: farther out, it passes by. */
+const THROUGH_SHARE = 0.6;
+/** Under this, there is no stream to speak of. */
+const SLACK_KN = 0.5;
+
+export interface RouteNode extends LatLon {
+  tMs: number;
+  /** Distance from the start of the route, km. */
+  distKm?: number;
+}
+
+export interface PassageCrossing {
+  name: string;
+  /** Time in the reach of the narrows. */
+  fromMs: number;
+  toMs: number;
+  /** The strongest stream met along or across the course, the contrary one when it is too strong; null where it is not known. */
+  stream: { kn: number; way: 'against' | 'with' | 'across' | 'slack'; turnMs: number | null } | null;
+  /** Against a stream too strong for the boat. */
+  against: boolean;
+  /** Strong wind against a strong stream, whichever way the boat goes. */
+  windAgainst: boolean;
+  /** A stream on the beam too strong for the boat to hold its course easily. */
+  across: boolean;
+}
+
+/** Wind on the way: speed in knots and where it blows from; null when unknown. */
+export type PassageWind = (p: LatLon, tMs: number, distKm: number) => { twsKn: number; twd: number } | null;
+
+/** Where the boat is at each recorded time of its track along `points`. */
+export function trackNodes(points: LatLon[], track: TrackPoint[]): RouteNode[] {
+  const starts = [0];
+  for (let i = 1; i < points.length; i++) starts.push(starts[i - 1] + haversine(points[i - 1], points[i]));
+  let i = 0;
+  return track.map(({ distKm, tMs }) => {
+    while (i < points.length - 2 && distKm >= starts[i + 1]) i++;
+    const p = destination(points[i], bearing(points[i], points[i + 1]), Math.min(distKm, starts[i + 1]) - starts[i]);
+    return { lat: p.lat, lon: p.lon, tMs, distKm };
+  });
+}
+
+interface Sample {
+  p: LatLon;
+  tMs: number;
+  distKm: number;
+  heading: number;
+  boatKn: number;
+}
+
+function samples(nodes: RouteNode[]): Sample[] {
+  const out: Sample[] = [];
+  let km = 0;
+  for (let i = 1; i < nodes.length; i++) {
+    const a = nodes[i - 1];
+    const b = nodes[i];
+    const d = haversine(a, b);
+    const ms = b.tMs - a.tMs;
+    // A pause on the spot (time lost tacking) has no heading of its own
+    if (d < 1e-6) continue;
+    const heading = bearing(a, b);
+    const n = Math.max(1, Math.ceil(ms / STEP_MS));
+    for (let k = 0; k <= n; k++) out.push({ p: destination(a, heading, (d * k) / n), tMs: a.tMs + (ms * k) / n, distKm: (a.distKm ?? km) + (d * k) / n, heading, boatKn: ms > 0 ? d / KM_PER_NM / (ms / HOUR) : 0 });
+    km += d;
+  }
+  return out;
+}
+
+/** Component of the stream on a heading, knots: positive with the boat, negative against it. */
+function along(n: Narrows, tMs: number, heading: number): { kn: number; to: number; along: number } | null {
+  const s = streamAt(n, tMs / 1000);
+  if (!s) return null;
+  const kn = s.speed * KN_PER_MS;
+  return { kn, to: s.to, along: kn * Math.cos(rad(s.to - heading)) };
+}
+
+/** When the stream next runs the other way from what it does at that time. */
+function turnAfter(n: Narrows, tMs: number): number | null {
+  const now = streamAt(n, tMs / 1000);
+  if (!now) return null;
+  for (let t = tMs + TURN_STEP_MS; t <= tMs + TURN_WITHIN_MS; t += TURN_STEP_MS) {
+    const s = streamAt(n, t / 1000);
+    if (s && Math.cos(rad(s.to - now.to)) < 0) return t;
+  }
+  return null;
+}
+
+function crossing(n: Narrows, inside: Sample[], wind: PassageWind): PassageCrossing {
+  const base = { name: n.name, fromMs: inside[0].tMs, toMs: inside[inside.length - 1].tMs };
+  let top: { kn: number; way: 'against' | 'with' | 'across'; at: Sample } | null = null;
+  /** The strongest contrary stream: told first when it is what makes the passage unwise. */
+  let contrary: { kn: number; way: 'against'; at: Sample } | null = null;
+  let against = false;
+  let windAgainst = false;
+  let swept = false;
+  for (const x of inside) {
+    const s = along(n, x.tMs, x.heading);
+    if (!s) return { ...base, stream: null, against: false, windAgainst: false, across: false };
+    const across = Math.sqrt(Math.max(0, s.kn ** 2 - s.along ** 2));
+    const met = across > Math.abs(s.along) ? { kn: across, way: 'across' as const } : { kn: Math.abs(s.along), way: s.along < 0 ? ('against' as const) : ('with' as const) };
+    if (!top || met.kn > top.kn) top = { ...met, at: x };
+    if (s.along < 0 && (!contrary || -s.along > contrary.kn)) contrary = { kn: -s.along, way: 'against', at: x };
+    if (s.along < 0 && (-s.along > STREAM_AGAINST_KN || -s.along > x.boatKn * STREAM_SHARE)) against = true;
+    if (across > ROUGH_STREAM_KN && across > x.boatKn * STREAM_SHARE) swept = true;
+    const w = wind(x.p, x.tMs, x.distKm);
+    // The wind is named from where it blows, the stream to where it runs: opposed when they agree
+    if (w && w.twsKn >= ROUGH_WIND_KN && s.kn >= ROUGH_STREAM_KN && Math.cos(rad(w.twd - s.to)) > 0.5) windAgainst = true;
+  }
+  const t = against ? contrary! : top!;
+  return { ...base, stream: { kn: t.kn, way: t.kn < SLACK_KN ? 'slack' : t.way, turnMs: turnAfter(n, t.at.tMs) }, against, windAgainst, across: swept };
+}
+
+/** The narrows met along the way, in order. */
+export function crossings(nodes: RouteNode[], wind: PassageWind): PassageCrossing[] {
+  const out: PassageCrossing[] = [];
+  let current: Narrows | null = null;
+  let inside: Sample[] = [];
+  const flush = () => {
+    const n = current;
+    if (n && inside.some((s) => haversine(s.p, n) <= n.reachKm * THROUGH_SHARE)) out.push(crossing(n, inside, wind));
+    inside = [];
+  };
+  for (const s of samples(nodes)) {
+    const n = narrowsNear(s.p.lat, s.p.lon);
+    if (n !== current) {
+      flush();
+      current = n;
+    }
+    if (n) inside.push(s);
+  }
+  flush();
+  return out;
+}
+
+const speed = (kn: number, units: UnitPrefs) => streamSpeed(kn / KN_PER_MS, units).replace(/\s/g, '\u00a0');
+const WAY = { against: 'contre', with: 'portant', across: 'de travers' } as const;
+
+/** « 3,1 nd contre » */
+export function streamWords(s: PassageCrossing['stream'], units: UnitPrefs = DEFAULT_UNITS): string {
+  if (!s) return 'courant non connu';
+  return s.way === 'slack' ? 'courant faible' : `${speed(s.kn, units)} ${WAY[s.way]}`;
+}
+
+/** « Raz de Sein de 14:39 à 15:23 : courant 3,1 nd contre, renverse vers 15:30. » */
+export function crossingText(c: PassageCrossing, fmt: Intl.DateTimeFormat, units: UnitPrefs = DEFAULT_UNITS): string {
+  const when = `${c.name} de ${fmt.format(c.fromMs)} à ${fmt.format(c.toMs)}`;
+  if (!c.stream) return `${when} : courant fort possible, non connu de Kornog. Consultez l’atlas du Shom.`;
+  const s = c.stream;
+  return `${when} : ${s.way === 'slack' ? '' : 'courant '}${streamWords(s, units)}${s.turnMs !== null ? `, renverse vers ${fmt.format(s.turnMs)}` : ''}${c.windAgainst ? ', vent contre courant : mer dure' : ''}.`;
+}
+
+const SOURCE = 'Shom, atlas de courants de marée 2D, Licence Ouverte 2.0';
+export const STREAMS_IGNORED = `L’heure d’arrivée ne tient pas compte de ces courants, donnés au plus fort du passage (${SOURCE}).`;
+/** With the optimiser, which sails in the ocean model's current. */
+export const STREAMS_UNDERSTATED = `L’heure d’arrivée compte le courant du modèle, bien plus faible que ces courants, donnés au plus fort du passage (${SOURCE}).`;
+export const streamRule = (units: UnitPrefs): string => `Un passage est déconseillé avec plus de ${speed(STREAM_AGAINST_KN, units)} de courant contraire, un courant contraire ou de travers de plus de la moitié de la vitesse du bateau, ou au moins ${windText(ROUGH_WIND_KN, units)} de vent contre au moins ${speed(ROUGH_STREAM_KN, units)} de courant. Le courant n’entre pas dans la durée ; il n’est vérifié que dans les passages connus (${SOURCE}).`;

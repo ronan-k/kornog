@@ -1,28 +1,31 @@
 /**
  * Departure planner: the user's route sailed at every whole hour of the next days with the polar
- * time-step engine, on one shared wind function, then scored. Pure functions; the sweep yields
- * between batches so the page stays responsive and can be cancelled.
+ * time-step engine, on one shared wind function, then judged against the sailor's own limits (wind,
+ * gusts, waves, daylight) and only then ranked by time. Pure functions; the sweep yields between
+ * batches so the page stays responsive and can be cancelled.
  */
-import { parseStoredObject, safeStorage, type KeyValueStorage } from '../../state/storage';
+import { KN_PER_MS } from '../../data/units';
+import type { WindowLimits } from '../../panels/window';
+import { parseStoredObject, safeStorage } from '../../state/storage';
 import { KM_PER_NM } from '../geo';
+import { inTheDark, passageLight, type PassageLight } from './daylight';
+import { crossings, trackNodes, type PassageCrossing } from './passages';
 import { timeStepRoute, timeAtDistance, type TimeStepInput } from './timestep';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** Days covered by the sweep. */
 export const SWEEP_DAYS = 5;
-/** A gust above the accepted wind by more than this factor puts the departure beyond the limit. */
-export const GUST_FACTOR = 1.35;
-/** Score weights: speed against the fastest departure, then time not spent beating. */
-export const SPEED_WEIGHT = 65;
-export const COMFORT_WEIGHT = 35;
-export const DEFAULT_MAX_WIND_KN = 25;
 export const MIN_MAX_WIND_KN = 10;
 export const MAX_MAX_WIND_KN = 60;
-export const DEPARTURE_STORAGE_KEY = 'kornog.departures.v1';
+/** Where older versions kept one accepted wind, before the limits were shared with the Fenêtre tab. */
+const OLDER_KEY = 'kornog.departures.v1';
+const OLDER_GUST_FACTOR = 1.35;
 
 /** Gust (knots) at one of the route's sample points and a time; null when unknown. */
 export type GustFn = (sampleIndex: number, tMs: number) => number | null;
+/** Wave height (m), the same way. */
+export type WaveFn = (sampleIndex: number, tMs: number) => number | null;
 
 /** How long after the departure the forecast must reach: at least a day, the distance at 2 kn, at most 10 days. */
 export function passageHorizonMs(totalKm: number): number {
@@ -40,6 +43,13 @@ export interface DepartureOk {
   maxGustKn: number | null;
   /** Sample points passed with no known gust: the strongest gust may then be understated. */
   gustGaps: number;
+  /** Highest waves met, metres; null when none is known. */
+  maxWaveM: number | null;
+  /** Sample points passed with no known wave height. */
+  waveGaps: number;
+  light: PassageLight;
+  /** Known narrows on the way, with the tidal stream at the time the boat is there. */
+  passages: PassageCrossing[];
   /** Share of the passage time spent tacking (0-1). */
   beatingShare: number;
   motorH: number;
@@ -53,12 +63,36 @@ export interface DepartureFail {
 }
 
 export type DepartureEval = DepartureOk | DepartureFail;
-export type ScoredDeparture = (DepartureOk & { score: number; overLimit: boolean }) | DepartureFail;
 
-export interface DepartureScores {
-  results: ScoredDeparture[];
-  /** The best score among calculable departures within the limit; null when there is none. */
-  recommended: (DepartureOk & { score: number; overLimit: boolean }) | null;
+/** The limits a departure is judged on, in knots and metres. */
+export interface DepartureLimits {
+  windMaxKn: number;
+  gustMaxKn: number;
+  waveMaxM: number;
+  daylightOnly: boolean;
+}
+
+export const departureLimits = (l: WindowLimits): DepartureLimits => ({ windMaxKn: l.windMax * KN_PER_MS, gustMaxKn: l.gustMax * KN_PER_MS, waveMaxM: l.waveMax, daylightOnly: l.daylightOnly });
+
+/**
+ * What forbids recommending a departure: outside the limits, unknown (which cannot be inside them),
+ * or a narrows crossed against a strong stream or with the wind against it.
+ */
+export type Breach = 'wind' | 'gust' | 'wave' | 'night' | 'stream' | 'crossStream' | 'windAgainstStream' | 'gustUnknown' | 'waveUnknown';
+
+export type JudgedOk = DepartureOk & {
+  breaches: Breach[];
+  /** How far outside the limits, 0 when inside: only used to order the departures that do not fit. */
+  excess: number;
+};
+export type JudgedDeparture = JudgedOk | DepartureFail;
+
+export interface DepartureVerdict {
+  results: JudgedDeparture[];
+  /** The shortest passage among the departures inside every limit; null when there is none. */
+  recommended: JudgedOk | null;
+  /** When none fits: the one closest to the limits. Never a recommendation. */
+  leastBad: JudgedOk | null;
 }
 
 /** Whole hours from the first one at or after `fromMs`, `days` long. */
@@ -74,42 +108,70 @@ export type SweepInput = Omit<TimeStepInput, 'departureMs'>;
  * One departure: the route sailed by the engine. The strongest wind is the engine's own (the one
  * the plan shows), the strongest gust is read at the sample distances given.
  */
-export function evaluateDeparture(input: SweepInput, departureMs: number, gustAt: GustFn, sampleKm: number[]): DepartureEval {
+export function evaluateDeparture(input: SweepInput, departureMs: number, gustAt: GustFn, sampleKm: number[], waveAt: WaveFn = () => null): DepartureEval {
   const res = timeStepRoute({ ...input, departureMs });
   if (!res.ok) return { ok: false, departureMs, reason: res.error.message };
   const maxWindKn = Math.max(0, ...res.legs.map((l) => l.maxTws.kn));
   let maxGustKn: number | null = null;
   let gustGaps = 0;
+  let maxWaveM: number | null = null;
+  let waveGaps = 0;
   sampleKm.forEach((km, i) => {
-    const g = gustAt(i, timeAtDistance(res.track, km));
+    const t = timeAtDistance(res.track, km);
+    const w = waveAt(i, t);
+    if (w === null || !Number.isFinite(w)) waveGaps++;
+    else if (maxWaveM === null || w > maxWaveM) maxWaveM = w;
+    const g = gustAt(i, t);
     if (g === null || !Number.isFinite(g)) gustGaps++;
     else if (maxGustKn === null || g > maxGustKn) maxGustKn = g;
   });
   const durationH = (res.etaMs - departureMs) / HOUR;
   const beatingH = res.legs.reduce((s, l) => s + l.tackH, 0);
   const motorH = res.legs.reduce((s, l) => s + l.motorH, 0);
-  return { ok: true, departureMs, etaMs: res.etaMs, durationH, maxWindKn, maxGustKn, gustGaps, beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0, motorH };
+  const light = passageLight([{ ...input.points[0], tMs: departureMs }, ...res.legs.map((l) => ({ ...input.points[l.index + 1], tMs: l.endMs }))]);
+  const passages = crossings(trackNodes(input.points, res.track), input.wind);
+  return { ok: true, departureMs, etaMs: res.etaMs, durationH, maxWindKn, maxGustKn, gustGaps, maxWaveM, waveGaps, light, passages, beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0, motorH };
 }
 
-/** True when the wind or the known gusts exceed what the sailor accepts (unknown gusts are flagged, not assumed). */
-export function beyondLimit(d: Pick<DepartureOk, 'maxWindKn' | 'maxGustKn'>, maxWindKn: number): boolean {
-  return d.maxWindKn > maxWindKn || (d.maxGustKn !== null && d.maxGustKn > maxWindKn * GUST_FACTOR);
+/** Values stored in m/s come back from knots with a rounding error. */
+const EPS = 1e-6;
+const over = (v: number | null, max: number) => (v !== null && v > max + EPS ? (v - max) / Math.max(max, 0.1) : 0);
+
+export function judge(d: DepartureOk, l: DepartureLimits): JudgedOk {
+  const wind = over(d.maxWindKn, l.windMaxKn);
+  const gust = over(d.maxGustKn, l.gustMaxKn);
+  const wave = over(d.maxWaveM, l.waveMaxM);
+  const night = l.daylightOnly && inTheDark(d.light);
+  const gustUnknown = d.maxGustKn === null || d.gustGaps > 0;
+  const waveUnknown = d.maxWaveM === null || d.waveGaps > 0;
+  const stream = d.passages.some((p) => p.against);
+  const across = d.passages.some((p) => p.across);
+  const windAgainst = d.passages.some((p) => p.windAgainst);
+  const breaches: Breach[] = [];
+  if (wind > 0) breaches.push('wind');
+  if (gust > 0) breaches.push('gust');
+  if (wave > 0) breaches.push('wave');
+  if (night) breaches.push('night');
+  if (stream) breaches.push('stream');
+  if (across) breaches.push('crossStream');
+  if (windAgainst) breaches.push('windAgainstStream');
+  if (gustUnknown) breaches.push('gustUnknown');
+  if (waveUnknown) breaches.push('waveUnknown');
+  // A passage all in the dark, a bad narrows or a value unknown weighs as much as twice the limit
+  const dark = night ? (d.light.durationMs > 0 ? d.light.darkMs / d.light.durationMs : 1) : 0;
+  return { ...d, breaches, excess: wind + gust + wave + dark + (stream ? 1 : 0) + (across ? 1 : 0) + (windAgainst ? 1 : 0) + (gustUnknown ? 1 : 0) + (waveUnknown ? 1 : 0) };
 }
 
-/** Scores out of 100 and the recommended departure (best score within the limit, earliest on a tie). */
-export function scoreDepartures(evals: DepartureEval[], maxWindKn: number): DepartureScores {
-  const ok = evals.filter((e): e is DepartureOk => e.ok);
-  const fastest = ok.length ? Math.min(...ok.map((e) => e.durationH)) : 0;
-  let recommended: DepartureScores['recommended'] = null;
-  const results = evals.map((e): ScoredDeparture => {
-    if (!e.ok) return e;
-    const speed = e.durationH > 0 ? fastest / e.durationH : 1;
-    const score = Math.round(SPEED_WEIGHT * speed + COMFORT_WEIGHT * (1 - e.beatingShare));
-    const scored = { ...e, score, overLimit: beyondLimit(e, maxWindKn) };
-    if (!scored.overLimit && (!recommended || score > recommended.score)) recommended = scored;
-    return scored;
-  });
-  return { results, recommended };
+const minutes = (d: DepartureOk) => Math.round(d.durationH * 60);
+/** Inside the limits first, by time; then the closest to the limits; the earliest when equal. */
+export const byPreference = (a: JudgedOk, b: JudgedOk): number =>
+  Number(a.breaches.length > 0) - Number(b.breaches.length > 0) || a.excess - b.excess || minutes(a) - minutes(b) || a.departureMs - b.departureMs;
+
+export function judgeDepartures(evals: DepartureEval[], limits: DepartureLimits): DepartureVerdict {
+  const results = evals.map((e): JudgedDeparture => (e.ok ? judge(e, limits) : e));
+  const best = results.filter((r): r is JudgedOk => r.ok).sort(byPreference)[0] ?? null;
+  const fits = best !== null && best.breaches.length === 0;
+  return { results, recommended: fits ? best : null, leastBad: fits ? null : best };
 }
 
 export interface SweepOptions {
@@ -117,6 +179,8 @@ export interface SweepOptions {
   batch?: number;
   /** Awaited between batches (a macrotask in the app, immediate in tests). */
   yieldFn?: () => Promise<void>;
+  /** Wave height along the route; unknown everywhere when absent. */
+  waveAt?: WaveFn;
   onProgress?: (done: number, total: number) => void;
   isCancelled?: () => boolean;
 }
@@ -128,28 +192,26 @@ export async function sweepDepartures(input: SweepInput, candidates: number[], g
   const out: DepartureEval[] = [];
   for (let i = 0; i < candidates.length; i += batch) {
     if (opts.isCancelled?.()) return null;
-    for (const t of candidates.slice(i, i + batch)) out.push(evaluateDeparture(input, t, gustAt, sampleKm));
+    for (const t of candidates.slice(i, i + batch)) out.push(evaluateDeparture(input, t, gustAt, sampleKm, opts.waveAt));
     opts.onProgress?.(out.length, candidates.length);
     if (i + batch < candidates.length) await yieldFn();
   }
   return opts.isCancelled?.() ? null : out;
 }
 
-/** The accepted wind kept between visits (10-60 kn, 25 by default). */
-export function loadMaxWind(storage: Pick<KeyValueStorage, 'getItem'> | undefined = safeStorage()): number {
+/**
+ * The accepted wind an older version kept for this planner alone, once: the shared limits with that
+ * wind and the gusts it allowed when it is stricter than `now`, else null.
+ */
+export function takeOlderLimit(now: WindowLimits, storage = safeStorage() as Pick<Storage, 'getItem' | 'removeItem'> | undefined): WindowLimits | null {
   try {
-    const v = parseStoredObject(storage?.getItem(DEPARTURE_STORAGE_KEY)).maxWindKn;
-    return typeof v === 'number' && Number.isFinite(v) ? clampMaxWind(v) : DEFAULT_MAX_WIND_KN;
+    const kn = parseStoredObject(storage?.getItem(OLDER_KEY)).maxWindKn;
+    storage?.removeItem(OLDER_KEY);
+    if (typeof kn !== 'number' || !(kn > 0)) return null;
+    const windMax = kn / KN_PER_MS;
+    return windMax < now.windMax ? { ...now, windMin: Math.min(now.windMin, windMax), windMax, gustMax: Math.min(now.gustMax, windMax * OLDER_GUST_FACTOR) } : null;
   } catch {
-    return DEFAULT_MAX_WIND_KN;
-  }
-}
-
-export function saveMaxWind(kn: number, storage: Pick<KeyValueStorage, 'setItem'> | undefined = safeStorage()): void {
-  try {
-    storage?.setItem(DEPARTURE_STORAGE_KEY, JSON.stringify({ maxWindKn: clampMaxWind(kn) }));
-  } catch {
-    // storage full or blocked: the value simply is not kept
+    return null;
   }
 }
 

@@ -9,7 +9,14 @@ import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
 import { h, uid } from '../ui/dom';
 import { KM_PER_MILE, KM_PER_NM } from './geo';
 import { windNumber, windText, windUnit } from './route-wind';
+import { isDark, inTheDark, legNodes, lightSentence, passageLight } from './routing/daylight';
 import { SIDE_LABEL, type PlanLeg, type PlanSummary } from './routing/plan';
+
+/** Something to know before leaving, shown at the head of the plan. */
+export interface PlanWarning {
+  text: string;
+  danger?: boolean;
+}
 
 export interface PlanViewInput {
   legs: PlanLeg[];
@@ -22,6 +29,8 @@ export interface PlanViewInput {
   boat?: string;
   /** Whether the passage spans several days (then the day is shown). */
   multiDay: boolean;
+  /** Streams in the narrows, dangers near the route: in the order given. */
+  warnings?: PlanWarning[];
   /** Called with a leg when its row is chosen, with null when it is chosen again. */
   onSelect: (leg: PlanLeg | null) => void;
 }
@@ -59,6 +68,15 @@ export function legFlags(l: PlanLeg): string[] {
 }
 
 const statTile = (label: string, value: string, sub?: string) => h('div.plan__stat', null, h('dt', null, label), h('dd', null, value, sub ? h('span.plan__sub', null, sub) : null));
+
+/** Day or night, with the sun's times there: a passage that ends after sunset must say so. */
+function lightNode(legs: PlanLeg[], s: PlanSummary): HTMLElement | null {
+  if (!legs.length) return null;
+  const light = passageLight(legNodes(legs));
+  const late = !light.arrivalDark && s.marginPct > 0 && isDark(legs[legs.length - 1].to, s.etaMarginMs);
+  const night = inTheDark(light) || late;
+  return h('p.plan__light', { class: night ? 'plan__light--night' : undefined }, `${lightSentence(light, hm)}${late ? ' Avec la marge, l’arrivée se ferait de nuit.' : ''}`);
+}
 
 export function renderPlan(input: PlanViewInput): HTMLElement {
   const { legs, summary: s, distUnit } = input;
@@ -194,6 +212,8 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   return h(
     'div.plan',
     null,
+    lightNode(legs, s),
+    input.warnings?.length ? h('ul.plan__warnings', { 'aria-label': 'À savoir avant de partir' }, ...input.warnings.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null,
     stats,
     h('div.plan__sail', null, h('p.plan__caption.small', null, 'Allures (part du temps de navigation)'), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
     h('div.plan__scroll', null, table),

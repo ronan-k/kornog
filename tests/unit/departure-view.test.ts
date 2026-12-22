@@ -1,78 +1,167 @@
 import { describe, expect, it, vi } from 'vitest';
-import { departureLead, renderDepartures } from '../../src/tools/departure-view';
-import { scoreDepartures, type DepartureEval } from '../../src/tools/routing/departures';
+import { DEFAULT_UNITS } from '../../src/data/units';
+import { departureLead, leastBadText, limitsText, renderDepartures } from '../../src/tools/departure-view';
+import type { PassageCrossing } from '../../src/tools/routing/passages';
+import type { PassageLight } from '../../src/tools/routing/daylight';
+import { judgeDepartures, type DepartureEval, type DepartureLimits, type DepartureOk } from '../../src/tools/routing/departures';
 
 const H = 3_600_000;
-const T0 = Date.UTC(2026, 11, 22, 7, 0);
-const ok = (i: number, durationH: number, maxWindKn = 12, maxGustKn: number | null = 16, beatingShare = 0, gustGaps = 0): DepartureEval => ({ ok: true, departureMs: T0 + i * H, etaMs: T0 + i * H + durationH * H, durationH, maxWindKn, maxGustKn, gustGaps, beatingShare, motorH: 0 });
+const T0 = Date.UTC(2026, 11, 22, 9, 0);
+const DAY: PassageLight = { departureDark: false, arrivalDark: false, darkMs: 0, durationMs: 3 * H, sunset: null, sunrise: null };
+const SUNSET = Date.UTC(2026, 11, 22, 16, 21);
+const DUSK: PassageLight = { ...DAY, arrivalDark: true, darkMs: 15 * 60_000, sunset: SUNSET };
+const LIMITS: DepartureLimits = { windMaxKn: 12, gustMaxKn: 17, waveMaxM: 0.8, daylightOnly: true };
+const ok = (i: number, durationH = 4, patch: Partial<DepartureOk> = {}): DepartureEval => ({ ok: true, departureMs: T0 + i * H, etaMs: T0 + (i + durationH) * H, durationH, maxWindKn: 10, maxGustKn: 14, gustGaps: 0, maxWaveM: 0.6, waveGaps: 0, light: DAY, passages: [], beatingShare: 0, motorH: 0, ...patch });
 const dayHm = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
-function view(evals: DepartureEval[], onChoose = vi.fn(), maxWindKn = 25) {
-  const s = scoreDepartures(evals, maxWindKn);
-  return { node: renderDepartures({ ...s, maxWindKn, onChoose }), s, onChoose };
+function view(evals: DepartureEval[], patch: Partial<Parameters<typeof renderDepartures>[0]> = {}, limits = LIMITS) {
+  const onChoose = vi.fn();
+  const onEditLimits = vi.fn();
+  return { node: renderDepartures({ ...judgeDepartures(evals, limits), limits, limitsChosen: true, wavesKnown: true, onChoose, onEditLimits, ...patch }), onChoose, onEditLimits };
 }
+const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s/g, ' ');
 
 describe('renderDepartures', () => {
-  it('puts the recommended departure first, labelled in words, even when a faster one is beyond the limit', () => {
-    const { node } = view([ok(0, 3, 30), ok(1, 5), ok(2, 6)]);
+  it('puts the recommended departure first, even when a faster one is outside the limits', () => {
+    const { node } = view([ok(0, 3, { maxGustKn: 31 }), ok(1, 5), ok(2, 6)]);
     const first = node.querySelector('table tbody tr')!;
     expect(first.textContent).toContain('Recommandé');
-    expect(first.querySelector('th')!.textContent).toContain(new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(T0 + H));
-    expect(node.textContent).toContain('au-delà de votre limite');
+    expect(first.querySelector('th')!.textContent).toContain(dayHm.format(T0 + H));
+    expect(text(node)).toContain('hors limites : rafales');
   });
 
-  it('shows the ten best, then every departure in time order', () => {
-    const evals = Array.from({ length: 120 }, (_, i) => ok(i, 4 + (i % 7)));
-    const { node } = view(evals);
+  it('never writes « Recommandé » nor « conseillé » for a departure when none fits, and shows the least bad as outside', () => {
+    const { node } = view([ok(0, 3, { maxGustKn: 31 }), ok(1, 5, { maxGustKn: 20 })]);
+    expect(node.textContent).not.toMatch(/Recommandé|Départ conseillé/);
+    expect(node.querySelector('.departures__row--best')).toBeNull();
+    expect(text(node.querySelector('.departures__lead'))).toContain('Aucun');
+    expect(text(node.querySelector('.departures__least'))).toMatch(/hors limites/i);
+    expect(node.querySelector('table tbody tr th')!.textContent).toContain(dayHm.format(T0 + H));
+  });
+
+  it('shows the ten first, then every departure in time order', () => {
+    const { node } = view(Array.from({ length: 120 }, (_, i) => ok(i, 4 + (i % 7))));
     const [top, all] = node.querySelectorAll('table');
     expect(top.querySelectorAll('tbody tr')).toHaveLength(10);
     expect(all.querySelectorAll('tbody tr')).toHaveLength(120);
     expect(node.querySelector('details summary')!.textContent).toContain('Tous les départs (120)');
-    const times = [...all.querySelectorAll('tbody th')].map((th) => th.textContent ?? '');
-    times.forEach((t, i) => expect(t.startsWith(dayHm.format(T0 + i * H))).toBe(true));
+    [...all.querySelectorAll('tbody th')].forEach((th, i) => expect(th.textContent!.startsWith(dayHm.format(T0 + i * H))).toBe(true));
   });
 
   it('a non-calculable departure says why and cannot be chosen', () => {
-    const { node } = view([{ ok: false, departureMs: T0, reason: 'Pas de données de vent le mar. 22.' }, ok(1, 4)]);
+    const { node } = view([{ ok: false, departureMs: T0, reason: 'Pas de données de vent le mar. 22.' }, ok(1)]);
     const fail = node.querySelector('.departures__row--fail')!;
     expect(fail.textContent).toContain('Non calculable : Pas de données de vent');
     expect(fail.querySelector('button')).toBeNull();
   });
 
-  it('Choisir hands the departure time back', () => {
-    const onChoose = vi.fn();
-    const { node } = view([ok(0, 4), ok(1, 5)], onChoose);
+  it('« Choisir » hands the departure time back', () => {
+    const { node, onChoose } = view([ok(0), ok(1, 5)]);
     const btn = node.querySelector<HTMLButtonElement>('table tbody tr button')!;
     expect(btn.getAttribute('aria-label')).toMatch(/^Choisir le départ /);
     btn.click();
     expect(onChoose).toHaveBeenCalledWith(T0);
   });
 
-  it('says when gusts are known only on part of the route', () => {
-    const { node } = view([ok(0, 4, 12, 16, 0, 2)]);
-    expect(node.querySelector('table tbody')!.textContent).toContain('rafales en partie inconnues');
-    expect(node.querySelector('.departures__lead')!.textContent).toContain('Rafales inconnues sur une partie du trajet');
+  it('gives wind, gusts and waves of each departure, and the night with the time of sunset', () => {
+    const { node } = view([ok(0, 4, { light: DUSK })]);
+    const row = text(node.querySelector('table tbody tr'));
+    expect(row).toContain('10 / 14 nd');
+    expect(row).toContain('vagues 0,6 m');
+    expect(row).toContain(`arrivée de nuit, coucher du soleil ${hm.format(SUNSET)}`);
   });
 
-  it('an unknown gust reads as a dash, never zero', () => {
-    const { node } = view([ok(0, 4, 12, null)]);
-    expect(node.querySelector('table tbody')!.textContent).toContain('12 / — nd');
+  it('what is unknown reads as unknown, never zero, and is not recommended', () => {
+    const { node } = view([ok(0, 4, { maxGustKn: null, gustGaps: 3, maxWaveM: null, waveGaps: 3 })]);
+    const row = text(node.querySelector('table tbody tr'));
+    expect(row).toContain('10 / — nd');
+    expect(row).toContain('vagues inconnues');
+    expect(row).toContain('non vérifiable : rafales inconnues, vagues inconnues');
+    expect(node.textContent).not.toContain('Recommandé');
   });
 
-  it('has a caption and column headers', () => {
-    const { node } = view([ok(0, 4)]);
+  it('states the limits used, whether they are the sailor’s own, and a way to change them', () => {
+    const mine = view([ok(0)]);
+    expect(text(mine.node.querySelector('.departures__limits'))).toContain('Vos limites : vent moyen 12 nd, rafales 17 nd, vagues 0,8 m, de jour uniquement');
+    const btn = [...mine.node.querySelectorAll('button')].find((b) => b.textContent === 'Modifier les limites')!;
+    btn.click();
+    expect(mine.onEditLimits).toHaveBeenCalled();
+    const def = view([ok(0)], { limitsChosen: false });
+    expect(text(def.node.querySelector('.departures__limits'))).toMatch(/Limites par défaut.*Réglez les vôtres/);
+  });
+
+  it('says that the wave forecast could not be had at all', () => {
+    const { node } = view([ok(0, 4, { maxWaveM: null, waveGaps: 3 })], { wavesKnown: false });
+    expect(text(node)).toContain('La prévision de vagues n’a pas pu être obtenue');
+  });
+
+  it('has a caption and three column headers', () => {
+    const { node } = view([ok(0)]);
     expect(node.querySelector('table caption')!.textContent).toBeTruthy();
-    expect(node.querySelector('table')!.querySelectorAll('thead th[scope="col"]').length).toBe(5);
+    expect(node.querySelector('table')!.querySelectorAll('thead th[scope="col"]').length).toBe(3);
+  });
+});
+
+describe('passages with a stream', () => {
+  const RAZ: PassageCrossing = { name: 'Raz de Sein', fromMs: T0, toMs: T0 + H, stream: { kn: 6, way: 'against', turnMs: T0 + 3 * H }, against: true, windAgainst: true, across: false };
+  const MORBIHAN: PassageCrossing = { name: 'Entrée du golfe du Morbihan', fromMs: T0, toMs: T0 + H, stream: null, against: false, windAgainst: false, across: false };
+  it('says why the departure is not recommended, and never recommends it', () => {
+    const { node } = view([ok(0, 4, { passages: [RAZ] })]);
+    expect(node.textContent).not.toMatch(/Recommandé|Départ conseillé/);
+    expect(text(node.querySelector('.departures__lead'))).toContain('Courant contraire dans un passage pour 1 départ sur 1, vent contre courant dans un passage pour 1');
+    expect(text(node.querySelector('.departures__least'))).toMatch(/déconseillé.*Raz de Sein.*6,0 nd contre/i);
+    const row = text(node.querySelector('table tbody tr'));
+    expect(row).toContain('déconseillé : courant contraire, vent contre courant');
+    expect(row).not.toContain('hors limites');
+    expect(row).toContain('Raz de Sein');
+  });
+  it('a recommended departure through a passage without figures carries the caveat', () => {
+    const { node } = view([ok(0, 4, { passages: [MORBIHAN] })]);
+    expect(text(node.querySelector('.departures__lead'))).toMatch(/Départ conseillé.*Sous réserve du courant, non connu de Kornog : Entrée du golfe du Morbihan/);
+    expect(text(node.querySelector('.departures__passages'))).toContain('Entrée du golfe du Morbihan');
+    expect(text(node.querySelector('.departures__passages'))).toContain('non connu de Kornog');
+    expect(text(node.querySelector('table tbody tr'))).toContain('courant non connu');
+  });
+  it('says that the duration ignores the stream, and credits the Shom', () => {
+    expect(text(view([ok(0, 4, { passages: [RAZ] })]).node)).toMatch(/n’entre pas dans la durée.*Shom/);
   });
 });
 
 describe('departureLead', () => {
-  it('names the recommended departure', () => {
-    const s = scoreDepartures([ok(0, 4)], 25);
-    expect(departureLead(s, 25)).toMatch(/^Départ conseillé .*note 100\/100/);
+  const lead = (evals: DepartureEval[], limits = LIMITS) => departureLead(judgeDepartures(evals, limits), limits, DEFAULT_UNITS).replace(/\s/g, ' ');
+  const kt = (evals: DepartureEval[], limits = LIMITS) => departureLead(judgeDepartures(evals, limits), limits, { ...DEFAULT_UNITS, speed: 'kt' }).replace(/\s/g, ' ');
+
+  it('gives mean wind, gusts and waves of the recommended departure', () => {
+    expect(kt([ok(0)])).toMatch(/^Départ conseillé .* : arrivée .*, 4 h 00 de mer, de jour\. Vent moyen jusqu’à 10 nœuds, rafales jusqu’à 14 nœuds, vagues jusqu’à 0,6 m\.$/);
   });
-  it('says plainly when nothing fits the limit or nothing can be computed', () => {
-    expect(departureLead(scoreDepartures([ok(0, 4, 30)], 25), 25)).toContain('Aucun départ ne reste sous votre limite de 25 nœuds');
-    expect(departureLead(scoreDepartures([{ ok: false, departureMs: T0, reason: 'x' }], 25), 25)).toContain('Aucun départ n’est calculable');
+  it('says « de nuit » when a part is in the dark and the sailor allows it', () => {
+    expect(kt([ok(0, 4, { light: DUSK })], { ...LIMITS, daylightOnly: false })).toContain(`arrivée de nuit, coucher du soleil ${hm.format(SUNSET)}`);
+  });
+  it('says why when none fits, most frequent reason first', () => {
+    const s = kt([ok(0, 4, { maxGustKn: 31, light: DUSK }), ok(1, 4, { maxGustKn: 28 }), { ok: false, departureMs: T0, reason: 'x' }]);
+    expect(s).toBe('Aucun départ conseillé sur les 5 prochains jours. Rafales au-dessus de 17 nœuds pour 2 départs sur 2, de nuit pour 1. 1 départ non calculable.');
+  });
+  it('keeps a number and its unit on one line', () => {
+    expect(departureLead(judgeDepartures([ok(0)], LIMITS), LIMITS, { ...DEFAULT_UNITS, speed: 'kt' })).toMatch(/10\u00a0nœuds.*14\u00a0nœuds.*0,6\u00a0m\./);
+  });
+  it('says plainly when nothing can be computed', () => {
+    expect(lead([{ ok: false, departureMs: T0, reason: 'x' }])).toContain('Aucun départ n’est calculable');
+  });
+});
+
+describe('leastBadText', () => {
+  const of = (patch: Partial<DepartureOk>) => leastBadText(judgeDepartures([ok(0, 4, patch)], LIMITS).leastBad!, LIMITS, { ...DEFAULT_UNITS, speed: 'kt' }).replace(/\s/g, ' ');
+  it('gives each value beside its limit', () => {
+    expect(of({ maxGustKn: 31, maxWaveM: 1.2 })).toMatch(/^Le moins éloigné des limites, mais hors limites : départ .* Rafales 31 nœuds pour 17 nœuds acceptés, vagues 1,2 m pour 0,8 m acceptés\.$/);
+  });
+  it('does not write « 17 pour 17 » when the excess is under a knot', () => {
+    expect(of({ maxGustKn: 17.3 })).toContain('Rafales juste au-dessus de 17 nœuds');
+  });
+});
+
+describe('limitsText', () => {
+  it('says when the night is accepted', () => {
+    expect(limitsText({ ...LIMITS, daylightOnly: false }, DEFAULT_UNITS)).toContain('nuit acceptée');
   });
 });

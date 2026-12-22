@@ -102,7 +102,10 @@ test('an upwind leg says that its tacks are not checked against the coast', asyn
 test('optimised route: gusts filled, turns not numbered as the user’s points, winds in Beaufort', async ({ page }) => {
   await open(page, undefined, 'bft');
   await lay(page, TRIP);
-  await expect(page.getByLabel('Vent maxi accepté (Bft)')).toHaveValue('6');
+  // The default limits, 20 and 25 knots, are forces 5 and 6
+  await page.getByText(/^Limites par défaut/).click();
+  await expect(page.getByLabel('Vent moyen max (Bft)')).toHaveValue('5');
+  await expect(page.getByLabel('Rafales max (Bft)')).toHaveValue('6');
   await page.getByRole('radio', { name: 'Routage optimisé' }).click();
   await page.getByRole('button', { name: 'Calculer la route optimisée' }).click();
   await expect(page.getByRole('heading', { name: 'Routage optimisé' })).toBeVisible();
@@ -135,6 +138,17 @@ test('the best departure is looked for from the chosen date', async ({ page }) =
   await expect(list).toContainText('5 jours à partir du');
   const first = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).format(from);
   await expect(list.locator('details tbody th').first()).toContainText(first);
+});
+
+test('closing the route by mistake: « Annuler » brings the points back', async ({ page }) => {
+  await open(page);
+  await lay(page, TRIP);
+  const before = await page.locator('.tool__coords').allTextContents();
+  await page.getByRole('button', { name: 'Terminer' }).click();
+  await expect(page.locator('.tool__point')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.locator('.tool__point')).toHaveCount(2);
+  expect(await page.locator('.tool__coords').allTextContents()).toEqual(before);
 });
 
 test('navigation asked from the toolbar before the coast is checked waits for the way round', async ({ page }) => {

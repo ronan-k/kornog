@@ -1,0 +1,213 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AppContext } from '../../src/app';
+import { KN_PER_MS } from '../../src/data/units';
+import { SettingsStore } from '../../src/state/settings';
+import { startRoute } from '../../src/tools/route';
+import { Notices } from '../../src/ui/notices';
+import { until } from './route-helpers';
+
+// No canvas here: the tool falls back to its table
+vi.mock('../../src/panels/charts', async (load) => ({ ...(await load<typeof import('../../src/panels/charts')>()), loadUPlot: () => Promise.reject(new Error('no canvas')) }));
+
+// The route tool without a map, on a fake forecast: 10 kn abeam, gusts 14 kn, waves 0.5 m, and from
+// 18:00 UTC each day a faster but gusty evening (18 kn, gusts 31 kn).
+const H = 3_600_000;
+const NOW = Date.UTC(2026, 11, 22, 8, 20);
+const A = { lat: 47.45, lon: -3.0 };
+const B = { lat: 47.35, lon: -2.85 };
+const day0 = Date.UTC(2026, 11, 22);
+
+let waves: number | null = 0.5;
+const asked: string[] = [];
+function forecast(url: string) {
+  asked.push(url);
+  const q = new URL(url).searchParams;
+  const n = q.get('latitude')!.split(',').length;
+  const vars = q.get('hourly')!.split(',');
+  const time = Array.from({ length: 16 * 24 }, (_, i) => (day0 + i * H) / 1000);
+  const value = (v: string, i: number) => {
+    const evening = i % 24 >= 18;
+    if (v === 'wave_height') return waves;
+    if (/direction/.test(v)) return 45;
+    if (/gusts/.test(v)) return (evening ? 31 : 14) / KN_PER_MS;
+    if (/wind_speed/.test(v)) return (evening ? 18 : 10) / KN_PER_MS;
+    return 9;
+  };
+  const one = { hourly: Object.fromEntries([['time', time], ...vars.map((v) => [v, time.map((_, i) => value(v, i))])]) };
+  return Array.from({ length: n }, () => one);
+}
+
+function open(points = [A, B]) {
+  const settings = new SettingsStore({ getItem: () => null, setItem: () => undefined });
+  settings.update({ units: { ...settings.get().units, speed: 'kt' } });
+  const notices = new Notices();
+  const host = document.createElement('div');
+  const button = document.createElement('button');
+  button.dataset.tool = 'route';
+  document.body.append(host, notices.el, button);
+  const ctx = {
+    settings,
+    notices,
+    map: null,
+    activeTool: null,
+    announce: vi.fn(),
+    store: { update: vi.fn() },
+    loading: { begin: vi.fn(), end: vi.fn() },
+    client: { budget: { waitFor: () => 0 }, get: async (url: string) => ({ data: forecast(url), stale: false, fetchedAt: NOW }) }
+  } as unknown as AppContext;
+  let stop = startRoute(ctx, host, points);
+  button.addEventListener('click', () => (stop = startRoute(ctx, host)));
+  const press = (name: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === name)!.click();
+  const text = (sel: string) => (host.querySelector(sel)?.textContent ?? '').replace(/\s/g, ' ');
+  return { ctx, host, settings, press, text, close: () => stop() };
+}
+const coords = (host: HTMLElement) => [...host.querySelectorAll('.tool__coords')].map((x) => x.textContent);
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  localStorage.clear();
+  // jsdom blobs cannot be read here, and the export links are not what is tested
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+  vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+  asked.length = 0;
+  waves = 0.5;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+});
+
+describe('best departure', () => {
+  it('stays inside the sailor’s limits, gives wind, gusts and waves, and says the limits are the default ones', async () => {
+    const t = open();
+    t.press('Meilleure heure de départ (5 jours)');
+    await until(() => t.host.querySelector('.departures'));
+    expect(t.text('.departures__lead')).toMatch(/Départ conseillé .*de jour\. Vent moyen jusqu’à 10 nœuds, rafales jusqu’à 14 nœuds, vagues jusqu’à 0,5 m/);
+    expect(t.text('.departures__limits')).toContain('Limites par défaut');
+    t.close();
+  });
+
+  it('judges again on the spot when a limit changes, with no new request', async () => {
+    const t = open();
+    t.press('Meilleure heure de départ (5 jours)');
+    await until(() => t.host.querySelector('.departures'));
+    const n = asked.length;
+    t.settings.update({ window: { ...t.settings.get().window, gustMax: 12 / KN_PER_MS } });
+    expect(t.text('.departures__lead')).toContain('Aucun départ conseillé');
+    expect(t.text('.departures__limits')).toContain('Vos limites');
+    expect(t.host.querySelector('.departures')!.textContent).not.toContain('Recommandé');
+    expect(asked).toHaveLength(n);
+    t.close();
+  });
+
+  it('recommends nothing when the waves are unknown', async () => {
+    waves = null;
+    const t = open();
+    t.press('Meilleure heure de départ (5 jours)');
+    await until(() => t.host.querySelector('.departures'));
+    expect(t.text('.departures__lead')).toContain('Aucun départ conseillé');
+    expect(t.text('.departures')).toContain('La prévision de vagues n’a pas pu être obtenue');
+    t.close();
+  });
+});
+
+describe('passage plan through the Raz de Sein', () => {
+  it('names it with the time and the stream, and says the arrival ignores the stream', async () => {
+    const t = open([{ lat: 48.12, lon: -4.76 }, { lat: 47.97, lon: -4.76 }]);
+    t.press('Calculer l’arrivée aux polaires');
+    await until(() => t.host.querySelector('.plan'));
+    expect(t.text('.plan__warnings')).toMatch(/Raz de Sein de \d\d:\d\d à \d\d:\d\d : courant \d,\d nd (contre|portant|de travers), renverse vers \d\d:\d\d/);
+    expect(t.text('.plan__warnings')).toContain('L’heure d’arrivée ne tient pas compte de ces courants');
+    t.close();
+  });
+});
+
+describe('return trip', () => {
+  it('reverses the route, leaves after the arrival and plans it', async () => {
+    const t = open();
+    const out = coords(t.host);
+    t.press('Calculer l’arrivée aux polaires');
+    await until(() => t.host.querySelector('.plan'));
+    const dep = () => new Date(t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!.value).getTime();
+    const before = dep();
+    const first = t.host.querySelector('.plan');
+    t.press('Préparer le retour');
+    expect(coords(t.host)).toEqual(out.slice().reverse());
+    expect(dep()).toBeGreaterThan(before + H);
+    expect(dep() % H).toBe(0);
+    await until(() => t.host.querySelector('.plan') && t.host.querySelector('.plan') !== first);
+    t.close();
+  });
+});
+
+describe('return trip after sunset', () => {
+  const plan = async (daylightOnly: boolean) => {
+    const t = open();
+    t.settings.update({ window: { ...t.settings.get().window, daylightOnly } });
+    const dep = t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    const at = new Date(day0 + 15.5 * H);
+    const p = (n: number) => String(n).padStart(2, '0');
+    dep.value = `2026-12-22T${p(at.getHours())}:${p(at.getMinutes())}`;
+    dep.dispatchEvent(new Event('change'));
+    t.press('Calculer l’arrivée aux polaires');
+    await until(() => t.host.querySelector('.plan'));
+    expect(t.text('.plan__light')).toContain('Arrivée de nuit');
+    t.press('Préparer le retour');
+    const ms = new Date(dep.value).getTime();
+    t.close();
+    return ms;
+  };
+  it('waits for the day when the sailor only sails by day', async () => {
+    // The sun rises about 07:57 UTC
+    expect(await plan(true)).toBe(day0 + 32 * H);
+  });
+  it('leaves at the next hour when the night is accepted', async () => {
+    expect(await plan(false)).toBeLessThan(day0 + 24 * H);
+  });
+});
+
+describe('an empty or closed route', () => {
+  it('says how to lay the points', () => {
+    const t = open([]);
+    expect(t.text('.tool__total')).toMatch(/touchez la carte/i);
+    expect(t.text('.tool__total')).toMatch(/cherchez un lieu/i);
+    // The first line of the sheet, the only one seen with large text, names both ways
+    expect(t.host.textContent).toContain('Touchez la carte ou cherchez un lieu pour poser les étapes');
+    // Two or three lines at most: the sheet is low when the tool opens
+    expect(t.text('.tool__total').length).toBeLessThan(140);
+    t.close();
+  });
+
+  it('closing keeps a way back, with the points and the departure', () => {
+    const t = open();
+    const dep = t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    dep.value = '2026-12-24T09:00';
+    dep.dispatchEvent(new Event('change'));
+    const laid = coords(t.host);
+    t.press('Terminer');
+    expect(t.host.childElementCount).toBe(0);
+    expect(document.querySelector('.notice')!.textContent).toContain('Itinéraire fermé');
+    t.press('Annuler');
+    expect(coords(t.host)).toEqual(laid);
+    expect(t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!.value).toBe('2026-12-24T09:00');
+    expect(document.querySelector('.notice')).toBeNull();
+    t.close();
+  });
+
+  it('closing with nothing laid says nothing', () => {
+    const t = open([]);
+    t.press('Terminer');
+    expect(document.querySelector('.notice')).toBeNull();
+  });
+});
+
+describe('efficiency slider', () => {
+  it('leaves vertical swipes to the panel, and does not call a faster boat safer', () => {
+    const t = open();
+    expect(t.host.querySelector<HTMLInputElement>('input[type="range"]')!.style.touchAction).toBe('pan-y');
+    expect(t.host.textContent).not.toContain('Coefficient de sécurité');
+    expect(t.host.textContent).toContain('moins prudent');
+    t.close();
+  });
+});

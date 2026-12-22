@@ -10,7 +10,7 @@ const T0 = Math.floor(Date.now() / 3_600_000) * H - 6 * H;
 const CALM_END = T0 + 30 * H;
 
 async function mockForecast(page: Page) {
-  await page.route(/api\.open-meteo\.com\/v1\/forecast/, (route) => {
+  await page.route(/open-meteo\.com\/v1\/(forecast|marine)/, (route) => {
     const url = new URL(route.request().url());
     const lats = (url.searchParams.get('latitude') ?? '0').split(',');
     const lons = (url.searchParams.get('longitude') ?? '0').split(',');
@@ -21,6 +21,7 @@ async function mockForecast(page: Page) {
       if (/direction/.test(name)) return 45; // from the north-east: abeam of a route heading south-east
       if (/gusts/.test(name)) return calm ? 2 : 8;
       if (/wind_speed/.test(name)) return calm ? 1 : 6; // m/s: about 2 kn, then 12 kn
+      if (/wave_height/.test(name)) return 0.5;
       if (/temperature/.test(name)) return 9;
       return 0;
     };
@@ -51,18 +52,27 @@ test('departure planner: recommends a departure after the calm and plans it on �
   // gusts are fetched in m/s and shown in knots: 8 m/s reads 16 kn
   await expect(best).toContainText('12 / 16 nd');
 
-  // A lower accepted wind re-scores the table on the spot, with no new request: the 12 kn
-  // departures go beyond the limit and only the slow ones in the calm remain advisable
-  const lead = await section.locator('.departures__lead').textContent();
-  const limit = page.getByLabel('Vent maxi accepté (nœuds)');
-  await limit.fill('10');
+  await expect(best).toContainText('vagues 0,5 m');
+  await expect(section.locator('.departures__limits')).toContainText('Limites par défaut');
+  await expect(section.locator('.departures__lead')).toContainText(/rafales jusqu’à 16\snœuds/);
+
+  // A lower limit judges the same departures again on the spot, with no new request: nothing is
+  // recommended any more, and the reason is given
+  let asked = 0;
+  page.on('request', (r) => void (/open-meteo\.com\/v1/.test(r.url()) && r.url().includes(',') && r.url().includes('wind_gusts_10m') && asked++));
+  await section.getByRole('button', { name: 'Modifier les limites' }).click();
+  const limit = page.getByLabel('Rafales max (nd)');
+  await limit.fill('3');
   await limit.press('Tab');
-  await expect(section.locator('.departures__lead')).not.toHaveText(lead ?? '');
-  await expect(section.locator('.departures__lead')).toContainText('Départ conseillé');
-  await expect(section.locator('details')).toContainText('au-delà de votre limite');
+  await expect(section.locator('.departures__lead')).toContainText('Aucun départ conseillé');
+  await expect(section.locator('.departures__lead')).toContainText(/Rafales au-dessus de 3\snœuds/);
+  await expect(section.locator('.departures__least')).toContainText('hors limites');
+  await expect(section).not.toContainText('Recommandé');
+  expect(asked).toBe(0);
   await limit.fill('25');
   await limit.press('Tab');
   await expect(section.locator('.departures__lead')).toContainText('Départ conseillé');
+  await expect(section.locator('.departures__limits')).toContainText('Vos limites');
 
   await best.getByRole('button', { name: /^Choisir le départ/ }).click();
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
@@ -80,4 +90,29 @@ test('departure planner: hidden with a fixed speed', async ({ page }) => {
   await expect(page.getByTestId('route-departures')).toBeHidden();
   await page.getByRole('radio', { name: 'Polaires' }).click();
   await expect(page.getByTestId('route-departures')).toBeVisible();
+});
+
+test('departure planner: 31 kn gusts by night are never recommended to a careful sailor', async ({ page }) => {
+  // Fast evenings and nights, gusty; slower days within the limits
+  await page.route(/open-meteo\.com\/v1\/(forecast|marine)/, (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const n = (q.get('latitude') ?? '0').split(',').length;
+    const time = Array.from({ length: HOURS }, (_, i) => T0 + i * H);
+    const night = (t: number) => (t / H) % 24 >= 16 || (t / H) % 24 < 8;
+    const value = (name: string, t: number) => (/direction/.test(name) ? 45 : /gusts/.test(name) ? (night(t) ? 16 : 7) : /wind_speed/.test(name) ? (night(t) ? 8.7 : 5) : /wave/.test(name) ? 0.5 : 9);
+    const one = { latitude: 47, longitude: -3, utc_offset_seconds: 0, hourly: Object.fromEntries([['time', time], ...(q.get('hourly') ?? '').split(',').filter(Boolean).map((v) => [v, time.map((t) => value(v, t))])]) };
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(n > 1 ? Array(n).fill(one) : one) });
+  });
+  await page.addInitScript(() => localStorage.setItem('kornog.settings.v1', JSON.stringify({ window: { windMin: 2.57, windMax: 6.17, gustMax: 8.75, waveMax: 0.8, rainMax: 0.5, durationH: 3, daylightOnly: true }, windowChosen: true })));
+  await page.goto('./?c=47.45,-3.0,10');
+  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.route__file[accept*=".gpx"]').setInputFiles({ name: 'r.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from('<gpx xmlns="http://www.topografix.com/GPX/1/1"><rte><rtept lat="47.52" lon="-3"/><rtept lat="47.42" lon="-2.95"/></rte></gpx>') });
+  await page.getByTestId('route-departures').click();
+  const lead = page.locator('.departures__lead');
+  await expect(lead).toContainText('Départ conseillé');
+  await expect(lead).toContainText('de jour');
+  await expect(lead).toContainText(/rafales jusqu’à 14\snœuds/);
+  await expect(page.locator('.departures__limits')).toContainText('Vos limites');
+  await expect(page.locator('.departures details tbody tr').filter({ hasText: '31 nd' }).filter({ hasText: 'Recommandé' })).toHaveCount(0);
 });

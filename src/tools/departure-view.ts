@@ -1,22 +1,30 @@
 /**
- * The departure planner's result: one sentence naming the recommended departure, how the score is
- * made, the ten best departures, then every departure in time order. Each calculable row has a
- * « Choisir » button that hands its time back to the route tool.
+ * The departure planner's result: one sentence naming the recommended departure or why there is
+ * none, the limits it was judged on, the ten best departures, then every departure in time order.
+ * A departure outside the limits is never called recommended. Each calculable row has a « Choisir »
+ * button that hands its time back to the route tool.
  */
-import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
-import { h, uid } from '../ui/dom';
+import { DEFAULT_UNITS, formatValue, type UnitPrefs } from '../data/units';
+import { h, icon, uid } from '../ui/dom';
+import { ICONS } from '../ui/icons';
 import { formatDurationH } from './plan-view';
 import { windNumber, windText, windUnit, windWords } from './route-wind';
-import { COMFORT_WEIGHT, GUST_FACTOR, SPEED_WEIGHT, type DepartureScores, type ScoredDeparture } from './routing/departures';
+import { inTheDark, nightNote } from './routing/daylight';
+import { crossingText, streamRule, streamWords } from './routing/passages';
+import { byPreference, type Breach, type DepartureLimits, type DepartureVerdict, type JudgedDeparture, type JudgedOk } from './routing/departures';
 
-export interface DepartureViewInput extends DepartureScores {
-  /** Accepted wind, knots. */
-  maxWindKn: number;
-  /** The user's units, for the winds. */
+export interface DepartureViewInput extends DepartureVerdict {
+  limits: DepartureLimits;
+  /** False while the limits are only the default ones. */
+  limitsChosen: boolean;
+  /** False when no wave forecast could be had at all. */
+  wavesKnown: boolean;
+  /** The user's units, for the winds and the waves. */
   units?: UnitPrefs;
   /** The days compared, after « les » or « des ». */
   period?: string;
   onChoose: (departureMs: number) => void;
+  onEditLimits: () => void;
   /** True when the route compared goes round the coast rather than straight between the user's points. */
   goesRound?: boolean;
 }
@@ -30,42 +38,120 @@ const dayHm = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric
 const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const dayShortHm = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 /** Arrival: the time alone on the departure's day, else with the day. */
-const arrival = (r: Ok) => (new Date(r.etaMs).toDateString() === new Date(r.departureMs).toDateString() ? hm : dayShortHm).format(r.etaMs);
+const arrival = (r: JudgedOk) => (new Date(r.etaMs).toDateString() === new Date(r.departureMs).toDateString() ? hm : dayShortHm).format(r.etaMs);
 const int0 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 
-type Ok = Extract<ScoredDeparture, { ok: true }>;
+const waves = (m: number, units: UnitPrefs) => formatValue(m, 'waveHeight', units);
+/** A number and its unit stay on one line. */
+const glue = (s: string) => s.replace(/(\d) (?=(?:nœuds|nd|km\/h|m\/s|mph|Bft|m|ft|h)(?![a-zà-ÿ]))/g, '$1\u00a0');
+const capital = (s: string) => `${s[0].toUpperCase()}${s.slice(1)}`;
+const calculable = (results: JudgedDeparture[]) => results.filter((r): r is JudgedOk => r.ok);
 
-/** The lead sentence: the recommended departure, or why there is none. */
-export function departureLead(s: DepartureScores, maxWindKn: number, units: UnitPrefs = DEFAULT_UNITS, period = PERIOD): string {
-  const ok = s.results.filter((r): r is Ok => r.ok);
-  if (!ok.length) return `Aucun départ n’est calculable sur les ${period} : voir la raison de chaque départ ci-dessous.`;
-  if (!s.recommended) return `Aucun départ ne reste sous votre limite de ${windWords(maxWindKn, units)} de vent (rafales jusqu’à ${windWords(maxWindKn * GUST_FACTOR, units)}) sur les ${period}.`;
-  const r = s.recommended;
-  const gusts = r.gustGaps > 0 ? ' Rafales inconnues sur une partie du trajet : vérifiez-les avant de partir.' : '';
-  return `Départ conseillé ${dayHm.format(r.departureMs)} : arrivée ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} de mer, vent jusqu’à ${windWords(r.maxWindKn, units)} (note ${r.score}/100).${gusts}`;
+/** « vent moyen 12 nd, rafales 17 nd, vagues 0,8 m, de jour uniquement » */
+export function limitsText(l: DepartureLimits, units: UnitPrefs): string {
+  return glue(`vent moyen ${windText(l.windMaxKn, units)}, rafales ${windText(l.gustMaxKn, units)}, vagues ${waves(l.waveMaxM, units)}, ${l.daylightOnly ? 'de jour uniquement' : 'nuit acceptée'}`);
 }
 
-const wind = (r: Ok, units: UnitPrefs) => `${windNumber(r.maxWindKn, units)} / ${r.maxGustKn === null ? `— ${windUnit(units)}` : windText(r.maxGustKn, units)}`;
+/** What each departure meets: mean wind, gusts, waves, what is unknown being said. */
+function conditions(r: JudgedOk, units: UnitPrefs): string {
+  const gusts = r.maxGustKn === null ? 'rafales inconnues' : `rafales jusqu’à ${windWords(r.maxGustKn, units)}${r.gustGaps > 0 ? ' (en partie inconnues)' : ''}`;
+  const sea = r.maxWaveM === null ? 'vagues inconnues' : `vagues jusqu’à ${waves(r.maxWaveM, units)}${r.waveGaps > 0 ? ' (en partie inconnues)' : ''}`;
+  return `Vent moyen jusqu’à ${windWords(r.maxWindKn, units)}, ${gusts}, ${sea}.`;
+}
 
-function row(r: ScoredDeparture, recommendedMs: number | null, units: UnitPrefs, onChoose: (ms: number) => void): HTMLElement {
+const passage = (r: JudgedOk) => `${dayHm.format(r.departureMs)} : arrivée ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} de mer, ${nightNote(r.light, hm) ?? 'de jour'}.`;
+
+/** The lead sentence: the recommended departure, or that there is none and why. */
+export function departureLead(v: DepartureVerdict, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS, period = PERIOD): string {
+  const ok = calculable(v.results);
+  if (!ok.length) return `Aucun départ n’est calculable sur les ${period} : voir la raison de chaque départ ci-dessous.`;
+  if (v.recommended) {
+    const unknown = v.recommended.passages.filter((p) => !p.stream).map((p) => p.name);
+    return glue(`Départ conseillé ${passage(v.recommended)} ${conditions(v.recommended, units)}${unknown.length ? ` Sous réserve du courant, non connu de Kornog : ${unknown.join(', ')}.` : ''}`);
+  }
+  const why: Record<Breach, string> = {
+    wind: `vent moyen au-dessus de ${windWords(limits.windMaxKn, units)}`,
+    gust: `rafales au-dessus de ${windWords(limits.gustMaxKn, units)}`,
+    wave: `vagues au-dessus de ${waves(limits.waveMaxM, units)}`,
+    night: 'de nuit',
+    stream: 'courant contraire dans un passage',
+    crossStream: 'courant de travers trop fort dans un passage',
+    windAgainstStream: 'vent contre courant dans un passage',
+    gustUnknown: 'rafales inconnues',
+    waveUnknown: 'vagues inconnues'
+  };
+  const count = (b: Breach) => ok.filter((r) => r.breaches.includes(b)).length;
+  const reasons = (Object.keys(why) as Breach[])
+    .map((b) => ({ b, n: count(b) }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .map(({ b, n }, i) => `${why[b]} pour ${n}${i === 0 ? ` départ${n > 1 ? 's' : ''} sur ${ok.length}` : ''}`);
+  const failed = v.results.length - ok.length;
+  return glue(`Aucun départ conseillé sur les ${period}. ${capital(reasons.join(', '))}.${failed ? ` ${failed} départ${failed > 1 ? 's' : ''} non calculable${failed > 1 ? 's' : ''}.` : ''}`);
+}
+
+/** The departure closest to the limits when none respects them, each excess beside its limit. */
+export function leastBadText(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS): string {
+  const beside = (what: string, value: string, limit: string) => (value === limit ? `${what} juste au-dessus de ${limit}` : `${what} ${value} pour ${limit} acceptés`);
+  const said: Partial<Record<Breach, () => string>> = {
+    wind: () => beside('vent moyen', windWords(r.maxWindKn, units), windWords(limits.windMaxKn, units)),
+    gust: () => beside('rafales', windWords(r.maxGustKn!, units), windWords(limits.gustMaxKn, units)),
+    wave: () => beside('vagues', waves(r.maxWaveM!, units), waves(limits.waveMaxM, units)),
+    night: () => 'de nuit alors que vous naviguez de jour uniquement',
+    gustUnknown: () => 'rafales inconnues sur tout ou partie du trajet',
+    waveUnknown: () => 'vagues inconnues sur tout ou partie du trajet'
+  };
+  const reasons = r.breaches.flatMap((b) => said[b]?.() ?? []);
+  const narrows = r.passages.filter((p) => p.against || p.windAgainst || p.across).map((p) => crossingText(p, hm, units));
+  return glue([`Le moins ${reasons.length ? 'éloigné des limites, mais hors limites' : 'mauvais, mais déconseillé'} : départ ${passage(r)}`, reasons.length ? `${capital(reasons.join(', '))}.` : '', ...narrows].filter(Boolean).join(' '));
+}
+
+const SHORT: Record<Breach, string> = { wind: 'vent', gust: 'rafales', wave: 'vagues', night: 'nuit', stream: 'courant contraire', crossStream: 'courant de travers trop fort', windAgainstStream: 'vent contre courant', gustUnknown: 'rafales inconnues', waveUnknown: 'vagues inconnues' };
+
+function badge(r: JudgedOk, best: boolean): HTMLElement | null {
+  if (best) return h('span.departures__badge.departures__badge--best', null, 'Recommandé');
+  if (!r.breaches.length) return null;
+  // Nothing known to be over a limit, but something cannot be checked
+  const unknownOnly = r.breaches.every((b) => b.endsWith('Unknown'));
+  const overLimit = r.breaches.some((b) => b === 'wind' || b === 'gust' || b === 'wave' || b === 'night');
+  return h('span.departures__badge.departures__badge--over', null, `${overLimit ? 'hors limites' : unknownOnly ? 'non vérifiable' : 'déconseillé'} : ${r.breaches.map((b) => SHORT[b]).join(', ')}`);
+}
+
+const sub = (text: string) => h('span.departures__sub', null, text);
+
+function row(r: JudgedDeparture, recommendedMs: number | null, units: UnitPrefs, onChoose: (ms: number) => void): HTMLElement {
   const when = dayHm.format(r.departureMs);
   if (!r.ok) {
-    return h('tr.departures__row.departures__row--fail', null, h('th', { scope: 'row' }, when), h('td.departures__reason', { colspan: '4' }, `Non calculable : ${r.reason}`));
+    return h('tr.departures__row.departures__row--fail', null, h('th', { scope: 'row' }, when), h('td.departures__reason', { colspan: '2' }, `Non calculable : ${r.reason}`));
   }
   const best = r.departureMs === recommendedMs;
-  const badges = [best ? h('span.departures__badge.departures__badge--best', null, 'Recommandé') : null, r.overLimit ? h('span.departures__badge.departures__badge--over', null, 'au-delà de votre limite') : null];
+  const beating = Math.round(r.beatingShare * 100);
   return h(
     'tr',
-    { class: `departures__row${best ? ' departures__row--best' : ''}${r.overLimit ? ' departures__row--over' : ''}` },
-    h('th', { scope: 'row' }, when, ...badges, h('button.btn.departures__choose', { type: 'button', 'aria-label': `Choisir le départ ${when}`, onclick: () => onChoose(r.departureMs) }, 'Choisir')),
-    h('td', null, formatDurationH(r.durationH), h('span.departures__sub', null, `arr. ${arrival(r)}`)),
-    h('td', null, wind(r, units), r.gustGaps > 0 && r.maxGustKn !== null ? h('span.departures__sub', null, 'rafales en partie inconnues') : null),
-    h('td', null, `${int0.format(r.beatingShare * 100)} %`, r.motorH > 0.05 ? h('span.departures__sub', null, `moteur ${formatDurationH(r.motorH)}`) : null),
-    h('td.departures__score', null, String(r.score), h('span.departures__meter', { 'aria-hidden': 'true' }, h('span', { style: { width: `${r.score}%` } })))
+    { class: `departures__row${best ? ' departures__row--best' : ''}${r.breaches.length ? ' departures__row--over' : ''}` },
+    h('th', { scope: 'row' }, when, badge(r, best), h('button.btn.departures__choose', { type: 'button', 'aria-label': `Choisir le départ ${when}`, onclick: () => onChoose(r.departureMs) }, 'Choisir')),
+    h(
+      'td',
+      null,
+      formatDurationH(r.durationH),
+      sub(`arr. ${arrival(r)}`),
+      inTheDark(r.light) ? sub(nightNote(r.light, hm)!) : null,
+      ...r.passages.map((p) => sub(`${p.name} ${hm.format(p.fromMs)} : ${streamWords(p.stream, units)}`)),
+      beating > 0 ? sub(`${int0.format(beating)} % à louvoyer`) : null,
+      r.motorH > 0.05 ? sub(`moteur ${formatDurationH(r.motorH)}`) : null
+    ),
+    h(
+      'td',
+      null,
+      `${windNumber(r.maxWindKn, units)} / ${r.maxGustKn === null ? `— ${windUnit(units)}` : windText(r.maxGustKn, units)}`,
+      r.gustGaps > 0 && r.maxGustKn !== null ? sub('rafales en partie inconnues') : null,
+      sub(r.maxWaveM === null ? 'vagues inconnues' : `vagues ${waves(r.maxWaveM, units)}`),
+      r.waveGaps > 0 && r.maxWaveM !== null ? sub('en partie inconnues') : null
+    )
   );
 }
 
-function table(caption: string, rows: ScoredDeparture[], recommendedMs: number | null, units: UnitPrefs, onChoose: (ms: number) => void): HTMLElement {
+function table(caption: string, rows: JudgedDeparture[], recommendedMs: number | null, units: UnitPrefs, onChoose: (ms: number) => void): HTMLElement {
   return h(
     'div.plan__scroll.departures__scroll',
     null,
@@ -73,45 +159,39 @@ function table(caption: string, rows: ScoredDeparture[], recommendedMs: number |
       'table.plan__table.departures__table',
       null,
       h('caption.sr-only', null, caption),
-      h(
-        'thead',
-        null,
-        h(
-          'tr',
-          null,
-          h('th', { scope: 'col' }, 'Départ'),
-          h('th', { scope: 'col' }, 'Durée'),
-          h('th', { scope: 'col', title: 'Vent moyen le plus fort / rafale la plus forte sur le trajet' }, 'Vent / raf.'),
-          h('th', { scope: 'col', title: 'Part du temps passée à louvoyer au près' }, 'Près'),
-          h('th', { scope: 'col' }, 'Note')
-        )
-      ),
+      h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Départ'), h('th', { scope: 'col' }, 'Durée, arrivée'), h('th', { scope: 'col', title: 'Vent moyen le plus fort / rafale la plus forte sur le trajet, et vagues les plus hautes' }, 'Vent / rafales, vagues'))),
       h('tbody', null, ...rows.map((r) => row(r, recommendedMs, units, onChoose)))
     )
   );
 }
 
 export function renderDepartures(input: DepartureViewInput): HTMLElement {
-  const { results, recommended, maxWindKn, onChoose } = input;
+  const { results, recommended, leastBad, limits, limitsChosen, onChoose } = input;
   const units = input.units ?? DEFAULT_UNITS;
   const period = input.period ?? PERIOD;
   const recMs = recommended?.departureMs ?? null;
-  const ok = results.filter((r): r is Ok => r.ok);
-  // Best first; the recommended row leads even when a faster one is beyond the limit
-  const ranked = ok.slice().sort((a, b) => (a.departureMs === recMs ? -1 : b.departureMs === recMs ? 1 : b.score - a.score || a.departureMs - b.departureMs));
-  const top = ranked.slice(0, TOP);
+  const top = calculable(results).sort(byPreference).slice(0, TOP);
   const allId = uid('departures-all');
   return h(
     'section.plan.departures',
     { 'aria-labelledby': `${allId}-h` },
     h('h3.route__heading', { id: `${allId}-h` }, 'Meilleure heure de départ'),
-    h('p.departures__lead', null, departureLead(input, maxWindKn, units, period)),
+    h('p.departures__lead', { class: recommended ? undefined : 'departures__lead--none' }, recommended ? null : icon(ICONS.alert), h('span', null, departureLead(input, limits, units, period))),
+    recommended?.passages.length ? h('ul.departures__passages', null, ...recommended.passages.map((p) => h('li', null, crossingText(p, hm, units)))) : null,
+    leastBad ? h('p.departures__least', null, leastBadText(leastBad, limits, units)) : null,
+    input.wavesKnown ? null : h('p.departures__least', null, 'La prévision de vagues n’a pas pu être obtenue : aucun départ ne peut être conseillé sans elle. Relancez la comparaison dans un moment.'),
+    h(
+      'div.departures__limits',
+      null,
+      h('p', null, `${limitsChosen ? 'Vos limites' : 'Limites par défaut, pour un équipage habitué'} : ${limitsText(limits, units)}.${limitsChosen ? '' : ' Réglez les vôtres avant de vous y fier.'}`),
+      h('button.btn', { type: 'button', onclick: input.onEditLimits }, 'Modifier les limites')
+    ),
+    top.length ? table(recommended ? 'Les départs dans vos limites d’abord, du plus court au plus long' : 'Les départs les moins éloignés de vos limites', top, recMs, units, onChoose) : null,
     h(
       'p.muted.small',
       null,
-      `Votre trajet est calculé aux polaires pour un départ à chaque heure pleine des ${period} (${input.goesRound ? 'route par vos étapes, déviée pour contourner la côte' : 'route directe par vos étapes'}). La note sur 100 compte pour ${SPEED_WEIGHT} points la rapidité (par rapport au départ le plus rapide) et pour ${COMFORT_WEIGHT} points le temps passé hors louvoyage. Un départ dont le vent dépasse ${windWords(maxWindKn, units)} ou les rafales ${windWords(maxWindKn * GUST_FACTOR, units)} n’est jamais conseillé.`
+      `Trajet calculé aux polaires pour un départ à chaque heure pleine des ${period} (${input.goesRound ? 'route par vos étapes, déviée pour contourner la côte' : 'route directe par vos étapes'}). Les départs dans les limites passent d’abord, du plus court au plus long. Une valeur inconnue ne compte jamais comme bonne. La pluie et la visibilité ne sont pas prises en compte. ${calculable(results).some((r) => r.passages.length) ? streamRule(units) : 'Le courant n’entre pas dans la durée.'}`
     ),
-    top.length ? table('Les meilleurs départs, du mieux noté au moins bien noté', top, recMs, units, onChoose) : null,
     h('details.departures__all', null, h('summary', null, `Tous les départs (${results.length}), dans l’ordre`), table('Tous les départs dans l’ordre chronologique', results, recMs, units, onChoose))
   );
 }

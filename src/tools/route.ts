@@ -20,12 +20,14 @@ import { formatDistance, formatNauticalMiles, KM_PER_MILE, KM_PER_NM, pathLength
 import { claimTool, convertTo, imperial, toolPanel, waypointList, Waypoints } from './measure';
 import { requestNavigation, setNavRoute } from './nav';
 import { markTurns, type NavPoint } from './nav-math';
-import { limitFromInput, limitInForce, limitShown, windText, windUnit, windWords } from './route-wind';
-import { renderPlan } from './plan-view';
+import { windText } from './route-wind';
+import { createLimitFields } from './route-limits';
+import { guardSlider } from './route-slider';
+import { renderPlan, type PlanWarning } from './plan-view';
 import { CLEARANCES_NM, clearanceSentences, COAST_CAUTION, coastSentences, followedRoute, loadClearance, loadGoRound, optimisedNames, saveClearance, saveGoRound, type CoastStatus, type FollowedRoute } from './route-coast';
 import { createPolarPanel } from './polar-view';
 import { holdRouteStart, rememberRouteStart, takeHandoff, takeStartFirst } from './waypoint-ops';
-import { BUILTIN_POLARS, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, parsePolar, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, type CalcMode, type Polar, type PolarPrefs } from './polars';
+import { BUILTIN_POLARS, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, parsePolar, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, withMargin, type CalcMode, type Polar, type PolarPrefs } from './polars';
 import { RoutingOverlay } from './routing/overlay';
 import { assumptions, attachField, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFromTimeStep, parseGpx, summarize, type PlanLeg } from './routing/plan';
 import { findTileSource } from './routing/land-tiles';
@@ -35,7 +37,10 @@ import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/ti
 import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
 import { CurrentGrid, currentGridRequest, fetchCurrentGrid } from './routing/current';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
-import { departureCandidates, loadMaxWind, MAX_MAX_WIND_KN, MIN_MAX_WIND_KN, passageHorizonMs, saveMaxWind, scoreDepartures, sweepDepartures, type DepartureEval, type GustFn } from './routing/departures';
+import { departureCandidates, departureLimits, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type GustFn } from './routing/departures';
+import { isDark, lightSentence, passageLight } from './routing/daylight';
+import { crossings, crossingText, STREAMS_IGNORED, STREAMS_UNDERSTATED, trackNodes, type PassageWind, type RouteNode } from './routing/passages';
+import { fetchRouteWaves } from './routing/waves';
 import { departureLead, renderDepartures } from './departure-view';
 import '../styles/route-coast.css';
 
@@ -239,9 +244,10 @@ function formatDuration(hours: number): string {
   return `${mm} min`;
 }
 
-/** Mandatory caution shown with every polar or optimised result. */
-export function routingCaution(customPolar: boolean, withCurrent = false, coast: CoastStatus = 'unchecked'): string {
-  return `Routage indicatif : ${customPolar ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, ${withCurrent ? 'courant modèle (pas un atlas de marée), pas de vagues' : 'pas de courant ni de vagues'} ; ${COAST_CAUTION[coast]}. Ne remplace pas la préparation de navigation.`;
+/** Mandatory caution shown with every polar or optimised result; `seaJudged`: the waves were compared to a limit. */
+export function routingCaution(customPolar: boolean, withCurrent = false, coast: CoastStatus = 'unchecked', seaJudged = false): string {
+  const sea = seaJudged ? 'pas de courant, vagues sans effet sur la durée' : withCurrent ? 'courant modèle (pas un atlas de marée), pas de vagues' : 'pas de courant ni de vagues';
+  return `Routage indicatif : ${customPolar ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, ${sea} ; ${COAST_CAUTION[coast]}. Ne remplace pas la préparation de navigation.`;
 }
 
 /** MarineTraffic's map centred where the user is looking (no account, no key: a plain link). */
@@ -261,8 +267,8 @@ export function currentSentence(current: { maxKn: number; endMs: number | null }
   return current.endMs !== null && current.endMs < etaMs ? `${base} La prévision de courant s’arrête le ${dayTimeFmt.format(current.endMs)} : courant nul ensuite.` : base;
 }
 
-function cautionNode(custom: boolean, coast: CoastStatus, withCurrent = false): HTMLElement {
-  return h('p.route__caution', { role: 'note' }, icon(ICONS.info), routingCaution(custom, withCurrent, coast));
+function cautionNode(custom: boolean, coast: CoastStatus, withCurrent = false, seaJudged = false): HTMLElement {
+  return h('p.route__caution', { role: 'note' }, icon(ICONS.info), routingCaution(custom, withCurrent, coast, seaJudged));
 }
 
 /** What the polar and optimised modes add to the generic results. */
@@ -285,13 +291,30 @@ function profileOptions(prefs: PolarPrefs): { value: string; label: string }[] {
   return list;
 }
 
+interface ClosedRoute {
+  points: LatLon[];
+  departure: number;
+  mode: TravelMode;
+  speed: number;
+}
+/** The last route closed, kept until the page goes: one touch too many must not cost the whole route. */
+let closedRoute: ClosedRoute | null = null;
+/** Set when the route opens again from « Annuler ». */
+let reopening = false;
+const CLOSED_NOTICE = 'route-closed';
+
 export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[]): () => void {
   let wp: Waypoints;
   // Kornog is aimed at sailors: boat first
-  let mode: TravelMode = MODES[3];
-  let speed = mode.speed;
+  const back = reopening ? closedRoute : null;
+  reopening = false;
+  ctx.notices.dismiss(CLOSED_NOTICE);
+  let mode: TravelMode = back?.mode ?? MODES[3];
+  let speed = back?.speed ?? mode.speed;
   const nextHour = Math.ceil(Date.now() / HOUR) * HOUR;
-  let departure = nextHour;
+  let departure = back?.departure ?? nextHour;
+  /** Closing for navigation or for the measure tool: the points live on there. */
+  let handedOn = false;
   let abort: AbortController | null = null;
   let chart: uPlotType | null = null;
   let prefs = loadPolarPrefs();
@@ -321,6 +344,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   const stop = claimTool(ctx, 'route', () => {
     if (wp.points.length >= 2) handOverNavRoute();
+    if (wp.points.length && !handedOn) offerReopen();
     abort?.abort();
     clearTimeout(coastTimer);
     router.destroy();
@@ -334,8 +358,30 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     ctx.announce('Météo du trajet terminée.');
   });
 
-  const panel = toolPanel('Météo sur un trajet', 'Touchez la carte pour poser les étapes, faites-les glisser pour les déplacer.', stop);
+  /** « Terminer », Escape or browser Back closed the route: a few seconds to take it back. */
+  function offerReopen() {
+    closedRoute = { points: wp.points.slice(), departure, mode, speed };
+    ctx.notices.show({ id: CLOSED_NOTICE, kind: 'info', text: 'Itinéraire fermé.', timeout: 10_000, actions: [{ label: 'Annuler', run: reopenInTool }] });
+  }
+  function reopenInTool() {
+    if (!closedRoute) return;
+    reopening = true;
+    if (!convertTo('route', closedRoute.points)) reopening = false;
+  }
+
+  const panel = toolPanel('Météo sur un trajet', 'Touchez la carte ou cherchez un lieu pour poser les étapes, faites-les glisser pour les déplacer.', stop);
   const listHost = h('div');
+  const lastBtn = h('button.btn', { type: 'button', hidden: true, onclick: () => {
+    if (!closedRoute) return;
+    departure = closedRoute.departure;
+    depInput.value = localInputValue(departure);
+    selectMode(closedRoute.mode, false);
+    speed = closedRoute.speed;
+    speedInput.value = shownSpeed();
+    showKnots();
+    wp.replace(closedRoute.points);
+    ctx.announce('Dernier itinéraire repris.');
+  } }, icon(ICONS.refresh), 'Reprendre le dernier itinéraire');
   const totalLine = h('p.tool__total', { 'aria-live': 'polite' });
   const results = h('div.route__results', { 'aria-live': 'polite' });
 
@@ -407,46 +453,28 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const computeBtn = h('button.btn.btn--primary', { type: 'button', onclick: () => void compute() }, icon(ICONS.route), 'Afficher la météo du trajet');
   const capNote = h('p.muted.small.route__cap');
 
-  /* Departure planner: the route sailed at every whole hour of the next 5 days */
-  let maxWind = loadMaxWind();
-  /** The last comparison on screen, re-scored in place when the accepted wind changes. */
-  let shownSweep: { evals: DepartureEval[]; node: HTMLElement; period?: string } | null = null;
-  const maxWindId = uid('route-maxwind');
-  const maxWindInput = h('input.input.route__speed', { id: maxWindId, type: 'number', inputmode: 'numeric', step: '1' });
-  const maxWindLabel = h('label', { for: maxWindId });
-  /** The field in the user's unit; the limit is kept in knots. */
-  const showMaxWind = () => {
-    maxWindLabel.textContent = `Vent maxi accepté (${units().speed === 'kt' ? 'nœuds' : windUnit(units())})`;
-    maxWindInput.min = String(limitShown(MIN_MAX_WIND_KN, units()));
-    maxWindInput.max = String(limitShown(MAX_MAX_WIND_KN, units()));
-    maxWindInput.value = String(limitShown(maxWind, units()));
-  };
-  showMaxWind();
-  const windLimit = () => limitInForce(maxWind, units());
-  maxWindInput.addEventListener('change', () => {
-    const v = Number(maxWindInput.value.replace(',', '.'));
-    const before = maxWind;
-    if (Number.isFinite(v) && v > 0 && v !== limitShown(maxWind, units())) {
-      maxWind = limitFromInput(v, units());
-      saveMaxWind(maxWind);
-    }
-    showMaxWind();
-    if (maxWind !== before && shownSweep?.node.isConnected) {
-      const { evals, period } = shownSweep;
-      const scores = scoreDepartures(evals, windLimit());
-      const node = departuresNode(scores, period);
-      shownSweep.node.replaceWith(node);
-      shownSweep = { evals, node, period };
-      ctx.announce(`Limite de vent passée à ${windWords(maxWind, units())}. ${departureLead(scores, windLimit(), units(), period)}`);
-    }
-  });
+  /* Departure planner: the route sailed at every whole hour of the next 5 days, judged on the sailor's limits */
+  const older = ctx.settings.get().windowChosen ? null : takeOlderLimit(ctx.settings.get().window);
+  if (older) ctx.settings.update({ window: older });
+  const limitFields = createLimitFields(ctx);
+  const limits = () => departureLimits(ctx.settings.get().window);
+  /** The last comparison on screen, judged again in place when the limits change. */
+  let shownSweep: { evals: DepartureEval[]; node: HTMLElement; wavesKnown: boolean; period?: string } | null = null;
+  function judgeAgain() {
+    if (!shownSweep?.node.isConnected) return;
+    const { evals, period, wavesKnown } = shownSweep;
+    const verdict = judgeDepartures(evals, limits());
+    const node = departuresNode(verdict, wavesKnown, period);
+    shownSweep.node.replaceWith(node);
+    shownSweep = { evals, node, wavesKnown, period };
+    ctx.announce(`Limites changées. ${departureLead(verdict, limits(), units(), period)}`);
+  }
   const plannerBtn = h('button.btn', { type: 'button', 'data-testid': 'route-departures', onclick: () => void computeDepartures() }, icon(ICONS.route), 'Meilleure heure de départ (5 jours)');
   const plannerBox = h(
     'div.field.route__planner',
     null,
-    maxWindLabel,
-    maxWindInput,
-    h('span.muted.small', null, 'Compare les départs à chaque heure pleine pendant 5 jours, à partir du départ choisi plus haut, aux polaires.'),
+    limitFields.root,
+    h('span.muted.small', null, 'Compare les départs à chaque heure pleine pendant 5 jours, à partir du départ choisi plus haut, et ne conseille que ceux qui respectent ces limites.'),
     plannerBtn
   );
   // Hands the route over to the navigation mode (GPS, HUD, alerts); the route tool then closes
@@ -477,6 +505,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const boat = mode.id === 'boat';
     // A copy: the reported list itself would come back here
     if (!requestNavigation(points.slice())) return false;
+    handedOn = true;
     if (boat && coast !== 'avoided') ctx.notices.show({ id: 'nav-coast', kind: 'warning', text: `Navigation sur un tracé à vérifier : ${COAST_CAUTION[coast ?? 'unchecked']}.` });
     return true;
   }
@@ -664,6 +693,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const effId = uid('route-eff');
   const effOut = h('output', { for: effId, class: 'route__eff-value' }, `${Math.round(prefs.efficiency * 100)} %`);
   const effInput = h('input', { id: effId, type: 'range', min: String(MIN_EFFICIENCY * 100), max: String(MAX_EFFICIENCY * 100), step: '1', value: String(Math.round(prefs.efficiency * 100)) });
+  guardSlider(effInput);
   effInput.addEventListener('input', () => {
     prefs = { ...prefs, efficiency: clampEfficiency(Number(effInput.value) / 100) };
     effOut.textContent = `${Math.round(prefs.efficiency * 100)} %`;
@@ -691,7 +721,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     'div.route__polar',
     null,
     h('div.field', null, h('label', { for: importId }, 'Importer une polaire (.pol, .csv, .txt)'), importInput, importError),
-    h('label.field', { for: effId }, 'Rendement global ', effOut, effInput, h('span.muted.small', null, 'Coefficient de sécurité appliqué à la polaire (60 à 110 %).')),
+    h('label.field', { for: effId }, 'Rendement global ', effOut, effInput, h('span.muted.small', null, 'Part de la vitesse de la polaire que le bateau atteint vraiment (60 à 110 %). Plus haut : arrivée annoncée plus tôt, donc moins prudent.')),
     polarPanel.root
   );
   const boatField = h('label.field', { for: profileId }, 'Votre bateau', profileSelect, h('span.muted.small', null, 'Les durées en dépendent. Profils génériques : prenez le plus proche du vôtre, ou importez sa polaire.'));
@@ -706,7 +736,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const gpxId = uid('route-gpx');
   const gpxInput = h('input', { id: gpxId, type: 'file', accept: '.gpx,application/gpx+xml,application/xml,text/xml', class: 'route__file' });
   const gpxMsg = h('p.small.route__import-note', { role: 'status', hidden: true });
-  const toMeasure = h('button.btn', { type: 'button', onclick: () => convertTo('measure', wp.points) }, icon(ICONS.ruler), 'Transformer en mesure');
+  const toMeasure = h('button.btn', { type: 'button', onclick: () => { handedOn = true; handedOn = convertTo('measure', wp.points); } }, icon(ICONS.ruler), 'Transformer en mesure');
   const io = h('div.route__io', null, h('div.route__io-links', null, gpxLink, csvLink, toMeasure, aisLink), h('div.field', null, h('label', { for: gpxId }, 'Importer un itinéraire ou une trace (GPX)'), gpxInput, gpxMsg));
   gpxInput.addEventListener('change', async () => {
     const file = gpxInput.files?.[0];
@@ -791,8 +821,11 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     navBtn.disabled = wp.points.length < 2;
     plannerBtn.disabled = wp.points.length < 2;
     reportNavRoute(planExport?.points ?? points, planExport?.coast ?? followed?.status);
+    lastBtn.hidden = wp.points.length > 0 || !closedRoute;
     if (wp.points.length < 2) {
-      totalLine.textContent = 'Posez au moins deux étapes.';
+      totalLine.textContent = wp.points.length
+        ? `Il manque ${startFirst ? 'le départ' : 'l’arrivée'} : touchez la carte pour poser ce point, ou « Ajouter le centre de la carte ».`
+        : 'Touchez la carte au départ, puis à l’arrivée. Ou cherchez un lieu en haut de l’écran, puis son bouton « Itinéraire ».';
       capNote.textContent = 'La météo est relevée à intervalles réguliers le long du trajet, 100 points au plus.';
       computeBtn.disabled = true;
       return;
@@ -856,11 +889,20 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (forecast.stale) results.append(h('p.tab-stale', { role: 'status' }, icon(ICONS.info), `Prévision hors ligne du ${staleFmt.format(forecast.fetchedAt)} : elle peut avoir changé.`));
   };
 
+  /** Everything to say at the head of the plan; other checks of the route add theirs here. */
+  function planWarnings(way: { nodes: RouteNode[]; wind: PassageWind }, multiDay: boolean, withCurrent: boolean): PlanWarning[] {
+    const met = crossings(way.nodes, way.wind);
+    const streams: PlanWarning[] = met.map((c) => ({ text: crossingText(c, multiDay ? dayTimeFmt : timeFmt, units()), danger: c.against || c.windAgainst || c.across || !c.stream }));
+    if (met.some((c) => c.stream)) streams.push({ text: withCurrent ? STREAMS_UNDERSTATED : STREAMS_IGNORED });
+    return streams;
+  }
+
   /** The passage plan of a result: summary, legs, assumptions; choosing a leg shows it on the map and moves the timeline. */
-  function planNode(legs: PlanLeg[], calc: 'polar' | 'isochrone', source: { fetchedAt: number; stale: boolean }, coast: { status: CoastStatus; cellKm?: number; clearanceNm?: number }, current?: { maxKn: number; endMs: number | null } | null): HTMLElement {
+  function planNode(legs: PlanLeg[], calc: 'polar' | 'isochrone', source: { fetchedAt: number; stale: boolean }, coast: { status: CoastStatus; cellKm?: number; clearanceNm?: number }, current: { maxKn: number; endMs: number | null } | null | undefined, way: { nodes: RouteNode[]; wind: PassageWind }): HTMLElement {
     const sail = sailSettings(prefs);
     const summary = summarize(legs, departure, prefs.marginPct);
     const base = profilePolar(prefs);
+    const multiDay = new Date(departure).toDateString() !== new Date(summary.etaMs).toDateString();
     return renderPlan({
       legs,
       summary,
@@ -868,7 +910,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       distUnit: 'NM',
       units: units(),
       boat: base.label,
-      multiDay: new Date(departure).toDateString() !== new Date(summary.etaMs).toDateString(),
+      multiDay,
+      warnings: planWarnings(way, multiDay, !!current),
       onSelect: (leg) => {
         if (!leg) {
           overlay.highlight(null);
@@ -879,6 +922,26 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         ctx.announce(`Tronçon ${leg.index + 1} affiché sur la carte. Arrivée au point ${leg.toName ?? leg.index + 2} ${dayTimeFmt.format(leg.endMs)} ; la frise est placée à cette heure.`);
       }
     });
+  }
+
+  /** The same route the other way, leaving at the first whole hour after this arrival (margin included). */
+  function returnButton(etaMs: number): HTMLElement {
+    let leave = (Math.floor(withMargin(departure, etaMs, prefs.marginPct) / HOUR) + 1) * HOUR;
+    // For a sailor who only sails by day, the first hour of daylight there (none in polar night)
+    const from = wp.points[wp.points.length - 1];
+    if (limits().daylightOnly) for (let k = 0; k < 24; k++) if (!isDark(from, leave + k * HOUR)) { leave += k * HOUR; break; }
+    return h(
+      'div.route__return',
+      null,
+      h('button.btn', { type: 'button', onclick: () => {
+        departure = leave;
+        depInput.value = localInputValue(leave);
+        wp.replace(wp.points.slice().reverse());
+        ctx.announce(`Route inversée, départ ${dayTimeFmt.format(leave)}. Calcul du retour.`);
+        void compute();
+      } }, 'Préparer le retour'),
+      h('span.muted.small', null, `Même route en sens inverse, départ ${dayTimeFmt.format(leave)}, à changer selon votre escale.`)
+    );
   }
 
   const coastOf = (f: FollowedRoute) => ({ status: f.status, ...(f.answer?.ok ? { cellKm: f.answer.cellKm, clearanceNm: clearance } : {}) });
@@ -936,13 +999,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const series: (HourlySeries | undefined)[] = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
       const wind = alongRouteWind(samples, series);
       const res = timeStepRoute({ points, departureMs: departure, polar, efficiency: eff, settings: sail, wind, windText: (kn) => windText(kn, units()) });
+      const way = { nodes: trackNodes(points, res.track), wind };
       clear(results);
       staleNote(hourly);
       const source = { fetchedAt: hourly.fetchedAt, stale: hourly.stale };
       if (!res.ok) {
         results.append(
           h('div.state.state--error', { role: 'alert' }, res.error.message),
-          ...(res.legs.length ? [h('h3.route__heading', null, 'Tronçons calculés avant l’arrêt'), planNode(legsFromTimeStep(points, res.legs, names), 'polar', source, coast)] : []),
+          ...(res.legs.length ? [h('h3.route__heading', null, 'Tronçons calculés avant l’arrêt'), planNode(legsFromTimeStep(points, res.legs, names), 'polar', source, coast, undefined, way)] : []),
           cautionNode(prefs.profile === 'custom', route.status)
         );
         ctx.announce(res.error.message);
@@ -960,7 +1024,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       );
       planExport = { points: points.slice(), names, etasMs: [departure, ...legs.map((l) => l.endMs)], legs, distUnit: 'NM', coast: route.status };
       refreshExport();
-      await renderResults(rows, route, hourly.stale ? hourly.fetchedAt : null, polarExtra(res, polar, eff, total, legs, planNode(legs, 'polar', source, coast), route.status));
+      await renderResults(rows, route, hourly.stale ? hourly.fetchedAt : null, polarExtra(res, polar, eff, total, legs, planNode(legs, 'polar', source, coast, undefined, way), route.status));
     } catch (e) {
       showFailure(e, ctrl, () => void compute());
     } finally {
@@ -1008,6 +1072,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         const g = pickHour(hourly.blocks[i], t).gusts;
         return g === null ? null : g * KN_PER_MS;
       };
+      barText.textContent = 'Chargement des vagues…';
+      const waves = await fetchRouteWaves(ctx.client, samples, first, last + horizonMs, Date.now(), ctrl.signal);
+      if (ctrl.signal.aborted) return;
       barText.textContent = `Calcul de ${candidates.length} départs…`;
       const evals = await sweepDepartures(
         { points, polar, efficiency: prefs.efficiency, settings: sailSettings(prefs), wind: alongRouteWind(samples, series), windText: (kn) => windText(kn, units()) },
@@ -1016,6 +1083,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         sampleKm,
         {
           isCancelled: () => ctrl.signal.aborted,
+          waveAt: waves?.at,
           onProgress: (done, n) => {
             bar.value = Math.round((100 * done) / n);
             barText.textContent = `Départ ${done} sur ${n} calculé…`;
@@ -1023,14 +1091,15 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         }
       );
       if (!evals || ctrl.signal.aborted) return;
-      const scores = scoreDepartures(evals, windLimit());
+      const verdict = judgeDepartures(evals, limits());
       clear(results);
-      staleNote(hourly);
-      const node = departuresNode(scores, period);
-      results.append(node, cautionNode(prefs.profile === 'custom', route.status));
-      shownSweep = { evals, node, period };
+      const source = { stale: hourly.stale || (waves?.stale ?? false), fetchedAt: waves?.stale ? Math.min(hourly.fetchedAt, waves.fetchedAt) : hourly.fetchedAt };
+      staleNote(source);
+      const node = departuresNode(verdict, waves !== null, period);
+      results.append(node, cautionNode(prefs.profile === 'custom', route.status, false, true));
+      shownSweep = { evals, node, wavesKnown: waves !== null, period };
       results.scrollIntoView?.({ block: 'nearest' });
-      ctx.announce(`Comparaison des départs terminée. ${departureLead(scores, windLimit(), units(), period)}${hourly.stale ? ` Prévision hors ligne du ${staleFmt.format(hourly.fetchedAt)}.` : ''}`);
+      ctx.announce(`Comparaison des départs terminée. ${departureLead(verdict, limits(), units(), period)}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`);
     } catch (e) {
       showFailure(e, ctrl, () => void computeDepartures());
     } finally {
@@ -1038,11 +1107,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     }
   }
 
-  /** The score table; « Choisir » sets that departure and plans it. */
-  function departuresNode(scores: ReturnType<typeof scoreDepartures>, period?: string): HTMLElement {
+  /** The departures judged; « Choisir » sets that departure and plans it. */
+  function departuresNode(verdict: ReturnType<typeof judgeDepartures>, wavesKnown: boolean, period?: string): HTMLElement {
     return renderDepartures({
-      ...scores,
-      maxWindKn: windLimit(),
+      ...verdict,
+      limits: limits(),
+      limitsChosen: ctx.settings.get().windowChosen,
+      wavesKnown,
+      onEditLimits: limitFields.open,
       units: units(),
       period,
       goesRound: (followed?.added ?? 0) > 0,
@@ -1070,7 +1142,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       lines,
       mix: `Allures : ${summary.shares.map((s) => `${s.pct} % ${POINT_OF_SAIL_LABEL[s.pos]}`).join(', ')}.`,
       maxWind: res.legs.reduce<RenderExtra['maxWind']>((m, l) => (m && m.kn >= l.maxTws.kn ? m : l.maxTws), null),
-      nodes: [cautionNode(prefs.profile === 'custom', coast), plan],
+      nodes: [cautionNode(prefs.profile === 'custom', coast), plan, returnButton(res.etaMs)],
       etaAtKm: (km) => timeAtDistance(res.track, km)
     };
   }
@@ -1213,7 +1285,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     results.append(
       h('h3.route__heading', null, 'Routage optimisé'),
       cautionNode(prefs.profile === 'custom', coast.status, current !== null),
-      planNode(legs, 'isochrone', source, coast, current),
+      planNode(legs, 'isochrone', source, coast, current, { nodes: res.path, wind: (p, t) => field.at(p, t) }),
+      returnButton(res.etaMs),
       notesList(parts.slice(1)),
       h('p.muted.small', null, `Distance directe ${dstr(pathLength([wp.points[0], wp.points[wp.points.length - 1]]), mi)}. La météo détaillée (pluie, températures) s’obtient avec le calcul « Polaires ».`)
     );
@@ -1247,6 +1320,16 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const last = rows[rows.length - 1];
     const parts: string[] = [extra?.lead ?? `${dstr(last.distKm, mi)}, arrivée prévue ${dayTimeFmt.format(last.etaMs)}.`, ...(extra?.lines ?? [])];
     const strongest = extra?.maxWind ?? (windMax ? { kn: windMax.wind! * KN_PER_MS, distKm: windMax.distKm, tMs: windMax.etaMs } : null);
+    // With a passage plan its header says it
+    if (!extra && boat) parts.push(lightSentence(passageLight(rows.map((r) => ({ lat: r.lat, lon: r.lon, tMs: r.etaMs }))), timeFmt));
+    if (!extra && boat) {
+      const near: PassageWind = (_p, _t, km) => {
+        const r = rows.reduce((a, b) => (Math.abs(b.distKm - km) < Math.abs(a.distKm - km) ? b : a));
+        return r.wind === null || r.direction === null ? null : { twsKn: r.wind * KN_PER_MS, twd: r.direction };
+      };
+      const met = crossings(rows.map((r) => ({ lat: r.lat, lon: r.lon, tMs: r.etaMs, distKm: r.distKm })), near);
+      parts.push(...met.map((c) => crossingText(c, multiDay ? dayTimeFmt : timeFmt, units)), ...(met.some((c) => c.stream) ? [STREAMS_IGNORED] : []));
+    }
     if (strongest) parts.push(`Vent le plus fort ${say(strongest.kn)} vers ${dstr(strongest.distKm, mi)} (${fmtTime(strongest.tMs)})${gustMax?.gusts != null ? `, rafales jusqu’à ${formatValue(gustMax.gusts, 'speed', units)}` : ''}.`);
     if (have.length) parts.push(rainSentence(rainMax?.precipitation ?? null, rainMax ? `Précipitations les plus fortes ${formatValue(rainMax.precipitation, 'precipitation', units, true)} vers ${dstr(rainMax.distKm, mi)}.` : ''));
     if (temps.length) parts.push(temperatureSentence(Math.min(...temps), Math.max(...temps), (v) => formatValue(v, 'temperature', units)));
@@ -1325,7 +1408,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     });
 
     const chartHost = h('div.route__chart', { role: 'img', 'aria-label': `Graphique du vent, des rafales, des précipitations et de la température le long du trajet. ${parts.join(' ')}` });
-    results.append(h('h3.route__heading', null, extra ? 'Plan de passage' : 'Météo le long du trajet'), ...(extra?.nodes ?? []), summary, ...(extra ? [h('h4.route__subheading', null, 'Météo le long du trajet')] : []), chartHost, tableBtn, h('div.route__table', null, table));
+    results.append(h('h3.route__heading', null, extra ? 'Plan de passage' : 'Météo le long du trajet'), ...(extra?.nodes ?? []), summary, ...(extra ? [] : [returnButton(last.etaMs)]), ...(extra ? [h('h4.route__subheading', null, 'Météo le long du trajet')] : []), chartHost, tableBtn, h('div.route__table', null, table));
 
     /* Chart (loaded on demand) */
     try {
@@ -1410,8 +1493,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     laid();
   }
   let speedUnit = units().speed;
+  const besideLimits = () => JSON.stringify({ ...ctx.settings.get(), window: null, windowChosen: null });
+  let others = besideLimits();
   const unsubscribeSettings = ctx.settings.subscribe(() => {
-    showMaxWind();
+    limitFields.sync();
+    // The limits do not change what was computed, only how it is judged
+    if (besideLimits() === others) return judgeAgain();
+    others = besideLimits();
     if (units().speed !== speedUnit) {
       speedUnit = units().speed;
       polarPanel.refresh();
@@ -1421,7 +1509,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   });
   clear(host);
   showKnots();
-  panel.body.append(totalLine, coastBox, listHost, io, form, results);
+  panel.body.append(totalLine, lastBtn, coastBox, listHost, io, form, results);
   host.append(panel.root);
   syncControls();
   renderList();
