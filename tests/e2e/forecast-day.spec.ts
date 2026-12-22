@@ -129,8 +129,12 @@ test.describe('desktop', () => {
 test.describe('phone (390x844)', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('today is whole at the middle height, without scrolling', async ({ page }) => {
+  // The sentence is two or three lines long according to the hour: both are checked, not the one of the moment
+  for (const hour of [12, 23]) test(`today is whole at the middle height, without scrolling, at ${hour} h`, async ({ page }) => {
     await mock(page);
+    const at = new Date();
+    at.setHours(hour, 35, 0, 0);
+    await page.clock.setFixedTime(at);
     await page.goto('./?pt=48.3,-4.75');
     await expect(page.locator('.point-panel')).toHaveAttribute('data-snap', 'half');
     await expect(page.locator('.today__events')).toContainText('Pleine mer');

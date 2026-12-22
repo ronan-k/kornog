@@ -105,6 +105,12 @@
 .today p {
   margin: 0;
 }
+/* Phones: the sentence can take three lines; tighter rows keep the whole day in the half-height sheet */
+@media (max-width: 767px) {
+  .today {
+    gap: 0.375rem;
+  }
+}
 .today__now {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
