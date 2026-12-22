@@ -37,6 +37,8 @@ export const DEFAULT_RADIUS_M = 50;
 export const STALE_MS = 60_000;
 /** Fixes in a row outside the circle before the alarm. */
 export const CONFIRM_FIXES = 2;
+/** A silenced alarm sounds again after this long if the cause is still there. */
+export const SILENCE_MS = 5 * 60_000;
 const KEY = 'kornog.anchor';
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -63,7 +65,8 @@ export class AnchorWatch {
   anchor: Anchor | null = null;
   private lastFix: Fix | null = null;
   private outsideCount = 0;
-  private silenced = false;
+  /** The cause that was silenced and when; a new cause, or the delay, brings the sound back. */
+  private silenced: { status: AnchorStatus; at: number } | null = null;
   /** When the watch (re)started: the no-signal delay counts from here until the first fix. */
   private since = 0;
   state: AnchorState = { status: 'holding', distM: null, accuracyM: null, alarm: false, imprecise: false };
@@ -71,7 +74,7 @@ export class AnchorWatch {
   set(anchor: Anchor): void {
     this.anchor = anchor;
     this.outsideCount = 0;
-    this.silenced = false;
+    this.silenced = null;
     this.lastFix = null;
     this.since = anchor.setAt;
     this.state = { status: 'holding', distM: null, accuracyM: null, alarm: false, imprecise: false };
@@ -82,6 +85,7 @@ export class AnchorWatch {
     if (!this.anchor) return;
     this.lastFix = null;
     this.outsideCount = 0;
+    this.silenced = null;
     this.since = nowMs;
     this.state = { status: 'holding', distM: null, accuracyM: null, alarm: false, imprecise: false };
   }
@@ -90,7 +94,7 @@ export class AnchorWatch {
     this.anchor = null;
     this.lastFix = null;
     this.outsideCount = 0;
-    this.silenced = false;
+    this.silenced = null;
     this.state = { status: 'holding', distM: null, accuracyM: null, alarm: false, imprecise: false };
   }
 
@@ -98,9 +102,12 @@ export class AnchorWatch {
     if (this.anchor) this.anchor = { ...this.anchor, radiusM };
   }
 
-  /** Stops the sound for the current event; it comes back after the boat is inside again. */
-  silence(): void {
-    this.silenced = true;
+  /**
+   * Stops the sound for the current cause only: it comes back if the cause changes (GPS lost, then
+   * back outside the circle) or after SILENCE_MS if it is still there.
+   */
+  silence(nowMs: number): void {
+    this.silenced = { status: this.state.status, at: nowMs };
     this.state = { ...this.state, alarm: false };
   }
 
@@ -110,7 +117,6 @@ export class AnchorWatch {
     const distM = haversine(this.anchor, fix) * 1000;
     const outside = distM > this.anchor.radiusM;
     this.outsideCount = outside ? this.outsideCount + 1 : 0;
-    if (!outside) this.silenced = false;
     return this.evaluate(nowMs, distM, fix.accuracy);
   }
 
@@ -128,6 +134,7 @@ export class AnchorWatch {
     else if (this.outsideCount >= CONFIRM_FIXES) status = 'dragging';
     else if (this.outsideCount > 0) status = 'outside';
     else status = 'holding';
+    if (this.silenced && (this.silenced.status !== status || nowMs - this.silenced.at >= SILENCE_MS)) this.silenced = null;
     const alarm = (status === 'dragging' || status === 'no-signal') && !this.silenced;
     this.state = { status, distM, accuracyM, alarm, imprecise: accuracyM !== null && accuracyM > a.radiusM / 2 };
     return this.state;

@@ -48,34 +48,50 @@ class Siren {
   unlock(): void {
     try {
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      // iOS: play even with the ringer switch on silent, where the browser offers it
+      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
       if (!this.ctx && AC) this.ctx = new AC();
-      void this.ctx?.resume();
+      void this.ctx?.resume().catch(() => undefined);
     } catch {
       this.ctx = null;
     }
   }
 
+  get unlocked(): boolean {
+    return this.ctx !== null;
+  }
+
+  /** One beep, from a click: proves the sound works and unlocks it. */
+  test(): void {
+    this.unlock();
+    this.beep();
+  }
+
+  private beep() {
+    navigator.vibrate?.([400, 200, 400]);
+    const ac = this.ctx;
+    if (!ac) return;
+    // A call or a locked screen suspends the context: ask it back at every beep
+    if (ac.state !== 'running') void ac.resume().catch(() => undefined);
+    try {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'square';
+      osc.frequency.value = 880;
+      gain.gain.value = 0.25;
+      osc.connect(gain).connect(ac.destination);
+      osc.start();
+      osc.stop(ac.currentTime + 0.35);
+    } catch {
+      // audio unavailable: vibration and the banner remain
+    }
+  }
+
   start(): void {
     if (this.timer !== null) return;
-    const beep = () => {
-      navigator.vibrate?.([400, 200, 400]);
-      const ac = this.ctx;
-      if (!ac) return;
-      try {
-        const osc = ac.createOscillator();
-        const gain = ac.createGain();
-        osc.type = 'square';
-        osc.frequency.value = 880;
-        gain.gain.value = 0.25;
-        osc.connect(gain).connect(ac.destination);
-        osc.start();
-        osc.stop(ac.currentTime + 0.35);
-      } catch {
-        // audio unavailable: vibration and the banner remain
-      }
-    };
-    beep();
-    this.timer = window.setInterval(beep, 1000);
+    this.beep();
+    this.timer = window.setInterval(() => this.beep(), 1000);
   }
 
   stop(): void {
@@ -139,8 +155,11 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   /* ---------- Alarm banner (always visible, outside the folded sections) ---------- */
   const alarmText = h('span');
   const silence = h('button.btn', { type: 'button', onclick: () => {
-    watch.silence();
+    watch.silence(Date.now());
     render();
+    // The button disappears with the banner: keep the focus in the panel
+    anchorStatus.tabIndex = -1;
+    anchorStatus.focus();
   } }, 'Couper l’alarme');
   const alarm = h('div.anchor-alarm', { role: 'alert', hidden: true, 'data-testid': 'anchor-alarm' }, icon(ICONS.alert), alarmText, silence);
 
@@ -158,7 +177,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   const anchorStatus = h('p.anchor__status', { 'data-testid': 'anchor-status' });
   const drop = h('button.btn.live__btn', { type: 'button', 'data-testid': 'anchor-drop', onclick: () => {
     const fix = live.state.fix;
-    if (!fix) return;
+    if (!fix || !fresh(fix.t)) return;
     siren.unlock();
     watch.set({ lat: fix.lat, lon: fix.lon, radiusM, setAt: Date.now() });
     saveAnchor(storage, watch.anchor);
@@ -176,12 +195,15 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     ctx.announce('Ancre levée : surveillance arrêtée.');
     refresh();
   } }, 'Lever l’ancre');
+  const testSound = h('button.btn.live__btn', { type: 'button', onclick: () => siren.test() }, 'Tester le son');
+  const noLock = h('p.live__sub.anchor__warn', { hidden: true }, 'L’écran n’est pas maintenu allumé (refusé ou non pris en charge) : réglez le verrouillage automatique sur « Jamais » pendant le mouillage.');
   const anchorSection = h(
     'details.live__more',
     { open: Boolean(stored) },
     h('summary', null, 'Mouillage'),
-    h('div.anchor__row', null, h('label.small', null, 'Rayon ', radius), drop, weigh),
+    h('div.anchor__row', null, h('label.small', null, 'Rayon ', radius), drop, weigh, testSound),
     anchorStatus,
+    noLock,
     h('p.live__sub', null, 'Gardez Kornog ouvert, écran allumé : un téléphone verrouillé ou une autre app au premier plan coupe le GPS de la page, et l’alarme ne sonne plus. Ne remplace pas une veille.')
   );
 
@@ -227,19 +249,49 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
 
   const root = h('div.anchor-log', null, alarm, anchorSection, logSection);
 
+  /* ---------- Unwatched anchor: a banner outside the readout, which hides when the GPS is off ---------- */
+  const resumeWatch = () => {
+    siren.unlock();
+    if (live.state.status === 'off' || live.state.status === 'error') {
+      if (live.state.status === 'error') live.stop();
+      live.start();
+    }
+    if (live.wakeLockSupported && !live.state.wakeLock) void live.setWakeLock(true);
+    refresh();
+  };
+  const unwatchedText = h('span');
+  const unwatched = h(
+    'div.anchor-unwatched.surface',
+    { role: 'status', hidden: true, 'data-testid': 'anchor-unwatched' },
+    icon(ICONS.alert),
+    unwatchedText,
+    h('button.btn', { type: 'button', onclick: resumeWatch }, 'Reprendre la surveillance'),
+    h('button.btn', { type: 'button', onclick: () => weigh.click() }, 'Lever l’ancre')
+  );
+  document.body.append(unwatched);
+
   function render() {
     const s = watch.state;
     const a = watch.anchor;
     const active = live.state.status === 'active' || live.state.status === 'locating';
+    // An armed anchor keeps alarming through GPS errors: only « off » stops the watch
+    const watching = Boolean(a) && live.state.status !== 'off';
     drop.hidden = Boolean(a);
-    drop.disabled = !live.state.fix;
+    drop.disabled = !live.state.fix || !fresh(live.state.fix.t);
+    testSound.hidden = !a;
+    noLock.hidden = !a || !active || live.state.wakeLock;
     weigh.hidden = !a;
-    anchorStatus.textContent = a ? (active ? anchorLine(s, a.radiusM) : 'Mouillage enregistré : relancez « Ma position » pour le surveiller.') : live.state.fix ? 'Mouillez, puis touchez « Mouiller ici » au-dessus de l’ancre.' : 'Attente de la position GPS…';
+    anchorStatus.textContent = a ? (watching ? anchorLine(s, a.radiusM) : 'Mouillage enregistré : relancez « Ma position » pour le surveiller.') : live.state.fix ? 'À l’aplomb de l’ancre, touchez « Mouiller ici ».' : 'Attente de la position GPS…';
     if (a && s.imprecise && active) anchorStatus.textContent += ` Position imprécise (±${Math.round(s.accuracyM ?? 0)} m) : agrandissez le cercle.`;
     anchorStatus.classList.toggle('anchor__status--alarm', Boolean(a) && (s.status === 'dragging' || s.status === 'no-signal'));
-    const sounding = Boolean(a) && active && s.alarm;
+    const sounding = watching && s.alarm;
+    // The alert text changes with the state only, so screen readers do not repeat it at every fix
+    const alarmLine = a ? (s.status === 'no-signal' ? anchorLine(s, a.radiusM) : `Chasse ! Le bateau est sorti du cercle de ${a.radiusM} m.`) : '';
+    if (alarmText.textContent !== alarmLine) alarmText.textContent = alarmLine;
     alarm.hidden = !sounding;
-    alarmText.textContent = a ? anchorLine(s, a.radiusM) : '';
+    const unwatchedNow = Boolean(a) && (!watching || !siren.unlocked);
+    unwatched.hidden = !unwatchedNow;
+    unwatchedText.textContent = !watching ? 'Mouillage non surveillé : « Ma position » est arrêtée.' : 'Touchez « Reprendre la surveillance » pour activer le son de l’alarme.';
     if (sounding) siren.start();
     else siren.stop();
     if (a) mark.show(a.lat, a.lon, a.radiusM, sounding);
@@ -253,11 +305,16 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     record.setAttribute('aria-pressed', String(log.recording));
     record.textContent = log.recording ? 'Arrêter l’enregistrement' : log.points.length ? 'Reprendre l’enregistrement' : 'Enregistrer la trace';
     record.disabled = !log.recording && !live.state.fix;
+    const gpsOn = live.state.status === 'active' || live.state.status === 'locating';
     exportLink.hidden = wipe.hidden = log.points.length === 0;
     const since = log.points.length ? ` depuis ${timeFmt.format(log.points[0].t)}` : '';
     logStatus.textContent = log.points.length
-      ? `${log.recording ? 'Enregistrement en cours' : 'Trace enregistrée'}${since} : ${nf.format(st.distanceKm / KM_PER_NM)} NM en ${duration(st.durationMs)}, ${log.points.length} points.${log.full ? ' Journal plein : exportez puis effacez.' : ''}`
+      ? `${log.recording ? (gpsOn ? 'Enregistrement en cours' : 'Enregistrement en pause (GPS arrêté)') : 'Trace enregistrée'}${since} : ${nf.format(st.distanceKm / KM_PER_NM)} NM en ${duration(st.durationMs)}, ${log.points.length} point${log.points.length > 1 ? 's' : ''}.${log.full ? ' Journal plein : exportez puis effacez.' : ''}${log.saved ? '' : ' Mémoire de l’appareil pleine : la trace n’est plus sauvegardée, exportez-la.'}`
       : 'Aucune trace enregistrée.';
+  }
+
+  function fresh(t: number): boolean {
+    return Date.now() - t < 15_000;
   }
 
   function refresh() {

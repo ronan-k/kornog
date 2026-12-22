@@ -35,6 +35,8 @@ export class Logbook {
   /** True once MAX_POINTS is reached: recording stopped by itself. */
   full = false;
   private unsaved = 0;
+  /** False when the last write failed (storage full or blocked): the track is only in memory. */
+  saved = true;
 
   constructor(private storage: KeyValueStorage | undefined) {
     try {
@@ -93,8 +95,10 @@ export class Logbook {
     this.unsaved = 0;
     try {
       this.storage?.setItem(KEY, JSON.stringify({ recording: this.recording, points: this.points.map((p) => [Math.round(p.lat * 1e6) / 1e6, Math.round(p.lon * 1e6) / 1e6, p.t]) }));
+      this.saved = true;
     } catch {
-      // storage full: keep recording in memory, the export still works for this visit
+      // Storage full or blocked: keep recording in memory and say so; the export still works
+      this.saved = false;
     }
   }
 

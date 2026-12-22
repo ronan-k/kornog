@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AnchorWatch, CONFIRM_FIXES, loadAnchor, saveAnchor, STALE_MS } from '../../src/tools/anchor';
+import { AnchorWatch, CONFIRM_FIXES, loadAnchor, saveAnchor, SILENCE_MS, STALE_MS } from '../../src/tools/anchor';
 import { anchorLine, createAnchorLogControls } from '../../src/tools/anchor-log-ui';
 import { destination, KM_PER_NM } from '../../src/tools/geo';
 import { gpxFileName, Logbook, MAX_POINTS, segments, toGpx, trackStats } from '../../src/tools/logbook';
@@ -54,11 +54,27 @@ describe('AnchorWatch', () => {
     w.set(anchor);
     w.update(fixAt(90, 80, T0 + 1000), T0 + 1000);
     w.update(fixAt(90, 80, T0 + 2000), T0 + 2000);
-    w.silence();
+    w.silence(T0 + 2500);
     expect(w.update(fixAt(90, 90, T0 + 3000), T0 + 3000).alarm).toBe(false);
     w.update(fixAt(90, 10, T0 + 4000), T0 + 4000);
     w.update(fixAt(90, 80, T0 + 5000), T0 + 5000);
     expect(w.update(fixAt(90, 80, T0 + 6000), T0 + 6000).alarm).toBe(true);
+  });
+
+  it('a silenced cause does not mute another one, and the sound comes back after a while', () => {
+    const w = new AnchorWatch();
+    w.set(anchor);
+    w.update(fixAt(90, 80, T0 + 1000), T0 + 1000);
+    w.update(fixAt(90, 80, T0 + 2000), T0 + 2000);
+    w.silence(T0 + 2000);
+    expect(w.tick(T0 + 3000).alarm).toBe(false);
+    // Then the GPS goes quiet: a new cause, the alarm sounds again
+    expect(w.tick(T0 + 2000 + STALE_MS + 1).status).toBe('no-signal');
+    expect(w.state.alarm).toBe(true);
+    // Silenced again, still blind five minutes later: it sounds again
+    w.silence(T0 + 2000 + STALE_MS + 1);
+    expect(w.tick(T0 + 2000 + STALE_MS + 2).alarm).toBe(false);
+    expect(w.tick(T0 + 2000 + STALE_MS + 1 + SILENCE_MS).alarm).toBe(true);
   });
 
   it('a GPS silent for more than a minute is an alarm; resume gives a fresh minute', () => {
@@ -201,6 +217,24 @@ describe('anchor and logbook controls', () => {
     expect(q('anchor-alarm').hidden).toBe(true);
     expect(localStorage.getItem('kornog.anchor')).toBe('null');
     el.remove();
+  });
+
+  it('keeps alarming when the GPS errors, and shows an unwatched banner when position is stopped', () => {
+    const el = createAnchorLogControls(ctx, live, null);
+    push({ status: 'active', fix: fixAt(0, 0, T0) });
+    const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    q('anchor-drop').click();
+    // Timeout / unavailable: status error, no more fixes; the 5 s ticker notices the silence
+    push({ status: 'error', error: 'x' });
+    vi.setSystemTime(T0 + STALE_MS + 6000);
+    vi.advanceTimersByTime(STALE_MS + 6000);
+    expect(q('anchor-alarm').hidden).toBe(false);
+    expect(q('anchor-alarm').textContent).toMatch(/aveugle/);
+    push({ status: 'off', fix: null });
+    expect(q('anchor-alarm').hidden).toBe(true);
+    const banners = document.querySelectorAll<HTMLElement>('[data-testid="anchor-unwatched"]');
+    expect(banners[banners.length - 1].hidden).toBe(false);
+    expect(banners[banners.length - 1].textContent).toMatch(/non surveillé/);
   });
 
   it('records the track while asked and offers the export', () => {
