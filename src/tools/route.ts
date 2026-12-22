@@ -25,6 +25,8 @@ import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/ti
 import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
 import { CurrentGrid, currentGridRequest, fetchCurrentGrid } from './routing/current';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
+import { clampMaxWind, departureCandidates, loadMaxWind, MAX_MAX_WIND_KN, MIN_MAX_WIND_KN, saveMaxWind, scoreDepartures, sweepDepartures, type GustFn } from './routing/departures';
+import { departureLead, renderDepartures } from './departure-view';
 
 /** Most forecast locations sampled along one route. */
 export const MAX_SAMPLES = 100;
@@ -368,6 +370,28 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   };
   const computeBtn = h('button.btn.btn--primary', { type: 'button', onclick: () => void compute() }, icon(ICONS.route), 'Afficher la météo du trajet');
   const capNote = h('p.muted.small.route__cap');
+
+  /* Departure planner: the route sailed at every whole hour of the next 5 days */
+  let maxWind = loadMaxWind();
+  const maxWindId = uid('route-maxwind');
+  const maxWindInput = h('input.input.route__speed', { id: maxWindId, type: 'number', inputmode: 'numeric', min: String(MIN_MAX_WIND_KN), max: String(MAX_MAX_WIND_KN), step: '1', value: String(maxWind) });
+  maxWindInput.addEventListener('change', () => {
+    const v = Number(maxWindInput.value.replace(',', '.'));
+    if (Number.isFinite(v) && v > 0) {
+      maxWind = clampMaxWind(v);
+      saveMaxWind(maxWind);
+    }
+    maxWindInput.value = String(maxWind);
+  });
+  const plannerBtn = h('button.btn', { type: 'button', 'data-testid': 'route-departures', onclick: () => void computeDepartures() }, icon(ICONS.route), 'Meilleure heure de départ (5 jours)');
+  const plannerBox = h(
+    'div.field.route__planner',
+    null,
+    h('label', { for: maxWindId }, 'Vent maxi accepté (nœuds)'),
+    maxWindInput,
+    h('span.muted.small', null, 'Compare les départs à chaque heure pleine des 5 prochains jours sur votre trajet, aux polaires.'),
+    plannerBtn
+  );
   // Hands the route over to the navigation mode (GPS, HUD, alerts); the route tool then closes
   const navBtn = h('button.btn.btn--primary.route__navigate', { type: 'button', 'data-testid': 'route-navigate', disabled: true, onclick: () => {
     if (requestNavigation(wp.points)) stop();
@@ -533,6 +557,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     speedField,
     capNote,
     computeBtn,
+    plannerBox,
     navBtn
   );
   modeGroup.setAttribute('aria-labelledby', `${depId}-mode`);
@@ -545,6 +570,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     polarOptions.hidden = !polarMode();
     stepField.hidden = !isoMode();
     speedField.hidden = polarMode();
+    plannerBox.hidden = !polarMode();
     computeBtn.lastChild!.textContent = isoMode() ? 'Calculer la route optimisée' : polarMode() ? 'Calculer l’arrivée aux polaires' : 'Afficher la météo du trajet';
     renderSummaryLine();
   }
@@ -556,6 +582,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const mi = imperial(ctx);
     const len = pathLength(wp.points);
     navBtn.disabled = wp.points.length < 2;
+    plannerBtn.disabled = wp.points.length < 2;
     setNavRoute(wp.points);
     if (wp.points.length < 2) {
       totalLine.textContent = 'Posez au moins deux étapes.';
@@ -707,6 +734,83 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       showFailure(e, ctrl, () => void compute());
     } finally {
       ctx.loading.end('route-polar');
+    }
+  }
+
+  /** The departure planner: one forecast request, the route sailed at each whole hour, a score table. */
+  async function computeDepartures() {
+    if (wp.points.length < 2) return;
+    invalidate();
+    const polar = resolvePolar(prefs);
+    const points = wp.points.slice();
+    const total = pathLength(points);
+    const candidates = departureCandidates(Date.now());
+    const first = candidates[0];
+    const last = candidates[candidates.length - 1];
+    // Same horizon rule as the polar calculation: enough for a slow passage from the last departure
+    const horizonMs = Math.min(10 * DAY, Math.max(DAY, (total / (2 * KM_PER_NM)) * HOUR));
+    const samples = planRoute(points, first, 4 * KM_PER_NM);
+    const ctrl = new AbortController();
+    abort = ctrl;
+    const bar = h('progress', { max: '100', value: '0', 'aria-label': 'Progression de la comparaison des départs' });
+    const barText = h('span.muted.small', null, `Chargement du vent en ${samples.length} points…`);
+    const cancel = h('button.btn', { type: 'button', onclick: () => {
+      ctrl.abort();
+      clear(results);
+      results.append(h('p.muted', { role: 'status' }, 'Comparaison annulée.'));
+      ctx.announce('Comparaison des départs annulée.');
+    } }, 'Annuler');
+    results.append(h('div.state.route__progress', { role: 'status' }, bar, barText, cancel));
+    ctx.loading.begin('route-departures');
+    try {
+      const hourly = await fetchRouteHourly(ctx.client, samples, first, last + horizonMs, Date.now(), ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      const series = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
+      const sampleKm = samples.map((sm) => sm.distKm);
+      // Gust of the sample nearest that distance, at the hour nearest that time (never assumed)
+      const gustAt: GustFn = (km, t) => {
+        let best = 0;
+        for (let i = 1; i < sampleKm.length; i++) if (Math.abs(sampleKm[i] - km) < Math.abs(sampleKm[best] - km)) best = i;
+        const g = pickHour(hourly.blocks[best], t).gusts;
+        return g === null ? null : g * KN_PER_MS;
+      };
+      barText.textContent = `Calcul de ${candidates.length} départs…`;
+      const evals = await sweepDepartures(
+        { points, polar, efficiency: prefs.efficiency, settings: sailSettings(prefs), wind: alongRouteWind(samples, series) },
+        candidates,
+        gustAt,
+        sampleKm,
+        {
+          isCancelled: () => ctrl.signal.aborted,
+          onProgress: (done, n) => {
+            bar.value = Math.round((100 * done) / n);
+            barText.textContent = `Départ ${done} sur ${n} calculé…`;
+          }
+        }
+      );
+      if (!evals || ctrl.signal.aborted) return;
+      const scores = scoreDepartures(evals, maxWind);
+      clear(results);
+      staleNote(hourly);
+      results.append(
+        renderDepartures({
+          ...scores,
+          maxWindKn: maxWind,
+          onChoose: (ms) => {
+            departure = ms;
+            depInput.value = localInputValue(ms);
+            ctx.announce(`Départ fixé ${dayTimeFmt.format(ms)}. Calcul du plan de passage.`);
+            void compute();
+          }
+        }),
+        cautionNode(prefs.profile === 'custom')
+      );
+      results.scrollIntoView?.({ block: 'nearest' });
+      ctx.announce(`Comparaison des départs terminée. ${departureLead(scores, maxWind)}${hourly.stale ? ` Prévision hors ligne du ${staleFmt.format(hourly.fetchedAt)}.` : ''}`);
+    } catch (e) {
+      showFailure(e, ctrl, () => void computeDepartures());
+    } finally {
+      ctx.loading.end('route-departures');
     }
   }
 

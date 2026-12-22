@@ -16,6 +16,10 @@ export interface DepartureViewInput extends DepartureScores {
 }
 
 const dayHm = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const dayShortHm = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+/** Arrival: the time alone on the departure's day, else with the day. */
+const arrival = (r: Ok) => (new Date(r.etaMs).toDateString() === new Date(r.departureMs).toDateString() ? hm : dayShortHm).format(r.etaMs);
 const int0 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 
 type Ok = Extract<ScoredDeparture, { ok: true }>;
@@ -29,24 +33,23 @@ export function departureLead(s: DepartureScores, maxWindKn: number): string {
   return `Départ conseillé ${dayHm.format(r.departureMs)} : arrivée ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} de mer, vent jusqu’à ${int0.format(r.maxWindKn)} nœuds (note ${r.score}/100).`;
 }
 
-const wind = (r: Ok) => (r.maxGustKn === null ? `${int0.format(r.maxWindKn)} / —` : `${int0.format(r.maxWindKn)} / ${int0.format(r.maxGustKn)}`);
+const wind = (r: Ok) => `${int0.format(r.maxWindKn)} / ${r.maxGustKn === null ? '—' : int0.format(r.maxGustKn)} nd`;
 
 function row(r: ScoredDeparture, recommendedMs: number | null, onChoose: (ms: number) => void): HTMLElement {
   const when = dayHm.format(r.departureMs);
   if (!r.ok) {
-    return h('tr.departures__row.departures__row--fail', null, h('th', { scope: 'row' }, when), h('td.departures__reason', { colspan: '5' }, `Non calculable : ${r.reason}`));
+    return h('tr.departures__row.departures__row--fail', null, h('th', { scope: 'row' }, when), h('td.departures__reason', { colspan: '4' }, `Non calculable : ${r.reason}`));
   }
   const best = r.departureMs === recommendedMs;
   const badges = [best ? h('span.departures__badge.departures__badge--best', null, 'Recommandé') : null, r.overLimit ? h('span.departures__badge.departures__badge--over', null, 'au-delà de votre limite') : null];
   return h(
     'tr',
     { class: `departures__row${best ? ' departures__row--best' : ''}${r.overLimit ? ' departures__row--over' : ''}` },
-    h('th', { scope: 'row' }, when, ...badges),
-    h('td', null, formatDurationH(r.durationH), h('span.departures__sub', null, `arr. ${dayHm.format(r.etaMs)}`)),
+    h('th', { scope: 'row' }, when, ...badges, h('button.btn.departures__choose', { type: 'button', 'aria-label': `Choisir le départ ${when}`, onclick: () => onChoose(r.departureMs) }, 'Choisir')),
+    h('td', null, formatDurationH(r.durationH), h('span.departures__sub', null, `arr. ${arrival(r)}`)),
     h('td', null, wind(r)),
     h('td', null, `${int0.format(r.beatingShare * 100)} %`, r.motorH > 0.05 ? h('span.departures__sub', null, `moteur ${formatDurationH(r.motorH)}`) : null),
-    h('td.departures__score', null, String(r.score), h('span.departures__meter', { 'aria-hidden': 'true' }, h('span', { style: { width: `${r.score}%` } }))),
-    h('td', null, h('button.btn.departures__choose', { type: 'button', 'aria-label': `Choisir le départ ${when}`, onclick: () => onChoose(r.departureMs) }, 'Choisir'))
+    h('td.departures__score', null, String(r.score), h('span.departures__meter', { 'aria-hidden': 'true' }, h('span', { style: { width: `${r.score}%` } })))
   );
 }
 
@@ -66,10 +69,9 @@ function table(caption: string, rows: ScoredDeparture[], recommendedMs: number |
           null,
           h('th', { scope: 'col' }, 'Départ'),
           h('th', { scope: 'col' }, 'Durée'),
-          h('th', { scope: 'col', title: 'Vent moyen le plus fort / rafale la plus forte sur le trajet' }, 'Vent / raf. (nd)'),
-          h('th', { scope: 'col', title: 'Part du temps passée à louvoyer au près' }, 'Louvoyage'),
-          h('th', { scope: 'col' }, 'Note'),
-          h('th', { scope: 'col' }, h('span.sr-only', null, 'Action'))
+          h('th', { scope: 'col', title: 'Vent moyen le plus fort / rafale la plus forte sur le trajet, en nœuds' }, 'Vent / raf.'),
+          h('th', { scope: 'col', title: 'Part du temps passée à louvoyer au près' }, 'Près'),
+          h('th', { scope: 'col' }, 'Note')
         )
       ),
       h('tbody', null, ...rows.map((r) => row(r, recommendedMs, onChoose)))

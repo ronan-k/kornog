@@ -968,8 +968,13 @@
   height: 100%;
   background: var(--color-accent-fill);
 }
+.departures__table tbody th {
+  white-space: nowrap;
+}
 .departures__choose {
-  min-height: 34px;
+  display: block;
+  min-height: 32px;
+  margin-top: var(--space-1);
   padding: 0 var(--space-2);
 }
 .departures__all > summary {

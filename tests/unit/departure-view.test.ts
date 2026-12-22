@@ -49,13 +49,13 @@ describe('renderDepartures', () => {
 
   it('an unknown gust reads as a dash, never zero', () => {
     const { node } = view([ok(0, 4, 12, null)]);
-    expect(node.querySelector('table tbody')!.textContent).toContain('12 / —');
+    expect(node.querySelector('table tbody')!.textContent).toContain('12 / — nd');
   });
 
   it('has a caption and column headers', () => {
     const { node } = view([ok(0, 4)]);
     expect(node.querySelector('table caption')!.textContent).toBeTruthy();
-    expect(node.querySelector('table')!.querySelectorAll('thead th[scope="col"]').length).toBe(6);
+    expect(node.querySelector('table')!.querySelectorAll('thead th[scope="col"]').length).toBe(5);
   });
 });
 
