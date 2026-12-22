@@ -9,6 +9,9 @@ const SHAPES: Record<SignalKind, { hz: number; s: number; gain: number; buzz: nu
   tick: { hz: 1320, s: 0.09, gain: 0.35, buzz: [60] }
 };
 
+/** Woken later than this, the output stays silent: a late signal misleads. */
+const WAKE_MS = 500;
+
 export class SignalSound {
   private audio: AudioContext | null = null;
 
@@ -34,8 +37,21 @@ export class SignalSound {
     if (o.vibrate) navigator.vibrate?.(f.buzz);
     const a = this.audio;
     if (!o.sound || !a) return;
-    // A call or a locked screen suspends the sound: ask it back every time
-    if (a.state !== 'running') void a.resume().catch(() => undefined);
+    if (a.state === 'running') {
+      this.beep(a, f);
+      return;
+    }
+    // A call or a locked screen suspends the sound: ask it back every time. Beeps made meanwhile would all sound at once on its return
+    const asked = performance.now();
+    void a.resume().then(
+      () => {
+        if (performance.now() - asked <= WAKE_MS) this.beep(a, f);
+      },
+      () => undefined
+    );
+  }
+
+  private beep(a: AudioContext, f: (typeof SHAPES)[SignalKind]): void {
     try {
       const osc = a.createOscillator();
       const gain = a.createGain();

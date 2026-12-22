@@ -31,6 +31,16 @@ export function duration(s: number): string {
 const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 export const clockTime = (ms: number): string => timeFmt.format(ms);
 
+const dayFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
+/** « à 14:05, il y a 25 min », with the date when it is not from today. */
+export function since(ms: number, now: number): string {
+  const min = Math.max(0, Math.floor((now - ms) / 60_000));
+  const days = Math.floor(min / 1440);
+  const age = min < 1 ? 'à l’instant' : min < 60 ? `il y a ${min} min` : min < 1440 ? `il y a ${Math.floor(min / 60)} h` : `il y a ${days} jour${days > 1 ? 's' : ''}`;
+  const today = new Date(ms).toDateString() === new Date(now).toDateString();
+  return `${today ? '' : `le ${dayFmt.format(ms)} `}à ${clockTime(ms)}, ${age}`;
+}
+
 export type Tone = 'plain' | 'good' | 'warn' | 'bad';
 
 export interface Readout {

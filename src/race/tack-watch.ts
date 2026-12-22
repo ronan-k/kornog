@@ -1,7 +1,7 @@
 /**
  * Reads the wind from the boat's own tacks: once she has sailed a steady course on one tack and
- * then on the other, the bisector is the wind. GPS courses are used, so leeway and current are in
- * it: good to a few degrees, not more.
+ * then on the other, the bisector is the wind. The courses come from the GPS with the known current
+ * taken off, so leeway and what is not known of the current are in it: good to a few degrees, not more.
  */
 import { angleDiff } from '../tools/nav-math';
 import { meanDirection, twdFromTacks, type TackWind } from './wind';

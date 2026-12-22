@@ -92,7 +92,7 @@ export function createCourseView(ui: RaceUi): RaceView {
         ? h(
             'div',
             null,
-            stepper({ label: 'Relèvement depuis la marque d’avant', get: () => now()?.bearing ?? null, initial: () => session.data.wind?.twd ?? 0, set: (v) => move({ bearing: v }), step: 1, bigStep: 10, wrap: true, format: deg3 }).el,
+            stepper({ label: 'Relèvement vrai depuis la marque d’avant', get: () => now()?.bearing ?? null, initial: () => session.data.wind?.twd ?? 0, set: (v) => move({ bearing: v }), step: 1, bigStep: 10, wrap: true, format: deg3 }).el,
             stepper({ label: 'Distance', get: () => (now() ? now()!.distM / NM : null), initial: () => beatNm, set: (v) => move({ distM: v * NM }), step: 0.05, bigStep: 1, min: 0.05, max: 100, format: (v) => `${num(v, 2)} NM` }).el
           )
         : null,
@@ -117,7 +117,7 @@ export function createCourseView(ui: RaceUi): RaceView {
       : missingEnd
         ? 'Un seul bout placé'
         : Number.isFinite(leg.distM)
-          ? `${distanceText(leg.distM)} au ${deg3(leg.bearing)}${leg.twa === null ? '' : `, ${sailing(leg)}`}`
+          ? `${distanceText(leg.distM)} au ${deg3(leg.bearing)} vrai${leg.twa === null ? '' : `, ${sailing(leg)}`}`
           : 'Placée';
     return h(
       'li.race-marks__item',

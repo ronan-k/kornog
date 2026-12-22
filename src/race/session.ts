@@ -9,18 +9,23 @@ import type { Polar, SailSettings } from '../tools/polars';
 import type { Fix, Motion } from '../tools/position';
 import { courseOptions, hasTwoEnds, MARK_KINDS, markTarget, midpoint, trackRounding, type Course, type CourseMark, type Rounding } from './course';
 import { timeToLayline, solveLaylines, type LaylineInput, type LaylineSolution, type ToLayline } from './laylines';
-import { crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
+import { behindM, crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
 import { bearingTo, distanceM, MS_PER_KN, norm360, offset } from './plane';
 import { loadRace, RACE_KEY, RaceTrack, writeJson, type RaceData, type RaceSettings, type RaceWind } from './store';
 import { TackWatch } from './tack-watch';
-import { performance, targetsFor, throughWater, type Motion2, type Performance, type Targets } from './targets';
-import { addMinutes, dueSignals, remainingMs, startTimer, syncTimer, type SequenceId, type Signal } from './timer';
+import { legTargets, performance, targetsFor, throughWater, type Motion2, type Performance, type Targets } from './targets';
+import { addMinutes, dueSignals, remainingMs, sequenceMinutes, startTimer, syncTimer, type SequenceId, type Signal } from './timer';
 import { liftDeg, shiftStats, tackOf, twdFromHeading, twdFromTacks, type ShiftStats, type Tack, type TackWind } from './wind';
 
 /** Without a fix for this long, positions are not shown any more. */
 export const STALE_MS = 5000;
 /** A phone gives its position about this late: what the boat covers meanwhile is part of the error. */
 const GPS_LATENCY_S = 0.5;
+/** Fixes normally come every second: only what is carried forward beyond that adds to the error. */
+const FIX_EVERY_MS = 1000;
+/** Fixes later than this one after the other, as they come: the GPS clock is off, not the positions old. */
+const SKEW_MS = 3000;
+const SKEW_FIXES = 5;
 /** Passing this close to a mark counts as rounding it. */
 const ROUNDING_M = 60;
 const SMOOTHING = 0.35;
@@ -31,6 +36,10 @@ export const SIGMA_MANUAL = 5;
 export const SIGMA_TACKS = 4;
 const MIN_KN = 0.8;
 const ABANDONED_MS = 6 * 3_600_000;
+/** A wind measured longer ago than this is worth less than the forecast. */
+export const OLD_WIND_MS = 3 * 3_600_000;
+/** The moment of the start is not guessed between two fixes further apart than this. */
+const START_GAP_MS = 5000;
 
 export type Phase = 'idle' | 'countdown' | 'racing' | 'finished';
 
@@ -73,7 +82,7 @@ export interface Snapshot {
   bias: LineBias | null;
   toLine: ToLine | null;
   status: StartStatus | null;
-  /** Over at the gun by more than the GPS error, and not back since. */
+  /** Over at the gun by more than the GPS error, and not wholly back since. */
   ocs: boolean;
   /** Where the bow crosses the line on this course, for the drawing. */
   boat: LatLon | null;
@@ -96,16 +105,24 @@ export class RaceSession {
   private fix: Fix | null = null;
   private motion: Motion | null = null;
   private receivedAt = 0;
+  /** How late the last fixes were against the phone's clock. */
+  private delays: { at: number; late: number }[] = [];
   private smooth: { cog: number; kn: number } | null = null;
   private lastTick: number;
   private rounding: Rounding = { minM: Infinity, rounded: false };
   private tacks = new TackWatch();
-  private backBehind = false;
+  /** The bow at the last fix. */
+  private bow: LatLon | null = null;
+  private lastCog: number | null = null;
+  private gunSeen: number;
+  private mode: { mark: string; mode: Targets['mode'] } | null = null;
 
   constructor(private deps: SessionDeps) {
     this.data = loadRace(deps.storage);
     this.track = new RaceTrack(deps.storage);
-    this.lastTick = deps.now();
+    const { gunAt, sequence, freeMin } = this.data.timer;
+    if (gunAt !== null) this.track.since = gunAt - sequenceMinutes(sequence, freeMin) * 60_000;
+    this.lastTick = this.gunSeen = deps.now();
   }
 
   subscribe(l: () => void): () => void {
@@ -137,7 +154,8 @@ export class RaceSession {
     const now = this.deps.now();
     // The first signal is this very moment: let the next tick give it
     this.lastTick = now - 1;
-    this.backBehind = false;
+    this.track.since = now;
+    this.track.full = false;
     this.tacks = new TackWatch();
     this.rounding = { minM: Infinity, rounded: false };
     this.set({ timer: startTimer(sequence, freeMin, now), atGun: null, startedAt: null, finishedAt: null, events: [], leg: 0 });
@@ -164,7 +182,7 @@ export class RaceSession {
   ping(end: LineEndId): boolean {
     const p = this.position();
     if (!p) return false;
-    this.set({ line: { ...this.data.line, [end]: { ...p.at, acc: this.fix!.accuracy, at: this.deps.now(), by: 'gps' } } });
+    this.set({ line: { ...this.data.line, [end]: { ...p.at, acc: p.acc, at: this.deps.now(), by: 'gps' } } });
     return true;
   }
 
@@ -221,10 +239,25 @@ export class RaceSession {
     this.set({ wind, log: w.source === 'forecast' ? this.data.log : log.slice(-MAX_LOG) });
   }
 
-  /** The forecast only fills in what the sailor has not measured. */
+  /** Strength alone, for a direction already known: that direction keeps its age. False without one. */
+  setStrength(twsKn: number): boolean {
+    const w = this.data.wind;
+    if (!w) return false;
+    const t = this.deps.now();
+    const last = this.data.log[this.data.log.length - 1];
+    const same = last && last.source === w.source && last.twd === w.twd && t - last.t < 60_000;
+    const log = [...(same ? this.data.log.slice(0, -1) : this.data.log), { t, twd: w.twd, twsKn, source: w.source }];
+    this.set({ wind: { ...w, twsKn }, log: w.source === 'forecast' ? this.data.log : log.slice(-MAX_LOG) });
+    return true;
+  }
+
+  /** The forecast only fills in what the sailor has not measured, or measured hours ago. */
   setForecast(f: { twd: number; twsKn: number; sigma: number }): void {
     const w = this.data.wind;
-    if (!w || w.source === 'forecast') this.setWind({ ...f, source: 'forecast' });
+    const old = w !== null && w.source !== 'forecast' && this.deps.now() - w.at > OLD_WIND_MS;
+    // Every measured tacking angle came with a wind: it is at least as old
+    if (old) this.set({ tackAngle: null });
+    if (!w || old || w.source === 'forecast') this.setWind({ ...f, source: 'forecast' });
     else if (w.twsKn === null) this.set({ wind: { ...w, twsKn: f.twsKn } });
   }
 
@@ -240,6 +273,11 @@ export class RaceSession {
     this.setWind({ twd: w.twd, twsKn: this.data.wind?.twsKn ?? null, sigma: SIGMA_TACKS, source: 'tacks' });
   }
 
+  /** Back to the polar's tacking angle. */
+  clearTackAngle(): void {
+    this.set({ tackAngle: null });
+  }
+
   clearLog(): void {
     this.set({ log: [] });
   }
@@ -248,10 +286,12 @@ export class RaceSession {
     this.set({ current });
   }
 
-  /** Clears the track, the wind log and the start; line, course and settings stay. */
+  /** Clears the track, the wind and what was measured of it, and the start; line, course and settings stay. */
   newRace(): void {
     this.track.clear();
-    this.set({ log: [] });
+    // A current typed by hand belonged to the tide of the last race
+    const { current } = this.data;
+    this.set({ log: [], wind: null, tackAngle: null, current: current?.source === 'manual' ? null : current });
     this.cancel();
   }
 
@@ -270,33 +310,55 @@ export class RaceSession {
   tick(): Signal[] {
     const now = this.deps.now();
     const due = dueSignals(this.data.timer, this.lastTick, now);
-    const gun = this.data.timer.gunAt;
-    if (gun !== null && this.lastTick < gun && now >= gun && now - gun < 3000) this.noteGun();
+    this.passGun(now);
     this.lastTick = now;
     return due;
   }
 
-  private noteGun(): void {
-    const l = this.toLine();
-    this.set({ atGun: l ? { distM: l.distM, sigmaM: l.sigmaM } : null });
+  /** Notes where the boat is when the gun goes, from the fix she had then. */
+  private passGun(now: number): void {
+    const gun = this.data.timer.gunAt;
+    if (gun !== null && this.gunSeen < gun && now >= gun && now - gun < 3000) {
+      const l = this.toLine(gun);
+      this.set({ atGun: l ? { distM: l.distM, sigmaM: l.sigmaM, back: false } : null });
+    }
+    this.gunSeen = now;
   }
 
   /* ---------------------------------------------------------------- GPS */
 
-  onFix(fix: Fix, motion: Motion): void {
+  /** How far the GPS clock is behind the phone's, ms: known when fixes keep coming on time but dated wrong. */
+  private skew(t: number, now: number): number {
+    this.delays = [...this.delays, { at: now, late: now - t }].slice(-SKEW_FIXES);
+    const least = Math.min(...this.delays.map((d) => d.late));
+    // Old positions handed over together on waking are late as well, but not one every second
+    const steady = this.delays.length === SKEW_FIXES && now - this.delays[0].at >= SKEW_MS;
+    return least < -SKEW_MS || (steady && least > SKEW_MS) ? least : 0;
+  }
+
+  onFix(raw: Fix, motion: Motion): void {
     const now = this.deps.now();
+    const fix = { ...raw, t: raw.t + this.skew(raw.t, now) };
+    // A fix can come before the first tick after the gun
+    this.passGun(now);
     const prev = this.fix;
+    const prevBow = this.bow;
     this.fix = fix;
     this.motion = motion;
     this.receivedAt = now;
+    // Stopped, she still points about where she did
+    this.lastCog = motion.cogDeg ?? this.lastCog;
+    this.bow = this.lastCog === null ? fix : offset(fix, this.lastCog, this.data.settings.bowM);
     if (motion.cogDeg !== null && motion.sogKt !== null) this.smooth = { cog: smoothAngle(this.smooth?.cog ?? null, motion.cogDeg, SMOOTHING), kn: this.smooth ? this.smooth.kn + (motion.sogKt - this.smooth.kn) * SMOOTHING : motion.sogKt };
     else this.smooth = null;
     const phase = this.phase;
     if (phase === 'countdown' || phase === 'racing') this.track.add(fix);
     // Before the gun boats luff, wait and reach along the line: only the race is sailed close-hauled
-    const wind = phase !== 'racing' ? null : this.tacks.add(fix.t, motion.cogDeg, motion.sogKt, this.data.wind?.twd ?? null, this.tackingAngle());
+    // A known current is taken off: the laylines add it back
+    const water = motion.cogDeg === null || motion.sogKt === null ? null : throughWater(motion.cogDeg, motion.sogKt, this.data.current);
+    const wind = phase !== 'racing' ? null : this.tacks.add(fix.t, water?.dir ?? null, water?.kn ?? null, this.data.wind?.twd ?? null, this.tackingAngle());
     if (wind) this.applyTacks(wind);
-    if (phase === 'racing') this.follow(prev, fix);
+    if (phase === 'racing') this.follow(prev && prevBow ? { t: prev.t, bow: prevBow } : null, fix, this.bow);
   }
 
   /** Angle this boat tacks through: measured, else twice the polar's best angle. */
@@ -309,19 +371,31 @@ export class RaceSession {
 
   forgetFix(): void {
     this.fix = null;
+    this.bow = this.lastCog = null;
+    this.delays = [];
     this.motion = null;
     this.smooth = null;
   }
 
-  /** Start crossing, marks and finish, as the boat passes them. */
-  private follow(prev: Fix | null, fix: Fix): void {
+  /** Over at the gun, and she has not been back. */
+  private get over(): boolean {
+    const g = this.data.atGun;
+    return g !== null && g.distM < -g.sigmaM && !g.back;
+  }
+
+  /** Start crossing, marks and finish, as the boat passes them. Lines are crossed by the bow. */
+  private follow(prev: { t: number; bow: LatLon } | null, fix: Fix, bow: LatLon): void {
     const line = this.line;
     const gun = this.data.timer.gunAt!;
     if (this.data.startedAt === null && line) {
-      const l = this.toLine();
-      if (l && l.distM > 0) this.backBehind = true;
-      const f = prev && prev.t >= gun - 2000 ? crossingFraction(prev, fix, line.pin, line.committee) : null;
-      if (f !== null && prev && l && l.distM <= 0) {
+      const dir = this.courseDir(line);
+      const bowM = behindM(line, bow, dir);
+      if (this.over) {
+        // The whole hull has to come back (RRS 29.1), and pointing down the phone is the last to cross
+        if (bowM > 0 && behindM(line, fix, dir) > 0) this.set({ atGun: { ...this.data.atGun!, back: true } });
+      }
+      const f = !this.over && prev && prev.t >= gun - 2000 && fix.t - prev.t <= START_GAP_MS ? crossingFraction(prev.bow, bow, line.pin, line.committee) : null;
+      if (f !== null && prev && bowM <= 0) {
         const t = Math.max(gun, prev.t + (fix.t - prev.t) * f);
         this.set({ startedAt: t, events: [...this.data.events, { t, kind: 'start', label: 'Départ' }] });
         return;
@@ -333,7 +407,7 @@ export class RaceSession {
     if (!places.length) return;
     const last = this.data.leg === this.data.course.marks.length - 1;
     if (hasTwoEnds(mark.kind) && mark.kind === 'finish' && places.length === 2) {
-      const f = prev ? crossingFraction(prev, fix, places[0], places[1]) : null;
+      const f = prev ? crossingFraction(prev.bow, bow, places[0], places[1]) : null;
       // The finish can be the start line: a course of a finish alone needs the start behind it
       if (f !== null && (this.data.leg > 0 || (this.data.startedAt !== null && fix.t - this.data.startedAt > 60_000))) this.passed(mark, prev!.t + (fix.t - prev!.t) * f, true);
       return;
@@ -369,21 +443,27 @@ export class RaceSession {
     return norm360(lineGeometry(line).bearingDeg - 90);
   }
 
+  /** Age of a fix: since it was measured, or since it came when its date is ahead. */
+  private age(f: Fix, now: number): number {
+    return Math.max(0, now - f.t, now - this.receivedAt);
+  }
+
   /** Position now: the last fix carried forward on its course; null when too old. */
-  private position(): { at: LatLon; acc: number } | null {
+  private position(now = this.deps.now()): { at: LatLon; acc: number } | null {
     const f = this.fix;
     if (!f) return null;
-    const age = this.deps.now() - this.receivedAt;
+    const age = this.age(f, now);
     if (age > STALE_MS) return null;
     const cog = this.motion?.cogDeg ?? null;
     const ms = (this.motion?.sogKt ?? 0) * MS_PER_KN;
-    const at = cog === null ? { lat: f.lat, lon: f.lon } : offset(f, cog, (ms * Math.max(0, age)) / 1000);
-    return { at, acc: Math.hypot(f.accuracy, ms * GPS_LATENCY_S) };
+    const at = cog === null ? { lat: f.lat, lon: f.lon } : offset(f, cog, (ms * age) / 1000);
+    const blindM = (ms * Math.max(0, age - FIX_EVERY_MS)) / 1000;
+    return { at, acc: Math.hypot(f.accuracy, ms * GPS_LATENCY_S, blindM) };
   }
 
-  private toLine(): ToLine | null {
+  private toLine(now?: number): ToLine | null {
     const line = this.line;
-    const p = this.position();
+    const p = this.position(now);
     if (!line || !p) return null;
     return toLine(line, { ...p.at, acc: p.acc, cog: this.motion?.cogDeg ?? null, sogKt: this.motion?.sogKt ?? null }, this.data.settings.bowM, this.courseDir(line));
   }
@@ -394,7 +474,7 @@ export class RaceSession {
     const mark = this.activeMark();
     if (!w || !mark) return null;
     const t = this.targets(boat, mark.target);
-    if (!t || t.mode === 'reach' || t.speedKn < 0.3) return null;
+    if (!t || t.mode === 'reach' || t.blocked || t.speedKn < 0.3) return null;
     // Beating, the tacking angle measured on the water beats the polar's
     const angle = t.mode === 'beat' && this.data.tackAngle ? this.data.tackAngle / 2 : t.twa;
     return { boat, mark: mark.target, twd: w.twd, angle, speedKn: t.speedKn, current: this.data.current };
@@ -414,7 +494,10 @@ export class RaceSession {
     const w = this.data.wind;
     if (!w || w.twsKn === null) return null;
     const { polar, sail } = this.deps.boat();
-    return targetsFor(polar, sail, w.twsKn, angleDiff(bearingTo(from, to), w.twd));
+    const mark = this.data.course.marks[this.data.leg].id;
+    const t = legTargets({ polar, sail, twsKn: w.twsKn, twd: w.twd, boat: from, mark: to, tackAngle: this.data.tackAngle, current: this.data.current }, this.mode?.mark === mark ? this.mode.mode : null);
+    this.mode = { mark, mode: t.mode };
+    return t;
   }
 
   private legView(boat: LatLon): LegView | null {
@@ -463,22 +546,21 @@ export class RaceSession {
     const l = this.toLine();
     const leg = p ? this.legView(p.at) : null;
     const shifts = shiftStats(this.data.log);
-    const g = this.data.atGun;
     return {
       now,
       phase: this.phase,
       remainingMs: r,
-      fixAgeMs: this.fix ? now - this.receivedAt : null,
+      fixAgeMs: this.fix ? this.age(this.fix, now) : null,
       stale: this.fix !== null && p === null,
       accuracyM: p && this.fix ? this.fix.accuracy : null,
       sogKn: p ? (this.motion?.sogKt ?? null) : null,
       cog: p ? (this.motion?.cogDeg ?? null) : null,
       geometry: line ? lineGeometry(line) : null,
-      bias: line && this.data.wind ? lineBias(line, this.data.wind) : null,
+      bias: line && this.data.wind ? lineBias(line, this.data.wind, this.courseDir(line)) : null,
       toLine: l,
       // Before the countdown there is no time to compare with: only the side of the line matters
       status: l && r !== null ? startStatus(l, r / 1000) : null,
-      ocs: this.phase === 'racing' && this.data.startedAt === null && g !== null && g.distM < -g.sigmaM && !this.backBehind,
+      ocs: this.phase === 'racing' && this.over,
       boat: p?.at ?? null,
       leg,
       shifts,

@@ -48,7 +48,8 @@ const other = (t: Tack): Tack => (t === 'starboard' ? 'port' : 'starboard');
 /** Heading that puts the wind at `angle` on this tack. */
 export const tackHeading = (tack: Tack, twd: number, angle: number): number => norm360(tack === 'starboard' ? twd - angle : twd + angle);
 
-function ground(tack: Tack, s: SailedAngles): Vec {
+/** Velocity over the ground on a tack, m/s. */
+export function ground(tack: Tack, s: SailedAngles): Vec {
   const water = polar(tackHeading(tack, s.twd, s.angle), s.speedKn * MS_PER_KN);
   return s.current ? add(water, polar(s.current.to, s.current.kn * MS_PER_KN)) : water;
 }

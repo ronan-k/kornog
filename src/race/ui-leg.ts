@@ -94,10 +94,11 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
       speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), 'nd', t ? `cible ${num(t.speedKn, 1)}${session.data.current ? ' sur l’eau' : ''}` : '');
       angle.set(p ? num(p.twa) : '—', p ? '°' : '', t ? (reach ? `route ${num(t.twa)}°` : `cible ${num(t.twa)}°`) : '');
       const d = l ? distance(l.distM) : null;
-      toMark.set(d ? d.value : '—', d?.unit ?? '', l ? `au ${deg3(l.bearing)}` : '');
+      toMark.set(d ? d.value : '—', d?.unit ?? '', l ? `au ${deg3(l.bearing)} vrai` : '');
 
       const y = l?.layline;
-      if (reach) lay.set('Direct', '', 'la marque est dans l’angle', 'good');
+      if (t?.blocked) lay.set('—', '', t.speedKn < 0.3 ? 'vent trop faible' : 'courant trop fort', 'warn');
+      else if (reach) lay.set('Direct', '', 'la marque est dans l’angle', 'good');
       else if (!y) lay.set('—', '', '');
       else if (y.state === 'fetching') lay.set('Passe', '', 'sur ce bord', 'good');
       else if (y.state === 'past') lay.set('Virez', '', 'layline dépassée', 'warn');

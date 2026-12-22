@@ -7,9 +7,9 @@ import type { LineEndId } from './line';
 import { rad as toRadians } from '../tools/geo';
 import { bearingOf, MS_PER_KN, polar, toLocal } from './plane';
 import { midpoint } from './course';
-import type { Snapshot } from './session';
+import { OLD_WIND_MS, type Snapshot } from './session';
 import { formatClock, nextOfficial, sequenceMinutes, syncTarget } from './timer';
-import { block, button, choice, deg3, duration, holdButton, note, num, readout, stepper, svg, type Tone } from './ui-parts';
+import { block, button, choice, deg3, duration, holdButton, note, num, readout, since, stepper, svg, type Tone } from './ui-parts';
 import { canVibrate } from './ui-sound';
 import type { RaceUi, RaceView } from './ui-types';
 
@@ -95,7 +95,7 @@ export function createStartView(ui: RaceUi): RaceView {
   };
   const pings = { pin: pingButton('pin'), committee: pingButton('committee') };
   const bias = h('p.race-bias', { 'data-testid': 'race-bias', role: 'status' });
-  const swapped = h('div.race-alert', { hidden: true }, h('span', null, 'La bouée et le comité semblent inversés par rapport au vent.'), button('Échanger', () => session.swapEnds()));
+  const swapped = h('div.race-alert', { hidden: true }, h('span', null, 'La bouée et le comité semblent inversés par rapport au parcours.'), button('Échanger', () => session.swapEnds()));
   const line = h('div.race-lineup', null, bias, h('div.race-lineup__scene', null, scene, pings.pin, pings.committee), swapped);
 
   const dist = readout('Étrave à la ligne', 'race-dist');
@@ -186,9 +186,12 @@ export function createStartView(ui: RaceUi): RaceView {
     if (!pin || !committee) return `Il manque ${pin ? 'le comité' : 'la bouée'}.`;
     const b = s.bias;
     if (!b) return 'Donnez le vent (onglet Vent) pour connaître le bon bout.';
+    if (b.start === 'reach') return 'Premier bord au largue : le vent ne désigne pas de bon bout, regardez la marque.';
     const margin = `±${num(b.sigmaDeg)}°`;
-    if (b.favoured === 'neutral') return `Ligne neutre, à la précision près (${num(b.deg)}° ${margin})`;
-    return `${END_NAMES[b.favoured]} favorable de ${num(b.deg)}° ${margin}, ${num(b.gainM)} m gagnés`;
+    const wind = session.data.wind!;
+    const old = s.now - wind.at > OLD_WIND_MS ? `. Vent relevé ${since(wind.at, s.now)}` : '';
+    if (b.favoured === 'neutral') return `Ligne neutre, à la précision près (${num(b.deg)}° ${margin})${old}`;
+    return `${END_NAMES[b.favoured]} favorable de ${num(b.deg)}° ${margin}, ${num(b.gainM)} m gagnés${old}`;
   }
 
   const VERDICTS: Record<string, [string, Tone]> = {
@@ -253,7 +256,7 @@ export function createStartView(ui: RaceUi): RaceView {
       dist.set(l ? num(l.distM) : '—', l ? 'm' : '', l ? `±${num(l.sigmaM)} m` : s.stale ? 'GPS muet' : '', state === 'over' ? 'bad' : state === 'doubt' ? 'warn' : 'plain');
       const outside = l?.within === false;
       time.set(l?.timeS == null ? '—' : duration(l.timeS), '', l?.timeS == null ? (l && l.distM > 0 && (s.sogKn ?? 0) > 1 ? `au plus court ${duration(l.distM / (s.sogKn! * MS_PER_KN))}` : '') : `±${num(Math.max(1, l.sigmaS!))} s${outside ? ', hors des bouts' : ''}`, outside ? 'warn' : 'plain');
-      length.set(s.geometry ? num(s.geometry.lengthM) : '—', s.geometry ? 'm' : '', s.geometry ? `relevé ${deg3(s.geometry.bearingDeg)}` : '');
+      length.set(s.geometry ? num(s.geometry.lengthM) : '—', s.geometry ? 'm' : '', s.geometry ? `relevé ${deg3(s.geometry.bearingDeg)} vrai` : '');
       speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), 'nd', s.accuracyM === null ? '' : `GPS ±${num(s.accuracyM)} m`);
       const b = biasText(s);
       if (bias.textContent !== b) bias.textContent = b;

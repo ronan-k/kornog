@@ -39,7 +39,9 @@ const DAY_S = 86_400;
 
 export function briefingRequest(lat: number, lon: number, fromS: number, toS: number, nowS: number): { url: string; cost: number; models: BriefingModel[] } {
   const models = MODELS.filter((m) => !m.region || bboxContains(m.region, lon, lat));
-  const days = Math.min(7, Math.max(1, Math.floor(toS / DAY_S) - Math.floor(nowS / DAY_S) + 1));
+  // The last hour asked for is the one after the end: the wind is read between two hours
+  const endS = Math.ceil(toS / 3600) * 3600;
+  const days = Math.min(7, Math.max(1, Math.floor(endS / DAY_S) - Math.floor(nowS / DAY_S) + 1));
   const past = fromS < Math.floor(nowS / DAY_S) * DAY_S ? 1 : undefined;
   const url = buildUrl(API.forecast, { latitude: lat.toFixed(4), longitude: lon.toFixed(4), hourly: [...WIND_VARIABLES], models: models.map((m) => m.api), forecast_days: days, past_days: past, wind_speed_unit: 'kn', timeformat: 'unixtime' });
   return { url, cost: estimateCost({ variables: WIND_VARIABLES.length, models: models.length, days: days + (past ?? 0) }), models };

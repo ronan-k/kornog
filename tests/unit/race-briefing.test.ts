@@ -46,6 +46,13 @@ describe('briefing of the race window', () => {
     expect(far.url).toContain('ecmwf_ifs');
   });
 
+  it('asks for the day after when the race ends in the last hour of the day', () => {
+    const days = (toH: number) => Number(/forecast_days=(\d+)/.exec(briefingRequest(16, -61.5, 21 * H, toH * H, 20 * H).url)![1]);
+    expect(days(23)).toBe(1);
+    expect(days(23.5)).toBe(2);
+    expect(days(25)).toBe(2);
+  });
+
   it('reads the per-model columns of the answer', () => {
     const m = modelsFromResponse({ hourly: { time: [0, H], wind_speed_10m_a: [1, 2], wind_direction_10m_a: [3, 4], wind_gusts_10m_a: [5, null] } }, [{ api: 'a', label: 'A' }]);
     expect(m[0]).toEqual({ label: 'A', time: [0, H], speed: [1, 2], dir: [3, 4], gust: [5, null] });

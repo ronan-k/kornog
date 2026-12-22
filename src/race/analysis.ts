@@ -8,7 +8,7 @@ import type { TrackPoint } from '../tools/logbook';
 import { angleDiff } from '../tools/nav-math';
 import { adjustPolar, polarSpeed, totalEfficiency, type Polar, type SailSettings } from '../tools/polars';
 import { pointOfSail, type PointOfSail } from './course';
-import { bearingOf, distanceM, dot, MS_PER_KN, norm, polar as vec, toLocal } from './plane';
+import { bearingOf, distanceM, dot, MS_PER_KN, nearLon, norm, polar as vec, toLocal } from './plane';
 import { targetsFor } from './targets';
 import type { Tack } from './wind';
 
@@ -208,7 +208,8 @@ export function positionAt(points: TrackPoint[], t: number): LatLon | null {
   const b = points[hi];
   if (b.t - a.t > TRACK_GAP_MS) return null;
   const f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
-  return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f };
+  const lon = a.lon + (nearLon(b.lon, a.lon) - a.lon) * f;
+  return { lat: a.lat + (b.lat - a.lat) * f, lon: Math.abs(lon) > 180 ? nearLon(lon, 0) : lon };
 }
 
 export interface Comparison {

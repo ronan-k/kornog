@@ -123,3 +123,9 @@ describe('GPX import', () => {
     expect(parseGpx('x'.repeat(MAX_GPX_BYTES + 1))).toMatchObject({ ok: false, error: expect.stringContaining('volumineux') });
   });
 });
+
+it('replays across the 180th meridian without going round the world', () => {
+  const p = positionAt([{ lat: -18, lon: 179.9999, t: 0 }, { lat: -18, lon: -179.9997, t: 1000 }], 500)!;
+  expect(p.lon).toBeCloseTo(-179.9999, 6);
+  expect(positionAt([{ lat: -18, lon: 179.9997, t: 0 }, { lat: -18, lon: -179.9999, t: 1000 }], 500)!.lon).toBeCloseTo(179.9999, 6);
+});

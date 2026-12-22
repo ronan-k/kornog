@@ -24,6 +24,9 @@ export function fromLocal(o: LatLon, v: Vec): LatLon {
   return { lat: o.lat + deg(v.y / R_M), lon: ((o.lon + deg(v.x / (R_M * Math.cos(rad(o.lat)))) + 540) % 360) - 180 };
 }
 
+/** Longitude `lon` written within half a turn of `near`: a line across the 180th meridian stays short. */
+export const nearLon = (lon: number, near: number): number => near + ((((lon - near + 540) % 360) + 360) % 360) - 180;
+
 export const norm360 = (d: number): number => ((d % 360) + 360) % 360;
 
 /** Vector of a length toward a bearing (degrees from north, clockwise). */

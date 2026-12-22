@@ -178,7 +178,7 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
   const wipe = holdButton('Nouvelle course', () => {
     session.newRace();
     load();
-    ui.say('Trace, relevés de vent et chrono effacés. La ligne et le parcours restent.');
+    ui.say('Trace, vent et chrono effacés. La ligne et le parcours restent.');
   }, 'race-new');
   const el = h(
     'div.race-view.race-view--review',

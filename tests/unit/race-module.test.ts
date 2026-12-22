@@ -1,0 +1,261 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AppContext } from '../../src/app';
+import { LivePosition } from '../../src/tools/position';
+import { newMark } from '../../src/race/course';
+import { fromLocal } from '../../src/race/plane';
+import { emptyRace, RACE_KEY, TRACK_KEY, type RaceData } from '../../src/race/store';
+import { SignalSound } from '../../src/race/ui-sound';
+import { clockTime } from '../../src/race/ui-parts';
+import { mountRace, type Race } from '../../src/race/ui-race';
+
+const NOW = Date.UTC(2026, 6, 14, 12, 0, 0);
+const HOUR = 3_600_000;
+const O = { lat: 47.55, lon: -3 };
+const at = (x: number, y: number) => fromLocal(O, { x, y });
+
+/** The module on a phone without a map: real position module, scripted GPS, screen lock and network. */
+function phone(stored: Partial<RaceData> = {}) {
+  localStorage.setItem(RACE_KEY, JSON.stringify({ ...emptyRace(), ...stored }));
+  const watches = new Map<number, PositionCallback>();
+  let id = 0;
+  let locks = 0;
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: (ok: PositionCallback) => (watches.set(++id, ok), id), clearWatch: (i: number) => watches.delete(i) } });
+  Object.defineProperty(navigator, 'wakeLock', {
+    configurable: true,
+    value: {
+      request: async () => {
+        locks++;
+        return { addEventListener: () => undefined, release: async () => void locks-- };
+      }
+    }
+  });
+  const urls: string[] = [];
+  const midnight = Math.floor(NOW / (24 * HOUR)) * 24 * HOUR;
+  const time = Array.from({ length: 72 }, (_, i) => midnight / 1000 + (i - 24) * 3600);
+  const client = {
+    get: async (url: string) => {
+      urls.push(url);
+      // Current: slack at noon, one more knot each hour, to the east
+      if (url.includes('ocean_current')) return { data: Array.from({ length: 4 }, () => ({ hourly: { time, ocean_current_velocity: time.map((t) => Math.max(0, (t * 1000 - NOW) / HOUR)), ocean_current_direction: time.map(() => 90) } })), stale: false, fetchedAt: Date.now() };
+      const hourly: Record<string, number[]> = { time };
+      for (const m of ['icon_seamless', 'ecmwf_ifs', 'gfs_global']) Object.assign(hourly, { [`wind_speed_10m_${m}`]: time.map(() => 14), [`wind_direction_10m_${m}`]: time.map(() => 230), [`wind_gusts_10m_${m}`]: time.map(() => 18) });
+      return { data: { hourly }, stale: false, fetchedAt: Date.now() };
+    }
+  };
+  const ctx = {
+    store: { get: () => ({ ...O }), update: () => undefined },
+    settings: { reducedMotion: () => true },
+    client,
+    notices: { show: () => undefined, dismiss: () => undefined },
+    loading: { begin: () => undefined, end: () => undefined },
+    announce: () => undefined,
+    activeTool: null,
+    map: null
+  } as unknown as AppContext;
+  const live = new LivePosition(ctx, null);
+  const race: Race = mountRace(ctx, live, null);
+  const $ = (testId: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)].at(-1)!;
+  /** A click without a pointer: buttons to hold act at once. */
+  const click = (testId: string) => $(testId).click();
+  const gps = (x: number, y: number, kn = 0, heading: number | null = null) => {
+    const p = at(x, y);
+    for (const ok of [...watches.values()]) ok({ timestamp: Date.now(), coords: { latitude: p.lat, longitude: p.lon, accuracy: 4, speed: kn * 0.514444, heading } } as GeolocationPosition);
+  };
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const data = (): RaceData => JSON.parse(localStorage.getItem(RACE_KEY)!) as RaceData;
+  return { race, live, urls, $, click, gps, pass, data, watches: () => watches.size, locks: () => locks };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  localStorage.clear();
+});
+let current: Race | null = null;
+const mount = (stored?: Partial<RaceData>) => {
+  const p = phone(stored);
+  current = p.race;
+  return p;
+};
+afterEach(() => {
+  current?.close();
+  current = null;
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+const line = { pin: { ...at(-60, 0), acc: 3, at: NOW, by: 'gps' as const }, committee: { ...at(60, 0), acc: 3, at: NOW, by: 'gps' as const } };
+
+describe('GPS and screen lock taken by the module', () => {
+  it('are given back after a race left and joined again', async () => {
+    const p = mount({ line });
+    p.race.open();
+    await p.pass(10);
+    expect([p.watches(), p.locks()]).toEqual([1, 1]);
+    p.click('race-go');
+    p.race.close();
+    await p.pass(1000);
+    expect([p.watches(), p.locks()]).toEqual([1, 1]);
+    p.race.open();
+    await p.pass(5 * 60_000 + 1000);
+    p.click('race-tab-start');
+    p.click('race-finish');
+    p.race.close();
+    await p.pass(10);
+    expect([p.watches(), p.locks()]).toEqual([0, 0]);
+  });
+
+  it('are given back when the race ends with the module closed', async () => {
+    const finish = { ...newMark('finish'), at: at(-60, 0), at2: at(60, 0) };
+    const p = mount({ line, course: { name: '', marks: [finish] }, timer: { sequence: '5410', freeMin: 5, gunAt: NOW - 600_000 }, startedAt: NOW - 590_000 });
+    p.race.open();
+    await p.pass(10);
+    p.race.close();
+    expect(p.watches()).toBe(1);
+    for (const y of [-6, -3, 0, 3, 6, 9]) {
+      p.gps(0, y, 6, 0);
+      await p.pass(1000);
+    }
+    expect(p.data().finishedAt).not.toBeNull();
+    expect([p.watches(), p.locks()]).toEqual([0, 0]);
+  });
+
+  it('stay when they were the sailor’s own, even taken during the race', async () => {
+    const p = mount({ line });
+    p.live.start();
+    p.race.open();
+    await p.pass(10);
+    p.race.close();
+    expect(p.watches()).toBe(1);
+    p.live.stop();
+    p.race.open();
+    await p.pass(10);
+    p.click('race-go');
+    p.race.close();
+    p.live.stop();
+    p.live.start();
+    p.race.open();
+    await p.pass(10);
+    p.click('race-cancel');
+    p.race.close();
+    await p.pass(10);
+    expect(p.watches()).toBe(1);
+    expect(p.locks()).toBe(0);
+  });
+});
+
+it('the current of the laylines follows the tide during the race', async () => {
+  const p = mount({ line, course: { name: '', marks: [newMark('windward', at(0, 1500))] } });
+  p.race.open();
+  p.gps(0, -50);
+  await p.pass(2000);
+  expect(p.data().current).toMatchObject({ source: 'forecast' });
+  p.click('race-go');
+  p.click('race-tab-leg');
+  await p.pass(90 * 60_000);
+  expect(p.data().current!.kn).toBeGreaterThan(1.35);
+  expect(p.data().current!.kn).toBeLessThan(1.6);
+});
+
+describe('hours the forecast is asked for', () => {
+  const yesterday = { line, timer: { sequence: '5410' as const, freeMin: 5, gunAt: NOW - 24 * HOUR }, finishedAt: NOW - 22 * HOUR };
+
+  it('are not those of a race finished the day before', async () => {
+    const p = mount(yesterday);
+    p.race.open();
+    p.click('race-tab-wind');
+    await p.pass(100);
+    expect(p.urls[0]).not.toContain('past_days');
+    expect(p.$('race-start-at').textContent).toBe(clockTime(NOW));
+  });
+
+  it('are from now on when the race outlasts the time planned for it', async () => {
+    const p = mount({ line, timer: { sequence: '5410', freeMin: 5, gunAt: NOW - 3 * HOUR } });
+    p.race.open();
+    p.click('race-tab-wind');
+    await p.pass(100);
+    expect(p.$('race-start-at').textContent).toBe(clockTime(NOW));
+  });
+});
+
+it('a new race takes the forecast already loaded for its wind', async () => {
+  vi.setSystemTime(NOW + 60_000);
+  const p = mount({ line, wind: { twd: 20, twsKn: 10, sigma: 4, source: 'manual', at: NOW } });
+  p.race.open();
+  await p.pass(100);
+  expect(p.data().wind).toMatchObject({ twd: 20 });
+  p.click('race-tab-review');
+  p.click('race-new');
+  expect(p.data().wind).toBeNull();
+  p.click('race-tab-start');
+  await p.pass(100);
+  expect(p.data().wind).toMatchObject({ source: 'forecast' });
+  expect(p.data().wind!.twd).toBeCloseTo(230, 0);
+});
+
+it('says that the track is full, even on a phone that cannot keep its screen on', async () => {
+  const gunAt = NOW - 9 * HOUR;
+  localStorage.setItem(TRACK_KEY, JSON.stringify(Array.from({ length: 30_000 }, (_, i) => [47, -3, gunAt + i * 1000])));
+  const p = mount({ line, timer: { sequence: '5410', freeMin: 5, gunAt } });
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => Promise.reject(new Error('refused')) } });
+  p.race.open();
+  await p.pass(10);
+  p.gps(0, -50, 5, 0);
+  expect(document.querySelector('.race-warning')!.textContent).toContain('Trace pleine');
+});
+
+describe('signals', () => {
+  /** A sound output that the phone can take away and give back. */
+  function output() {
+    const waiting: (() => void)[] = [];
+    const a = { state: 'suspended', currentTime: 0, destination: {}, beeps: 0 };
+    const node = { connect: () => node, frequency: { value: 0 }, gain: { setValueAtTime: () => undefined, setTargetAtTime: () => undefined }, start: () => void a.beeps++, stop: () => undefined };
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        get state() {
+          return a.state;
+        }
+        currentTime = 0;
+        destination = {};
+        createOscillator = () => node;
+        createGain = () => node;
+        resume = () => (a.state === 'running' ? Promise.resolve() : new Promise<void>((ok) => waiting.push(ok)));
+      }
+    );
+    const back = async () => {
+      a.state = 'running';
+      waiting.splice(0).forEach((ok) => ok());
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { a, back };
+  }
+  const on = { sound: true, vibrate: false };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('missed during a call stay silent when the sound comes back', async () => {
+    const { a, back } = output();
+    const s = new SignalSound();
+    s.unlock();
+    await back();
+    a.state = 'interrupted';
+    for (let i = 0; i < 5; i++) {
+      s.play('tick', on);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    await back();
+    expect(a.beeps).toBe(0);
+    s.play('gun', on);
+    expect(a.beeps).toBe(1);
+  });
+
+  it('the first one sounds although the output is only waking up', async () => {
+    const { a, back } = output();
+    const s = new SignalSound();
+    s.unlock();
+    s.play('signal', on);
+    await vi.advanceTimersByTimeAsync(100);
+    await back();
+    expect(a.beeps).toBe(1);
+  });
+});

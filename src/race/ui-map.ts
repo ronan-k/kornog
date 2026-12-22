@@ -11,12 +11,16 @@ import { h, token } from '../ui/dom';
 import { TRACK_GAP_MS } from './analysis';
 import { courseLegs, hasTwoEnds, MARK_KINDS } from './course';
 import { laylineBearings } from './laylines';
-import { distanceM, norm360, offset } from './plane';
+import { distanceM, nearLon, norm360, offset } from './plane';
 import type { RaceSession } from './session';
 
 type Pos = [number, number];
 const pos = (p: LatLon): Pos => [p.lon, p.lat];
-const lineString = (points: LatLon[], properties: Record<string, string> = {}): GeoJSON.Feature => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates: points.map(pos) } });
+const posNear = (points: LatLon[]): Pos[] => {
+  let lon = points[0]?.lon ?? 0;
+  return points.map((p) => [(lon = nearLon(p.lon, lon)), p.lat]);
+};
+const lineString = (points: LatLon[], properties: Record<string, string> = {}): GeoJSON.Feature => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates: posNear(points) } });
 const collection = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features });
 
 const SOURCES = ['race-fan', 'race-lay', 'race-course', 'race-line', 'race-track'] as const;
@@ -176,7 +180,7 @@ export class RaceMap {
     this.put('race-lay', tacks.map((t) => lineString([input.mark, offset(input.mark, mid[t], length)], { role: t })));
     this.put(
       'race-fan',
-      tacks.map((t) => ({ type: 'Feature', properties: { role: t }, geometry: { type: 'Polygon', coordinates: [[input.mark, offset(input.mark, left[t], length), offset(input.mark, mid[t], length), offset(input.mark, right[t], length), input.mark].map(pos)] } }))
+      tacks.map((t) => ({ type: 'Feature', properties: { role: t }, geometry: { type: 'Polygon', coordinates: [posNear([input.mark, offset(input.mark, left[t], length), offset(input.mark, mid[t], length), offset(input.mark, right[t], length), input.mark])] } }))
     );
   }
 
@@ -205,7 +209,7 @@ export class RaceMap {
   fit(points: LatLon[], padding: maplibregl.PaddingOptions, animate: boolean): void {
     if (!this.map || !points.length) return;
     const b = new maplibregl.LngLatBounds();
-    for (const p of points) b.extend(pos(p));
+    for (const p of posNear(points)) b.extend(p);
     this.map.fitBounds(b, { padding, maxZoom: 16, duration: animate ? 500 : 0 });
   }
 }

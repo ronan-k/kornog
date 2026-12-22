@@ -5,7 +5,7 @@
  */
 import type { LatLon } from '../tools/geo';
 import { angleDiff } from '../tools/nav-math';
-import { add, bearingOf, cross, dot, MS_PER_KN, norm, norm360, polar, sub, toLocal } from './plane';
+import { add, bearingOf, cross, dot, MS_PER_KN, norm, norm360, polar, sub, toLocal, type Vec } from './plane';
 
 export interface LineEnd extends LatLon {
   /** GPS radius when it was pinged, metres; 0 when placed on the map. */
@@ -46,28 +46,36 @@ export interface KnownWind {
 
 export interface LineBias {
   favoured: LineEndId | 'neutral';
+  /** The first leg: the wind tells the better end of a beat or a run, not of a reach. */
+  start: 'beat' | 'run' | 'reach';
   /** Angle between the line and a line square to the wind, degrees, never negative. */
   deg: number;
-  /** How much further upwind the better end is, metres. */
+  /** How much further along the first leg the better end is, metres. */
   gainM: number;
   sigmaDeg: number;
-  /** The « committee » end is on the left looking upwind: ends probably pinged the wrong way round. */
+  /** The « committee » end is on the left looking up the course: ends probably pinged the wrong way round. */
   swapped: boolean;
 }
 
-/** Which end is further upwind, and by how much. */
-export function lineBias(l: StartLine, wind: KnownWind): LineBias {
+/** First leg within this of the wind's axis: started as a beat, or as a run. */
+const AXIS_DEG = 60;
+
+/** Which end is further upwind (downwind when the first leg is a run), and by how much. */
+export function lineBias(l: StartLine, wind: KnownWind, courseDir = wind.twd): LineBias {
   const g = lineGeometry(l);
   const upwindM = dot(toLocal(l.pin, l.committee), polar(wind.twd, 1));
   const deg = g.lengthM > 0 ? (Math.asin(Math.min(1, Math.abs(upwindM) / g.lengthM)) * 180) / Math.PI : 0;
   const sigmaDeg = Math.hypot(g.sigmaDeg, wind.sigma);
-  const clear = deg >= 0.5 && deg > sigmaDeg;
+  const off = Math.abs(angleDiff(courseDir, wind.twd));
+  const start = off <= AXIS_DEG ? 'beat' : off >= 180 - AXIS_DEG ? 'run' : 'reach';
+  const clear = start !== 'reach' && deg >= 0.5 && deg > sigmaDeg;
   return {
-    favoured: !clear ? 'neutral' : upwindM > 0 ? 'committee' : 'pin',
+    favoured: !clear ? 'neutral' : upwindM > 0 === (start === 'beat') ? 'committee' : 'pin',
+    start,
     deg,
     gainM: Math.abs(upwindM),
     sigmaDeg,
-    swapped: Math.abs(angleDiff(g.bearingDeg, norm360(wind.twd + 90))) > 90
+    swapped: Math.abs(angleDiff(g.bearingDeg, norm360(courseDir + 90))) > 90
   };
 }
 
@@ -90,6 +98,17 @@ export interface ToLine {
   closingMs: number;
 }
 
+/** Unit normal of the line, pointing to the course side. */
+function toCourse(l: StartLine, courseDir: number): Vec {
+  const v = toLocal(l.pin, l.committee);
+  const length = Math.max(norm(v), 0.1);
+  const n = { x: -v.y / length, y: v.x / length };
+  return dot(n, polar(courseDir, 1)) < 0 ? { x: -n.x, y: -n.y } : n;
+}
+
+/** Metres from a point to the line or its extension: positive before it, negative on the course side. */
+export const behindM = (l: StartLine, p: LatLon, courseDir: number): number => -dot(toLocal(l.pin, p), toCourse(l, courseDir));
+
 /** Below this closing speed a time to the line means nothing. */
 const MIN_CLOSING_MS = 0.25;
 
@@ -100,9 +119,7 @@ const MIN_CLOSING_MS = 0.25;
 export function toLine(l: StartLine, boat: BoatFix, bowM: number, courseDir: number): ToLine {
   const v = toLocal(l.pin, l.committee);
   const length = Math.max(norm(v), 0.1);
-  // Unit normal pointing to the course side
-  let n = { x: -v.y / length, y: v.x / length };
-  if (dot(n, polar(courseDir, 1)) < 0) n = { x: -n.x, y: -n.y };
+  const n = toCourse(l, courseDir);
   // Stopped, the heading is unknown: take the worst case, bow toward the line
   const bow = add(toLocal(l.pin, boat), boat.cog === null ? { x: n.x * bowM, y: n.y * bowM } : polar(boat.cog, bowM));
   const distM = -dot(bow, n);

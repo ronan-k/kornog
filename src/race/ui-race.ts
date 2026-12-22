@@ -48,6 +48,8 @@ const FORECAST_TTL_MS = 30 * 60_000;
 /** The forecast is asked again when the race place moves by more than this. */
 const MOVED_M = 3000;
 const HOUR = 3_600_000;
+/** The tidal current is read again this often during a race. */
+const CURRENT_MS = 5 * 60_000;
 
 const FLAG = '<path d="M5 21V4"/><path d="M5 4h13l-4 4.5L18 13H5" fill="currentColor"/>';
 const LOCK = '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>';
@@ -69,8 +71,9 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   let mode: MapMode = 'off';
   let release: (() => void) | null = null;
   let restoreLayer: (() => void) | null = null;
-  let startedGps = false;
-  let hadLock = false;
+  /** The GPS and the screen lock were asked for by this module, not by the sailor: they are given back after the race. */
+  let ownsGps = false;
+  let ownsLock = false;
   let returnTo: HTMLElement | null = null;
 
   /* ---------------------------------------------------------------- forecast and current */
@@ -94,7 +97,9 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     return c ? { lat: c.lat, lon: c.lng } : { lat: ctx.store.get().lat, lon: ctx.store.get().lon };
   };
   const raceWindow = () => {
-    const from = session.data.timer.gunAt ?? plannedAt ?? Math.ceil(Date.now() / 900_000) * 900_000;
+    // A race over, or outlasting the time planned for it, says nothing of the hours to come
+    const ahead = (t: number | null) => (t !== null && t + hours * HOUR > Date.now() ? t : null);
+    const from = (session.phase === 'finished' ? null : ahead(session.data.timer.gunAt)) ?? ahead(plannedAt) ?? Math.ceil(Date.now() / 900_000) * 900_000;
     return { from, to: from + hours * HOUR };
   };
 
@@ -106,11 +111,30 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     if (c && (!old || old.source !== 'forecast' || Math.abs(old.kn - c.kn) > 0.05 || Math.abs(old.to - c.to) > 3)) session.setCurrent({ ...c, source: 'forecast' });
   };
 
+  const running = () => session.phase === 'countdown' || session.phase === 'racing';
+  let currentAt = Date.now();
+  function refreshCurrent(): void {
+    if (!running() || Date.now() - currentAt < CURRENT_MS) return;
+    currentAt = Date.now();
+    if ((currentGrid?.endMs ?? 0) > currentAt) useCurrent();
+    else if (session.data.current?.source !== 'manual') void loadForecast();
+  }
+
+  const applyBriefing = () => {
+    if (brief.status !== 'ready' || !brief.briefing) return;
+    const b = brief.briefing;
+    session.setForecast({ twd: b.twd, twsKn: b.twsKn, sigma: Math.max(10, b.spreadDeg) });
+  };
+
   async function loadForecast(force = false): Promise<void> {
     const p = place();
     if (!p) return;
     const { from, to } = raceWindow();
-    if (!force && briefAt && distanceM(briefAt.place, p) < MOVED_M && briefAt.from === from && briefAt.to === to && Date.now() - briefAt.at < FORECAST_TTL_MS) return;
+    if (!force && briefAt && distanceM(briefAt.place, p) < MOVED_M && briefAt.from === from && briefAt.to === to && Date.now() - briefAt.at < FORECAST_TTL_MS) {
+      // Same forecast, but the wind may have been cleared by a new race
+      if (session.data.wind?.source !== 'forecast') applyBriefing();
+      return;
+    }
     briefAt = { place: p, from, to, at: Date.now() };
     const mine = ++seq;
     if (brief.status !== 'ready') brief = { status: 'loading' };
@@ -122,7 +146,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
       if (mine !== seq) return;
       const b = buildBriefing(modelsFromResponse(r.data, models), from / 1000, to / 1000);
       brief = { status: 'ready', briefing: b, stale: r.stale, at: r.fetchedAt };
-      if (b) session.setForecast({ twd: b.twd, twsKn: b.twsKn, sigma: Math.max(10, b.spreadDeg) });
+      applyBriefing();
     } catch {
       if (mine === seq) brief = { status: 'error' };
     } finally {
@@ -335,7 +359,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     const s = session.snapshot();
     views[id].update(s);
     views[id].shown?.();
-    if (id === 'wind' || id === 'start') void loadForecast();
+    if (id === 'wind' || id === 'start' || !session.data.wind) void loadForecast();
   }
 
   /* ---------------------------------------------------------------- clock */
@@ -359,6 +383,12 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     const phase = session.phase;
     const turned = phase !== lastPhase;
     lastPhase = phase;
+    if (turned && !opened && !running()) {
+      letGo();
+      session.save();
+      ctx.notices.dismiss('race-on');
+    }
+    refreshCurrent();
     if (opened && !document.hidden) {
       const s = session.snapshot();
       if (turned) views[view].rebuild();
@@ -377,7 +407,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
 
   /** The clock runs while the module is open or a race is on. */
   function schedule(): void {
-    const wanted = opened || session.phase === 'countdown' || session.phase === 'racing';
+    const wanted = opened || running();
     if (wanted && ticker === undefined) ticker = setInterval(tick, TICK_MS);
     if (!wanted && ticker !== undefined) {
       clearInterval(ticker);
@@ -419,15 +449,24 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     drawing.attach();
     map?.on('movestart', onMapMove);
     addEventListener('resize', onResize);
-    startedGps = live.state.status === 'off';
-    if (startedGps || live.state.status === 'error') live.start();
-    hadLock = live.state.wakeLock;
-    if (!hadLock) void live.setWakeLock(true);
+    const off = live.state.status === 'off';
+    if (off || live.state.status === 'error') live.start();
+    if (off) ownsGps = live.supported;
+    if (!live.state.wakeLock) {
+      ownsLock = true;
+      void live.setWakeLock(true);
+    }
     sync();
     show(session.phase === 'racing' ? 'leg' : session.phase === 'finished' ? 'review' : view);
     schedule();
     tick();
     body.focus({ preventScroll: true });
+  }
+
+  function letGo(): void {
+    if (ownsLock) void live.setWakeLock(false);
+    if (ownsGps) live.stop();
+    ownsLock = ownsGps = false;
   }
 
   function leave(): void {
@@ -447,11 +486,8 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     sync();
     session.save();
     // A race on the way keeps its GPS and its screen; otherwise leave things as they were
-    const racing = session.phase === 'countdown' || session.phase === 'racing';
-    if (!racing) {
-      if (!hadLock) void live.setWakeLock(false);
-      if (startedGps) live.stop();
-    } else ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 8000, text: 'La régate continue : chrono, signaux et trace restent actifs.', actions: [{ label: 'Revenir', run: open }] });
+    if (!running()) letGo();
+    else ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 8000, text: 'La régate continue : chrono, signaux et trace restent actifs.', actions: [{ label: 'Revenir', run: open }] });
     schedule();
     if (returnTo?.isConnected) returnTo.focus();
   }
@@ -467,6 +503,9 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
 
   let seen = 0;
   live.subscribe((s) => {
+    // Stopped or switched off by the sailor: whatever is started next is theirs
+    if (s.status === 'off') ownsGps = false;
+    if (!s.wakeLock) ownsLock = false;
     if (s.fix && s.motion && s.fix.t !== seen) {
       seen = s.fix.t;
       if (opened || ticker !== undefined) session.onFix(s.fix, s.motion);
@@ -474,7 +513,19 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
       if (opened && s.following && mode !== 'off') queueMicrotask(() => view !== 'review' && fit());
     }
     if (!s.fix) session.forgetFix();
-    const text = s.status === 'error' ? (s.error ?? '') : s.status === 'locating' ? 'Recherche du GPS…' : opened && !s.wakeLock && s.status === 'active' ? 'L’écran peut s’éteindre : coupez la veille automatique.' : '';
+    const { track } = session;
+    const text =
+      s.status === 'error'
+        ? (s.error ?? '')
+        : s.status === 'locating'
+          ? 'Recherche du GPS…'
+          : opened && track.full
+            ? 'Trace pleine : la suite n’est plus enregistrée. Exportez-la puis touchez « Nouvelle course » (onglet Analyse).'
+            : opened && !track.saved
+              ? 'Stockage plein ou bloqué : la trace sera perdue si la page se ferme.'
+              : opened && !s.wakeLock && s.status === 'active'
+                ? 'L’écran peut s’éteindre : coupez la veille automatique.'
+                : '';
     gps.textContent = text;
     gps.hidden = text === '';
   });

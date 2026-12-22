@@ -56,8 +56,8 @@ export interface RaceData {
   /** Angle between the tacks last measured, degrees. */
   tackAngle: number | null;
   current: (Current & { source: 'forecast' | 'manual' }) | null;
-  /** The boat against the line at the gun. */
-  atGun: { distM: number; sigmaM: number } | null;
+  /** The boat against the line at the gun; `back` once she has been wholly behind it since. */
+  atGun: { distM: number; sigmaM: number; back: boolean } | null;
   startedAt: number | null;
   finishedAt: number | null;
   events: RaceEvent[];
@@ -121,7 +121,7 @@ export function loadRace(storage: KeyValueStorage | undefined): RaceData {
     log: list(o.log).flatMap((e) => (finite(e.t) && finite(e.twd) && isSource(e.source) ? [{ t: e.t, twd: e.twd, twsKn: orNull(e.twsKn), source: e.source }] : [])),
     tackAngle: orNull(o.tackAngle),
     current: finite(c.kn) && finite(c.to) ? { kn: clamp(c.kn, 0, 15, 0), to: c.to, source: c.source === 'forecast' ? 'forecast' : 'manual' } : null,
-    atGun: finite(g.distM) && finite(g.sigmaM) ? { distM: g.distM, sigmaM: g.sigmaM } : null,
+    atGun: finite(g.distM) && finite(g.sigmaM) ? { distM: g.distM, sigmaM: g.sigmaM, back: g.back === true } : null,
     startedAt: orNull(o.startedAt),
     finishedAt: orNull(o.finishedAt),
     events: list(o.events).flatMap((e): RaceEvent[] => (finite(e.t) && (e.kind === 'start' || e.kind === 'mark' || e.kind === 'finish') ? [{ t: e.t, kind: e.kind, label: String(e.label ?? '') }] : [])),
@@ -175,6 +175,10 @@ export class RaceTrack {
   points: TrackPoint[] = [];
   /** False when the last write was refused: the track is only in memory. */
   saved = true;
+  /** One race has filled it: what follows is not recorded. */
+  full = false;
+  /** Start of the race being sailed: older points go first when room is needed. */
+  since = -Infinity;
   private unsaved = 0;
 
   constructor(private storage: KeyValueStorage | undefined) {
@@ -188,13 +192,19 @@ export class RaceTrack {
 
   add(f: Fix): void {
     const last = this.points[this.points.length - 1];
-    if (this.points.length >= MAX_TRACK_POINTS || f.accuracy > MAX_ACCURACY_M || (last && f.t - last.t < 900)) return;
+    if (f.accuracy > MAX_ACCURACY_M || (last && f.t - last.t < 900)) return;
+    if (this.points.length >= MAX_TRACK_POINTS) {
+      this.points = this.points.filter((p) => p.t >= this.since);
+      this.full = this.points.length >= MAX_TRACK_POINTS;
+      if (this.full) return;
+    }
     this.points.push({ lat: Math.round(f.lat * 1e6) / 1e6, lon: Math.round(f.lon * 1e6) / 1e6, t: f.t });
     if (++this.unsaved >= SAVE_EVERY) this.save();
   }
 
   clear(): void {
     this.points = [];
+    this.full = false;
     this.save();
   }
 
