@@ -4,10 +4,12 @@
  */
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
-import { CHART_DEPTHS, CHART_SOUNDINGS, LAND_VEIL, SEAMARKS_ANCHOR, setBasemapView, type BasemapView } from '../map/basemap';
+import { CHART_DEPTHS, CHART_SOUNDINGS, CHART_UNREAD, LAND_VEIL, SEAMARKS_ANCHOR, setBasemapView, type BasemapView } from '../map/basemap';
+import { FULL_DETAIL_ZOOM, type CoastState, type FeedTile } from '../map/basemap-feed';
+import { watchBasemapTiles, type BasemapWatch } from '../map/tile-fallback';
 import { basemapView, seamarksShown } from '../map/chart-view';
 import { insideWater, readWater, type WaterTile } from '../map/water-tiles';
-import { depthStore } from './chart-tiles';
+import { boxOf, depthStore } from './chart-tiles';
 import { DEPTH_MAX_ZOOM, DEPTH_MIN_ZOOM, gridsIn, levelFor, type Box } from './depth/grid';
 import { inNarrows, pickSoundings, type Sounding } from './depth/soundings';
 import { seamarkFeed, type MarkSource } from './marks/feed';
@@ -22,6 +24,8 @@ export interface DepthState {
   spacingM: number;
   /** Where the sea marks on screen come from; absent when none are shown. */
   marks?: MarkSource;
+  /** How the coastline on screen falls short of the scale; absent when it does not, and outside the chart. */
+  coast?: Exclude<CoastState, 'exact'>;
 }
 
 /** Room between two figures, pixels. */
@@ -43,6 +47,10 @@ export class ChartOverlays {
   };
   private unsubs: (() => void)[] = [];
   private reach: Reachability | null = null;
+  /** What became of the basemap tiles of this map, since the map exists. */
+  private basemap: BasemapWatch;
+  private gapsDrawn = '';
+  private coastTimer = 0;
 
   constructor(
     private ctx: Pick<AppContext, 'store' | 'settings' | 'connectivity'>,
@@ -65,12 +73,23 @@ export class ChartOverlays {
       })
     );
     map.on('moveend', this.onMove);
+    this.basemap = watchBasemapTiles(map as never);
+    this.unsubs.push(
+      this.basemap.subscribe(() => {
+        // A basemap tile that does not come: is it the network? Its return is then heard, and they are asked for again
+        if (this.basemap.feed.hasFailures) this.reach?.suspect();
+        // A view fills tile by tile: one reading once they settle
+        clearTimeout(this.coastTimer);
+        this.coastTimer = window.setTimeout(() => this.readBasemap(), SETTLE_MS);
+      })
+    );
     this.sync();
   }
 
   /** After the basemap style was replaced (`view`: the look it was loaded with) or the graphics context restored. */
   rebuild(view: BasemapView = this.view): void {
     this.view = view;
+    this.gapsDrawn = '';
     this.sync();
     this.seamarks.rebuild();
   }
@@ -91,6 +110,7 @@ export class ChartOverlays {
   dispose(): void {
     this.seq++;
     clearTimeout(this.timer);
+    clearTimeout(this.coastTimer);
     this.map.off('moveend', this.onMove);
     for (const u of this.unsubs) u();
     this.listeners.clear();
@@ -133,8 +153,50 @@ export class ChartOverlays {
     for (const l of this.listeners) l(this.state);
   }
 
+  /** Say how the coastline in view falls short of the scale, and paint what has no tile at all. */
+  private readBasemap(): void {
+    if (this.lost()) return;
+    let coast: DepthState['coast'];
+    let gaps: FeedTile[] = [];
+    const { feed } = this.basemap;
+    const source = this.map.getSource(this.basemap.sourceId() ?? '') as { maxzoom?: number } | undefined;
+    const maxZoom = source?.maxzoom ?? FULL_DETAIL_ZOOM;
+    // Nothing failed and tiles as deep as the service has: nothing to look for, the usual case
+    if (this.view.chart && (feed.hasFailures || maxZoom < FULL_DETAIL_ZOOM)) {
+      const b = this.map.getBounds();
+      const read = feed.stateIn(this.map.getZoom(), { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() }, maxZoom);
+      if (read.state !== 'exact') coast = read.state;
+      gaps = read.gaps;
+    }
+    const drawn = gaps.map((t) => `${t.z}/${t.x}/${t.y}`).join(' ');
+    if (drawn !== this.gapsDrawn) {
+      const features = gaps.map((t) => {
+        const { west, south, east, north } = boxOf(t);
+        return { type: 'Feature' as const, properties: {}, geometry: { type: 'Polygon' as const, coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]] } };
+      });
+      const src = this.map.getSource(CHART_UNREAD) as GeoJSONSource | undefined;
+      if (src?.setData) {
+        src.setData({ type: 'FeatureCollection', features });
+        this.gapsDrawn = drawn;
+      }
+    }
+    if (this.state.coast === coast) return;
+    this.state = { ...this.state, coast };
+    for (const l of this.listeners) l(this.state);
+  }
+
   private retry(): void {
     if (this.lost()) return;
+    // Basemap tiles that failed stay failed until they are asked for again; each one that loads clears its own mark
+    const failed = this.basemap.feed.failures();
+    const basemap = this.basemap.sourceId();
+    if (failed.length && basemap) {
+      try {
+        this.map.refreshTiles(basemap, failed);
+      } catch (e) {
+        console.warn('[kornog] basemap tiles not asked again', e);
+      }
+    }
     for (const id of [CHART_DEPTHS, LAND_VEIL, SEAMARKS_SOURCE]) {
       const src = this.map.getSource(id) as { tiles?: string[]; setTiles?: (t: string[]) => void } | undefined;
       if (src?.tiles) src.setTiles?.(src.tiles);
@@ -152,6 +214,7 @@ export class ChartOverlays {
   private async readView(): Promise<void> {
     const seq = ++this.seq;
     this.readMarks();
+    this.readBasemap();
     if (!this.view.chart || !this.view.depths) {
       this.water.clear();
       return this.emit('off');

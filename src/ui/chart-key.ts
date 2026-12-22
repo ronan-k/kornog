@@ -42,6 +42,13 @@ export function marksNote({ marks }: DepthState): string {
   return '';
 }
 
+/** What to know about the coastline on screen; empty when it is drawn at the detail the scale asks for. */
+export function coastNote({ coast }: DepthState): string {
+  if (coast === 'none') return 'Zone grise : pas de carte ici (ni connexion, ni zone enregistrée). Ce gris n’est ni la terre ni la mer.';
+  if (coast === 'coarse') return 'Carte peu détaillée ici : cet endroit n’est pas enregistré à cette échelle. Trait de côte approximatif, des îles et des roches peuvent manquer.';
+  return '';
+}
+
 export class ChartKey {
   readonly el: HTMLElement;
 
@@ -61,12 +68,14 @@ export class ChartKey {
     );
     const note = h('p.chart-key__note', { role: 'status' });
     const marks = h('p.chart-key__marks', { role: 'status', hidden: true });
+    const coast = h('p.chart-key__coast', { role: 'status', hidden: true });
     const windSwitch = h('label.switch.chart-key__wind', null, wind, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, 'Vent'));
     this.el = h(
       'section.chart-key.surface',
       { 'aria-label': 'Légende de la carte' },
       h('div.chart-key__head', null, h('h2.chart-key__title', null, 'Profondeurs (m)'), windSwitch),
       scale,
+      coast,
       note,
       marks,
       h('p.chart-key__warning', null, CHART_WARNING)
@@ -87,6 +96,9 @@ export class ChartKey {
       const said = marksNote(s);
       if (marks.textContent !== said) marks.textContent = said;
       marks.hidden = !said;
+      const coarse = coastNote(s);
+      if (coast.textContent !== coarse) coast.textContent = coarse;
+      coast.hidden = !coarse;
       scale.hidden = s.kind !== 'ok' && s.kind !== 'loading';
       // With no colours to explain, the reason is what the key has to say, folded or not
       this.el.toggleAttribute('data-no-depths', scale.hidden);

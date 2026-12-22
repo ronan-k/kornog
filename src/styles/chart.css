@@ -67,12 +67,19 @@
   font-weight: var(--font-weight-medium);
 }
 
-.chart-key__marks {
+.chart-key__marks,
+.chart-key__coast {
   margin: 0;
   font-size: var(--font-size-xs);
   line-height: 1.35;
 }
-.chart-key__marks[hidden] {
+.chart-key__coast {
+  padding-left: var(--space-2);
+  border-left: 3px solid var(--color-warning);
+  font-weight: var(--font-weight-medium);
+}
+.chart-key__marks[hidden],
+.chart-key__coast[hidden] {
   display: none;
 }
 

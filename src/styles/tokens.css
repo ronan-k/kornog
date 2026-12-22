@@ -180,6 +180,8 @@
   --chart-sounding: #1b2f3f;
   --chart-contour: #5f93b4;
   --chart-dry: #b3cb9c;
+  /* No tile to draw: neither land nor water */
+  --chart-unknown: #a9adb1;
   --chart-depth-0: #82b9dc;
   --chart-depth-2: #abd2ea;
   --chart-depth-5: #cde5f3;
@@ -273,6 +275,8 @@
   --chart-sounding: #dbe9f3;
   --chart-contour: #6fa3c4;
   --chart-dry: #4f6a49;
+  /* No tile to draw: neither land nor water */
+  --chart-unknown: #3b3d40;
   --chart-depth-0: #2f7099;
   --chart-depth-2: #265a7c;
   --chart-depth-5: #1e4761;

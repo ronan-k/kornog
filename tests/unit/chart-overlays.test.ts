@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StyleSpecification } from 'maplibre-gl';
 import { ChartOverlays, type DepthState } from '../../src/layers/chart-overlays';
 import { SEAMARKS_LAYER } from '../../src/layers/seamarks';
-import { CHART_DEPTHS, LAND_VEIL, SEAMARKS_ANCHOR, loadBasemap } from '../../src/map/basemap';
+import { CHART_DEPTHS, CHART_UNREAD, LAND_VEIL, SEAMARKS_ANCHOR, loadBasemap } from '../../src/map/basemap';
 import { DEFAULT_STATE, Store } from '../../src/state/store';
-import { ChartKey, depthNote } from '../../src/ui/chart-key';
+import { ChartKey, coastNote, depthNote } from '../../src/ui/chart-key';
 import { depthLabel } from '../../src/ui/probe';
 
 const raw = { version: 8, sources: { openmaptiles: { type: 'vector', url: 'x' } }, layers: [{ id: 'water', type: 'fill', source: 'openmaptiles', 'source-layer': 'water' }] } as unknown as StyleSpecification;
@@ -119,5 +119,116 @@ describe('depth under the pointer', () => {
     expect(depthLabel(-1.2)).toBe('découvre à basse mer');
     expect(depthLabel(NaN)).toBe('profondeur inconnue');
     expect(depthLabel(-20)).toBe('profondeur inconnue');
+  });
+});
+
+describe('coast of the chart when basemap tiles fail', () => {
+  beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(raw)))));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /** A chart of Belle-Île at zoom 10 whose tile events are fired by hand. */
+  async function chart(layer = 'chart') {
+    const built = await build(layer);
+    const drawn: { features: unknown[] }[] = [];
+    const reloads: unknown[] = [];
+    const basemap = { type: 'vector', url: 'x', maxzoom: 14 };
+    Object.assign(built.map, {
+      getZoom: () => 10,
+      refreshTiles: (id: string, tiles: unknown[]) => reloads.push([id, tiles.length]),
+      getBounds: () => ({ getWest: () => -3.3, getEast: () => -3.2, getSouth: () => 47.3, getNorth: () => 47.35 }),
+      getSource: (id: string) => (id === 'openmaptiles' ? basemap : id === CHART_UNREAD ? { setData: (d: { features: unknown[] }) => drawn.push(d) } : undefined)
+    });
+    const listeners = (type: string) => (built.map.on as ReturnType<typeof vi.fn>).mock.calls.filter((c) => c[0] === type).map((c) => c[1] as (e: unknown) => void);
+    const tile = (type: 'error' | 'sourcedata', state: string, levelsUp: number, sourceId = 'openmaptiles') =>
+      listeners(type).forEach((l) => l({ sourceId, tile: { state, tileID: { canonical: { z: 10 - levelsUp, x: 502 >> levelsUp, y: 358 >> levelsUp } } } }));
+    const states: DepthState[] = [];
+    built.overlays.subscribe((s) => states.push(s));
+    return { ...built, drawn, reloads, tile, last: () => states.at(-1)! };
+  }
+
+  it('says a coarse coast once the climb ends on a far ancestor, and nothing before', async () => {
+    vi.useFakeTimers();
+    const { tile, last, drawn } = await chart();
+    for (const up of [0, 1, 2]) tile('error', 'errored', up);
+    vi.advanceTimersByTime(500);
+    expect(last().coast).toBeUndefined();
+    tile('sourcedata', 'loaded', 3);
+    vi.advanceTimersByTime(500);
+    expect(last().coast).toBe('coarse');
+    expect(drawn).toEqual([]);
+    expect(coastNote(last())).toMatch(/approximatif/);
+  });
+
+  it('paints the tiles with nothing to draw, and takes the paint away when one loads', async () => {
+    vi.useFakeTimers();
+    const { tile, last, drawn } = await chart();
+    for (let up = 0; up <= 10; up++) tile('error', 'errored', up);
+    vi.advanceTimersByTime(500);
+    expect(last().coast).toBe('none');
+    expect(drawn.at(-1)!.features).toHaveLength(1);
+    expect(coastNote(last())).toMatch(/ni la terre ni la mer/);
+    tile('sourcedata', 'loaded', 0);
+    vi.advanceTimersByTime(500);
+    expect(last().coast).toBeUndefined();
+    expect(drawn.at(-1)!.features).toHaveLength(0);
+  });
+
+  it('ignores the tiles of the other sources, and says nothing outside the chart', async () => {
+    vi.useFakeTimers();
+    const other = await chart();
+    for (let up = 0; up <= 10; up++) other.tile('error', 'errored', up, 'kornog-depth');
+    vi.advanceTimersByTime(500);
+    expect(other.last().coast).toBeUndefined();
+    const weather = await chart('wind');
+    for (let up = 0; up <= 10; up++) weather.tile('error', 'errored', up);
+    vi.advanceTimersByTime(500);
+    expect(weather.last().coast).toBeUndefined();
+    expect(weather.drawn).toEqual([]);
+  });
+
+  it('says so when a region saved at a lower zoom is stretched, with no tile failing', async () => {
+    vi.useFakeTimers();
+    const { map, tile, last } = await chart();
+    Object.assign(map, { getZoom: () => 13, getSource: (id: string) => (id === 'openmaptiles' ? { type: 'vector', tiles: ['x'], maxzoom: 10 } : undefined) });
+    tile('sourcedata', 'loaded', 0);
+    vi.advanceTimersByTime(500);
+    expect(last().coast).toBe('coarse');
+  });
+
+  it('asks again for the tiles that failed when the network returns, and keeps what it says until they load', async () => {
+    vi.useFakeTimers();
+    let online: (s: string) => void = () => undefined;
+    const store = new Store({ ...DEFAULT_STATE, layer: 'chart' });
+    const m = fakeMap(await loadBasemap(false, { chart: true }));
+    const reloads: unknown[] = [];
+    Object.assign(m.map, {
+      getZoom: () => 10,
+      getBounds: () => ({ getWest: () => -3.3, getEast: () => -3.2, getSouth: () => 47.3, getNorth: () => 47.35 }),
+      getSource: (id: string) => (id === 'openmaptiles' ? { type: 'vector', url: 'x' } : undefined),
+      refreshTiles: (id: string, tiles: unknown[]) => reloads.push([id, tiles])
+    });
+    const connectivity = { subscribe: (l: (s: string) => void) => ((online = l), () => undefined), onConfirmed: () => () => undefined, confirmedOffline: false, state: 'online', reportSuccess: () => undefined, reportFailure: () => undefined };
+    const overlays = new ChartOverlays({ store, settings: { dark: () => false }, connectivity } as never, m.map as never);
+    const states: DepthState[] = [];
+    overlays.subscribe((s) => states.push(s));
+    online('online');
+    expect(reloads).toEqual([]);
+    const fire = (state: string, up: number) =>
+      (m.map.on as ReturnType<typeof vi.fn>).mock.calls.filter((c) => c[0] === 'error' || c[0] === 'sourcedata').forEach((c) => (c[1] as (e: unknown) => void)({ sourceId: 'openmaptiles', tile: { state, tileID: { canonical: { z: 10 - up, x: 502 >> up, y: 358 >> up } } } }));
+    for (let up = 0; up <= 10; up++) fire('errored', up);
+    vi.advanceTimersByTime(500);
+    expect(states.at(-1)!.coast).toBe('none');
+    online('online');
+    expect(reloads).toHaveLength(1);
+    expect((reloads[0] as [string, unknown[]])[0]).toBe('openmaptiles');
+    expect((reloads[0] as [string, unknown[]])[1]).toHaveLength(11);
+    // Still grey until a tile answers
+    expect(states.at(-1)!.coast).toBe('none');
+    fire('loaded', 0);
+    vi.advanceTimersByTime(500);
+    expect(states.at(-1)!.coast).toBeUndefined();
   });
 });

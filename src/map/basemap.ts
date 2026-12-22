@@ -24,6 +24,8 @@ export const LAND_VEIL = 'kornog-land';
 /** Depth colours and figures of the chart view. */
 export const CHART_DEPTHS = 'kornog-depth';
 export const CHART_SOUNDINGS = 'kornog-soundings';
+/** Parts of the chart with no tile to draw: neither land nor water. */
+export const CHART_UNREAD = 'kornog-unread';
 /** Seamarks go before this last layer: over every label, under what the tools draw. */
 export const SEAMARKS_ANCHOR = 'kornog-seamarks-anchor';
 /** Zooms over which the land veil comes in. */
@@ -183,11 +185,19 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
     layout: { ...shownIf(depths), 'text-field': ['get', 'd'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-padding': 6 },
     paint: { 'text-color': token('--chart-sounding'), 'text-halo-color': token('--chart-water-halo'), 'text-halo-width': 1 }
   } as unknown as LayerSpecification;
+  const unread = {
+    id: CHART_UNREAD,
+    type: 'fill',
+    source: CHART_UNREAD,
+    layout: shownIf(chart),
+    paint: { 'fill-color': token('--chart-unknown'), 'fill-antialias': false }
+  } as unknown as LayerSpecification;
   const drawn = (name: string, zooms: { minzoom: number; maxzoom: number }, attribution?: string) => ({ type: 'raster', tiles: [`${name}://${theme}/{z}/{x}/{y}`], tileSize: 512, ...zooms, ...(attribution ? { attribution } : {}) });
   const chartSources = {
     [LAND_VEIL]: drawn(LAND_VEIL, { minzoom: VEIL_ZOOMS[0], maxzoom: 16 }),
     [CHART_DEPTHS]: drawn(CHART_DEPTHS, { minzoom: DEPTH_MIN_ZOOM, maxzoom: DEPTH_MAX_ZOOM - 1 }, DEPTH_ATTRIBUTION),
-    [CHART_SOUNDINGS]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
+    [CHART_SOUNDINGS]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    [CHART_UNREAD]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
   } as unknown as StyleSpecification['sources'];
 
   const adjusted = layers.map((l): LayerSpecification => {
@@ -225,7 +235,8 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
   const seamarksAnchor: LayerSpecification = { id: SEAMARKS_ANCHOR, type: 'background', layout: { visibility: 'none' }, paint: {} };
   const under = adjusted.slice(0, firstAbove);
   const water = under.findIndex((l) => l.id === 'water');
-  under.splice(water < 0 ? under.length : water + 1, 0, depthShade);
+  // Over the land and water fills, under the depths (none where there is no tile) and every line and name
+  under.splice(water < 0 ? under.length : water + 1, 0, unread, depthShade);
 
   return {
     ...style,
