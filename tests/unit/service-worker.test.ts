@@ -123,7 +123,7 @@ describe('service worker: network-first', () => {
     await expect(sw.dispatch(BASE + 'other.html', { mode: 'navigate' })).rejects.toThrow('offline');
   });
 
-  it('falls back to the cache once the 4 s timeout aborts a slow network', async () => {
+  it('falls back to the cache once the 1.5 s timeout aborts a slow network', async () => {
     vi.useFakeTimers();
     try {
       const sw = load(
@@ -135,7 +135,7 @@ describe('service worker: network-first', () => {
       const cache = await sw.caches.open('kornog-shell-v2');
       await cache.put(BASE + 'index.html', new Response('cached page'));
       const pending = sw.dispatch(BASE + 'index.html', { mode: 'navigate' });
-      await vi.advanceTimersByTimeAsync(3900);
+      await vi.advanceTimersByTimeAsync(1400);
       let settled = false;
       void pending.then(() => (settled = true));
       await vi.advanceTimersByTimeAsync(0);
