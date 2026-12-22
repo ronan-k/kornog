@@ -66,6 +66,19 @@ test('« Partir d’ici » then « Itinéraire vers ce lieu » keeps the departu
   await expect(page.locator('.tool__coords').first()).toHaveText(start!);
 });
 
+test('Escape right after « Partir d’ici » closes the route, even from the button just used', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('slider', { name: 'Heure de la prévision' })).toHaveAttribute('aria-valuetext', /\d/);
+  await page.locator('.map canvas').first().click({ position: { x: 700, y: 300 } });
+  await page.locator('[data-action="route-from"]').evaluate((b: HTMLButtonElement) => {
+    b.focus();
+    b.click();
+    b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('.tool__point')).toHaveCount(0);
+  await expect(page.locator('[data-tool="route"]')).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('polar plan: one strongest wind, the boat named, a small boat on offer', async ({ page }) => {
   await open(page);
   await lay(page, TRIP);

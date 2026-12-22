@@ -133,7 +133,8 @@ export class PointPanel {
       body
     );
     this.el.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
+      // A button of the closed panel can keep the focus for a moment: that Escape is for what replaced it
+      if (e.key === 'Escape' && !e.defaultPrevented && ctx.store.get().point) {
         e.preventDefault();
         e.stopPropagation();
         this.close();

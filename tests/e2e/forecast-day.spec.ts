@@ -147,8 +147,11 @@ test.describe('phone (390x844)', () => {
     await page.goto('./?pt=48.3,-4.75');
     await page.locator('.point-panel').evaluate((el) => (el.dataset.snap = 'full'));
     const over = page.locator('[data-lead="wind"] .u-over');
-    await page.locator('[data-lead="wind"]').evaluate((el) => el.scrollIntoView());
-    await expect(over).toBeVisible();
+    // The chart is drawn when its place is on screen, and what is above it may still be growing
+    await expect(async () => {
+      await page.locator('[data-lead="wind"]').evaluate((el) => el.scrollIntoView());
+      await expect(over).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 30_000 });
     await over.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(400);
     const cdp = await page.context().newCDPSession(page);
