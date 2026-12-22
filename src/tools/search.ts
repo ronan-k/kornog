@@ -23,6 +23,8 @@ interface GeoResult {
 
 interface Option {
   name: string;
+  /** Region and country, shown under the name so that namesakes are told apart. */
+  region?: string;
   lat: number;
   lon: number;
   detail: string;
@@ -43,14 +45,24 @@ export function parseCoordinates(text: string): { lat: number; lon: number } | n
 }
 
 /**
- * Geocoding results nearest the given point first (great-circle distance), so « Brest » finds
- * the Breton port when the map shows France. Ties: larger population, then the API's order.
+ * Geocoding results by size and nearness together: a port of 76,000 people comes before a hamlet
+ * of the same name that happens to be closer to the middle of the map, while « Brest » still finds
+ * the Breton port rather than the larger city in Belarus. Ties keep the API's order.
  */
 export function rankGeocoding<T extends { latitude: number; longitude: number; population?: number }>(results: readonly T[], centre: LatLon): T[] {
+  const score = (r: T) => Math.log10((r.population ?? 0) + 10) - 2.5 * Math.log10(haversine(centre, { lat: r.latitude, lon: r.longitude }) + 20);
   return results
-    .map((r, i) => ({ r, i, d: haversine(centre, { lat: r.latitude, lon: r.longitude }) }))
-    .sort((a, b) => a.d - b.d || (b.r.population ?? 0) - (a.r.population ?? 0) || a.i - b.i)
+    .map((r, i) => ({ r, i, s: score(r) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
     .map((x) => x.r);
+}
+
+/** Other spellings to try when a name finds nothing: « st » in full, then the end cut by 1 and 2 letters. */
+export function fallbackQueries(text: string): string[] {
+  const t = text.trim();
+  const full = t.replace(/(^|[\s-])st(?=[\s-])/gi, '$1saint').replace(/(^|[\s-])ste(?=[\s-])/gi, '$1sainte');
+  const cut = [1, 2].map((n) => full.slice(0, -n).trim()).filter((q) => q.length >= 4);
+  return [...new Set([full, ...cut])].filter((q) => q !== t);
 }
 
 export function createSearch(ctx: AppContext): HTMLElement {
@@ -135,7 +147,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
     input.value = o.name;
     close();
     flyTo(ctx, o.lon, o.lat, 9);
-    ctx.store.update({ point: { lat: o.lat, lon: o.lon, tab: 'forecast', name: o.name } });
+    ctx.store.update({ point: { lat: o.lat, lon: o.lon, tab: 'forecast', name: o.name, region: o.region } });
     ctx.announce(`${o.name} : prévisions ouvertes.`);
     // Keyboard users land on the forecast: the panel renders after the store update
     setTimeout(() => document.querySelector<HTMLElement>('.point-panel__title')?.focus(), 0);
@@ -156,20 +168,29 @@ export function createSearch(ctx: AppContext): HTMLElement {
     const ctrl = new AbortController();
     abort = ctrl;
     try {
-      const url = buildUrl(API.geocoding, { name: text.trim(), count: 8, language: 'fr', format: 'json' });
-      const res = await ctx.client.get<{ results?: GeoResult[] }>(url, { cost: 0, signal: ctrl.signal, ttlMs: 7 * 86_400_000 });
-      if (mySeq !== seq) return;
+      let found: GeoResult[] = [];
+      let other: string | undefined;
+      for (const name of [text.trim(), ...fallbackQueries(text)]) {
+        const url = buildUrl(API.geocoding, { name, count: 10, language: 'fr', format: 'json' });
+        const res = await ctx.client.get<{ results?: GeoResult[] }>(url, { cost: 0, signal: ctrl.signal, ttlMs: 7 * 86_400_000 });
+        if (mySeq !== seq) return;
+        found = res.data.results ?? [];
+        if (found.length) {
+          if (name !== text.trim()) other = name;
+          break;
+        }
+      }
       const units = ctx.settings.get().units;
       // Without a map, rank as if it showed France
       const c = ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
-      const found = res.data.results ?? [];
       options = (c ? rankGeocoding(found, { lat: c.lat, lon: c.lng }) : found).map((r) => ({
         name: r.name,
         lat: r.latitude,
         lon: r.longitude,
+        region: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? ''].filter(Boolean).join(', ') || undefined,
         detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? '', typeof r.elevation === 'number' ? `altitude ${formatValue(r.elevation, 'length', units)}` : ''].filter(Boolean).join(', ')
       }));
-      render(options.length ? undefined : 'Aucun lieu trouvé.');
+      render(!options.length ? 'Aucun lieu trouvé.' : other ? `Rien pour « ${text.trim()} ». Lieux proches :` : undefined);
     } catch (e) {
       if (mySeq !== seq || (e as { name?: string })?.name === 'AbortError') return;
       options = [];

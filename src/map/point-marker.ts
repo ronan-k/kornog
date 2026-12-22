@@ -65,6 +65,14 @@ export function bindPointMarker(ctx: AppContext, map: MapLibreMap, panel: HTMLEl
 
   const reveal = (lon: number, lat: number) => {
     if (panel.hidden) return;
+    // A flight to a searched place is under way: moving now would stop it at the zoom it left from
+    if (map.isMoving()) {
+      map.once('moveend', () => {
+        const now = ctx.store.get().point;
+        if (now && now.lon === lon && now.lat === lat) requestAnimationFrame(() => reveal(lon, lat));
+      });
+      return;
+    }
     const p = map.project([lon, lat]);
     const box: Box = { left: panel.offsetLeft, top: panel.offsetTop, width: panel.offsetWidth, height: panel.offsetHeight };
     const size: Size = { width: host.clientWidth, height: host.clientHeight };

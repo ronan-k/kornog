@@ -15,6 +15,8 @@ export interface PointState {
   lon: number;
   tab: PanelTab;
   name?: string;
+  /** Region and country of a searched place (not kept in the URL). */
+  region?: string;
 }
 
 export interface SplitState {

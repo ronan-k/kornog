@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rankGeocoding } from '../../src/tools/search';
+import { fallbackQueries, rankGeocoding } from '../../src/tools/search';
 
 const brestBY = { id: 1, name: 'Brest', latitude: 52.0976, longitude: 23.7341, country: 'Biélorussie', population: 340000 };
 const brestFR = { id: 2, name: 'Brest', latitude: 48.3904, longitude: -4.4861, country: 'France', population: 139000 };
@@ -27,5 +27,29 @@ describe('rankGeocoding', () => {
     const input = [brestBY, brestFR, brestFR2];
     rankGeocoding(input, { lat: 47, lon: 2 });
     expect(input.map((r) => r.id)).toEqual([1, 2, 3]);
+  });
+
+  it('puts the port of La Rochelle before nearer hamlets of the same name', () => {
+    const port = { id: 1, latitude: 46.163, longitude: -1.152, population: 76810 };
+    const hamlet = { id: 2, latitude: 48.022, longitude: 2.305 };
+    const hamlet2 = { id: 3, latitude: 47.178, longitude: 0.226 };
+    for (const centre of [{ lat: 46.6, lon: 2.5 }, { lat: 48, lon: 2 }]) expect(rankGeocoding([hamlet, hamlet2, port], centre)[0].id).toBe(1);
+  });
+
+  it('keeps a small place first when the map is right on it', () => {
+    const here = { id: 1, latitude: 47.55, longitude: -3.0 };
+    const town = { id: 2, latitude: 43.3, longitude: 3.5, population: 8000 };
+    expect(rankGeocoding([town, here], { lat: 47.56, lon: -3.01 })[0].id).toBe(1);
+  });
+});
+
+describe('fallbackQueries', () => {
+  it('spells out « st » and « ste »', () => {
+    expect(fallbackQueries('st malo')[0]).toBe('saint malo');
+    expect(fallbackQueries('Ste-Marine')[0]).toBe('sainte-Marine');
+  });
+  it('shortens a word with a typo at its end, never below 4 letters', () => {
+    expect(fallbackQueries('la rochele')).toEqual(['la rochel', 'la roche']);
+    expect(fallbackQueries('brst')).toEqual([]);
   });
 });
