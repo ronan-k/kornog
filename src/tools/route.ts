@@ -23,6 +23,7 @@ import { assumptions, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFr
 import { runIsochrone } from './routing/runner';
 import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/timestep';
 import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
+import { CurrentGrid, fetchCurrentGrid } from './routing/current';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
 
 /** Most forecast locations sampled along one route. */
@@ -220,8 +221,8 @@ function formatDuration(hours: number): string {
 }
 
 /** Mandatory caution shown with every polar or optimised result. */
-export function routingCaution(customPolar: boolean): string {
-  return `Routage indicatif : ${customPolar ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, pas de courant ni de vagues, côtes non prises en compte. Ne remplace pas la préparation de navigation.`;
+export function routingCaution(customPolar: boolean, withCurrent = false): string {
+  return `Routage indicatif : ${customPolar ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, ${withCurrent ? 'courant modèle (pas un atlas de marée), pas de vagues' : 'pas de courant ni de vagues'}, côtes non prises en compte. Ne remplace pas la préparation de navigation.`;
 }
 
 /** MarineTraffic's map centred where the user is looking (no account, no key: a plain link). */
@@ -233,8 +234,16 @@ export function marineTrafficUrl(lat: number, lon: number, zoom: number): string
 
 const knFmt = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-function cautionNode(custom: boolean): HTMLElement {
-  return h('p.route__caution', { role: 'note' }, icon(ICONS.info), routingCaution(custom));
+/** What the optimised result says about the current it used. */
+export function currentSentence(current: { maxKn: number; endMs: number | null } | null, etaMs: number): string {
+  if (!current) return 'Courant non pris en compte : la prévision de courant n’a pas pu être chargée pour cette zone.';
+  const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+  const base = current.maxKn < 0.1 ? 'Courant pris en compte, négligeable sur la route.' : `Courant pris en compte (route et ETA sur le fond), jusqu’à ${nf.format(current.maxKn)} nd sur la route.`;
+  return current.endMs !== null && current.endMs < etaMs ? `${base} La prévision de courant s’arrête le ${dayTimeFmt.format(current.endMs)} : courant nul ensuite.` : base;
+}
+
+function cautionNode(custom: boolean, withCurrent = false): HTMLElement {
+  return h('p.route__caution', { role: 'note' }, icon(ICONS.info), routingCaution(custom, withCurrent));
 }
 
 /** What the polar and optimised modes add to the generic results. */
@@ -613,14 +622,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   };
 
   /** The passage plan of a result: summary, legs, assumptions; choosing a leg shows it on the map and moves the timeline. */
-  function planNode(legs: PlanLeg[], calc: 'polar' | 'isochrone', source: { fetchedAt: number; stale: boolean }): HTMLElement {
+  function planNode(legs: PlanLeg[], calc: 'polar' | 'isochrone', source: { fetchedAt: number; stale: boolean }, current?: { maxKn: number; endMs: number | null } | null): HTMLElement {
     const sail = sailSettings(prefs);
     const summary = summarize(legs, departure, prefs.marginPct);
     const base = profilePolar(prefs);
     return renderPlan({
       legs,
       summary,
-      assumptions: assumptions({ calc, profileLabel: base.label, imported: prefs.profile === 'custom', edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: prefs.stepMin, fetchedAt: source.fetchedAt, stale: source.stale }),
+      assumptions: assumptions({ calc, profileLabel: base.label, imported: prefs.profile === 'custom', edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: prefs.stepMin, fetchedAt: source.fetchedAt, stale: source.stale, current }),
       distUnit: 'NM',
       multiDay: new Date(departure).toDateString() !== new Date(summary.etaMs).toDateString(),
       onSelect: (leg) => {
@@ -747,11 +756,16 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     results.append(h('div.state.route__progress', { role: 'status' }, bar, barText, cancel));
     ctx.loading.begin('route-isochrone');
     try {
-      const wind = await fetchWindGrid(ctx.client, grid, departure, toMs, Date.now(), ctrl.signal);
+      // The current is optional: a failed marine request routes without it (fetchCurrentGrid returns null)
+      const [wind, currentData] = await Promise.all([
+        fetchWindGrid(ctx.client, grid, departure, toMs, Date.now(), ctrl.signal),
+        fetchCurrentGrid(ctx.client, grid, departure, toMs, Date.now(), ctrl.signal)
+      ]);
       if (ctrl.signal.aborted) return;
+      const currents = currentData ? new CurrentGrid(currentData) : null;
       barText.textContent = 'Calcul des isochrones…';
       const result = await runIsochrone(
-        { start, end, departureMs: departure, polar, efficiency: eff, settings: sail, stepMs: prefs.stepMin * 60_000, maxMs: ROUTING_MAX_DAYS * DAY, grid: wind.data },
+        { start, end, departureMs: departure, polar, efficiency: eff, settings: sail, stepMs: prefs.stepMin * 60_000, maxMs: ROUTING_MAX_DAYS * DAY, grid: wind.data, current: currentData },
         {
           signal: ctrl.signal,
           onProgress: (p) => {
@@ -768,9 +782,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         return;
       }
       const field = new WindGrid(wind.data);
-      const direct = timeStepRoute({ points: wp.points, departureMs: departure, polar, efficiency: eff, settings: sail, wind: (p, t) => field.at(p, t) });
+      const direct = timeStepRoute({ points: wp.points, departureMs: departure, polar, efficiency: eff, settings: sail, wind: (p, t) => field.at(p, t), current: currents ? (p, t) => currents.at(p, t) : undefined });
       overlay.set(result.path, result.isochrones, start);
-      renderIsochroneResults(result, direct, polar, eff, { fetchedAt: wind.fetchedAt, stale: wind.stale });
+      renderIsochroneResults(result, direct, polar, eff, { fetchedAt: wind.fetchedAt, stale: wind.stale }, currents ? { maxKn: result.maxCurrentKn, endMs: currents.endMs } : null);
     } catch (e) {
       showFailure(e, ctrl, () => void compute());
     } finally {
@@ -778,11 +792,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     }
   }
 
-  function renderIsochroneResults(res: Extract<Awaited<ReturnType<typeof runIsochrone>>, { ok: true }>, direct: TimeStepResult, polar: Polar, eff: number, source: { fetchedAt: number; stale: boolean }) {
+  function renderIsochroneResults(res: Extract<Awaited<ReturnType<typeof runIsochrone>>, { ok: true }>, direct: TimeStepResult, polar: Polar, eff: number, source: { fetchedAt: number; stale: boolean }, current: { maxKn: number; endMs: number | null } | null) {
     const mi = imperial(ctx);
     const optH = (res.etaMs - departure) / HOUR;
     const parts: string[] = [`Route optimisée aux polaires (${polar.label}, rendement ${Math.round(eff * 100)} %) : arrivée prévue ${dayTimeFmt.format(res.etaMs)}, durée ${formatDuration(optH)}, ${formatNauticalMiles(res.distKm)} parcourus.`];
     parts.push(`${res.tacks} virement${res.tacks > 1 ? 's' : ''} de bord, ${res.gybes} empannage${res.gybes > 1 ? 's' : ''}.`);
+    parts.push(currentSentence(current, res.etaMs));
     if (direct.ok) {
       const dirH = (direct.etaMs - departure) / HOUR;
       const gain = Math.round((dirH - optH) * 60);
@@ -796,8 +811,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     refreshExport();
     results.append(
       h('h3.route__heading', null, 'Routage optimisé'),
-      cautionNode(prefs.profile === 'custom'),
-      planNode(legs, 'isochrone', source),
+      cautionNode(prefs.profile === 'custom', current !== null),
+      planNode(legs, 'isochrone', source, current),
       notesList(parts.slice(1)),
       h('p.muted.small', null, `Distance directe ${dstr(pathLength([wp.points[0], wp.points[wp.points.length - 1]]), mi)}. La météo détaillée (rafales, pluie, températures) s’obtient avec le calcul « Polaires ».`)
     );

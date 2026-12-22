@@ -1,11 +1,13 @@
 /**
  * ETA along a fixed polyline by stepping through time: at each step the wind at the boat's position
  * and time gives the angle to the wind on the current leg, the polar gives the speed made good
- * along it (tacking or gybing where the leg is inside the no-go zone), and the boat advances.
+ * along it (tacking or gybing where the leg is inside the no-go zone), and the boat advances at
+ * that speed plus the current along the leg (the cross set is steered out: see groundAlongKn).
  */
 import { pointOfSail, trueWindAngle, type PointOfSail } from '../../panels/sailing';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
 import { adjustPolar, DEFAULT_SAIL, sailSpeed, type LegSpeed, type Polar, type SailSettings } from '../polars';
+import { groundAlongKn, type CurrentFn } from './current';
 import type { WindFn } from './wind';
 
 const HOUR = 3_600_000;
@@ -19,6 +21,8 @@ export interface TimeStepInput {
   /** 0.6 to 1.1. */
   efficiency: number;
   wind: WindFn;
+  /** Surface current; absent or null at a place = slack water. */
+  current?: CurrentFn;
   /** Pro settings (rendements, ris, moteur, virements); `efficiency` above stays the global factor. */
   settings?: Partial<SailSettings>;
   /** Time step, ms (default 10 min). */
@@ -41,8 +45,10 @@ export interface TimeStepLeg {
   pointOfSail: PointOfSail;
   /** Polar boat speed (efficiency applied), knots. */
   boatKn: number;
-  /** Speed made good along the leg, knots. */
+  /** Speed made good along the leg through the water, knots. */
   alongKn: number;
+  /** Speed made good along the leg over the ground (with the current), knots. */
+  sogKn: number;
   /** Dominant way of sailing the leg: direct, tacking (no-go zone) or gybing. */
   mode: LegSpeed['mode'];
   /** Tack the leg starts on: the wind comes from that side of the boat. */
@@ -94,7 +100,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
   for (let i = 0; i < points.length - 1; i++) {
     const end = points[i + 1];
     const legKm = haversine(points[i], end);
-    const acc = { w: 0, tws: 0, twa: 0, boat: 0, along: 0, direct: 0, tack: 0, gybe: 0, motor: 0 };
+    const acc = { w: 0, tws: 0, twa: 0, boat: 0, along: 0, sog: 0, direct: 0, tack: 0, gybe: 0, motor: 0 };
     const legStart = t;
     const headingDeg = bearing(points[i], end);
     let side: 'babord' | 'tribord' = 'tribord';
@@ -121,7 +127,9 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
         }
       }
       if (ls.alongKn < sail.minAlongKn) return fail('calm', `Vent trop faible (${w.twsKn.toFixed(1)} nd) le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus, calcul arrêté.`);
-      const kmh = ls.alongKn * KM_PER_NM;
+      const sog = groundAlongKn(ls.alongKn, heading, input.current?.(cur, t) ?? null);
+      if (sog < sail.minAlongKn) return fail('calm', `Courant contraire ou traversier plus fort que le bateau le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus sur le fond, calcul arrêté.`);
+      const kmh = sog * KM_PER_NM;
       const remain = haversine(cur, end);
       const stepKm = (kmh * dt) / HOUR;
       const used = stepKm >= remain ? (remain / kmh) * HOUR : dt;
@@ -131,6 +139,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       acc.twa += twa * hours;
       acc.boat += ls.boatKn * hours;
       acc.along += ls.alongKn * hours;
+      acc.sog += sog * hours;
       acc[ls.mode] += hours;
       if (ls.motor) acc.motor += hours;
       if (stepKm >= remain) {
@@ -169,6 +178,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       pointOfSail: pointOfSail(twa),
       boatKn: acc.boat / w,
       alongKn: acc.along / w,
+      sogKn: acc.sog / w,
       mode: acc.tack >= acc.gybe && acc.tack > acc.direct ? 'tack' : acc.gybe > acc.direct ? 'gybe' : 'direct',
       side,
       motor: acc.motor > 0,

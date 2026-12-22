@@ -307,6 +307,11 @@ export interface AssumptionInput {
   /** When the wind forecast was fetched, ms. */
   fetchedAt: number;
   stale: boolean;
+  /**
+   * Current used by the calculation: undefined when the mode never uses it, null when it could not
+   * be loaded, else the strongest current met and the end of the current forecast.
+   */
+  current?: { maxKn: number; endMs: number | null } | null;
 }
 
 const pctFmt = (v: number) => `${Math.round(v * 100)} %`;
@@ -332,6 +337,11 @@ export function assumptions(a: AssumptionInput): { label: string; value: string 
     { label: 'Vent', value: `prévision Open-Meteo, modèle automatique, vent à 10 m (pas en tête de mât), récupérée le ${stamp.format(a.fetchedAt)}${a.stale ? ' (copie hors ligne)' : ''}` }
   ];
   if (a.calc === 'isochrone') rows.push({ label: 'Pas de calcul', value: a.stepMin < 60 ? `${a.stepMin} min entre isochrones` : `${a.stepMin / 60} h entre isochrones` });
-  rows.push({ label: 'Non modélisé', value: 'courant, vagues, côtes et obstacles, évolution des polaires avec l’état de la mer' });
+  if (a.current === null) rows.push({ label: 'Courant', value: 'prévision de courant indisponible : non pris en compte dans ce calcul' });
+  else if (a.current) {
+    const end = a.current.endMs !== null ? `, prévu jusqu’au ${stamp.format(a.current.endMs)} (nul au-delà)` : '';
+    rows.push({ label: 'Courant', value: `courant de surface Open-Meteo Marine (modèle océanique, maille de quelques km), ajouté à la marche du bateau, nul à terre et hors modèle ; jusqu’à ${numFr(a.current.maxKn)} nd sur la route${end}. Ce n’est pas un atlas de courants de marée : vérifiez les passages et estuaires` });
+  }
+  rows.push({ label: 'Non modélisé', value: `${a.current ? '' : 'courant, '}vagues, côtes et obstacles, évolution des polaires avec l’état de la mer${a.current ? ', vent ressenti sur l’eau en mouvement' : ''}` });
   return rows;
 }

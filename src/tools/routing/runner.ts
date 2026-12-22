@@ -5,6 +5,7 @@
 import type { LatLon } from '../geo';
 import type { Polar, SailSettings } from '../polars';
 import { isochroneRoute, type IsochroneProgress, type IsochroneResult } from './isochrone';
+import { CurrentGrid, type CurrentGridData } from './current';
 import { WindGrid, type WindGridData } from './wind';
 
 /** Everything the search needs, as plain data that survives structured cloning. */
@@ -20,6 +21,8 @@ export interface RunRequest {
   headingStepDeg?: number;
   maxMs?: number;
   grid: WindGridData;
+  /** Surface current on the same area; absent = routing without current. */
+  current?: CurrentGridData | null;
 }
 
 export interface RunOptions {
@@ -31,6 +34,7 @@ const abortError = () => Object.assign(new Error('Calcul annulé.'), { name: 'Ab
 
 export function runIsochroneInline(req: RunRequest, onProgress?: (p: IsochroneProgress) => void, isCancelled?: () => boolean): IsochroneResult {
   const grid = new WindGrid(req.grid);
+  const current = req.current ? new CurrentGrid(req.current) : null;
   return isochroneRoute({
     start: req.start,
     end: req.end,
@@ -42,6 +46,7 @@ export function runIsochroneInline(req: RunRequest, onProgress?: (p: IsochronePr
     headingStepDeg: req.headingStepDeg,
     maxMs: req.maxMs,
     wind: (p, t) => grid.at(p, t),
+    current: current ? (p, t) => current.at(p, t) : undefined,
     onProgress,
     isCancelled
   });
