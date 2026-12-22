@@ -450,7 +450,9 @@ html[data-race-night] body {
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
   text-align: center;
-  white-space: nowrap;
+  /* A start on another day reads « mer. 00:00 »: on a small phone the day goes above the hour */
+  line-height: 1.1;
+  overflow-wrap: anywhere;
 }
 .race-select,
 .race-input {
