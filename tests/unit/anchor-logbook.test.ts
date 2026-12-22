@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AnchorWatch, CONFIRM_FIXES, loadAnchor, saveAnchor, SILENCE_MS, STALE_MS } from '../../src/tools/anchor';
-import { anchorLine, createAnchorLogControls } from '../../src/tools/anchor-log-ui';
+import { anchorHealth, AnchorWatch, CONFIRM_FIXES, loadAnchor, saveAnchor, SILENCE_MS, STALE_MS } from '../../src/tools/anchor';
+import { anchorLine, createAnchorLogControls, interruptionLine } from '../../src/tools/anchor-log-ui';
 import { destination, KM_PER_NM } from '../../src/tools/geo';
 import { gpxFileName, Logbook, MAX_POINTS, segments, toGpx, trackStats } from '../../src/tools/logbook';
 import type { Fix, LivePosition, LiveState } from '../../src/tools/position';
@@ -105,7 +105,54 @@ describe('AnchorWatch', () => {
     expect(loadAnchor(s)).toBeNull();
   });
 
+  it('remembers a spell without any position, whoever caused it, until it is acknowledged', () => {
+    const w = new AnchorWatch();
+    w.set(anchor);
+    w.update(fixAt(0, 10, T0 + 1000), T0 + 1000);
+    // Screen off for 17 minutes: nothing ran, then the boat is still in its circle
+    const back = T0 + 1000 + 17 * 60_000;
+    expect(w.update(fixAt(0, 12, back), back).status).toBe('holding');
+    expect(w.interruption).toEqual({ fromMs: T0 + 1000, toMs: back });
+    w.update(fixAt(0, 12, back + 5000), back + 5000);
+    expect(w.interruption).toEqual({ fromMs: T0 + 1000, toMs: back });
+    w.acknowledge();
+    w.update(fixAt(0, 12, back + 9000), back + 9000);
+    expect(w.interruption).toBeNull();
+  });
+
+  it('a short silence is not an interruption', () => {
+    const w = new AnchorWatch();
+    w.set(anchor);
+    w.update(fixAt(0, 10, T0 + 1000), T0 + 1000);
+    w.update(fixAt(0, 10, T0 + STALE_MS), T0 + STALE_MS);
+    expect(w.interruption).toBeNull();
+  });
+
+  it('knows after a reload since when nothing was watched', () => {
+    const s = new MemStore();
+    saveAnchor(s, { ...anchor, seenAt: T0 + 60_000 });
+    const w = new AnchorWatch();
+    w.set(loadAnchor(s)!);
+    const later = T0 + 3_600_000;
+    w.resume(later);
+    expect(w.interruption).toEqual({ fromMs: T0 + 60_000, toMs: later });
+  });
+
+  it('claims to watch only with a recent position, sound and a screen kept on', () => {
+    const good = { gps: true, fixAgeMs: 2000, sound: true, screenKept: true, imprecise: false, outside: false };
+    expect(anchorHealth(good).level).toBe('watching');
+    expect(anchorHealth({ ...good, gps: false })).toMatchObject({ level: 'blind', text: expect.stringMatching(/non surveillé/i) });
+    expect(anchorHealth({ ...good, fixAgeMs: null }).level).toBe('blind');
+    expect(anchorHealth({ ...good, fixAgeMs: STALE_MS + 1 })).toMatchObject({ level: 'blind', text: expect.stringMatching(/GPS perdu depuis 1 min/) });
+    expect(anchorHealth({ ...good, sound: false })).toMatchObject({ level: 'limited', text: expect.stringMatching(/sans son/i) });
+    expect(anchorHealth({ ...good, screenKept: false })).toMatchObject({ level: 'limited', text: expect.stringMatching(/écran/) });
+    expect(anchorHealth({ ...good, imprecise: true }).level).toBe('limited');
+    // Silencing the alarm does not make a dragging boat « surveillé »
+    expect(anchorHealth({ ...good, outside: true })).toMatchObject({ level: 'dragging', text: expect.stringMatching(/hors du cercle/) });
+  });
+
   it('says it in French', () => {
+    expect(interruptionLine({ fromMs: T0, toMs: T0 + 17 * 60_000 })).toMatch(/^Surveillance interrompue de \d\d:\d\d à \d\d:\d\d/);
     expect(anchorLine({ status: 'dragging', distM: 83, accuracyM: 5, alarm: true, imprecise: false }, 50)).toMatch(/Chasse ! 83 m/);
     expect(anchorLine({ status: 'no-signal', distM: 10, accuracyM: 5, alarm: true, imprecise: false }, 50)).toMatch(/aveugle/);
   });
@@ -189,7 +236,12 @@ describe('anchor and logbook controls', () => {
     live = {
       state: { status: 'off', fix: null, motion: null, error: null, following: false, wakeLock: false },
       wakeLockSupported: false,
+      anchored: false,
+      openAnchor: null,
+      setAnchored: vi.fn((on: boolean) => ((live as { anchored: boolean }).anchored = on)),
       setWakeLock: vi.fn(),
+      start: vi.fn(() => push({ status: 'locating' })),
+      stop: vi.fn(() => push({ status: 'off', fix: null })),
       subscribe(l: (s: LiveState) => void) {
         listeners.push(l);
         l(live.state);
@@ -197,7 +249,37 @@ describe('anchor and logbook controls', () => {
       }
     } as unknown as LivePosition;
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+  /** The alarm lives outside the readout, above full-screen views. */
+  const alarm = () => document.querySelector<HTMLElement>('[data-testid="anchor-alarm"]')!;
+  const byId = (el: HTMLElement) => (id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+  const audio = () => {
+    const made: { state: string; onstatechange: (() => void) | null }[] = [];
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'running';
+        onstatechange: (() => void) | null = null;
+        currentTime = 0;
+        destination = {};
+        constructor() {
+          made.push(this);
+        }
+        resume = async () => undefined;
+        createOscillator = () => ({ frequency: {}, connect: (x: unknown) => x, start() {}, stop() {} });
+        createGain = () => ({ gain: {}, connect: (x: unknown) => x });
+      }
+    );
+    return made;
+  };
+  const hide = (v: 'hidden' | 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: v });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
 
   it('drops the anchor at the boat, shows the alarm when it drags, and weighs it', () => {
     const el = createAnchorLogControls(ctx, live, null);
@@ -206,15 +288,18 @@ describe('anchor and logbook controls', () => {
     const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
     q('anchor-drop').click();
     expect(q('anchor-status').textContent).toMatch(/Au mouillage/);
-    expect(q('anchor-alarm').hidden).toBe(true);
+    expect(alarm().hidden).toBe(true);
     vi.setSystemTime(T0 + 5000);
     push({ fix: fixAt(90, 90, T0 + 5000) });
     vi.setSystemTime(T0 + 10_000);
     push({ fix: fixAt(90, 95, T0 + 10_000) });
-    expect(q('anchor-alarm').hidden).toBe(false);
-    expect(q('anchor-alarm').textContent).toMatch(/Chasse/);
+    expect(alarm().hidden).toBe(false);
+    expect(alarm().textContent).toMatch(/Chasse/);
+    alarm().querySelector('button')!.click();
+    expect(alarm().hidden).toBe(true);
+    expect(q('anchor-health').dataset.level).toBe('dragging');
     q('anchor-weigh').click();
-    expect(q('anchor-alarm').hidden).toBe(true);
+    expect(alarm().hidden).toBe(true);
     expect(localStorage.getItem('kornog.anchor')).toBe('null');
     el.remove();
   });
@@ -228,13 +313,98 @@ describe('anchor and logbook controls', () => {
     push({ status: 'error', error: 'x' });
     vi.setSystemTime(T0 + STALE_MS + 6000);
     vi.advanceTimersByTime(STALE_MS + 6000);
-    expect(q('anchor-alarm').hidden).toBe(false);
-    expect(q('anchor-alarm').textContent).toMatch(/aveugle/);
+    expect(alarm().hidden).toBe(false);
+    expect(alarm().textContent).toMatch(/aveugle/);
     push({ status: 'off', fix: null });
-    expect(q('anchor-alarm').hidden).toBe(true);
-    const banners = document.querySelectorAll<HTMLElement>('[data-testid="anchor-unwatched"]');
-    expect(banners[banners.length - 1].hidden).toBe(false);
-    expect(banners[banners.length - 1].textContent).toMatch(/non surveillé/);
+    expect(alarm().hidden).toBe(true);
+    expect(q('anchor-health').dataset.level).toBe('blind');
+    expect(q('anchor-health').textContent).toMatch(/non surveillé/i);
+  });
+
+  it('says « surveillé » only while it really watches with sound', () => {
+    const made = audio();
+    const el = createAnchorLogControls(ctx, live, null);
+    live.state.wakeLock = true;
+    push({ status: 'active', fix: fixAt(0, 0, T0) });
+    const q = byId(el);
+    expect(q('anchor-health').hidden).toBe(true);
+    q('anchor-drop').click();
+    expect(live.anchored).toBe(true);
+    expect(q('anchor-health').dataset.level).toBe('watching');
+    // A phone call takes the sound away
+    made[0].state = 'interrupted';
+    made[0].onstatechange?.();
+    expect(q('anchor-health').dataset.level).toBe('limited');
+    expect(q('anchor-health').textContent).toMatch(/sans son/i);
+    made[0].state = 'running';
+    made[0].onstatechange?.();
+    // The system releases the screen lock
+    push({ wakeLock: false });
+    expect(q('anchor-health').textContent).toMatch(/écran/);
+    q('anchor-weigh').click();
+    expect(live.anchored).toBe(false);
+    expect(q('anchor-health').hidden).toBe(true);
+  });
+
+  it('back from the background: tells the gap at once, without the siren, and keeps it until read', () => {
+    audio();
+    const el = createAnchorLogControls(ctx, live, null);
+    live.state.wakeLock = true;
+    push({ status: 'active', fix: fixAt(0, 0, T0) });
+    const q = byId(el);
+    q('anchor-drop').click();
+    hide('hidden');
+    // The page is frozen: the clock moves, no timer runs
+    const back = T0 + 20 * 60_000;
+    vi.setSystemTime(back);
+    hide('visible');
+    vi.advanceTimersByTime(5000);
+    expect(alarm().hidden).toBe(true);
+    expect(q('anchor-health').dataset.level).toBe('blind');
+    expect(q('anchor-gap').hidden).toBe(false);
+    expect(q('anchor-gap').textContent).toMatch(/Surveillance interrompue de/);
+    push({ fix: fixAt(0, 5, back + 6000) });
+    expect(q('anchor-health').dataset.level).toBe('watching');
+    expect(q('anchor-gap').hidden).toBe(false);
+    q('anchor-gap').querySelector('button')!.click();
+    expect(q('anchor-gap').hidden).toBe(true);
+    // No position comes back: the alarm sounds after its minute
+    vi.setSystemTime(back + 6000 + STALE_MS + 1000);
+    vi.advanceTimersByTime(5000);
+    expect(alarm().hidden).toBe(false);
+  });
+
+  it('after a reload with an anchor down: says it is not watched and resumes in one tap', () => {
+    audio();
+    saveAnchor(localStorage, { ...HOME, radiusM: 50, setAt: T0 - 3_600_000, seenAt: T0 - 1_800_000 });
+    const el = createAnchorLogControls(ctx, live, null);
+    const q = byId(el);
+    expect(live.anchored).toBe(true);
+    expect(q('anchor-health').dataset.level).toBe('blind');
+    q('anchor-resume').click();
+    expect(live.start).toHaveBeenCalled();
+    expect(q('anchor-gap').textContent).toMatch(/Surveillance interrompue/);
+    push({ status: 'active', fix: fixAt(0, 5, T0), wakeLock: true });
+    expect(q('anchor-health').dataset.level).toBe('watching');
+    expect(q('anchor-resume').hidden).toBe(true);
+  });
+
+  it('a refused position with an anchor down is « non surveillé » at once', () => {
+    audio();
+    const el = createAnchorLogControls(ctx, live, null);
+    push({ status: 'active', fix: fixAt(0, 0, T0) });
+    byId(el)('anchor-drop').click();
+    push({ status: 'error', error: 'refus', fix: null });
+    expect(byId(el)('anchor-health').dataset.level).toBe('blind');
+  });
+
+  it('« Mouiller ici » on an old position says why nothing was dropped', () => {
+    const el = createAnchorLogControls(ctx, live, null);
+    push({ status: 'active', fix: fixAt(0, 0, T0) });
+    vi.setSystemTime(T0 + 40_000);
+    byId(el)('anchor-drop').click();
+    expect(localStorage.getItem('kornog.anchor')).toBeNull();
+    expect(byId(el)('anchor-status').textContent).toMatch(/trop ancienne/);
   });
 
   it('records the track while asked and offers the export', () => {

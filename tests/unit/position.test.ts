@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { KN_PER_MS } from '../../src/data/units';
 import { bearing as initialBearing, haversine } from '../../src/tools/geo';
-import { errorMessage, LivePosition, motionFromFix, type Fix } from '../../src/tools/position';
+import { createLiveControls, errorMessage, freeOffset, LivePosition, motionFromFix, type Fix } from '../../src/tools/position';
 
 const fix = (lat: number, lon: number, t: number, extra: Partial<Fix> = {}): Fix => ({ lat, lon, t, accuracy: 8, speed: null, heading: null, ...extra });
 
@@ -112,11 +112,99 @@ describe('LivePosition recovery', () => {
     expect(live.state.fix?.lat).toBe(48.38);
   });
 
+  it('with an anchor down, only the user can stop the position or let the screen sleep', async () => {
+    const { live, watches } = setup();
+    const release = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => ({ addEventListener: () => undefined, release }) } });
+    live.start();
+    watches[0].ok({ coords, timestamp: 1 });
+    await live.setWakeLock(true);
+    live.setAnchored(true);
+    // The end of a navigation or of a race asks for both
+    await live.setWakeLock(false);
+    live.stop();
+    expect(live.state.status).toBe('active');
+    expect(live.state.wakeLock).toBe(true);
+    live.stop(true);
+    expect(live.state.status).toBe('off');
+    expect(release).toHaveBeenCalled();
+  });
+
+  it('does not claim the screen is kept on once the system released it', async () => {
+    const { live } = setup();
+    let released = () => {};
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => ({ addEventListener: (_: string, l: () => void) => (released = l), release: async () => undefined }) } });
+    live.start();
+    await live.setWakeLock(true);
+    released();
+    expect(live.state.wakeLock).toBe(false);
+  });
+
   it('a refusal is not retried behind the user’s back', () => {
     const { live, watches } = setup();
     live.start();
     watches[0].ko({ code: 1 });
     expect(watches).toHaveLength(1);
     expect(live.state.status).toBe('error');
+  });
+});
+
+describe('position controls', () => {
+  const setup = () => {
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: vi.fn(() => 1), clearWatch: vi.fn() } });
+    const live = new LivePosition({ announce: vi.fn(), settings: { reducedMotion: () => true } } as never, null);
+    const c = createLiveControls({} as never, live);
+    document.body.replaceChildren(c.button, c.readout);
+    return { live, readout: c.readout, find: (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)! };
+  };
+
+  it('offers the anchor alarm by name, next to the position', () => {
+    const { live, find } = setup();
+    live.openAnchor = vi.fn();
+    expect(find('Suivre ma position')).not.toBeNull();
+    find('Alarme de mouillage').click();
+    expect(live.openAnchor).toHaveBeenCalled();
+  });
+
+  it('the toolbar button never stops an anchor watch', () => {
+    const { live, find } = setup();
+    find('Suivre ma position').click();
+    expect(live.state.status).toBe('locating');
+    live.setAnchored(true);
+    find('Suivre ma position').click();
+    expect(live.state.status).toBe('locating');
+  });
+
+  it('stays on screen with an anchor down even when the position is off', () => {
+    const { live, readout } = setup();
+    expect(readout.hidden).toBe(true);
+    live.setAnchored(true);
+    expect(readout.hidden).toBe(false);
+    live.setAnchored(false);
+    expect(readout.hidden).toBe(true);
+  });
+
+  it('folds to one line and unfolds', () => {
+    const { live, readout } = setup();
+    live.start();
+    const toggle = readout.querySelector<HTMLButtonElement>('[data-testid="live-toggle"]')!;
+    const open = toggle.getAttribute('aria-expanded') === 'true';
+    toggle.click();
+    expect(toggle.getAttribute('aria-expanded')).toBe(String(!open));
+    expect(readout.classList.contains('is-collapsed')).toBe(open);
+  });
+});
+
+describe('freeOffset', () => {
+  const view = { left: 0, right: 390, top: 0, bottom: 800 };
+  it('moves the boat to the middle of what the panels leave free', () => {
+    expect(freeOffset(view, [])).toBe(0);
+    // A bottom panel from 400 down: the free part is 0-400, its middle 200 px above the centre
+    expect(freeOffset(view, [{ left: 0, right: 390, top: 400, bottom: 800 }])).toBe(-200);
+    // A panel on top pushes it down
+    expect(freeOffset(view, [{ left: 0, right: 390, top: 0, bottom: 200 }])).toBe(100);
+  });
+  it('ignores a panel beside the centre and one that is not shown', () => {
+    expect(freeOffset(view, [{ left: 0, right: 150, top: 300, bottom: 800 }, { left: 0, right: 0, top: 0, bottom: 0 }])).toBe(0);
   });
 });

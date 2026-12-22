@@ -6,7 +6,7 @@
  * to the nearest water that leads to the others, and reported.
  */
 import { haversine, type LatLon } from '../geo';
-import { cellCentre, cellIndex, cellKm, cellsWhere, distanceField, downhill, gridXY, LAND, pathClear, segmentClear, UNKNOWN, type LandGrid } from './land-grid';
+import { cellCentre, cellIndex, cellKm, cellsWhere, connected, distanceField, downhill, gridXY, LAND, pathClear, segmentClear, UNKNOWN, type LandGrid } from './land-grid';
 
 /**
  * How much dearer the cells inside the margin are. Never less than IN_MARGIN, so that cutting a cape
@@ -234,7 +234,9 @@ export function followWater(g: LandGrid, points: LatLon[], opts: FollowOptions):
   // Half cells from centre to centre: three more than the margin, since both the land and the boat may be in the near corner of their cell
   const wanted = Math.min(254, Math.ceil((2 * opts.marginKm * CHAMFER) / cellKm(g, points[0].lat)) + 3);
   const dist = landDistance(g);
-  const passable = Uint8Array.from(dist, (d) => (d >= wanted ? 1 : 0));
+  // A plain loop: Uint8Array.from with a function is many times slower on millions of cells
+  const passable = new Uint8Array(dist.length);
+  for (let i = 0; i < dist.length; i++) passable[i] = dist[i] >= wanted ? 1 : 0;
 
   const at = placed.at;
   const ways: (LatLon[] | null)[] = [];
@@ -267,7 +269,7 @@ export function followWater(g: LandGrid, points: LatLon[], opts: FollowOptions):
         for (let x = Math.max(0, cx - reach); x <= Math.min(g.w - 1, cx + reach); x++) if (dist[y * g.w + x] >= dist[c]) passable[y * g.w + x] = 1;
     }
     // A diagonal move leans on the two cells beside it: where the way would otherwise be cut, they open too
-    if (!Number.isFinite(distanceField(g, passable, b, { until: from })[from])) for (const c of beside) passable[c] = 1;
+    if (!connected(g, passable, from, cellIndex(g, b))) for (const c of beside) passable[c] = 1;
     // The last cell holds the destination: its exact position replaces the centre
     if (way.length > 1) way.pop();
     way.push(b);

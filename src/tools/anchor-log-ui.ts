@@ -2,7 +2,8 @@
  * « Mouillage » and « Journal de bord » inside the « Ma position » readout: an anchor alarm (circle
  * on the map, sound, vibration, screen kept on) and the track recorder with its GPX export. Both
  * only work while « Ma position » runs and the page is on screen: browsers stop the GPS of a hidden
- * page, which the panel says plainly.
+ * page. With an anchor down one line, always visible, says whether it is watched right now, and a
+ * spell without watch is reported afterwards.
  */
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
@@ -10,13 +11,16 @@ import type { AppContext } from '../app';
 import { safeStorage } from '../state/storage';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
-import { AnchorWatch, DEFAULT_RADIUS_M, loadAnchor, RADII_M, saveAnchor, type AnchorState } from './anchor';
+import { anchorHealth, AnchorWatch, DEFAULT_RADIUS_M, loadAnchor, RADII_M, saveAnchor, STALE_MS, type AnchorState, type Interruption } from './anchor';
 import { KM_PER_NM } from './geo';
 import { gpxFileName, Logbook, toGpx } from './logbook';
 import { metersPerPixel, type LivePosition } from './position';
 
 const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const dayTimeFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+/** The time last watched is stored this often, ms. */
+const SEEN_SAVE_MS = 10_000;
 
 function duration(ms: number): string {
   const min = Math.round(ms / 60_000);
@@ -39,10 +43,18 @@ export function anchorLine(s: AnchorState, radiusM: number): string {
   }
 }
 
+/** What to say after a spell without watch. */
+export function interruptionLine(i: Interruption): string {
+  const sameDay = new Date(i.fromMs).toDateString() === new Date(i.toMs).toDateString();
+  return `Surveillance interrompue de ${(sameDay ? timeFmt : dayTimeFmt).format(i.fromMs)} à ${timeFmt.format(i.toMs)} (écran éteint, autre app ou GPS perdu) : vérifiez la position du bateau.`;
+}
+
 /** A short repeating beep through Web Audio; created on a click so browsers let it play. */
 class Siren {
   private ctx: AudioContext | null = null;
   private timer: number | null = null;
+
+  constructor(private onChange: () => void) {}
 
   /** Must be called from a user gesture once, before the alarm can sound. */
   unlock(): void {
@@ -51,15 +63,24 @@ class Siren {
       // iOS: play even with the ringer switch on silent, where the browser offers it
       const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
       if (session) session.type = 'playback';
-      if (!this.ctx && AC) this.ctx = new AC();
+      if (!this.ctx && AC) {
+        this.ctx = new AC();
+        this.ctx.onstatechange = this.onChange;
+      }
       void this.ctx?.resume().catch(() => undefined);
     } catch {
       this.ctx = null;
     }
   }
 
-  get unlocked(): boolean {
-    return this.ctx !== null;
+  /** The alarm can be heard now: a call or another app suspends the sound without a word. */
+  get ready(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
+  /** Ask the sound back after an interruption, where the browser gives it without a tap. */
+  wake(): void {
+    if (this.ctx && !this.ready) void this.ctx.resume().catch(() => undefined);
   }
 
   /** One beep, from a click: proves the sound works and unlocks it. */
@@ -144,24 +165,47 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   const storage = safeStorage();
   const watch = new AnchorWatch();
   const log = new Logbook(storage);
-  const siren = new Siren();
+  const siren = new Siren(() => render());
   const mark = new AnchorMarker(map);
   const stored = loadAnchor(storage);
   if (stored) watch.set(stored);
   let radiusM = stored?.radiusM ?? DEFAULT_RADIUS_M;
   let ticker: number | null = null;
   let lastAnnounced: string | null = null;
+  let dropNote = '';
+  let savedSeenAt = 0;
 
-  /* ---------- Alarm banner (always visible, outside the folded sections) ---------- */
+  /* ---------- Alarm banner (on the body: above the navigation, race and cockpit screens) ---------- */
   const alarmText = h('span');
   const silence = h('button.btn', { type: 'button', onclick: () => {
     watch.silence(Date.now());
     render();
     // The button disappears with the banner: keep the focus in the panel
-    anchorStatus.tabIndex = -1;
-    anchorStatus.focus();
+    health.tabIndex = -1;
+    health.focus();
   } }, 'Couper l’alarme');
   const alarm = h('div.anchor-alarm', { role: 'alert', hidden: true, 'data-testid': 'anchor-alarm' }, icon(ICONS.alert), alarmText, silence);
+  document.body.append(alarm);
+
+  /* ---------- State of the watch: always visible with an anchor down ---------- */
+  const resumeWatch = () => {
+    siren.unlock();
+    if (live.state.status === 'error') live.stop(true);
+    if (live.state.status === 'off') live.start();
+    if (live.wakeLockSupported && !live.state.wakeLock) void live.setWakeLock(true);
+    refresh();
+  };
+  const healthText = h('span');
+  // Apart from the announced text: it changes at every fix
+  const healthDist = h('span.anchor-health__dist', { 'aria-hidden': 'true' });
+  const resume = h('button.btn', { type: 'button', 'data-testid': 'anchor-resume', onclick: resumeWatch }, 'Reprendre la surveillance');
+  const health = h('div.anchor-health', { role: 'status', hidden: true, 'data-testid': 'anchor-health' }, icon(ICONS.alert), healthText, healthDist, resume);
+  const gapText = h('span');
+  const gapSeen = h('button.btn', { type: 'button', onclick: () => {
+    watch.acknowledge();
+    render();
+  } }, 'C’est vu');
+  const gap = h('div.anchor-gap', { role: 'status', hidden: true, 'data-testid': 'anchor-gap' }, gapText, gapSeen);
 
   /* ---------- Mouillage ---------- */
   const radius = h(
@@ -177,7 +221,12 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   const anchorStatus = h('p.anchor__status', { 'data-testid': 'anchor-status' });
   const drop = h('button.btn.live__btn', { type: 'button', 'data-testid': 'anchor-drop', onclick: () => {
     const fix = live.state.fix;
-    if (!fix || !fresh(fix.t)) return;
+    if (!fix || !fresh(fix.t)) {
+      dropNote = 'Position trop ancienne pour mouiller : attendez la prochaine, puis touchez à nouveau « Mouiller ici ».';
+      ctx.announce(dropNote);
+      return render();
+    }
+    dropNote = '';
     siren.unlock();
     watch.set({ lat: fix.lat, lon: fix.lon, radiusM, setAt: Date.now() });
     saveAnchor(storage, watch.anchor);
@@ -196,15 +245,13 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     refresh();
   } }, 'Lever l’ancre');
   const testSound = h('button.btn.live__btn', { type: 'button', onclick: () => siren.test() }, 'Tester le son');
-  const noLock = h('p.live__sub.anchor__warn', { hidden: true }, 'L’écran n’est pas maintenu allumé (refusé ou non pris en charge) : réglez le verrouillage automatique sur « Jamais » pendant le mouillage.');
   const anchorSection = h(
     'details.live__more',
     { open: Boolean(stored) },
     h('summary', null, 'Mouillage'),
     h('div.anchor__row', null, h('label.small', null, 'Rayon ', radius), drop, weigh, testSound),
     anchorStatus,
-    noLock,
-    h('p.live__sub', null, 'Gardez Kornog ouvert, écran allumé : un téléphone verrouillé ou une autre app au premier plan coupe le GPS de la page, et l’alarme ne sonne plus. Ne remplace pas une veille.')
+    h('p.live__sub', null, 'Gardez Kornog ouvert, écran allumé et téléphone branché : verrouillé, ou avec une autre app au premier plan, le téléphone coupe le GPS de la page et l’alarme NE SONNE PLUS. Ne remplace pas une veille.')
   );
 
   /* ---------- Journal de bord ---------- */
@@ -247,51 +294,45 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     h('p.live__sub', null, 'La trace reste sur cet appareil (un point par minute ou tous les 15 m) ; l’export GPX s’ouvre dans les traceurs et les autres apps de navigation.')
   );
 
-  const root = h('div.anchor-log', null, alarm, anchorSection, logSection);
-
-  /* ---------- Unwatched anchor: a banner outside the readout, which hides when the GPS is off ---------- */
-  const resumeWatch = () => {
-    siren.unlock();
-    if (live.state.status === 'off' || live.state.status === 'error') {
-      if (live.state.status === 'error') live.stop();
-      live.start();
-    }
-    if (live.wakeLockSupported && !live.state.wakeLock) void live.setWakeLock(true);
-    refresh();
+  const root = h('div.anchor-log', null, health, gap, anchorSection, logSection);
+  live.openAnchor = () => {
+    if (live.state.status === 'off' || live.state.status === 'error') live.start();
+    root.dispatchEvent(new CustomEvent('live:expand', { bubbles: true }));
+    anchorSection.open = true;
+    anchorSection.querySelector('summary')!.focus({ preventScroll: true });
+    const panel = root.closest('.live');
+    if (panel) panel.scrollTop = anchorSection.offsetTop;
   };
-  const unwatchedText = h('span');
-  const unwatched = h(
-    'div.anchor-unwatched.surface',
-    { role: 'status', hidden: true, 'data-testid': 'anchor-unwatched' },
-    icon(ICONS.alert),
-    unwatchedText,
-    h('button.btn', { type: 'button', onclick: resumeWatch }, 'Reprendre la surveillance'),
-    h('button.btn', { type: 'button', onclick: () => weigh.click() }, 'Lever l’ancre')
-  );
-  document.body.append(unwatched);
 
   function render() {
     const s = watch.state;
     const a = watch.anchor;
-    const active = live.state.status === 'active' || live.state.status === 'locating';
     // An armed anchor keeps alarming through GPS errors: only « off » stops the watch
     const watching = Boolean(a) && live.state.status !== 'off';
     drop.hidden = Boolean(a);
-    drop.disabled = !live.state.fix || !fresh(live.state.fix.t);
+    drop.disabled = !live.state.fix;
     testSound.hidden = !a;
-    noLock.hidden = !a || !active || live.state.wakeLock;
     weigh.hidden = !a;
-    anchorStatus.textContent = a ? (watching ? anchorLine(s, a.radiusM) : 'Mouillage enregistré : relancez « Ma position » pour le surveiller.') : live.state.fix ? 'À l’aplomb de l’ancre, touchez « Mouiller ici ».' : 'Attente de la position GPS…';
-    if (a && s.imprecise && active) anchorStatus.textContent += ` Position imprécise (±${Math.round(s.accuracyM ?? 0)} m) : agrandissez le cercle.`;
+    anchorStatus.textContent = a ? (watching ? anchorLine(s, a.radiusM) : 'Mouillage enregistré.') : dropNote || (live.state.fix ? 'À l’aplomb de l’ancre, touchez « Mouiller ici ».' : 'Attente de la position GPS…');
+    if (watching && s.imprecise) anchorStatus.textContent += ` Position imprécise (±${Math.round(s.accuracyM ?? 0)} m) : agrandissez le cercle.`;
     anchorStatus.classList.toggle('anchor__status--alarm', Boolean(a) && (s.status === 'dragging' || s.status === 'no-signal'));
     const sounding = watching && s.alarm;
     // The alert text changes with the state only, so screen readers do not repeat it at every fix
     const alarmLine = a ? (s.status === 'no-signal' ? anchorLine(s, a.radiusM) : `Chasse ! Le bateau est sorti du cercle de ${a.radiusM} m.`) : '';
     if (alarmText.textContent !== alarmLine) alarmText.textContent = alarmLine;
     alarm.hidden = !sounding;
-    const unwatchedNow = Boolean(a) && (!watching || !siren.unlocked);
-    unwatched.hidden = !unwatchedNow;
-    unwatchedText.textContent = !watching ? 'Mouillage non surveillé : « Ma position » est arrêtée.' : 'Touchez « Reprendre la surveillance » pour activer le son de l’alarme.';
+
+    const gps = watching && !(live.state.status === 'error' && !live.state.fix);
+    const now = anchorHealth({ gps, fixAgeMs: watch.fixAgeMs(Date.now()), sound: siren.ready, screenKept: live.state.wakeLock, imprecise: s.imprecise, outside: s.status === 'dragging' });
+    health.hidden = !a;
+    health.dataset.level = now.level;
+    if (healthText.textContent !== now.text) healthText.textContent = now.text;
+    healthDist.textContent = a && gps && s.distM !== null ? `${Math.round(s.distM)} / ${a.radiusM} m` : '';
+    resume.hidden = gps && siren.ready;
+    resume.textContent = gps ? 'Activer le son' : 'Reprendre la surveillance';
+    gap.hidden = !a || !watch.interruption;
+    const gapLine = watch.interruption ? interruptionLine(watch.interruption) : '';
+    if (gapText.textContent !== gapLine) gapText.textContent = gapLine;
     if (sounding) siren.start();
     else siren.stop();
     if (a) mark.show(a.lat, a.lon, a.radiusM, sounding);
@@ -318,9 +359,11 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   }
 
   function refresh() {
+    live.setAnchored(Boolean(watch.anchor));
     const want = Boolean(watch.anchor) && live.state.status !== 'off';
     if (want && ticker === null) ticker = window.setInterval(() => {
       watch.tick(Date.now());
+      siren.wake();
       render();
     }, 5000);
     if (!want && ticker !== null) {
@@ -338,16 +381,33 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     wasRunning = running;
     if (s.fix && s.fix !== lastFix) {
       lastFix = s.fix;
-      if (watch.anchor) watch.update(s.fix, Date.now());
+      if (watch.anchor) {
+        watch.update(s.fix, Date.now());
+        if (Date.now() - savedSeenAt >= SEEN_SAVE_MS) saveSeen();
+      }
       log.add(s.fix);
     }
     if (s.status === 'off') siren.stop();
     refresh();
   });
-  // The last points must survive a closed tab
+  function saveSeen() {
+    if (!watch.anchor) return;
+    savedSeenAt = Date.now();
+    saveAnchor(storage, watch.anchor);
+  }
+  // The last points and the time last watched must survive a closed tab
+  const leave = () => {
+    log.save();
+    saveSeen();
+  };
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') log.save();
+    if (document.visibilityState === 'hidden') return leave();
+    siren.wake();
+    const age = watch.fixAgeMs(Date.now());
+    // The page was frozen: say so at once, and give the GPS its minute before the alarm
+    if (watch.state.status !== 'no-signal' && age !== null && age > STALE_MS) watch.resume(Date.now());
+    refresh();
   });
-  window.addEventListener('pagehide', () => log.save());
+  window.addEventListener('pagehide', leave);
   return root;
 }

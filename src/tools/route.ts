@@ -19,6 +19,7 @@ import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } fro
 import { formatDistance, formatNauticalMiles, KM_PER_MILE, KM_PER_NM, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
 import { claimTool, convertTo, imperial, toolPanel, waypointList, Waypoints } from './measure';
 import { requestNavigation, setNavRoute } from './nav';
+import { markTurns, type NavPoint } from './nav-math';
 import { limitFromInput, limitInForce, limitShown, windText, windUnit, windWords } from './route-wind';
 import { renderPlan } from './plan-view';
 import { CLEARANCES_NM, clearanceSentences, COAST_CAUTION, coastSentences, followedRoute, loadClearance, loadGoRound, optimisedNames, saveClearance, saveGoRound, type CoastStatus, type FollowedRoute } from './route-coast';
@@ -338,13 +339,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const totalLine = h('p.tool__total', { 'aria-live': 'polite' });
   const results = h('div.route__results', { 'aria-live': 'polite' });
 
-  /* Header: look at the boats around (an external map, opened in a new tab) */
+  /* Look at the boats around (an external map, opened in a new tab) */
   const aisLink = h('a.btn.route__ais', { href: marineTrafficUrl(47, -3, 8), target: '_blank', rel: 'noopener noreferrer', title: 'Ouvre MarineTraffic dans un nouvel onglet, centré sur la carte' }, 'Voir les bateaux autour (MarineTraffic)');
   aisLink.addEventListener('click', () => {
     const c = ctx.map?.getCenter();
     if (c && ctx.map) aisLink.href = marineTrafficUrl(c.lat, c.lng, ctx.map.getZoom());
   });
-  panel.root.querySelector('.tool__head')?.append(aisLink);
 
   /* Departure */
   const depId = uid('route-dep');
@@ -454,14 +454,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /** Navigate on the path really followed: the optimised route on screen, else the way round the coast. */
   async function navigate() {
-    let points = planExport?.points;
+    let points = planExport ? markTurns(planExport.points, planExport.names) : undefined;
     let coast = planExport?.coast;
     if (!points) {
       navBtn.disabled = true;
       if (mode.id === 'boat' && !followed) ctx.announce('Vérification du trait de côte avant de naviguer…');
       try {
         const route = await followedNow();
-        points = route.points;
+        points = markTurns(route.points, route.names);
         coast = route.status;
       } catch {
         return; // the points changed meanwhile
@@ -473,7 +473,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   }
 
   /** Start navigating; a path not known to clear the coast says so, since this panel closes. */
-  function beginNavigation(points: LatLon[], coast: CoastStatus | undefined): boolean {
+  function beginNavigation(points: NavPoint[], coast: CoastStatus | undefined): boolean {
     const boat = mode.id === 'boat';
     // A copy: the reported list itself would come back here
     if (!requestNavigation(points.slice())) return false;
@@ -482,13 +482,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   }
 
   /** What the toolbar's navigation button starts: at once on a checked path, else through navigate(). */
-  function reportNavRoute(points: LatLon[], coast: CoastStatus | undefined) {
-    setNavRoute(points, mode.id === 'boat' && coast !== 'avoided' ? () => void navigate() : undefined);
+  function reportNavRoute(points: LatLon[], coast: CoastStatus | undefined, names = planExport ? planExport.names : followed?.names) {
+    setNavRoute(markTurns(points, names), mode.id === 'boat' && coast !== 'avoided' ? () => void navigate() : undefined);
   }
 
   /** Once this tool is closed nothing is checked any more: say what is known of the path. */
   function handOverNavRoute() {
-    const points = (planExport?.points ?? followed?.points ?? wp.points).slice();
+    const points = markTurns(planExport?.points ?? followed?.points ?? wp.points, planExport ? planExport.names : followed?.names);
     const coast = planExport?.coast ?? followed?.status;
     setNavRoute(points, mode.id === 'boat' && coast !== 'avoided' ? () => void beginNavigation(points, coast) : undefined);
   }
@@ -680,6 +680,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   fillProfiles();
   const polarPanel = createPolarPanel({
     getPrefs: () => prefs,
+    units,
     update: (next) => {
       prefs = next;
       savePolarPrefs(prefs);
@@ -706,7 +707,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const gpxInput = h('input', { id: gpxId, type: 'file', accept: '.gpx,application/gpx+xml,application/xml,text/xml', class: 'route__file' });
   const gpxMsg = h('p.small.route__import-note', { role: 'status', hidden: true });
   const toMeasure = h('button.btn', { type: 'button', onclick: () => convertTo('measure', wp.points) }, icon(ICONS.ruler), 'Transformer en mesure');
-  const io = h('div.route__io', null, h('div.route__io-links', null, gpxLink, csvLink, toMeasure), h('div.field', null, h('label', { for: gpxId }, 'Importer un itinéraire ou une trace (GPX)'), gpxInput, gpxMsg));
+  const io = h('div.route__io', null, h('div.route__io-links', null, gpxLink, csvLink, toMeasure, aisLink), h('div.field', null, h('label', { for: gpxId }, 'Importer un itinéraire ou une trace (GPX)'), gpxInput, gpxMsg));
   gpxInput.addEventListener('change', async () => {
     const file = gpxInput.files?.[0];
     gpxInput.value = '';
@@ -863,7 +864,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return renderPlan({
       legs,
       summary,
-      assumptions: assumptions({ calc, profileLabel: base.label, imported: prefs.profile === 'custom', edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: prefs.stepMin, fetchedAt: source.fetchedAt, stale: source.stale, current, coast }),
+      assumptions: assumptions({ units: units(), calc, profileLabel: base.label, imported: prefs.profile === 'custom', edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: prefs.stepMin, fetchedAt: source.fetchedAt, stale: source.stale, current, coast }),
       distUnit: 'NM',
       units: units(),
       boat: base.label,
@@ -1408,8 +1409,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     wp.render();
     laid();
   }
+  let speedUnit = units().speed;
   const unsubscribeSettings = ctx.settings.subscribe(() => {
     showMaxWind();
+    if (units().speed !== speedUnit) {
+      speedUnit = units().speed;
+      polarPanel.refresh();
+    }
     renderList();
     invalidate();
   });
@@ -1420,6 +1426,6 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   syncControls();
   renderList();
   refreshCoast();
-  ctx.announce(startFirst ? 'Météo sur un trajet : le lieu est l’arrivée. Touchez la carte pour poser le départ.' : handed?.length === 1 ? 'Météo sur un trajet : le lieu est le départ. Touchez la carte ou cherchez un lieu pour poser l’arrivée.' : handed?.length ? `Météo sur un trajet : ${handed.length} points repris. Échap pour terminer.` : 'Météo sur un trajet : touchez la carte pour poser les étapes. Échap pour terminer.');
+  ctx.announce(startFirst ? 'Météo sur un trajet : le lieu est l’arrivée. Touchez la carte pour poser le départ.' : handed?.length === 1 ? 'Météo sur un trajet : le lieu est le départ. Touchez la carte ou cherchez un lieu pour poser l’arrivée.' : handed?.length ? `Météo sur un trajet : ${handed.length} points repris.` : 'Météo sur un trajet : touchez la carte pour poser les étapes.');
   return stop;
 }

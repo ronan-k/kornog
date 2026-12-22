@@ -359,6 +359,6 @@ export function startMeasure(ctx: AppContext, host: HTMLElement, initial?: LatLo
   clear(host);
   host.append(panel.root);
   render();
-  ctx.announce('Mesure de distance : touchez la carte pour poser des points. Échap pour terminer.');
+  ctx.announce('Mesure de distance : touchez la carte pour poser des points.');
   return stop;
 }

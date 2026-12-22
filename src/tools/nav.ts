@@ -16,7 +16,7 @@ import { beaufortName, indexAt, quantisePlace } from '../ui/cockpit-data';
 import { clear, h, icon, token } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { densify, type LatLon } from './geo';
-import { advanceLegs, bearingDeg, crossTrack, distanceNm, etaMs, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, xteSide, type WindPoint } from './nav-math';
+import { advanceLegs, bearingDeg, crossTrack, distanceNm, etaMs, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint } from './nav-math';
 import { activeAlerts, loadNavSettings, saveNavSettings, type AlertKind, type NavSettings } from './nav-settings';
 import { loadPolarPrefs, resolvePolar, sailSettings, sailSpeed } from './polars';
 import { formatCog, formatSog, type LivePosition, type LiveState } from './position';
@@ -37,7 +37,7 @@ const fmtEta = (ms: number | null) => (ms === null ? '—' : hm.format(ms));
 /* ------------------------------------------------------------------ hand-over from the route tool */
 
 let navigator_: Navigator | null = null;
-let lastRoute: LatLon[] = [];
+let lastRoute: NavPoint[] = [];
 let beginLast: (() => void) | null = null;
 
 export function setNavigator(n: Navigator | null): void {
@@ -48,15 +48,15 @@ export function setNavigator(n: Navigator | null): void {
  * is given when they are not known to clear the coast: it then starts the navigation itself, once
  * the coast is checked or with a warning.
  */
-export function setNavRoute(points: LatLon[], begin?: () => void): void {
+export function setNavRoute(points: NavPoint[], begin?: () => void): void {
   lastRoute = points.map((p) => ({ ...p }));
   beginLast = begin ?? null;
 }
-export function lastNavRoute(): LatLon[] {
+export function lastNavRoute(): NavPoint[] {
   return lastRoute;
 }
 /** Start navigating the given route. False when there is no navigator or fewer than two points. */
-export function requestNavigation(points: LatLon[]): boolean {
+export function requestNavigation(points: NavPoint[]): boolean {
   if (!navigator_ || points.length < 2) return false;
   if (points === lastRoute && beginLast) {
     beginLast();
@@ -77,7 +77,7 @@ export class Navigator {
   active = false;
   readonly el: HTMLElement;
   private settings = loadNavSettings();
-  private points: LatLon[] = [];
+  private points: NavPoint[] = [];
   private next = 1;
   private finished = false;
   private ignoreIdx = -1;
@@ -109,11 +109,12 @@ export class Navigator {
   constructor(private ctx: AppContext, private live: LivePosition) {
     this.el = this.build();
     this.el.hidden = true;
+    live.covers.add(this.el);
   }
 
   /* ---------------------------------------------------------------- lifecycle */
 
-  start(points: LatLon[]): void {
+  start(points: NavPoint[]): void {
     if (points.length < 2) return;
     // A restart keeps the ownership of a GPS watch this navigation started
     const ownsGps = this.active && this.startedGps;
@@ -162,7 +163,7 @@ export class Navigator {
     this.unsub = this.live.subscribe((s) => this.onLive(s));
     this.ticker = setInterval(() => this.render(), 1000);
     this.render();
-    this.ctx.announce(`Navigation démarrée vers le point 2 sur ${this.points.length}. ${NAV_DISCLAIMER}`);
+    this.ctx.announce(`Navigation démarrée ${this.aim()}. ${NAV_DISCLAIMER}`);
   }
 
   stop(): void {
@@ -242,10 +243,18 @@ export class Navigator {
   }
 
   private reached(idx: number, last: boolean): void {
-    const msg = last ? `Arrivée au point ${idx + 1} : navigation terminée.` : `Point ${idx + 1} atteint. Cap sur le point ${idx + 2}.`;
+    const at = waypointAhead(this.points, idx);
+    const course = last ? '' : deg3(bearingDeg(this.points[idx], this.points[idx + 1]));
+    const msg = last ? `Arrivée au point ${at.number} : navigation terminée.` : at.turn !== null ? `Virage ${at.turn} passé : cap au ${course}.` : `Point ${at.number} atteint. Cap au ${course} vers le point ${at.number + 1}.`;
     this.event = msg;
     this.ctx.announce(msg);
     this.signal();
+  }
+
+  /** « vers le point 2 sur 3, virage 1 sur 4 ». */
+  private aim(): string {
+    const w = waypointAhead(this.points, this.next);
+    return `vers le point ${w.number} sur ${w.total}${w.turn === null ? '' : `, virage ${w.turn} sur ${w.turns}`}`;
   }
 
   private manual(delta: 1 | -1): void {
@@ -262,7 +271,7 @@ export class Navigator {
       this.ignoreArmed = false;
     }
     this.event = '';
-    this.ctx.announce(`Vers le point ${this.next + 1} sur ${this.points.length}.`);
+    this.ctx.announce(`Cap ${this.aim()}.`);
     const fix = this.state?.fix;
     if (fix) this.updateMap({ lat: fix.lat, lon: fix.lon });
     this.render();
@@ -343,6 +352,7 @@ export class Navigator {
     const cog = this.state?.motion?.cogDeg ?? null;
     const now = Date.now();
     const toEnd = remainingRouteNm(this.points, this.next, dist);
+    const toWp = remainingRouteNm(this.points.slice(0, waypointAhead(this.points, this.next).index + 1), this.next, dist);
     let polarKn: number | null = null;
     if (this.wind && this.wind.dirFrom !== null) {
       const prefs = loadPolarPrefs();
@@ -355,7 +365,8 @@ export class Navigator {
       xte: ct.xteNm,
       sog,
       vmg: sog === null ? null : vmgKn(sog, cog, bearing),
-      etaWp: etaMs(now, dist, sog),
+      toWp,
+      etaWp: etaMs(now, toWp, sog),
       etaEnd: etaMs(now, toEnd, sog),
       polarEtaEnd: etaMs(now, toEnd, polarKn),
       toEnd
@@ -370,7 +381,12 @@ export class Navigator {
     const text = (k: string, v: string) => {
       if (r[k].textContent !== v) r[k].textContent = v;
     };
-    text('wp', this.finished ? `Arrivée (point ${last + 1})` : `Point ${this.next + 1} sur ${this.points.length}`);
+    const w = waypointAhead(this.points, this.next);
+    const turning = w.turn !== null && !this.finished;
+    text('wp', this.finished ? `Arrivée (point ${w.number})` : `Point ${w.number} sur ${w.total}`);
+    text('turn', turning ? `Virage ${w.turn} sur ${w.turns} avant ce point` : '');
+    text('bearingLabel', turning ? 'Cap au virage' : 'Relèvement');
+    text('distLabel', turning ? 'Au virage' : 'Distance');
     (r.prev as HTMLButtonElement).disabled = !this.finished && this.next <= 1;
     (r.nextBtn as HTMLButtonElement).disabled = !this.finished && this.next >= last;
     if (!c) {
@@ -378,9 +394,11 @@ export class Navigator {
       text('xte', 'En attente du GPS…');
       text('polar', '');
       text('toEnd', '');
+      text('toWp', '');
     } else {
       text('bearing', deg3(c.bearing));
       text('dist', nm(c.dist));
+      text('toWp', turning ? `${nm(c.toWp)} jusqu’au point ${w.number}` : '');
       text('etaWp', fmtEta(c.etaWp));
       text('etaEnd', fmtEta(c.etaEnd));
       text('polar', c.polarEtaEnd ? `Aux polaires : ${fmtEta(c.polarEtaEnd)}` : '');
@@ -441,7 +459,7 @@ export class Navigator {
     for (const id of Object.values(this.ids)) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty });
     if (!map.getLayer(this.ids.legs)) map.addLayer({ id: this.ids.legs, type: 'line', source: this.ids.legs, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': ['case', ['get', 'active'], 7, 3], 'line-opacity': ['case', ['get', 'active'], 1, 0.55] } });
     if (!map.getLayer(this.ids.line)) map.addLayer({ id: this.ids.line, type: 'line', source: this.ids.line, paint: { 'line-color': now, 'line-width': 3, 'line-dasharray': [2, 2] } });
-    if (!map.getLayer(this.ids.wps)) map.addLayer({ id: this.ids.wps, type: 'circle', source: this.ids.wps, paint: { 'circle-radius': ['case', ['get', 'active'], 11, 6], 'circle-color': ['case', ['get', 'active'], now, accent], 'circle-stroke-color': halo, 'circle-stroke-width': 3 } });
+    if (!map.getLayer(this.ids.wps)) map.addLayer({ id: this.ids.wps, type: 'circle', source: this.ids.wps, paint: { 'circle-radius': ['case', ['get', 'active'], ['case', ['get', 'turn'], 7, 11], ['get', 'turn'], 3, 7], 'circle-color': ['case', ['get', 'active'], now, accent], 'circle-stroke-color': halo, 'circle-stroke-width': ['case', ['get', 'turn'], 1.5, 3] } });
     const fix = this.state?.fix;
     this.updateMap(fix ? { lat: fix.lat, lon: fix.lon } : null);
   }
@@ -465,7 +483,7 @@ export class Navigator {
       legs.push({ type: 'Feature', properties: { active: !this.finished && i === this.next }, geometry: { type: 'LineString', coordinates: pts.map((p) => [p.lon, p.lat]) } });
     }
     set(this.ids.legs, { type: 'FeatureCollection', features: legs });
-    set(this.ids.wps, { type: 'FeatureCollection', features: this.points.map((p, i) => ({ type: 'Feature', properties: { index: i, active: i === this.next && !this.finished }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })) });
+    set(this.ids.wps, { type: 'FeatureCollection', features: this.points.map((p, i) => ({ type: 'Feature', properties: { index: i, turn: Boolean(p.turn), active: i === this.next && !this.finished }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })) });
     const t = this.points[this.next];
     set(this.ids.line, { type: 'FeatureCollection', features: boat && t && !this.finished ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: densify([boat, t]).map((p) => [p.lon, p.lat]) } }] : [] });
   }
@@ -487,12 +505,15 @@ export class Navigator {
     const r = this.r;
     const tile = (label: string, k: string, testid: string, hero = false) => {
       r[k] = h('span.nav-hud__value', { 'data-testid': testid }, '—');
-      return h(`div.nav-hud__tile${hero ? '.nav-hud__tile--hero' : ''}`, null, h('span.nav-hud__label', null, label), r[k]);
+      r[`${k}Label`] = h('span.nav-hud__label', null, label);
+      return h(`div.nav-hud__tile${hero ? '.nav-hud__tile--hero' : ''}`, null, r[`${k}Label`], r[k]);
     };
     r.wp = h('h2.nav-hud__title', { 'data-testid': 'nav-wp' });
-    r.prev = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-prev', onclick: () => this.manual(-1) }, icon(ICONS.prev), 'Précédent');
-    r.nextBtn = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-next', onclick: () => this.manual(1) }, 'Suivant', icon(ICONS.next));
-    const stopBtn = h('button.nav-hud__btn.nav-hud__btn--stop', { type: 'button', 'data-testid': 'nav-stop', onclick: () => this.stop() }, icon(ICONS.close), 'Arrêter la navigation');
+    r.turn = h('p.nav-hud__turn', { 'data-testid': 'nav-turn' });
+    r.toWp = h('span.nav-hud__sub', { 'data-testid': 'nav-to-wp' });
+    r.prev = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-prev', onclick: () => this.manual(-1) }, icon(ICONS.prev), h('span', null, 'Précédent'));
+    r.nextBtn = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-next', onclick: () => this.manual(1) }, h('span', null, 'Suivant'), icon(ICONS.next));
+    const stopBtn = h('button.nav-hud__btn.nav-hud__btn--stop', { type: 'button', 'data-testid': 'nav-stop', onclick: () => this.stop() }, icon(ICONS.close), h('span', null, 'Arrêter', h('span.nav-hud__long', null, ' la navigation')));
     r.collapse = h('button.nav-hud__btn', { type: 'button', 'aria-expanded': 'true', 'data-testid': 'nav-collapse', onclick: () => this.setCollapsed(!this.collapsed) }, icon(ICONS.chevron), h('span', null, 'Réduire'));
     r.polar = h('span.nav-hud__sub', { 'data-testid': 'nav-eta-polar' });
     r.toEnd = h('span.nav-hud__sub', { 'data-testid': 'nav-to-end' });
@@ -558,7 +579,7 @@ export class Navigator {
       h('div.nav-hud__hero', null, tile('Relèvement', 'bearing', 'nav-bearing', true), tile('Distance', 'dist', 'nav-dist', true)),
       h('div.nav-hud__xte', null, h('span.nav-hud__label', null, 'Écart de route'), r.xte, h('div.nav-hud__xte-row', null, h('span', null, 'Bâbord'), r.bar, h('span', null, 'Tribord'))),
       h('div.nav-hud__grid', null,
-        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, 'Arrivée point'), r.etaWp),
+        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, 'Arrivée point'), r.etaWp, r.toWp),
         h('div.nav-hud__tile', null, h('span.nav-hud__label', null, 'Arrivée finale'), r.etaEnd, r.polar, r.toEnd),
         tile('Vitesse fond', 'sog', 'nav-sog'),
         tile('Cap fond', 'cog', 'nav-cog'),
@@ -571,7 +592,7 @@ export class Navigator {
       h('p.nav-hud__note', null, NAV_SCREEN_NOTE),
       h('p.nav-hud__disclaimer', { 'data-testid': 'nav-disclaimer' }, NAV_DISCLAIMER)
     );
-    return h('section.nav-hud', { role: 'region', 'aria-label': 'Navigation', 'data-testid': 'nav-hud', 'data-night': 'false' }, h('header.nav-hud__head', null, r.wp, h('div.nav-hud__row', null, r.prev, r.nextBtn, r.collapse, stopBtn)), body);
+    return h('section.nav-hud', { role: 'region', 'aria-label': 'Navigation', 'data-testid': 'nav-hud', 'data-night': 'false' }, h('header.nav-hud__head', null, h('div.nav-hud__where', null, r.wp, r.turn), h('div.nav-hud__row', null, r.prev, r.nextBtn, r.collapse, stopBtn)), body);
   }
 
   private setCollapsed(on: boolean): void {

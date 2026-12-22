@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { advanceLegs, angleDiff, crossTrack, distanceNm, etaMs, bearingDeg, hasArrived, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, windAlerts, xteSide } from '../../src/tools/nav-math';
+import { destination, KM_PER_NM } from '../../src/tools/geo';
+import { advanceLegs, angleDiff, markTurns, waypointAhead, crossTrack, distanceNm, etaMs, bearingDeg, hasArrived, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, windAlerts, xteSide } from '../../src/tools/nav-math';
 
 const A = { lat: 48, lon: -5 };
 // 1 minute of latitude = 1 NM
@@ -135,5 +136,38 @@ describe('alerts', () => {
     expect(windAlerts({ twsKn: 15, gustKn: 24 }, { windKn: 22 })).toBe(true);
     expect(windAlerts({ twsKn: 15, gustKn: 18 }, { windKn: 22 })).toBe(false);
     expect(windAlerts(null, { windKn: 22 })).toBe(false);
+  });
+});
+
+describe('turns added to round the coast', () => {
+  const A = { lat: 47, lon: -3 };
+  const at = (p: { lat: number; lon: number }, brg: number, nm: number) => destination(p, brg, nm * KM_PER_NM);
+  // North 2 NM, then east 2 NM to the user's second point, then east 1 NM to the third
+  const T = { ...at(A, 0, 2), turn: true };
+  const B = at(T, 90, 2);
+  const C = at(B, 90, 1);
+  const route = [A, T, B, C];
+
+  it('are told apart from the user’s own points by their name', () => {
+    expect(markTurns([A, T, B], ['1', '1a', '2']).map((p) => Boolean(p.turn))).toEqual([false, true, false]);
+  });
+
+  it('are not counted as waypoints', () => {
+    expect(waypointAhead(route, 1)).toEqual({ index: 2, number: 2, total: 3, turn: 1, turns: 1 });
+    expect(waypointAhead(route, 2)).toEqual({ index: 2, number: 2, total: 3, turn: null, turns: 1 });
+    expect(waypointAhead(route, 3)).toEqual({ index: 3, number: 3, total: 3, turn: null, turns: 0 });
+  });
+
+  it('is passed when the corner is cut inside, which never crosses the end of the leg', () => {
+    // 0.2 NM short of the turn, already 0.3 NM along the next leg
+    const cut = at(at(T, 180, 0.2), 90, 0.3);
+    expect(advanceLegs(route, 1, cut).next).toBe(2);
+    // The same place before a waypoint of the user is not an arrival
+    expect(advanceLegs([A, { lat: T.lat, lon: T.lon }, B, C], 1, cut).next).toBe(1);
+  });
+
+  it('is not passed before the corner, nor far from it', () => {
+    expect(advanceLegs(route, 1, at(T, 180, 0.3)).next).toBe(1);
+    expect(advanceLegs(route, 1, at(T, 90, 1)).next).toBe(1);
   });
 });

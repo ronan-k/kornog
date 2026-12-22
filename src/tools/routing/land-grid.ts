@@ -178,30 +178,73 @@ export function distanceField(g: LandGrid, ok: Uint8Array, target: LatLon, opts:
   field[t] = 0;
   buckets[0].push(t);
   let waiting = 1;
-  for (let b = 0; waiting > 0; b++) {
-    const list = buckets[b % buckets.length];
-    buckets[b % buckets.length] = [];
+  const { w } = g;
+  const cells = ok.length;
+  const ring = buckets.length;
+  let b = 0;
+  const reach = (n: number, km: number) => {
+    const nd = Math.fround(km);
+    if (nd >= field[n]) return;
+    field[n] = nd;
+    buckets[Math.max(b + 1, Math.floor(nd / width)) % ring].push(n);
+    waiting++;
+  };
+  for (; waiting > 0; b++) {
+    const list = buckets[b % ring];
+    buckets[b % ring] = [];
     waiting -= list.length;
     for (const c of list) {
       const d = field[c];
       // Reached again more cheaply since it was queued: already done
       if (Math.floor(d / width) < b - 1) continue;
       if (c === opts.until) return field;
-      const step = rowKm[(c / g.w) | 0] * (opts.weight ? opts.weight(c) : 1);
-      const open = exits(g, ok, c);
-      for (let k = 0; k < 8; k++) {
-        if (!(open & (1 << k))) continue;
-        const n = c + DY[k] * g.w + DX[k];
-        const nd = Math.fround(d + (k > 3 ? step * Math.SQRT2 : step));
-        if (nd < field[n]) {
-          field[n] = nd;
-          buckets[Math.max(b + 1, Math.floor(nd / width)) % buckets.length].push(n);
-          waiting++;
-        }
-      }
+      const row = (c / w) | 0;
+      const x = c - row * w;
+      const step = rowKm[row] * (opts.weight ? opts.weight(c) : 1);
+      const slant = step * Math.SQRT2;
+      // The moves of `exits`, in the same order, written out: this runs for millions of cells
+      const e = x < w - 1 && ok[c + 1] === 1;
+      const o = x > 0 && ok[c - 1] === 1;
+      const s = c + w < cells && ok[c + w] === 1;
+      const n = c >= w && ok[c - w] === 1;
+      if (e) reach(c + 1, d + step);
+      if (o) reach(c - 1, d + step);
+      if (s) reach(c + w, d + step);
+      if (n) reach(c - w, d + step);
+      if (e && s && ok[c + w + 1]) reach(c + w + 1, d + slant);
+      if (e && n && ok[c - w + 1]) reach(c - w + 1, d + slant);
+      if (o && s && ok[c + w - 1]) reach(c + w - 1, d + slant);
+      if (o && n && ok[c - w - 1]) reach(c - w - 1, d + slant);
     }
   }
   return field;
+}
+
+/**
+ * Whether water leads from one cell to another. Sides are enough: a diagonal move needs both cells
+ * beside it, so it never leads where they do not.
+ */
+export function connected(g: LandGrid, ok: Uint8Array, from: number, to: number): boolean {
+  if (from < 0 || to < 0 || !ok[from] || !ok[to]) return false;
+  const { w } = g;
+  const met = new Uint8Array(ok.length);
+  const stack = [from];
+  met[from] = 1;
+  const visit = (n: number) => {
+    if (ok[n] && !met[n]) {
+      met[n] = 1;
+      stack.push(n);
+    }
+  };
+  while (stack.length && !met[to]) {
+    const c = stack.pop()!;
+    const x = c % w;
+    if (x > 0) visit(c - 1);
+    if (x < w - 1) visit(c + 1);
+    if (c >= w) visit(c - w);
+    if (c + w < ok.length) visit(c + w);
+  }
+  return met[to] === 1;
 }
 
 /** Distance by water from a point, km; null where the field has no answer. */
@@ -226,10 +269,17 @@ export function downhill(g: LandGrid, ok: Uint8Array, field: Float32Array, c: nu
   return best;
 }
 
+/** `downhill` for one field, each cell answered once: the search follows the same way by water from hundreds of places. */
+export function downhillOnce(g: LandGrid, ok: Uint8Array, field: Float32Array): (c: number) => number {
+  const ASK = -2;
+  const known = new Int32Array(field.length).fill(ASK);
+  return (c) => (known[c] === ASK ? (known[c] = downhill(g, ok, field, c)) : known[c]);
+}
+
 export const cellCentre = (g: LandGrid, c: number): LatLon => pointOf(g, (c % g.w) + 0.5, Math.floor(c / g.w) + 0.5);
 
 /** The farthest place in sight from a point on the shortest way by water; null when no water leads on. */
-export function nextInSight(g: LandGrid, ok: Uint8Array, field: Float32Array, p: LatLon): LatLon | null {
+export function nextInSight(g: LandGrid, ok: Uint8Array, field: Float32Array, p: LatLon, down = (c: number) => downhill(g, ok, field, c)): LatLon | null {
   let c = cellIndex(g, p);
   if (c < 0 || !Number.isFinite(field[c])) return null;
   let seen: LatLon | null = null;
@@ -237,7 +287,7 @@ export function nextInSight(g: LandGrid, ok: Uint8Array, field: Float32Array, p:
   for (let stride = 1; ; ) {
     let n = c;
     for (let k = 0; k < stride; k++) {
-      const m = downhill(g, ok, field, n);
+      const m = down(n);
       if (m < 0) break;
       n = m;
     }

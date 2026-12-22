@@ -4,16 +4,16 @@
  * follow mode. Everything stays in the browser: the position is never sent anywhere and never put
  * in the shared link.
  */
-import { LOCATION_HELP } from './location-help';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { LOCATION_HELP } from './location-help';
 import type { AppContext } from '../app';
 import { compass, KN_PER_MS } from '../data/units';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { bearing, haversine, rad } from './geo';
 
-
+/** iOS asks twice, for Safari then for the site: one refusal blocks everything, silently, from then on. */
 /** Below this speed (about 1 kn) a course is GPS jitter, not a heading. */
 export const MOVING_MS = 0.5;
 
@@ -96,6 +96,27 @@ export function metersPerPixel(lat: number, zoom: number): number {
   return (78_271.517 * Math.cos(rad(lat))) / 2 ** zoom;
 }
 
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Vertical shift (px, down positive) that puts the boat in the middle of what the panels leave free. */
+export function freeOffset(view: Box, panels: Box[]): number {
+  const cx = (view.left + view.right) / 2;
+  const cy = (view.top + view.bottom) / 2;
+  let top = view.top;
+  let bottom = view.bottom;
+  for (const p of panels) {
+    if (p.bottom - p.top < 1 || p.left > cx || p.right < cx) continue;
+    if ((p.top + p.bottom) / 2 < cy) top = Math.max(top, p.bottom);
+    else bottom = Math.min(bottom, p.top);
+  }
+  return bottom - top > 40 ? (top + bottom) / 2 - cy : 0;
+}
+
 /**
  * The GPS watch and its map marker. `state` is what the readout and the cockpit view show; it is
  * never persisted or transmitted.
@@ -115,6 +136,12 @@ export class LivePosition {
   /** The GPS has answered since start: later gaps are waited out, not replaced by a rough position. */
   private gpsSeen = false;
   private preciseTimer: ReturnType<typeof setTimeout> | undefined;
+  /** An anchor is down: ending a navigation or a race must not stop its watch. */
+  anchored = false;
+  /** Opens the anchor alarm; set by the anchor controls. */
+  openAnchor: (() => void) | null = null;
+  /** Panels drawn over the map, so that the boat followed stays in sight. */
+  readonly covers = new Set<HTMLElement>();
   /** Map bearing to apply when following (set by the navigation mode for "cap en haut"); null keeps the map's own. */
   mapBearing: number | null = null;
   private cog: number | null = null;
@@ -147,6 +174,17 @@ export class LivePosition {
   private set(patch: Partial<LiveState>) {
     this.state = { ...this.state, ...patch };
     for (const l of this.listeners) l(this.state);
+  }
+
+  setAnchored(on: boolean): void {
+    if (this.anchored === on) return;
+    this.anchored = on;
+    this.set({});
+  }
+
+  private get offset(): [number, number] {
+    if (!this.map) return [0, 0];
+    return [0, freeOffset(this.map.getContainer().getBoundingClientRect(), [...this.covers].map((el) => el.getBoundingClientRect()))];
   }
 
   start(): void {
@@ -188,7 +226,9 @@ export class LivePosition {
     );
   }
 
-  stop(): void {
+  /** `byUser`: asked on the position panel itself, the only way to stop it while an anchor is watched. */
+  stop(byUser = false): void {
+    if (this.anchored && !byUser) return;
     this.teardown();
     this.set({ status: 'off', fix: null, motion: null, error: null, following: false, wakeLock: false });
     this.ctx.announce('Position arrêtée.');
@@ -212,11 +252,12 @@ export class LivePosition {
   }
 
   setFollowing(on: boolean): void {
-    if (on && this.state.fix) this.map?.easeTo({ center: [this.state.fix.lon, this.state.fix.lat], duration: this.ctx.settings.reducedMotion() ? 0 : 500 });
+    if (on && this.state.fix) this.map?.easeTo({ center: [this.state.fix.lon, this.state.fix.lat], offset: this.offset, duration: this.ctx.settings.reducedMotion() ? 0 : 500 });
     this.set({ following: on });
   }
 
-  async setWakeLock(on: boolean): Promise<void> {
+  async setWakeLock(on: boolean, byUser = false): Promise<void> {
+    if (!on && this.anchored && !byUser) return;
     if (on) {
       this.set({ wakeLock: true });
       await this.acquire();
@@ -232,8 +273,14 @@ export class LivePosition {
       return;
     }
     try {
-      this.lock = await navigator.wakeLock.request('screen');
-      this.lock.addEventListener('release', () => (this.lock = null));
+      const lock = await navigator.wakeLock.request('screen');
+      this.lock = lock;
+      lock.addEventListener('release', () => {
+        if (this.lock !== lock) return;
+        this.lock = null;
+        // Released by the system in front of the user (battery saver). A hidden page takes it back when shown.
+        if (document.visibilityState === 'visible') this.set({ wakeLock: false });
+      });
     } catch {
       // Refused (battery saver, hidden tab): the toggle goes back off so it never lies
       this.lock = null;
@@ -261,11 +308,11 @@ export class LivePosition {
     this.drawMarker(fix, motion);
     const duration = this.ctx.settings.reducedMotion() ? 0 : 500;
     if (first) {
-      this.map?.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(this.map.getZoom(), 10), duration: duration * 1.6 });
+      this.map?.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(this.map.getZoom(), 10), offset: this.offset, duration: duration * 1.6 });
       this.set({ following: true });
       this.ctx.announce('Position trouvée.');
     } else if (this.state.following) {
-      this.map?.easeTo({ center: [fix.lon, fix.lat], duration, ...(this.mapBearing !== null ? { bearing: this.mapBearing } : {}) });
+      this.map?.easeTo({ center: [fix.lon, fix.lat], offset: this.offset, duration, ...(this.mapBearing !== null ? { bearing: this.mapBearing } : {}) });
     }
   }
 
@@ -325,23 +372,44 @@ export class LivePosition {
   }
 }
 
+const ANCHOR_ICON = '<circle cx="12" cy="5" r="2"/><path d="M12 7v13M8 11h8M4 14c.5 3.5 3.6 6 8 6s7.5-2.5 8-6"/>';
+
 /**
- * The toolbar button and the small readout (speed, course, follow, screen on, stop).
- * The readout is only present while a position is wanted.
+ * The toolbar buttons (follow the position, anchor alarm) and the small readout (speed, course,
+ * follow, screen on, stop), folded to one line on phones so the map stays visible. The readout is
+ * only present while a position is wanted or an anchor is down.
  */
-export function createLiveControls(_ctx: AppContext, live: LivePosition): { button: HTMLButtonElement; readout: HTMLElement } {
+export function createLiveControls(_ctx: AppContext, live: LivePosition): { button: DocumentFragment; readout: HTMLElement } {
+  const titled = (text: string) => (live.supported ? text : 'La localisation n’est pas disponible sur cet appareil');
   const button = h(
     'button.btn.btn--icon.surface',
     {
       type: 'button',
-      'aria-label': 'Ma position',
-      title: live.supported ? 'Ma position' : 'La localisation n’est pas disponible sur cet appareil',
+      'aria-label': 'Suivre ma position',
+      title: titled('Suivre ma position'),
       'aria-pressed': 'false',
       'data-testid': 'live-position',
       disabled: !live.supported,
-      onclick: () => (live.state.status === 'off' || live.state.status === 'error' ? live.start() : live.stop())
+      onclick: () => {
+        if (live.state.status === 'off' || live.state.status === 'error') live.start();
+        else if (live.anchored) setCollapsed(false);
+        else live.stop();
+      }
     },
     icon(ICONS.locate)
+  );
+  const anchorButton = h(
+    'button.btn.btn--icon.surface',
+    {
+      type: 'button',
+      'aria-label': 'Alarme de mouillage',
+      title: titled('Alarme de mouillage'),
+      'aria-pressed': 'false',
+      'data-testid': 'anchor-open',
+      disabled: !live.supported,
+      onclick: () => live.openAnchor?.()
+    },
+    icon(ANCHOR_ICON)
   );
 
   const status = h('p.live__status', { role: 'status' });
@@ -350,26 +418,46 @@ export function createLiveControls(_ctx: AppContext, live: LivePosition): { butt
   const accuracy = h('span.live__sub');
   const error = h('p.live__error', { role: 'alert', hidden: true });
   const follow = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', onclick: () => live.setFollowing(!live.state.following) }, 'Suivre');
-  const wake = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', hidden: !live.wakeLockSupported, onclick: () => void live.setWakeLock(!live.state.wakeLock) }, 'Écran allumé');
-  const stop = h('button.btn.live__btn', { type: 'button', onclick: () => live.stop() }, 'Arrêter');
-  const retry = h('button.btn.live__btn', { type: 'button', hidden: true, onclick: () => (live.stop(), live.start()) }, 'Réessayer');
+  const wake = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', hidden: !live.wakeLockSupported, onclick: () => void live.setWakeLock(!live.state.wakeLock, true) }, 'Écran allumé');
+  const stop = h('button.btn.live__btn', { type: 'button', onclick: () => live.stop(true) }, 'Arrêter');
+  const retry = h('button.btn.live__btn', { type: 'button', hidden: true, onclick: () => (live.stop(true), live.start()) }, 'Réessayer');
+  const anchorShortcut = h('button.btn.btn--icon.live__icon', { type: 'button', 'aria-label': 'Ouvrir le mouillage', title: 'Mouillage', onclick: () => live.openAnchor?.() }, icon(ANCHOR_ICON));
+  const toggle = h('button.btn.btn--icon.live__icon.live__toggle', { type: 'button', 'data-testid': 'live-toggle', onclick: () => setCollapsed(!readout.classList.contains('is-collapsed')) }, icon(ICONS.chevron));
 
   const readout = h(
     'section.live.surface',
     { hidden: true, 'aria-label': 'Ma position' },
-    status,
-    h('dl.live__grid', null, h('div', null, h('dt', null, 'Vitesse fond'), h('dd', null, sog)), h('div', null, h('dt', null, 'Cap fond'), h('dd', null, cog))),
+    h(
+      'div.live__head',
+      null,
+      h('dl.live__grid', null, h('div', null, h('dt', null, 'Vitesse fond'), h('dd', null, sog)), h('div', null, h('dt', null, 'Cap fond'), h('dd', null, cog))),
+      status,
+      anchorShortcut,
+      toggle
+    ),
     accuracy,
     error,
     h('div.live__actions', null, follow, wake, retry, stop),
     h('p.live__privacy', null, 'Votre position reste sur cet appareil : Kornog ne l’envoie nulle part.')
   );
+  function setCollapsed(on: boolean) {
+    readout.classList.toggle('is-collapsed', on);
+    toggle.setAttribute('aria-expanded', String(!on));
+    toggle.setAttribute('aria-label', on ? 'Afficher les détails de la position' : 'Réduire le panneau de position');
+    // The free part of the map changed: bring the boat back into it
+    if (live.state.following) live.setFollowing(true);
+  }
+  setCollapsed(window.matchMedia?.('(max-width: 899px), (max-height: 500px)').matches ?? false);
+  readout.addEventListener('live:expand', () => setCollapsed(false));
 
   live.subscribe((s) => {
     const on = s.status !== 'off';
     button.setAttribute('aria-pressed', String(on));
-    readout.hidden = !on;
-    status.textContent = s.status === 'locating' ? 'Recherche de la position…' : s.status === 'active' ? 'Position active' : s.status === 'error' ? 'Position non disponible' : '';
+    anchorButton.setAttribute('aria-pressed', String(live.anchored));
+    readout.hidden = !on && !live.anchored;
+    readout.dataset.gps = s.status;
+    readout.classList.toggle('is-anchored', live.anchored);
+    status.textContent = s.status === 'locating' ? 'Recherche de la position…' : s.status === 'active' ? 'Position active' : s.status === 'error' ? 'Position non disponible' : 'Position arrêtée';
     sog.textContent = formatSog(s.motion);
     cog.textContent = s.motion?.cogDeg == null ? '—' : `${formatCog(s.motion)} ${compass(s.motion.cogDeg)}`;
     accuracy.textContent = s.fix ? `Précision environ ${Math.round(s.fix.accuracy)} m` : '';
@@ -380,7 +468,12 @@ export function createLiveControls(_ctx: AppContext, live: LivePosition): { butt
     wake.setAttribute('aria-pressed', String(s.wakeLock));
     wake.hidden = !live.wakeLockSupported || !s.fix;
     retry.hidden = s.status !== 'error';
-    stop.hidden = s.status === 'error';
+    stop.hidden = s.status === 'error' || s.status === 'off';
+    stop.textContent = live.anchored ? 'Arrêter la position et l’alarme' : 'Arrêter';
   });
-  return { button, readout };
+  live.covers.add(readout);
+  // Callers append « button » to their toolbar: both buttons land there
+  const buttons = document.createDocumentFragment();
+  buttons.append(button, anchorButton);
+  return { button: buttons, readout };
 }

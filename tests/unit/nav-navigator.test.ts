@@ -16,6 +16,7 @@ function setup() {
   const live = {
     state: { status: 'off', fix: null, motion: null, error: null, following: false, wakeLock: false } as LiveState,
     mapBearing: null as number | null,
+    covers: new Set<HTMLElement>(),
     start: vi.fn(() => {
       live.state = { ...live.state, status: 'active' };
     }),
@@ -102,5 +103,64 @@ describe('Navigator after the final arrival', () => {
     fix(nmFrom(P3, 90, 1));
     expect(nav.el.querySelector('[data-testid="nav-xte"]')?.textContent).toBe('Arrivé');
     expect(nav.el.textContent).not.toContain('Écart de route de');
+  });
+});
+
+describe('Navigator on a route that rounds the coast', () => {
+  // The user placed two points; three turns were added between them
+  const T1 = { ...nmFrom(A, 90, 2), turn: true };
+  const T2 = { ...nmFrom(T1, 0, 2), turn: true };
+  const T3 = { ...nmFrom(T2, 0, 2), turn: true };
+  const END = nmFrom(T3, 270, 2);
+  const ROUTE = [A, T1, T2, T3, END];
+  const text = (nav: Navigator, id: string) => nav.el.querySelector(`[data-testid="${id}"]`)!.textContent!;
+
+  it('counts the user’s waypoints and names the turns apart', () => {
+    const { nav, fix } = setup();
+    nav.start(ROUTE);
+    fix(nmFrom(A, 90, 1));
+    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 2');
+    expect(text(nav, 'nav-turn')).toBe('Virage 1 sur 3 avant ce point');
+    fix(nmFrom(T3, 270, 1));
+    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 2');
+  });
+
+  it('a boat sailing it: bearing, distance and cross-track to the next turn, time and distance to the waypoint along the way', () => {
+    vi.setSystemTime(new Date('2026-12-22T10:00:00Z'));
+    const { nav, live, fix } = setup();
+    nav.start(ROUTE);
+    const sail = (p: { lat: number; lon: number }, cogDeg: number) => {
+      live.state = { ...live.state, motion: { sogKt: 6, cogDeg, moving: true, source: 'device' } };
+      fix(p);
+    };
+    // 1 NM out, 0.1 NM north of the eastbound leg: to port
+    sail(nmFrom(nmFrom(A, 90, 1), 0, 0.1), 90);
+    expect(text(nav, 'nav-bearing')).toBe('096°');
+    expect(text(nav, 'nav-dist')).toMatch(/^1,0[01] NM$/);
+    expect(text(nav, 'nav-xte')).toBe('0,10 NM à bâbord');
+    // 1 + 2 + 2 + 2 = 7 NM by the turns at 6 kn: 1 h 10, not the straight line
+    expect(text(nav, 'nav-to-wp')).toMatch(/7,0\d NM/);
+    const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    expect(text(nav, 'nav-eta-wp')).toBe(hm.format(Date.parse('2026-12-22T11:10:00Z')));
+    expect(text(nav, 'nav-eta-end')).toBe(text(nav, 'nav-eta-wp'));
+    sail(T1, 0);
+    expect(text(nav, 'nav-turn')).toBe('Virage 2 sur 3 avant ce point');
+    expect(text(nav, 'nav-bearing')).toBe('000°');
+    expect(text(nav, 'nav-alerts')).toMatch(/Virage 1 passé : cap au 000°/);
+    sail(T2, 0);
+    sail(T3, 270);
+    expect(text(nav, 'nav-turn')).toBe('');
+    sail(END, 270);
+    expect(text(nav, 'nav-wp')).toBe('Arrivée (point 2)');
+    expect(text(nav, 'nav-alerts')).toMatch(/Arrivée au point 2/);
+  });
+
+  it('« Suivant » steps through the turns: it never aims across the land they avoid', () => {
+    const { nav, fix, priv } = setup();
+    nav.start(ROUTE);
+    fix(nmFrom(A, 90, 0.5));
+    priv.manual(1);
+    expect(priv.next).toBe(2);
+    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 2');
   });
 });

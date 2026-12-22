@@ -77,16 +77,31 @@ const SCAN_STEP = 0.25;
 
 /** Angles that give the best speed made good toward the wind (beating) and away from it (running). */
 export function bestVmg(polar: Polar, twsKn: number): BestVmg {
+  // Asked several times in a row at one place and time by the route search; polars are never changed in place
+  if (last?.polar !== polar || last.twsKn !== twsKn) last = { polar, twsKn, best: scanVmg(polar, twsKn) };
+  return last.best;
+}
+let last: { polar: Polar; twsKn: number; best: BestVmg } | null = null;
+
+function scanVmg(polar: Polar, twsKn: number): BestVmg {
   const first = polar.twa[0];
+  const end = polar.twa.length - 1;
+  // The table at this wind speed, read once for the whole scan
+  const column = polar.speeds.map((row) => rowSpeed(polar, row, twsKn));
+  const at = (a: number) => {
+    if (a >= polar.twa[end]) return column[end];
+    const { i, f } = locate(polar.twa, a);
+    return column[i] + (column[i + 1] - column[i]) * f;
+  };
   let up: VmgPoint = { twa: first, speed: 0, vmg: 0 };
   let down: VmgPoint = { twa: 180, speed: 0, vmg: 0 };
   for (let a = first; a <= 90 + 1e-9; a += SCAN_STEP) {
-    const speed = polarSpeed(polar, a, twsKn);
+    const speed = at(a);
     const vmg = speed * Math.cos(rad(a));
     if (vmg > up.vmg + 1e-12) up = { twa: a, speed, vmg };
   }
   for (let a = 180; a >= 90 - 1e-9; a -= SCAN_STEP) {
-    const speed = polarSpeed(polar, a, twsKn);
+    const speed = at(a);
     const vmg = speed * -Math.cos(rad(a));
     if (vmg > down.vmg + 1e-12) down = { twa: a, speed, vmg };
   }

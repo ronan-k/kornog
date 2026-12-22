@@ -15,6 +15,14 @@ export interface Anchor {
   radiusM: number;
   /** When it was set, ms. */
   setAt: number;
+  /** Last time a position was judged, ms: after a reload, tells since when nothing was watched. */
+  seenAt?: number;
+}
+
+/** A spell without any position: page frozen in the background, screen off, GPS lost, app closed. */
+export interface Interruption {
+  fromMs: number;
+  toMs: number;
 }
 
 export type AnchorStatus = 'holding' | 'outside' | 'dragging' | 'no-signal';
@@ -46,7 +54,7 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 export function loadAnchor(storage: KeyValueStorage | undefined): Anchor | null {
   try {
     const v = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Anchor> | null;
-    if (v && finite(v.lat) && finite(v.lon) && finite(v.radiusM) && finite(v.setAt) && Math.abs(v.lat) <= 90 && Math.abs(v.lon) <= 180 && v.radiusM > 0) return { lat: v.lat, lon: v.lon, radiusM: v.radiusM, setAt: v.setAt };
+    if (v && finite(v.lat) && finite(v.lon) && finite(v.radiusM) && finite(v.setAt) && Math.abs(v.lat) <= 90 && Math.abs(v.lon) <= 180 && v.radiusM > 0) return { lat: v.lat, lon: v.lon, radiusM: v.radiusM, setAt: v.setAt, ...(finite(v.seenAt) ? { seenAt: v.seenAt } : {}) };
   } catch {
     // unreadable: no anchor
   }
@@ -61,6 +69,38 @@ export function saveAnchor(storage: KeyValueStorage | undefined, a: Anchor | nul
   }
 }
 
+export interface WatchInputs {
+  /** The GPS watch is open (not stopped, not refused). */
+  gps: boolean;
+  /** Age of the last position since the watch started; null before the first one. */
+  fixAgeMs: number | null;
+  /** The alarm can be heard right now. */
+  sound: boolean;
+  /** The screen is held on. */
+  screenKept: boolean;
+  imprecise: boolean;
+  /** The boat is confirmed outside the circle. */
+  outside: boolean;
+}
+
+export interface WatchHealth {
+  /** blind: a dragging boat would go unnoticed. limited: watched, with a weakness. */
+  level: 'watching' | 'limited' | 'blind' | 'dragging';
+  text: string;
+}
+
+/** What the watch is worth right now, worst news first: it never claims to watch when it cannot. */
+export function anchorHealth(i: WatchInputs): WatchHealth {
+  if (!i.gps) return { level: 'blind', text: 'Mouillage NON surveillé : pas de position GPS.' };
+  if (i.fixAgeMs === null) return { level: 'blind', text: 'Mouillage pas encore surveillé : attente de la position GPS.' };
+  if (i.fixAgeMs > STALE_MS) return { level: 'blind', text: `Mouillage NON surveillé : GPS perdu depuis ${Math.floor(i.fixAgeMs / 60_000)} min.` };
+  if (i.outside) return { level: 'dragging', text: 'Chasse : le bateau est hors du cercle.' };
+  if (!i.sound) return { level: 'limited', text: 'Surveillé, mais SANS SON : le son de l’alarme est coupé.' };
+  if (!i.screenKept) return { level: 'limited', text: 'Surveillé tant que l’écran reste allumé : réglez le verrouillage automatique sur « Jamais ».' };
+  if (i.imprecise) return { level: 'limited', text: 'Surveillé, mais position imprécise : agrandissez le cercle.' };
+  return { level: 'watching', text: 'Mouillage surveillé' };
+}
+
 export class AnchorWatch {
   anchor: Anchor | null = null;
   private lastFix: Fix | null = null;
@@ -69,6 +109,8 @@ export class AnchorWatch {
   private silenced: { status: AnchorStatus; at: number } | null = null;
   /** When the watch (re)started: the no-signal delay counts from here until the first fix. */
   private since = 0;
+  /** Kept until the user has read it. */
+  interruption: Interruption | null = null;
   state: AnchorState = { status: 'holding', distM: null, accuracyM: null, alarm: false, imprecise: false };
 
   set(anchor: Anchor): void {
@@ -77,12 +119,14 @@ export class AnchorWatch {
     this.silenced = null;
     this.lastFix = null;
     this.since = anchor.setAt;
+    this.interruption = null;
     this.state = { status: 'holding', distM: null, accuracyM: null, alarm: false, imprecise: false };
   }
 
   /** « Ma position » started again (reload, restart): wait for fresh fixes before judging. */
   resume(nowMs: number): void {
     if (!this.anchor) return;
+    this.noteGap(nowMs);
     this.lastFix = null;
     this.outsideCount = 0;
     this.silenced = null;
@@ -90,7 +134,22 @@ export class AnchorWatch {
     this.state = { status: 'holding', distM: null, accuracyM: null, alarm: false, imprecise: false };
   }
 
+  /** Time since the last position judged, null when none came since the watch (re)started. */
+  fixAgeMs(nowMs: number): number | null {
+    return this.lastFix ? nowMs - this.lastFix.t : null;
+  }
+
+  acknowledge(): void {
+    this.interruption = null;
+  }
+
+  private noteGap(nowMs: number): void {
+    const seen = this.anchor?.seenAt ?? this.anchor?.setAt ?? nowMs;
+    if (nowMs - seen > STALE_MS) this.interruption = { fromMs: this.interruption?.fromMs ?? seen, toMs: nowMs };
+  }
+
   clear(): void {
+    this.interruption = null;
     this.anchor = null;
     this.lastFix = null;
     this.outsideCount = 0;
@@ -113,6 +172,8 @@ export class AnchorWatch {
 
   update(fix: Fix, nowMs: number): AnchorState {
     if (!this.anchor) return this.state;
+    this.noteGap(nowMs);
+    this.anchor = { ...this.anchor, seenAt: nowMs };
     this.lastFix = fix;
     const distM = haversine(this.anchor, fix) * 1000;
     const outside = distM > this.anchor.radiusM;

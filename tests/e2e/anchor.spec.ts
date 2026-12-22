@@ -22,12 +22,42 @@ test('anchor alarm: drop at the boat, the circle shows, dragging sounds the alar
   await expect(page.getByTestId('anchor-alarm')).toBeVisible();
   await expect(page.getByTestId('anchor-alarm')).toContainText('Chasse');
   await expect(page.locator('.anchor-mark--alarm')).toHaveCount(1);
-  const axe = await new AxeBuilder({ page }).include('.live').analyze();
+  const axe = await new AxeBuilder({ page }).include('.live').include('[data-testid="anchor-alarm"]').analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
   await page.getByRole('button', { name: 'Couper l’alarme' }).click();
   await expect(page.getByTestId('anchor-alarm')).toBeHidden();
   await page.getByTestId('anchor-weigh').click();
   await expect(page.locator('.anchor-mark')).toHaveCount(0);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('anchor alarm: found in Outils, leaves the map free, and says when it no longer watches', async ({ page, context }) => {
+    test.setTimeout(150_000);
+    await page.goto('./?c=48.39,-4.49,15');
+    await page.getByRole('button', { name: 'Outils', exact: true }).click();
+    await page.getByRole('button', { name: 'Alarme de mouillage' }).click();
+    await expect(page.locator('.live__status')).toHaveText('Position active');
+    await page.getByTestId('anchor-drop').click();
+    const health = page.getByTestId('anchor-health');
+    await expect(health).toBeVisible();
+    await expect(health).not.toContainText('NON surveillé');
+    // The panel leaves the search box and the row of buttons free
+    const panel = (await page.locator('.live').boundingBox())!;
+    const search = (await page.locator('.search').boundingBox())!;
+    const tools = (await page.getByRole('button', { name: 'Outils', exact: true }).boundingBox())!;
+    expect(panel.height).toBeLessThan(844 / 2);
+    expect(panel.y >= search.y + search.height || panel.y + panel.height <= search.y).toBe(true);
+    expect(panel.y >= tools.y + tools.height || panel.y + panel.height <= tools.y).toBe(true);
+    // GPS lost, then the page opened again: never a silent watch
+    await context.setGeolocation(null);
+    await expect(health, 'no fix for a minute').toContainText('NON surveillé', { timeout: 80_000 });
+    await context.setGeolocation({ latitude: 48.39, longitude: -4.49, accuracy: 8 });
+    await page.reload();
+    await expect(health).toContainText('NON surveillé');
+    await page.getByTestId('anchor-resume').click();
+    await expect(health).not.toContainText('NON surveillé');
+  });
 });
 
 test('logbook: records the track and exports a GPX file', async ({ page, context }) => {

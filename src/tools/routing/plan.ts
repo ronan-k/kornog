@@ -6,7 +6,7 @@
 import { POINT_OF_SAIL_LABEL, pointOfSail, type PointOfSail } from '../../panels/sailing';
 import { convert, DEFAULT_UNITS, KN_PER_MS, type UnitPrefs } from '../../data/units';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
-import { windNumber, windUnit } from '../route-wind';
+import { windNumber, windText, windUnit } from '../route-wind';
 import { withMargin, type CalcMode, type SailSettings } from '../polars';
 import type { RoutePoint } from './isochrone';
 import type { CoastStatus } from '../route-coast';
@@ -333,6 +333,8 @@ export interface AssumptionInput {
   calc: CalcMode;
   /** Profile name, or the imported file name. */
   profileLabel: string;
+  /** Unit of the winds named (default: knots). */
+  units?: UnitPrefs;
   imported: boolean;
   edited: boolean;
   settings: SailSettings;
@@ -363,7 +365,7 @@ export function assumptions(a: AssumptionInput): { label: string; value: string 
   const rows: { label: string; value: string }[] = [
     { label: 'Polaire', value: `${a.profileLabel}${a.imported ? ' (importée, non vérifiée)' : ' (profil générique)'}${a.edited ? ', valeurs modifiées' : ''}` },
     { label: 'Rendement', value: eff.join(', ') },
-    { label: 'Ris', value: s.reefTws === null ? 'aucune règle (vitesse polaire à tout vent)' : `au-delà de ${numFr(s.reefTws)} nd, vitesse × ${numFr(s.reefFactor, 2)}` },
+    { label: 'Ris', value: s.reefTws === null ? 'aucune règle (vitesse polaire à tout vent)' : `au-delà de ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} nd`}, vitesse × ${numFr(s.reefFactor, 2)}` },
     { label: 'Angle de virement mini', value: s.minTwa === null ? 'celui de la polaire' : `${Math.round(s.minTwa)}° (zone interdite élargie si la polaire descend plus bas)` },
     { label: 'Virement', value: `${Math.round(s.tackLossS)} s perdues par virement` },
     { label: 'Empannage', value: `${Math.round(s.gybeLossS)} s perdues par empannage` },

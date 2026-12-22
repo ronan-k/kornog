@@ -89,6 +89,43 @@ export function hasArrived(boat: LatLon, from: LatLon, to: LatLon, radiusNm = AR
   return ct.legNm > 0 && ct.alongNm >= ct.legNm && Math.abs(ct.xteNm) <= PERPENDICULAR_MAX_XTE_NM;
 }
 
+/** A point of the path followed. `turn`: added to round the coast, not placed by the user. */
+export type NavPoint = LatLon & { turn?: boolean };
+
+/** Marks the added points of a route: the user's own are named by a number alone (« 2 », not « 1a »). */
+export const markTurns = (points: LatLon[], names?: string[]): NavPoint[] => points.map((p, i) => ({ lat: p.lat, lon: p.lon, ...(names?.[i] && !/^\d+$/.test(names[i]) ? { turn: true } : {}) }));
+
+export interface WaypointAhead {
+  /** Index in the path of the user's waypoint being sailed to. */
+  index: number;
+  /** Its number among the user's points, and how many there are. */
+  number: number;
+  total: number;
+  /** Number of the turn sailed to before it; null when the waypoint itself is next. */
+  turn: number | null;
+  /** Turns between the waypoint before and this one. */
+  turns: number;
+}
+
+export function waypointAhead(points: NavPoint[], next: number): WaypointAhead {
+  let index = next;
+  while (index < points.length - 1 && points[index].turn) index++;
+  let from = index - 1;
+  while (from > 0 && points[from].turn) from--;
+  const own = (list: NavPoint[]) => list.filter((p) => !p.turn).length;
+  return { index, number: own(points.slice(0, index)) + 1, total: own(points.slice(0, -1)) + 1, turn: index === next ? null : next - from, turns: index - 1 - from };
+}
+
+/** Past a turn: beyond the line that halves the angle between its two legs, so a corner cut inside counts. */
+function hasTurned(boat: LatLon, from: LatLon, turn: LatLon, to: LatLon): boolean {
+  const d = distanceNm(turn, boat);
+  if (d === 0) return true;
+  if (d > PERPENDICULAR_MAX_XTE_NM) return false;
+  const inbound = bearing(from, turn);
+  const halfway = inbound + angleDiff(inbound, bearing(turn, to)) / 2;
+  return Math.cos(rad(angleDiff(halfway, bearing(turn, boat)))) >= 0;
+}
+
 export interface Advance {
   /** Index of the waypoint now being sailed to (stays the last one when finished). */
   next: number;
@@ -98,10 +135,10 @@ export interface Advance {
 }
 
 /** Moves the active leg forward past every waypoint this fix has reached. `next` is the target index (at least 1). */
-export function advanceLegs(points: LatLon[], next: number, boat: LatLon, radiusNm = ARRIVAL_NM): Advance {
+export function advanceLegs(points: NavPoint[], next: number, boat: LatLon, radiusNm = ARRIVAL_NM): Advance {
   const reached: number[] = [];
   let i = Math.max(1, next);
-  while (i < points.length && hasArrived(boat, points[i - 1], points[i], radiusNm)) {
+  while (i < points.length && (hasArrived(boat, points[i - 1], points[i], radiusNm) || (points[i].turn && i < points.length - 1 && hasTurned(boat, points[i - 1], points[i], points[i + 1])))) {
     reached.push(i);
     if (i === points.length - 1) return { next: i, reached, finished: true };
     i++;

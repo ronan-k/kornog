@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bearing, destination, haversine, pathLength } from '../../src/tools/geo';
-import { cellKm, createGrid, distanceField, fieldAt, LAND, nextInSight, segmentClear, stateAt, UNKNOWN, WATER } from '../../src/tools/routing/land-grid';
+import { cellIndex, cellKm, connected, createGrid, distanceField, fieldAt, LAND, nextInSight, segmentClear, stateAt, UNKNOWN, WATER } from '../../src/tools/routing/land-grid';
 import { BOX, bayTrap, box, headland, island, strait, syntheticGrid } from './land-helpers';
 import { followWater } from '../../src/tools/routing/water-path';
 
@@ -133,5 +133,23 @@ describe('followWater', () => {
     for (let i = 0; i < g.cells.length; i++) if (i % g.w > g.w / 2) g.cells[i] = UNKNOWN;
     const r = followWater(g, [W, E], { marginKm: 0.2, maxSnapKm: 3 });
     expect(r.ok && r.unknown).toBe(true);
+  });
+});
+
+describe('whether water leads there', () => {
+  it.each([['headland', headland], ['island', island], ['bay trap', bayTrap], ['strait', strait], ['a wall across', (p: { lat: number; lon: number }) => Math.abs(p.lon + 3.7) < 0.01]] as const)('says the same as the distances: %s', (_, land) => {
+    const g = syntheticGrid(BOX, land);
+    const ok = open(g);
+    const field = distanceField(g, ok, E);
+    const to = cellIndex(g, E);
+    for (let c = 0; c < ok.length; c += 997) expect(connected(g, ok, c, to)).toBe(Number.isFinite(field[c]));
+  });
+  it('a corner of land touching another closes the way', () => {
+    const g = syntheticGrid(BOX, () => true);
+    const ok = open(g);
+    ok[0] = ok[g.w + 1] = 1;
+    expect(connected(g, ok, 0, g.w + 1)).toBe(false);
+    ok[1] = 1;
+    expect(connected(g, ok, 0, g.w + 1)).toBe(true);
   });
 });

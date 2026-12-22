@@ -1,6 +1,6 @@
 /**
- * Winds of the route tools, computed in knots and shown in the user's unit. Boat speeds, currents
- * and the polar settings stay in knots, as polars are written.
+ * Winds of the route tools, computed in knots and shown in the user's unit. Boat speeds and
+ * currents stay in knots, as polars are written.
  */
 import { beaufort, convert, DEFAULT_UNITS, formatNumber, formatValue, KN_PER_MS, toBase, unitLabel, type UnitPrefs } from '../data/units';
 import { clampMaxWind, MAX_MAX_WIND_KN } from './routing/departures';

@@ -7,6 +7,7 @@
  * is checked when its value is committed (change), keeps what was typed and says what is wrong
  * next to the field; an optional field left empty switches its rule off.
  */
+import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
 import { clear, h, uid } from '../ui/dom';
 import {
   adjustPolar,
@@ -22,9 +23,14 @@ import {
   type Polar,
   type PolarPrefs
 } from './polars';
+import { limitFromInput, limitShown, windText, windUnit } from './route-wind';
+import { MAX_MAX_WIND_KN, MIN_MAX_WIND_KN } from './routing/departures';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const frNum = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+
+/** A wind of the table in the user's unit; with Beaufort the knots stay beside it, as two columns can share a force. */
+const tableWind = (kn: number, units: UnitPrefs) => (units.speed === 'kt' ? `${frNum.format(kn)} nd` : units.speed === 'bft' ? `${windText(kn, units)} (${frNum.format(kn)} nd)` : windText(kn, units));
 
 function s<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, ...kids: (SVGElement | string)[]): SVGElementTagNameMap[K] {
   const el = document.createElementNS(SVG, tag);
@@ -55,7 +61,7 @@ export interface DiagramInfo {
 }
 
 /** The half-circle polar diagram for a wind speed highlighted among the curves. */
-export function polarDiagram(polar: Polar, selectedTws: number): DiagramInfo {
+export function polarDiagram(polar: Polar, selectedTws: number, units: UnitPrefs = DEFAULT_UNITS): DiagramInfo {
   const winds = curveWinds(polar);
   const W = 200;
   const H = 340;
@@ -110,7 +116,7 @@ export function polarDiagram(polar: Polar, selectedTws: number): DiagramInfo {
   if (v.downwind.vmg > 0) mark(v.downwind.twa, v.downwind.speed, 'down');
   svg.append(s('text', { x: cx, y: 10, class: 'polar__angle', 'text-anchor': 'middle' }, 'Vent ↓'));
   const w = winds[selectedIndex];
-  const vmgText = `À ${frNum.format(w)} nd de vent : au près, meilleur cap à ${frNum.format(v.upwind.twa)}° du vent, ${frNum.format(v.upwind.speed)} nd, VMG ${frNum.format(v.upwind.vmg)} nd ; au portant, ${frNum.format(v.downwind.twa)}° du vent, ${frNum.format(v.downwind.speed)} nd, VMG ${frNum.format(v.downwind.vmg)} nd. Aucune vitesse sous ${frNum.format(polar.twa[0])}° du vent.`;
+  const vmgText = `À ${tableWind(w, units)} de vent : au près, meilleur cap à ${frNum.format(v.upwind.twa)}° du vent, ${frNum.format(v.upwind.speed)} nd, VMG ${frNum.format(v.upwind.vmg)} nd ; au portant, ${frNum.format(v.downwind.twa)}° du vent, ${frNum.format(v.downwind.speed)} nd, VMG ${frNum.format(v.downwind.vmg)} nd. Aucune vitesse sous ${frNum.format(polar.twa[0])}° du vent.`;
   svg.setAttribute('aria-label', `Polaire ${polar.label}, vitesses en nœuds selon l’angle au vent de 0 à 180°. ${vmgText}`);
   return { svg, vmgText };
 }
@@ -192,6 +198,8 @@ export interface PolarPanelDeps {
   getPrefs(): PolarPrefs;
   /** `cell` and `reset` change the table, `setting` only a rule. The caller saves and clears the result. */
   update(next: PolarPrefs, kind: 'cell' | 'reset' | 'setting'): void;
+  /** Units on screen: winds follow them, boat speeds stay in knots. */
+  units?(): UnitPrefs;
 }
 
 export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; refresh: () => void } {
@@ -200,6 +208,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
   let selTws: number | null = null;
 
   const prefs = () => deps.getPrefs();
+  const units = () => deps.units?.() ?? DEFAULT_UNITS;
   const polarNow = () => adjustPolar(resolvePolar(prefs()), prefs().minTwa);
 
   const diagramHost = h('div.polar__diagram');
@@ -235,9 +244,9 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
     const polar = polarNow();
     const winds = curveWinds(polar);
     if (selTws === null || !winds.includes(selTws)) selTws = winds.reduce((best, w) => (Math.abs(w - 12) < Math.abs(best - 12) ? w : best), winds[0]);
-    const info = polarDiagram(polar, selTws);
+    const info = polarDiagram(polar, selTws, units());
     const selId = uid('polar-tws');
-    const sel = h('select.input', { id: selId }, ...winds.map((w) => h('option', { value: String(w), selected: w === selTws }, `${frNum.format(w)} nd`)));
+    const sel = h('select.input', { id: selId }, ...winds.map((w) => h('option', { value: String(w), selected: w === selTws }, tableWind(w, units()))));
     sel.addEventListener('change', () => {
       selTws = Number(sel.value);
       renderDiagram();
@@ -246,7 +255,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
     const legend = h(
       'ul.polar__legend',
       null,
-      ...winds.map((w, i) => h('li', null, h('span', { class: `polar__swatch polar__swatch--${(i % 5) + 1}`, 'aria-hidden': 'true' }), `${frNum.format(w)} nd`))
+      ...winds.map((w, i) => h('li', null, h('span', { class: `polar__swatch polar__swatch--${(i % 5) + 1}`, 'aria-hidden': 'true' }), tableWind(w, units())))
     );
     diagramHost.append(
       h(
@@ -272,7 +281,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
     const polar = resolvePolar(p);
     const base = profilePolar(p);
     const msg = h('p.pro__error.small', { role: 'alert', hidden: true });
-    const head = h('tr', null, h('th', { scope: 'col' }, 'Angle (°) \\ vent (nd)'), ...polar.tws.map((w) => h('th', { scope: 'col' }, frNum.format(w))));
+    const head = h('tr', null, h('th', { scope: 'col' }, `Angle (°) \\ vent${units().speed === 'bft' ? '' : ` (${windUnit(units())})`}`), ...polar.tws.map((w) => h('th', { scope: 'col' }, units().speed === 'bft' ? tableWind(w, units()) : tableWind(w, units()).replace(/\s?\D+$/, ''))));
     const rows = polar.twa.map((a, i) =>
       h(
         'tr',
@@ -286,7 +295,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
             autocomplete: 'off',
             spellcheck: false,
             value: frNum.format(polar.speeds[i][j]).replace(/ | /g, ''),
-            'aria-label': `Vitesse à ${frNum.format(a)}° du vent, ${frNum.format(w)} nœuds de vent, en nœuds${edited ? ' (modifiée)' : ''}`,
+            'aria-label': `Vitesse à ${frNum.format(a)}° du vent, ${units().speed === 'kt' ? `${frNum.format(w)} nœuds` : tableWind(w, units())} de vent, en nœuds${edited ? ' (modifiée)' : ''}`,
             class: edited ? 'polar__cell--edited' : undefined
           });
           const commit = () => {
@@ -294,7 +303,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
             const spec = { label: 'La vitesse', min: 0, max: 60, unit: 'nd', optional: false };
             const message = fieldError(spec, raw);
             input.toggleAttribute('aria-invalid', message !== null);
-            msg.textContent = message ? `Case ${frNum.format(a)}° / ${frNum.format(w)} nd : ${message}` : '';
+            msg.textContent = message ? `Case ${frNum.format(a)}° / ${tableWind(w, units())} : ${message}` : '';
             msg.hidden = message === null;
             if (message) return;
             const next = setPolarCell(prefs(), resolvePolar(prefs()), i, j, parseNumber(raw));
@@ -326,6 +335,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
   function renderSettings() {
     clear(settingsHost);
     const p = prefs();
+    const u = units();
     const set = (patch: Partial<PolarPrefs>) => deps.update({ ...prefs(), ...patch }, 'setting');
     const pct = (key: 'effUpwind' | 'effDownwind', label: string, hint: string) =>
       numberField({ label, hint, unit: '%', min: MIN_EFFICIENCY * 100, max: MAX_EFFICIENCY * 100, value: Math.round(p[key] * 100), onCommit: (v) => set({ [key]: (v ?? 100) / 100 } as Partial<PolarPrefs>) });
@@ -334,7 +344,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
       pct('effUpwind', 'Rendement au près', 'Se multiplie au rendement global, plein effet à 60° du vent ou moins.'),
       pct('effDownwind', 'Rendement au portant', 'Plein effet à 120° du vent ou plus ; neutre au travers.'),
       h('h4.polar__group', null, 'Vent fort'),
-      numberField({ label: 'Ris : vent au-delà de', hint: 'Laissez vide pour ne rien réduire.', unit: 'nd', min: 10, max: 60, optional: true, value: p.reefTws, onCommit: (v) => set({ reefTws: v }) }),
+      numberField({ label: 'Ris : vent au-delà de', hint: 'Laissez vide pour ne rien réduire.', unit: windUnit(u), min: limitShown(MIN_MAX_WIND_KN, u), max: limitShown(MAX_MAX_WIND_KN, u), optional: true, value: p.reefTws === null || u.speed === 'kt' ? p.reefTws : limitShown(p.reefTws, u), onCommit: (v) => set({ reefTws: v === null ? null : limitFromInput(v, u) }) }),
       numberField({ label: 'Vitesse sous ris, en pourcentage de la polaire', hint: '80 % : au-delà du seuil, vitesse × 0,8.', unit: '%', min: 30, max: 100, value: Math.round(p.reefFactor * 100), onCommit: (v) => set({ reefFactor: (v ?? 80) / 100 }) }),
       h('h4.polar__group', null, 'Manœuvres'),
       numberField({ label: 'Angle de virement minimum', hint: 'Vide : l’angle le plus serré de la polaire. Ne peut qu’élargir la zone interdite.', unit: '°', min: 20, max: 90, optional: true, value: p.minTwa, onCommit: (v) => set({ minTwa: v }) }),

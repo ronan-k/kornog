@@ -84,7 +84,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
   });
   const listbox = h('ul.search__list.surface', { id: listId, role: 'listbox', 'aria-label': 'Lieux trouvés', hidden: true });
   const status = h('div.sr-only', { id: statusId, role: 'status' });
-  const locate = h('button.btn.btn--icon.search__locate', { type: 'button', 'aria-label': 'Ma position', title: 'Ma position' }, icon(ICONS.locate));
+  const locate = h('button.btn.btn--icon.search__locate', { type: 'button', 'aria-label': 'Météo à ma position', title: 'Météo à ma position' }, icon(ICONS.locate));
 
   let options: Option[] = [];
   let active = -1;

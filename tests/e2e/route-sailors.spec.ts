@@ -134,5 +134,7 @@ test('navigation asked from the toolbar before the coast is checked waits for th
   await lay(page, [[48.33, -4.45], [48.13, -4.4]]);
   await expect(page.getByTestId('route-coast')).toContainText('Vérification');
   await page.getByTestId('nav-start').click();
-  await expect(page.getByTestId('nav-wp')).toContainText(/Point 2 sur ([3-9]|\d\d)/);
+  // The way round shows as turns before the user's second point
+  await expect(page.getByTestId('nav-turn')).toContainText(/Virage 1 sur ([2-9]|\d\d)/);
+  await expect(page.getByTestId('nav-wp')).toHaveText('Point 2 sur 2');
 });

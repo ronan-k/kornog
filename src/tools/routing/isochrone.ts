@@ -20,7 +20,7 @@ import { trueWindAngle } from '../../panels/sailing';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
 import { adjustPolar, bestVmg, DEFAULT_SAIL, directSpeed, sailSpeed, type Polar, type SailSettings } from '../polars';
 import { driftDestination, groundAlongKn, type CurrentAt, type CurrentFn } from './current';
-import { between, cellCentre, cellIndex, cellKm, distanceField, downhill, fieldAt, nextInSight, segmentClear, STRAIGHT_KM, type LandGrid } from './land-grid';
+import { between, cellCentre, cellIndex, cellKm, distanceField, downhillOnce, fieldAt, nextInSight, segmentClear, STRAIGHT_KM, type LandGrid } from './land-grid';
 import type { WindFn } from './wind';
 
 const HOUR = 3_600_000;
@@ -130,6 +130,8 @@ interface Env {
   polar: Polar;
   sail: SailSettings;
   clear: Clear;
+  /** Nothing but water in a straight line to the destination. */
+  seesEnd: (p: LatLon) => boolean;
   /** The farthest place in sight on the shortest way by water. */
   next: (p: LatLon) => LatLon | null;
   /** The very next place on that way: the middle of the present cell, or of the following one. */
@@ -166,6 +168,7 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
   const fail = (kind: IsochroneError['kind'], message: string): IsochroneResult => ({ ok: false, error: { kind, message }, isochrones });
 
   const field = land ? distanceField(land.grid, land.passable, end) : null;
+  const down = land && field ? downhillOnce(land.grid, land.passable, field) : null;
   const clear: Clear = (a, b) => !land || segmentClear(land.grid, land.passable, a, b);
   const toGo = (p: LatLon) => (land && field ? (fieldAt(land.grid, field, p) ?? Infinity) : haversine(p, end));
   const totalKm = toGo(start);
@@ -182,14 +185,27 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
     return null;
   };
   const hop = (p: LatLon): LatLon | null => {
-    if (!land || !field) return null;
+    if (!land || !down) return null;
     const c = cellIndex(land.grid, p);
     const middle = cellCentre(land.grid, c);
     if (haversine(p, middle) > cellKm(land.grid, p.lat) / 100) return middle;
-    const n = downhill(land.grid, land.passable, field, c);
+    const n = down(c);
     return n < 0 ? null : cellCentre(land.grid, n);
   };
-  const env: Env = { end, wind, current, polar, sail, clear, next: (p) => (land && field ? nextInSight(land.grid, land.passable, field, p) : end), hop, partway };
+  // A step tried again shorter asks the same of the same points
+  const seen = new WeakMap<LatLon, { end: boolean; next?: LatLon | null }>();
+  const sight = (p: LatLon) => {
+    let s = seen.get(p);
+    if (!s) seen.set(p, (s = { end: clear(p, end) }));
+    return s;
+  };
+  const next = (p: LatLon): LatLon | null => {
+    if (!land || !field || !down) return end;
+    const s = sight(p);
+    if (s.next === undefined) s.next = nextInSight(land.grid, land.passable, field, p, down);
+    return s.next;
+  };
+  const env: Env = { end, wind, current, polar, sail, clear, seesEnd: (p) => sight(p).end, next, hop, partway };
   let front: Ranked[] = [{ ...start, tMs: departureMs, parent: null, heading: rhumb, twa: 0, twsKn: 0, boatKn: 0, side: 1, remaining: totalKm }];
 
   /** Every point the front can reach in `dtMs`, the best one per sector. */
@@ -219,7 +235,7 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
         continue;
       }
       const c0 = current(node, node.tMs);
-      const inSight = clear(node, end);
+      const inSight = env.seesEnd(node);
       const aim = inSight ? end : env.next(node);
       if (!aim) continue;
       const course = bearing(node, aim);
@@ -362,7 +378,7 @@ function followStep(env: Env, from: Node, dtMs: number): { last: Node | null; ar
   let node = from;
   let closeUp = false;
   while (until - node.tMs >= 1) {
-    const inSight = !closeUp && env.clear(node, env.end);
+    const inSight = !closeUp && env.seesEnd(node);
     const aim = inSight ? env.end : closeUp ? env.hop(node) : env.next(node);
     if (!aim) return stuck;
     const w = env.wind(node, node.tMs);
