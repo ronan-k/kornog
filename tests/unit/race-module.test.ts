@@ -20,7 +20,7 @@ function phone(stored: Partial<RaceData> = {}) {
   const watches = new Map<number, PositionCallback>();
   let id = 0;
   let locks = 0;
-  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: (ok: PositionCallback) => (watches.set(++id, ok), id), clearWatch: (i: number) => watches.delete(i) } });
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: () => undefined, watchPosition: (ok: PositionCallback) => (watches.set(++id, ok), id), clearWatch: (i: number) => watches.delete(i) } });
   Object.defineProperty(navigator, 'wakeLock', {
     configurable: true,
     value: {

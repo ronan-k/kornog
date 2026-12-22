@@ -127,3 +127,26 @@ test('a map code that does not load is said, and can be asked for again', async 
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
   await expect(page.locator('.point-panel')).toBeVisible();
 });
+
+test.describe('sheet of a place while the map is on its way', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the height chosen stays when the map arrives, and on another tab', async ({ page }) => {
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/map-part[-.][^/]*(js|ts)(\?|$)/, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await page.goto('./?c=47.5,-3,8&pt=47.58,-3.02,forecast');
+    const panel = page.locator('.point-panel');
+    await panel.locator('.sheet__handle').press('ArrowUp');
+    await expect(panel).toHaveAttribute('data-snap', 'full');
+    release();
+    await expect(page.locator('.timeline')).toBeAttached();
+    await expect(panel).toHaveAttribute('data-snap', 'full');
+    await page.getByRole('tab', { name: 'Mer', exact: true }).tap();
+    await expect(page.getByRole('tab', { name: 'Mer', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toHaveAttribute('data-snap', 'full');
+  });
+});

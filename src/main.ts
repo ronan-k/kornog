@@ -278,6 +278,21 @@ async function boot() {
   const topLeft = h('div.top-left', null, brand, offlineBadge.el, search);
   const startNote = new StartNote();
 
+  // Phones: the forecast is a bottom sheet with three snap points, from the start: added with the
+  // map, it would undo the height chosen meanwhile
+  const panelSheet = attachSheet(panel.el, 'half');
+  // Back to half height when the panel opens or the place changes, not on a tab switch
+  const placeKey = () => {
+    const p = store.get().point;
+    return p ? `${p.lat},${p.lon}` : null;
+  };
+  let sheetPlace = placeKey();
+  store.on(['point'], () => {
+    const place = placeKey();
+    if (place && place !== sheetPlace) panelSheet.setSnap('half');
+    sheetPlace = place;
+  });
+
   // The search and the forecast of a place work at once, before the map is there
   chrome.append(topLeft, ...(welcome ? [welcome] : []), startNote.el, panel.el, settingsDialog, helpDialog, aboutDialog);
 
@@ -550,16 +565,8 @@ async function boot() {
     } }, icon(ICONS.chevron));
     const bottom = h('div.bottom', null, h('div.bottom__actions', null, drawer.mobileButton, toolsButton, detailsButton), liveControls.readout, observations.el, picker.note, new SeaGapNote(ctx, controller).el, h('div.bottom__row', null, timeline.el, picker.chip, legend.el, chartKey.el));
     new ResizeObserver(() => chrome.style.setProperty('--bottom-h', `${bottom.offsetHeight}px`)).observe(bottom);
-    // Phones: the point panel and the layer drawer are bottom sheets with three snap points
-    const panelSheet = attachSheet(panel.el, 'half');
+    // Phones: the layer drawer is a bottom sheet too
     attachSheet(drawer.drawer, 'half');
-    // Back to half height when the panel opens or the place changes, not on a tab switch
-    let sheetPlace: string | null = null;
-    store.on(['point'], (s) => {
-      const place = s.point ? `${s.point.lat},${s.point.lon}` : null;
-      if (place && place !== sheetPlace) panelSheet.setSnap('half');
-      sheetPlace = place;
-    });
     // With the point panel open the toolbar slides left of it (wide screens, see shell.css). Where it
     // would sit under the panel instead (bottom sheet, or a panel too wide to leave room), it is made
     // inert so Tab and screen readers never land on a button nobody can see.

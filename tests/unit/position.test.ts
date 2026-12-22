@@ -149,6 +149,46 @@ describe('LivePosition recovery', () => {
   });
 });
 
+describe('LivePosition at rest', () => {
+  it('asks again when the phone falls silent because the boat does not move', () => {
+    vi.useFakeTimers();
+    try {
+      let give: PositionCallback = () => undefined;
+      const answer = (t: number) => ({ timestamp: t, coords: { latitude: 47.5, longitude: -3, accuracy: 5, speed: 0, heading: null } }) as unknown as GeolocationPosition;
+      const getCurrentPosition = vi.fn();
+      vi.stubGlobal('navigator', { geolocation: { watchPosition: (ok: PositionCallback) => ((give = ok), 1), clearWatch: vi.fn(), getCurrentPosition } });
+      const live = new LivePosition({ announce: vi.fn(), settings: { reducedMotion: () => true } } as never, null);
+      live.start();
+      give(answer(Date.now()));
+      vi.advanceTimersByTime(6000);
+      expect(getCurrentPosition).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(6000);
+      // One question at a time, and never an old answer kept by the phone
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+      expect(getCurrentPosition.mock.calls[0][2]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
+      vi.advanceTimersByTime(6000);
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+      const now = Date.now();
+      getCurrentPosition.mock.calls[0][0](answer(now));
+      expect(live.state.fix?.t).toBe(now);
+      // An answer older than the position held changes nothing
+      vi.advanceTimersByTime(12_000);
+      getCurrentPosition.mock.calls[1][0](answer(now - 5000));
+      expect(live.state.fix?.t).toBe(now);
+      // A question that never gets an answer does not block the next one
+      vi.advanceTimersByTime(30_000);
+      expect(getCurrentPosition.mock.calls.length).toBeGreaterThan(3);
+      live.stop();
+      const asked = getCurrentPosition.mock.calls.length;
+      vi.advanceTimersByTime(60_000);
+      expect(getCurrentPosition).toHaveBeenCalledTimes(asked);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('position controls', () => {
   const setup = () => {
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: vi.fn(() => 1), clearWatch: vi.fn() } });

@@ -17,6 +17,10 @@ import { bearing, haversine, rad } from './geo';
 /** Below this speed (about 1 kn) a course is GPS jitter, not a heading. */
 export const MOVING_MS = 0.5;
 
+/** A phone at rest may send nothing more: past this age the position is asked for again. */
+const QUIET_MS = 8000;
+const ASK_TIMEOUT_MS = 10_000;
+
 export interface Fix {
   lat: number;
   lon: number;
@@ -136,6 +140,9 @@ export class LivePosition {
   /** The GPS has answered since start: later gaps are waited out, not replaced by a rough position. */
   private gpsSeen = false;
   private preciseTimer: ReturnType<typeof setTimeout> | undefined;
+  private quietTimer: ReturnType<typeof setInterval> | undefined;
+  /** When the position was last asked for, while the answer is awaited. */
+  private askedAt = 0;
   /** An anchor is down: ending a navigation or a race must not stop its watch. */
   anchored = false;
   /** Opens the anchor alarm; set by the anchor controls. */
@@ -184,7 +191,7 @@ export class LivePosition {
 
   private get offset(): [number, number] {
     if (!this.map) return [0, 0];
-    return [0, freeOffset(this.map.getContainer().getBoundingClientRect(), [...this.covers].map((el) => el.getBoundingClientRect()))];
+    return [0, freeOffset(this.map.getContainer().getBoundingClientRect(), [...this.covers, ...document.querySelectorAll<HTMLElement>('.notices')].map((el) => el.getBoundingClientRect()))];
   }
 
   start(): void {
@@ -197,6 +204,7 @@ export class LivePosition {
     this.set({ status: 'locating', error: null });
     this.gpsSeen = false;
     this.watch(true);
+    this.quietTimer = setInterval(() => this.askIfQuiet(), 2000);
     this.map?.on('movestart', this.onMoveStart);
     this.map?.on('zoom', this.onZoom);
     this.map?.on('rotate', this.onRotate);
@@ -226,6 +234,24 @@ export class LivePosition {
     );
   }
 
+  /** At anchor or in port the watch can stay silent for minutes, which must not pass for a lost GPS. */
+  private askIfQuiet(): void {
+    const fix = this.state.fix;
+    const now = Date.now();
+    // A question the phone dropped, in the background for instance, must not block the next ones
+    if (now - this.askedAt < ASK_TIMEOUT_MS + 2000 || this.coarse || !fix || now - fix.t < QUIET_MS) return;
+    this.askedAt = now;
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        this.askedAt = 0;
+        if (this.watchId !== null && this.state.fix && p.timestamp > this.state.fix.t) this.onFix(p);
+      },
+      // The open watch reports the errors
+      () => undefined,
+      { enableHighAccuracy: true, maximumAge: 0, timeout: ASK_TIMEOUT_MS }
+    );
+  }
+
   /** `byUser`: asked on the position panel itself, the only way to stop it while an anchor is watched. */
   stop(byUser = false): void {
     if (this.anchored && !byUser) return;
@@ -239,6 +265,8 @@ export class LivePosition {
     this.watchId = null;
     clearTimeout(this.preciseTimer);
     this.preciseTimer = undefined;
+    clearInterval(this.quietTimer);
+    this.askedAt = 0;
     this.map?.off('movestart', this.onMoveStart);
     this.map?.off('zoom', this.onZoom);
     this.map?.off('rotate', this.onRotate);
