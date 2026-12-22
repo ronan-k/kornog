@@ -152,11 +152,12 @@ test('a saved region is readable with no network', async ({ page, context }) => 
   const dated = panel.getByText(/Données hors ligne du/).first();
   await expect(dated).toBeVisible({ timeout: 60_000 });
   await expect(dated).toBeInViewport();
-  // The charts too: their code is a lazy chunk that no panel had loaded while there was a network
-  await expect(panel.locator('.uplot').first()).toBeAttached();
   const line = (await dated.boundingBox())!;
   expect(line.x).toBeGreaterThanOrEqual(0);
   expect(line.x + line.width).toBeLessThanOrEqual(PHONE.width);
+  // The charts too, drawn as they come near the screen: their code is a lazy chunk that no panel had loaded while there was a network
+  await panel.locator('.chart').first().scrollIntoViewIfNeeded();
+  await expect(panel.locator('.uplot').first()).toBeAttached();
 
   // The network returns
   await context.unroute(REMOTE);
