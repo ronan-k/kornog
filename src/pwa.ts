@@ -41,13 +41,15 @@ async function keepShell(): Promise<void> {
 export function registerServiceWorker(notices: Notices): void {
   if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
   const register = async () => {
+    // Read before registering: on a first visit Safari can put the worker in charge before 'installed' is heard
+    const updating = !!navigator.serviceWorker.controller;
     try {
       const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-      if (!navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => void keepShell(), { once: true });
+      if (!updating) navigator.serviceWorker.addEventListener('controllerchange', () => void keepShell(), { once: true });
       reg.addEventListener('updatefound', () => {
         const next = reg.installing;
         next?.addEventListener('statechange', () => {
-          if (next.state === 'installed' && navigator.serviceWorker.controller) {
+          if (next.state === 'installed' && updating) {
             notices.show({
               id: 'sw-update',
               kind: 'info',

@@ -59,6 +59,15 @@ describe('service worker registration', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('announces no new version on a first visit, even when the worker takes charge before the page hears of it', async () => {
+    const { reg, next, show } = setup(false);
+    await settle();
+    reg.dispatchEvent(new Event('updatefound'));
+    (navigator.serviceWorker as unknown as { controller: unknown }).controller = {};
+    next.dispatchEvent(new Event('statechange'));
+    expect(show).not.toHaveBeenCalled();
+  });
+
   it('says so when a file of the open version is gone', () => {
     const show = vi.fn();
     watchStaleVersion({ show } as never);
