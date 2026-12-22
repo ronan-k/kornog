@@ -248,6 +248,8 @@ interface Run {
   paused: boolean;
   /** Times the page was hidden, to tell a request cut by a switch to another app. */
   hides: number;
+  /** The manifest is in the index: from then on, its absence means the region was deleted. */
+  listed: boolean;
 }
 
 export class Downloader {
@@ -476,7 +478,7 @@ export class Downloader {
       return { status: 'incomplete', regionId: manifest.id, stopReason: isQuota(error) ? 'storage-full' : 'error' };
     }
     const previousMissing = manifest.missing;
-    const run: Run = { manifest, cacheName, previousMissing, cache, controller, expected: { ...plan.estimate }, stepBytes: plan.stepBytes, phase: 'basemap', paused: false, hides: 0 };
+    const run: Run = { manifest, cacheName, previousMissing, cache, controller, expected: { ...plan.estimate }, stepBytes: plan.stepBytes, phase: 'basemap', paused: false, hides: 0, listed: plan.mode !== 'create' };
 
     const updating = manifest.update !== undefined;
     manifest.missing = [];
@@ -527,6 +529,12 @@ export class Downloader {
       manifest.stopReason = stopReason;
       if (updating) manifest.missing = run.previousMissing;
     }
+    // Deleted from another tab: neither the manifest nor a cache this run re-created may stay
+    if (this.removed(run)) {
+      await caches.delete(cacheName).catch(() => false);
+      this.emit(run, 'incomplete', 'cancelled');
+      return { status: 'incomplete', regionId: manifest.id, stopReason: 'cancelled' };
+    }
     if (!this.deps.store.save(structuredClone(manifest))) stopReason ??= 'storage-full';
 
     const reason = stopReason ?? (manifest.missing.length > 0 ? 'missing-items' : undefined);
@@ -534,11 +542,17 @@ export class Downloader {
     return reason ? { status: 'incomplete', regionId: manifest.id, stopReason: reason } : { status: 'complete', regionId: manifest.id };
   }
 
+  private removed(run: Run): boolean {
+    return run.listed && !this.deps.store.has(run.manifest.id);
+  }
+
   private save(run: Run): void {
+    if (this.removed(run)) throw new Stop('cancelled');
     const manifest = structuredClone(run.manifest);
     // A tab closed during an update must not leave an incomplete region listed as complete
     if (manifest.update) manifest.missing = [...new Set([...run.previousMissing, ...manifest.missing])];
     if (!this.deps.store.save(manifest)) throw new Stop('storage-full');
+    run.listed = true;
   }
 
   private emit(run: Run, status: DownloadState['status'] = run.paused ? 'paused' : 'downloading', stopReason?: StopReason): void {
@@ -849,7 +863,9 @@ export class Downloader {
         try {
           const result = await this.deps.client.get<unknown>(url, { cost, ttlMs: POINT_TTL_MS, signal });
           signal.throwIfAborted();
-          if (result.stale) {
+          // A recent answer is flagged stale whenever the connectivity state reads offline: it is
+          // still good. Only an older copy, served because the request failed, is a gap.
+          if (result.stale && this.deps.now() - result.fetchedAt >= POINT_TTL_MS) {
             manifest.missing.push(url);
             await keepOld();
           } else {
@@ -923,6 +939,7 @@ function addUrl(place: PlaceRecord, url: string): void {
 /** The cache was gone: nothing the manifest counted is stored any more. */
 function forgetStored(manifest: RegionManifest): void {
   manifest.progress = { basemap: emptyPart(), weather: emptyPart(), points: emptyPart() };
+  manifest.complete = false;
   for (const source of [...manifest.sources, ...(manifest.nextSources ?? [])]) for (const file of source.files) file.variables = [];
   for (const place of manifest.places) place.urls = [];
   if (manifest.update) manifest.update.weatherBytes = 0;

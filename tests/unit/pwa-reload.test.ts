@@ -16,7 +16,7 @@ function setup(opts: { controller: boolean; isolated?: boolean }) {
   });
   registerServiceWorker({ show: vi.fn() } as never);
   window.dispatchEvent(new Event('load'));
-  return { reload, claim: () => claim.dispatchEvent(new Event('controllerchange')) };
+  return { reload, reg, claim: () => claim.dispatchEvent(new Event('controllerchange')) };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -56,6 +56,16 @@ describe('isolation reload', () => {
     claim();
     claim();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('still listens for updates, without reloading, when the flag cannot be written', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const { reload, reg } = setup({ controller: true });
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(reg.addEventListener).toHaveBeenCalledWith('updatefound', expect.any(Function));
   });
 
   it('never reloads when storage is unavailable', async () => {

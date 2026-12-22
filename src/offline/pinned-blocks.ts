@@ -68,6 +68,8 @@ interface ActiveCapture {
 interface Inflight {
   controller: AbortController;
   waiting: number;
+  /** Totals of every capture that has waited on this fetch: a retry can join one already running. */
+  totals: Set<CaptureReport>;
   promise: Promise<Uint8Array>;
 }
 
@@ -168,7 +170,8 @@ export class PinnedBlockCache implements BlockCache<string> {
     let entry = this.inflight.get(id);
     if (!entry) {
       const controller = new AbortController();
-      const fresh: Inflight = { controller, waiting: 0, promise: this.store(capture, key, fetchFn, fileSize, controller.signal) };
+      const totals = new Set([capture.totals]);
+      const fresh: Inflight = { controller, waiting: 0, totals, promise: this.store(capture.cacheName, totals, key, fetchFn, fileSize, controller.signal) };
       const forget = () => {
         if (this.inflight.get(id) === fresh) this.inflight.delete(id);
       };
@@ -176,6 +179,7 @@ export class PinnedBlockCache implements BlockCache<string> {
       this.inflight.set(id, fresh);
       entry = fresh;
     }
+    entry.totals.add(capture.totals);
     entry.waiting++;
     let onAbort = () => {};
     const aborted = new Promise<never>((_, reject) => {
@@ -194,19 +198,18 @@ export class PinnedBlockCache implements BlockCache<string> {
     }
   }
 
-  private async store(capture: ActiveCapture, key: string, fetchFn: BlockFetch, fileSize: number | undefined, signal: AbortSignal): Promise<Uint8Array> {
-    const { totals } = capture;
+  private async store(cacheName: string, waiting: ReadonlySet<CaptureReport>, key: string, fetchFn: BlockFetch, fileSize: number | undefined, signal: AbortSignal): Promise<Uint8Array> {
     let cache: Cache;
     let data: Uint8Array;
     const url = blockCacheUrl(key);
     try {
-      cache = await this.storage.open(capture.cacheName);
+      cache = await this.storage.open(cacheName);
       const hit = await cache.match(url);
       if (hit) return new Uint8Array(await hit.arrayBuffer());
       data = await this.limited(fetchFn, signal);
       signal.throwIfAborted();
     } catch (error) {
-      if (!signal.aborted) totals.failures++;
+      if (!signal.aborted) for (const totals of waiting) totals.failures++;
       throw error;
     }
     const headers: Record<string, string> = {
@@ -219,11 +222,15 @@ export class PinnedBlockCache implements BlockCache<string> {
     try {
       // The copy holds exactly the block, whatever buffer the data is a view of
       await cache.put(url, new Response(new Uint8Array(data), { status: 200, headers }));
-      totals.blocks++;
-      totals.bytes += data.length;
+      for (const totals of waiting) {
+        totals.blocks++;
+        totals.bytes += data.length;
+      }
     } catch (error) {
-      totals.failures++;
-      if (error instanceof Error || error instanceof DOMException) totals.quotaExceeded ||= error.name === 'QuotaExceededError';
+      for (const totals of waiting) {
+        totals.failures++;
+        if (error instanceof Error || error instanceof DOMException) totals.quotaExceeded ||= error.name === 'QuotaExceededError';
+      }
     }
     return data;
   }

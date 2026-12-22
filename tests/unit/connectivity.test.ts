@@ -52,6 +52,29 @@ describe('Connectivity', () => {
   });
 });
 
+describe('a confirmed outage', () => {
+  it('takes two failures in a row, or the browser saying so', () => {
+    const { connectivity, emit } = setup();
+    const heard = vi.fn();
+    connectivity.onConfirmed(heard);
+    connectivity.reportFailure();
+    expect(connectivity.confirmedOffline).toBe(false);
+    connectivity.reportSuccess();
+    connectivity.reportFailure();
+    expect(connectivity.confirmedOffline).toBe(false);
+    connectivity.reportFailure();
+    expect(connectivity.confirmedOffline).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    connectivity.reportSuccess();
+    connectivity.reportFailure();
+    emit('offline');
+    expect(connectivity.confirmedOffline).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(2);
+    emit('online');
+    expect(connectivity.confirmedOffline).toBe(false);
+  });
+});
+
 describe('reportingFetch', () => {
   afterEach(() => vi.useRealTimers());
   const spy = () => ({ reportFailure: vi.fn(), reportSuccess: vi.fn() });

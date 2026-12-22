@@ -389,6 +389,19 @@ describe('offline dialog: conditions', () => {
   });
 });
 
+describe('offline dialog: asking again', () => {
+  it('gives the list buttons back after « Réessayer » in the offline view', async () => {
+    const t = mount({ regions: [region()] });
+    // A failed request flagged the state while the browser still has a network
+    t.connectivity.state = 'offline';
+    await t.open();
+    expect(t.button('Mettre à jour', t.row())!.disabled).toBe(true);
+    t.button('Réessayer')!.click();
+    await flush();
+    expect(t.button('Mettre à jour', t.row())!.disabled).toBe(false);
+  });
+});
+
 describe('offline badge', () => {
   it('is hidden online, shown offline, and names the region at the map centre', () => {
     const connectivity = fakeConnectivity();

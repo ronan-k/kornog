@@ -20,6 +20,12 @@ export class RegionStore {
 
   constructor(private storage: KeyValueStorage | undefined = safeStorage()) {
     this.refresh();
+    // Another tab saved or deleted a region: show it without waiting for a write here
+    globalThis.addEventListener?.('storage', (event) => {
+      if ((event as StorageEvent).key !== KEY) return;
+      this.refresh();
+      this.notify();
+    });
   }
 
   /**
@@ -47,6 +53,12 @@ export class RegionStore {
 
   get(id: string): RegionManifest | undefined {
     return this.items.find((r) => r.id === id);
+  }
+
+  /** Whether the region is still listed in storage, another tab's deletion included. */
+  has(id: string): boolean {
+    this.refresh();
+    return this.items.some((r) => r.id === id);
   }
 
   /** Add or replace a region. False when it could not be written to storage. */
@@ -107,9 +119,13 @@ export class RegionStore {
     );
   }
 
-  /** Best region holding a readable run description of this domain. */
+  /**
+   * Best region holding a readable run description of this domain, among those with stored steps of
+   * it when there are any: an empty region must not supply the runs and hide another's steps.
+   */
   regionForDomain(domain: string): RegionManifest | undefined {
-    return this.best((r) => r.sources.some((s) => s.domain === domain));
+    const described = this.matching((r) => r.sources.some((s) => s.domain === domain));
+    return described.find((r) => r.sources.some((s) => s.domain === domain && s.files.some((f) => f.variables.length > 0))) ?? described[0];
   }
 
   subscribe(listener: Listener): () => void {
@@ -137,8 +153,12 @@ export class RegionStore {
       written = false;
     }
     this.unsaved = !written;
-    for (const l of this.listeners) l(this.items);
+    this.notify();
     return written;
+  }
+
+  private notify(): void {
+    for (const l of this.listeners) l(this.items);
   }
 }
 

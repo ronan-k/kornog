@@ -15,14 +15,22 @@ type Listener = (state: ConnectivityState) => void;
 export class Connectivity {
   private current: ConnectivityState;
   private listeners = new Set<Listener>();
+  /** Failures reported since the last success. */
+  private failures = 0;
+  private confirmedListeners = new Set<() => void>();
 
   constructor(
     private nav: Pick<Navigator, 'onLine'>,
     events: ConnectivityEvents
   ) {
     this.current = nav.onLine ? 'online' : 'offline';
-    events.addEventListener('online', () => this.set('online'));
-    events.addEventListener('offline', () => this.set('offline'));
+    events.addEventListener('online', () => this.reportSuccess());
+    events.addEventListener('offline', () => {
+      const flagged = this.current === 'offline';
+      this.set('offline');
+      // No change of state to hear about, yet the outage is now confirmed
+      if (flagged) this.confirm();
+    });
   }
 
   get state(): ConnectivityState {
@@ -34,6 +42,17 @@ export class Connectivity {
     return !this.nav.onLine;
   }
 
+  /** Offline for sure: the browser says so, or two requests in a row failed. */
+  get confirmedOffline(): boolean {
+    return this.browserOffline || this.failures >= 2;
+  }
+
+  /** Hear when an outage already flagged becomes confirmed, which changes no state. */
+  onConfirmed(listener: () => void): () => void {
+    this.confirmedListeners.add(listener);
+    return () => this.confirmedListeners.delete(listener);
+  }
+
   /** Hear each change of state. */
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -42,10 +61,16 @@ export class Connectivity {
 
   reportFailure(): void {
     this.set('offline');
+    if (++this.failures === 2) this.confirm();
   }
 
   reportSuccess(): void {
+    this.failures = 0;
     this.set('online');
+  }
+
+  private confirm(): void {
+    for (const l of this.confirmedListeners) l();
   }
 
   private set(state: ConnectivityState): void {

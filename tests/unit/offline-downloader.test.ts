@@ -559,10 +559,47 @@ describe('download', () => {
   it('does not pin a stale answer', async () => {
     const t = setup();
     const wind = forecastWindUrl(48.3805, -4.5005);
-    t.world.pointAnswer = (url) => (url === wind ? { stale: true } : {});
+    t.world.pointAnswer = (url) => (url === wind ? { stale: true, fetchedAt: NOW - 2 * HOUR } : {});
     expect((await t.download()).status).toBe('incomplete');
     expect(t.caches.urls('r1')).not.toContain(href(wind));
     expect(t.store.get('r1')!.missing).toEqual([wind]);
+  });
+
+  it('keeps a recent answer flagged stale only because the connection reads offline', async () => {
+    const t = setup();
+    t.world.pointAnswer = () => ({ stale: true, fetchedAt: NOW - 60_000 });
+    expect((await t.download()).status).toBe('complete');
+    expect(t.store.get('r1')!.missing).toEqual([]);
+    expect(t.caches.urls('r1').filter((u) => u.includes('api.open-meteo.com'))).toHaveLength(3);
+  });
+
+  it.each([
+    ['the basemap', (url: string) => isVectorTile(url), false],
+    ['the last point forecast', (url: string) => url.includes('marine-api'), false],
+    ['an update', (url: string) => url.endsWith('.om'), true]
+  ])('stops without bringing back a region deleted from another tab during %s', async (_when, at, updating) => {
+    const t = setup();
+    if (updating) {
+      await t.download();
+      t.world.now = NOW + 12 * HOUR;
+      t.world.reference = new Date(NOW + 6 * HOUR);
+      t.world.stepTimes = [new Date(NOW + 12 * HOUR)];
+    }
+    let deleted = false;
+    const elsewhere = (url: string) => {
+      if (deleted || !at(url)) return;
+      deleted = true;
+      void t.caches.delete(regionCacheName('r1'));
+      new RegionStore(t.storage).remove('r1');
+    };
+    t.world.onFetch = elsewhere;
+    t.world.onWarm = elsewhere;
+    t.world.pointAnswer = (url) => (elsewhere(url), {});
+    const result = updating ? await t.downloader.update('r1') : await t.download();
+    expect(deleted).toBe(true);
+    expect(result).toEqual({ status: 'incomplete', regionId: 'r1', stopReason: 'cancelled' });
+    expect(new RegionStore(t.storage).list()).toEqual([]);
+    expect(t.caches.stores.has(regionCacheName('r1'))).toBe(false);
   });
 
   it('runs one download at a time', async () => {
@@ -668,6 +705,16 @@ describe('update', () => {
     const region = t.store.get('r1')!;
     expect(region.sources[0].files.map((f) => [f.url, f.variables])).toEqual(t.files().map((u) => [u, ['wind_speed_10m']]));
     expect(regionState(region, new Date(NOW))).toBe('complete');
+  });
+
+  it('no longer claims complete when the cache is gone and the update stops', async () => {
+    const t = setup();
+    await t.download();
+    await t.caches.delete(regionCacheName('r1'));
+    newerRun(t);
+    t.world.blockFails = () => true;
+    expect((await t.downloader.update('r1')).status).toBe('incomplete');
+    expect(t.store.get('r1')!.complete).toBe(false);
   });
 
   it('refuses to update a region that no longer exists', async () => {

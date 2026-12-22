@@ -102,6 +102,39 @@ describe('region store', () => {
     expect(store.isStored('old.om', 'wind_gusts_10m')).toBe(false);
   });
 
+  it('takes the runs of a domain from a region that holds stored steps of it', () => {
+    const store = new RegionStore(new MemStorage());
+    const [source] = manifest('x').sources;
+    const empty = [{ ...source, files: source.files.map((f) => ({ ...f, variables: [] })) }];
+    store.save(manifest('empty', { savedAt: 5, sources: empty }));
+    expect(store.regionForDomain('ecmwf')?.id).toBe('empty');
+    store.save(manifest('held', { savedAt: 1, complete: false }));
+    expect(store.regionForDomain('ecmwf')?.id).toBe('held');
+  });
+
+  it('follows a region saved or deleted by another tab without writing', () => {
+    const listeners: ((e: { key: string }) => void)[] = [];
+    vi.stubGlobal('addEventListener', (_type: string, l: (e: { key: string }) => void) => listeners.push(l));
+    try {
+      const storage = new MemStorage();
+      const here = new RegionStore(storage);
+      const seen = vi.fn();
+      here.subscribe(seen);
+      const there = new RegionStore(storage);
+      there.save(manifest('a'));
+      listeners[0]({ key: 'other' });
+      expect(seen).not.toHaveBeenCalled();
+      listeners[0]({ key: 'kornog.offline.v1' });
+      expect(here.list().map((r) => r.id)).toEqual(['a']);
+      there.remove('a');
+      listeners[0]({ key: 'kornog.offline.v1' });
+      expect(here.list()).toEqual([]);
+      expect(seen).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('lists every region holding a file, best first, without the erased ones', () => {
     const store = new RegionStore(new MemStorage());
     const shared = manifest('x').sources;

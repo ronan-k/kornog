@@ -33,7 +33,9 @@ class FakeCaches {
   async keys() {
     return [...this.all.keys()];
   }
-  async match(req: string | Request, options?: CacheQueryOptions) {
+  async match(req: string | Request, options?: MultiCacheQueryOptions) {
+    // Naming a cache never creates it
+    if (options?.cacheName !== undefined) return this.all.get(options.cacheName)?.match(req, options);
     for (const cache of this.all.values()) {
       const hit = await cache.match(req, options);
       if (hit) return hit;
@@ -283,6 +285,21 @@ describe('service worker: basemap offline', () => {
   });
 });
 
+describe('service worker: a cache lookup that fails', () => {
+  const broken = async () => {
+    throw new Error('storage');
+  };
+
+  it.each([
+    ['a tile', 'https://tiles.openfreemap.org/planet/v1/8/125/88.pbf'],
+    ['the TileJSON', 'https://tiles.openfreemap.org/planet']
+  ])('takes %s from the network', async (_what, url) => {
+    const sw = load(async () => ok('net'));
+    sw.caches.match = broken;
+    expect(await (await sw.dispatch(url)).response!.text()).toBe('net');
+  });
+});
+
 describe('service worker: weather file size', () => {
   const file = 'https://openmeteo.s3.amazonaws.com/data_spatial/ecmwf_ifs025/2026/12/22/0000Z/2026-12-22T0300.om';
   const modified = 'Tue, 22 Dec 2026 06:00:00 GMT';
@@ -322,6 +339,13 @@ describe('service worker: weather file size', () => {
   it('rejects when the network is down and no region holds the file', async () => {
     const sw = load(offline);
     await expect(sw.dispatch(file, { method: 'HEAD' })).rejects.toThrow('offline');
+  });
+
+  it('does not re-create a region cache deleted while it is being looked up', async () => {
+    const sw = load(async () => ok('net'));
+    sw.caches.keys = async () => ['kornog-offline-gone'];
+    await sw.dispatch(file, { method: 'HEAD' });
+    expect(sw.caches.all.has('kornog-offline-gone')).toBe(false);
   });
 
   it('does not handle a range request on a weather file', async () => {

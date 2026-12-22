@@ -198,6 +198,23 @@ describe('PinnedBlockCache capture', () => {
     expect(capture.report().bytes).toBe(2);
   });
 
+  it('counts the failure of a fetch joined from an earlier capture in the one now waiting', async () => {
+    const { blocks } = setup();
+    const first = blocks.beginCapture(REGION, [FILE]);
+    let fail = () => {};
+    const slow = vi.fn(() => new Promise<Uint8Array>((_resolve, reject) => (fail = () => reject(new Error('cut')))));
+    const stale = blocks.prefetch(key(1), slow, 100);
+    await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+    first.end();
+    const retry = blocks.beginCapture(REGION, [FILE]);
+    const joined = blocks.prefetch(key(1), slow, 100);
+    await new Promise((r) => setTimeout(r, 0));
+    fail();
+    await Promise.all([stale, joined]);
+    expect(slow).toHaveBeenCalledTimes(1);
+    expect(retry.report().failures).toBe(1);
+  });
+
   it('runs no more than 6 capture fetches at once', async () => {
     const { blocks } = setup();
     const capture = blocks.beginCapture(REGION, [FILE]);

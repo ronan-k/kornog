@@ -34,15 +34,15 @@ export function registerServiceWorker(notices: Notices): void {
       // installation: a browser that never becomes isolated must not reload at every session.
       if (!crossOriginIsolated && !reloadDone()) {
         const reload = () => {
-          if (markReloadDone()) location.reload();
+          const marked = markReloadDone();
+          if (marked) location.reload();
+          return marked;
         };
         await navigator.serviceWorker.ready;
         // `ready` can resolve before the new worker has claimed this page
         if (!navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
-        else {
-          reload();
-          return;
-        }
+        // No reload when the flag cannot be written: updates must still be heard of
+        else if (reload()) return;
       }
       reg.addEventListener('updatefound', () => {
         const next = reg.installing;

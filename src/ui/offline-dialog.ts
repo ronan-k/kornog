@@ -281,6 +281,8 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     if (!atmosphereModel || !waveModel) return;
     estimate = { status: 'pending' };
     drawEstimate();
+    // Asking again leaves the offline view: the list buttons it had disabled come back
+    drawList();
     layout();
     let next: Estimate;
     try {

@@ -82,7 +82,7 @@ async function staleWhileRevalidate(request) {
   });
   // A copy held by an offline region answers at once too: at sea a phone often has a signal that
   // never answers, and waiting for that request to fail would leave the map without its style
-  const held = cached || (await caches.match(request, ANY_CACHE_MATCH));
+  const held = cached || (await caches.match(request, ANY_CACHE_MATCH).catch(() => undefined));
   if (!held) return network;
   network.catch(() => {});
   return held;
@@ -90,15 +90,16 @@ async function staleWhileRevalidate(request) {
 
 /** Tiles: any cache first, then the network, never written (only a user download stores tiles). */
 async function tileFromAnyCache(request) {
-  return (await caches.match(request, ANY_CACHE_MATCH)) || fetch(request);
+  return (await caches.match(request, ANY_CACHE_MATCH).catch(() => undefined)) || fetch(request);
 }
 
 /** The metadata entry a region keeps for a weather file, stored by a GET under the file's URL. */
 async function regionFileEntry(url) {
   const names = (await caches.keys()).filter((name) => name.startsWith(OFFLINE_PREFIX));
   for (const name of names) {
-    // Matched by URL string: a HEAD request would never match an entry stored for a GET
-    const entry = await (await caches.open(name)).match(url, ANY_CACHE_MATCH);
+    // Matched by URL string: a HEAD request would never match an entry stored for a GET.
+    // Not `open`, which would re-create a region cache deleted at this moment
+    const entry = await caches.match(url, { ...ANY_CACHE_MATCH, cacheName: name });
     if (entry && entry.headers.get(FILE_SIZE_HEADER)) return entry;
   }
   return undefined;

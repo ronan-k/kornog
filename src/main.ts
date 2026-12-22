@@ -150,7 +150,8 @@ async function boot() {
     return c ? { lat: c.lat, lon: c.lng } : { lat: store.get().lat, lon: store.get().lon };
   };
   const basemapRegion = () => {
-    if (!isOffline(connectivity)) return null;
+    // One failed request is not enough: a pinned basemap can leave blanks outside its region
+    if (!connectivity.confirmedOffline) return null;
     const { lat, lon } = viewCentre();
     return regions.regionAt(lat, lon)?.basemap ?? null;
   };
@@ -523,11 +524,11 @@ async function boot() {
     settings.subscribe(onTheme);
     // Pin or unpin the basemap once the connection state has held; without a saved region under
     // the map nothing changes and nothing is reloaded
-    connectivity.subscribe(
-      debounced(() => {
-        if (JSON.stringify(basemapRegion()) !== loadedRegion) void swapTheme(requested);
-      }, BASEMAP_HOLD_MS)
-    );
+    const followConnectivity = debounced(() => {
+      if (JSON.stringify(basemapRegion()) !== loadedRegion) void swapTheme(requested);
+    }, BASEMAP_HOLD_MS);
+    connectivity.subscribe(followConnectivity);
+    connectivity.onConfirmed(followConnectivity);
     // Offline, a view moved into a saved region takes its tiles. Leaving keeps them: nothing else loads
     store.on(
       ['lat', 'lon'],
