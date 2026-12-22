@@ -238,6 +238,8 @@ const stopFor = (error: unknown): Stop => (error instanceof Stop ? error : new S
 interface Run {
   manifest: RegionManifest;
   cacheName: string;
+  /** Items missing before an update began: the previous forecast still lacks them. */
+  previousMissing: string[];
   cache: Cache;
   controller: AbortController;
   expected: SizeEstimate;
@@ -473,10 +475,10 @@ export class Downloader {
     } catch (error) {
       return { status: 'incomplete', regionId: manifest.id, stopReason: isQuota(error) ? 'storage-full' : 'error' };
     }
-    const run: Run = { manifest, cacheName, cache, controller, expected: { ...plan.estimate }, stepBytes: plan.stepBytes, phase: 'basemap', paused: false, hides: 0 };
+    const previousMissing = manifest.missing;
+    const run: Run = { manifest, cacheName, previousMissing, cache, controller, expected: { ...plan.estimate }, stepBytes: plan.stepBytes, phase: 'basemap', paused: false, hides: 0 };
 
     const updating = manifest.update !== undefined;
-    const previousMissing = manifest.missing;
     manifest.missing = [];
     manifest.erased = false;
     delete manifest.stopReason;
@@ -523,7 +525,7 @@ export class Downloader {
     }
     if (stopReason) {
       manifest.stopReason = stopReason;
-      if (updating) manifest.missing = previousMissing;
+      if (updating) manifest.missing = run.previousMissing;
     }
     if (!this.deps.store.save(structuredClone(manifest))) stopReason ??= 'storage-full';
 
@@ -533,7 +535,10 @@ export class Downloader {
   }
 
   private save(run: Run): void {
-    if (!this.deps.store.save(structuredClone(run.manifest))) throw new Stop('storage-full');
+    const manifest = structuredClone(run.manifest);
+    // A tab closed during an update must not leave an incomplete region listed as complete
+    if (manifest.update) manifest.missing = [...new Set([...run.previousMissing, ...manifest.missing])];
+    if (!this.deps.store.save(manifest)) throw new Stop('storage-full');
   }
 
   private emit(run: Run, status: DownloadState['status'] = run.paused ? 'paused' : 'downloading', stopReason?: StopReason): void {
@@ -749,6 +754,8 @@ export class Downloader {
       const variables = this.variablesOf(run, source);
       let stored = false;
       let stepBytes = 0;
+      // A budget crossed by an earlier attempt: resuming must not add one more step each time
+      if (newBytes() > REGION_LIMITS.maxWeatherBytes) throw new Stop('weather-budget');
       for (let attempt = 0; attempt < 2 && !stored; attempt++) {
         await this.gate(run);
         stored = await this.step(run, file.url, variables, (bytes) => {

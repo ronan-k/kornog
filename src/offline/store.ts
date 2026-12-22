@@ -15,13 +15,24 @@ type Listener = (regions: readonly RegionManifest[]) => void;
 export class RegionStore {
   private items: RegionManifest[] = [];
   private listeners = new Set<Listener>();
+  /** The last write failed: the list in memory is ahead of the stored one. */
+  private unsaved = false;
 
   constructor(private storage: KeyValueStorage | undefined = safeStorage()) {
+    this.refresh();
+  }
+
+  /**
+   * Read the stored list again. Another tab may have written to it, and each write replaces the
+   * whole list, so every change starts from what is stored now.
+   */
+  private refresh(): void {
+    if (this.unsaved) return;
     try {
-      const list = parseStoredObject(storage?.getItem(KEY)).regions;
-      if (Array.isArray(list)) this.items = list.filter(isManifest);
+      const list = parseStoredObject(this.storage?.getItem(KEY)).regions;
+      this.items = Array.isArray(list) ? list.filter(isManifest) : [];
     } catch {
-      this.items = [];
+      // Unreadable storage: keep the list in memory
     }
   }
 
@@ -41,12 +52,14 @@ export class RegionStore {
   /** Add or replace a region. False when it could not be written to storage. */
   save(manifest: RegionManifest): boolean {
     if (!this.storage) return false;
+    this.refresh();
     const exists = this.items.some((r) => r.id === manifest.id);
     this.items = exists ? this.items.map((r) => (r.id === manifest.id ? manifest : r)) : [...this.items, manifest];
     return this.commit();
   }
 
   remove(id: string): void {
+    this.refresh();
     const next = this.items.filter((r) => r.id !== id);
     if (next.length === this.items.length) return;
     this.items = next;
@@ -55,6 +68,7 @@ export class RegionStore {
 
   /** Mark as erased every region whose cache no longer exists. */
   async reconcile(caches: CacheLookup): Promise<void> {
+    this.refresh();
     const gone = new Set<string>();
     await Promise.all(
       this.items.map(async (r) => {
@@ -65,6 +79,7 @@ export class RegionStore {
         }
       })
     );
+    this.refresh();
     if (!this.items.some((r) => gone.has(r.id) && !r.erased)) return;
     this.items = this.items.map((r) => (gone.has(r.id) ? { ...r, erased: true } : r));
     this.commit();
@@ -121,6 +136,7 @@ export class RegionStore {
       // Full storage: keep the list in memory for this visit
       written = false;
     }
+    this.unsaved = !written;
     for (const l of this.listeners) l(this.items);
     return written;
   }

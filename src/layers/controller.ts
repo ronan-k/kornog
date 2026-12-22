@@ -188,7 +188,9 @@ export class WeatherController {
     }
     // Each map polls its own domains: the split model is often a different one
     this.pollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') void ctx.runs.poll(this.activeDomains());
+      if (document.visibilityState !== 'visible') return;
+      void ctx.runs.poll(this.activeDomains());
+      this.refreshSaved();
     }, POLL_MS);
     void this.render();
     void this.renderIsolines();
@@ -273,7 +275,8 @@ export class WeatherController {
   private offlineInfo(): MapStatus['offline'] {
     const { source, steps, stepIndex, kind } = this.status;
     const step = steps[stepIndex];
-    if (!source || !step || !this.offlineNow()) return undefined;
+    // Runs rebuilt from a region can be shown while online too (the run index answered an error)
+    if (!source || !step || !(this.offlineNow() || source.runs.offline)) return undefined;
     const files = this.storedFiles(source.variable);
     const fileOf = (s: Step) => files.get(omFileUrl(source.domain, s.run, s.time));
     const stored = steps.filter((s) => fileOf(s));
@@ -438,6 +441,9 @@ export class WeatherController {
     const layer = getLayer(s.layer)!;
     const chosen = this.modelFor(s);
     const variable = layerVariable(layer, s.level);
+    // Online, the published runs are asked for again; without network, the saved ones take over
+    if (!this.offlineNow()) this.ctx.runs.dropOffline();
+    else if (this.blind()) this.ctx.runs.preferStored();
     // Without network, a model that no region holds and that was never resolved is not asked for
     if (this.blind() && chosen.domains.every((d) => !this.ctx.offline?.regionForDomain(d) && !this.ctx.runs.get(d))) {
       this.iso.clear();
@@ -520,6 +526,11 @@ export class WeatherController {
       if (seq !== this.seq) return;
       console.warn('[kornog] layer load failed', e);
       if (this.offlineNow() && this.hasRegions() && !this.storedFiles(variable).has(file)) {
+        // The browser claims a connection that does not answer: an older saved run may still show
+        if (this.ctx.runs.preferStored().length) {
+          queueMicrotask(() => void this.render());
+          return;
+        }
         // Let the particles of this step settle before the map is emptied
         await wind;
         if (seq !== this.seq) return;
@@ -546,8 +557,21 @@ export class WeatherController {
 
   private onVisibility = () => {
     if (document.visibilityState === 'hidden') this.prefetcher.cancel();
-    else this.resumePrefetch();
+    else {
+      this.resumePrefetch();
+      this.refreshSaved();
+    }
   };
+
+  /**
+   * Time passes while a saved forecast is on screen, or while the app is suspended: look again, so
+   * that « maintenant » never stays on a forecast that has ended.
+   */
+  private refreshSaved() {
+    if (!((this.offlineNow() && this.hasRegions()) || this.status.source?.runs.offline)) return;
+    void this.render();
+    void this.renderIsolines();
+  }
 
   /** Resolves once the map has not been moving for a moment. */
   private async settleMap(signal: AbortSignal) {

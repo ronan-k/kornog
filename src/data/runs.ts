@@ -279,6 +279,23 @@ export class RunResolver {
     return dropped;
   }
 
+  /**
+   * With no network: a live run whose files no region holds gives way to the region's run. Returns
+   * the domains changed; dropOffline() undoes it.
+   */
+  preferStored(): string[] {
+    const changed: string[] = [];
+    for (const [domain, s] of this.states) {
+      if (s.status !== 'ready' || s.runs.offline) continue;
+      const stored = this.storedRuns(domain);
+      if (!stored || stored.latest.reference.getTime() === s.runs.latest.reference.getTime()) continue;
+      this.states.set(domain, { status: 'ready', runs: stored });
+      this.pending.delete(domain);
+      changed.push(domain);
+    }
+    return changed;
+  }
+
   private storedRuns(domain: string): DomainRuns | undefined {
     try {
       const stored = this.offline?.runsFor(domain);

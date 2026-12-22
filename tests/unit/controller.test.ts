@@ -394,4 +394,53 @@ describe('WeatherController offline', () => {
     await settled(hn, 'ready');
     expect(hn.controller.status.offline).toBeUndefined();
   });
+
+  /** A run published after the region was saved: no region holds its files. */
+  const newer = (url: string) =>
+    url.endsWith('latest.json') ? json({ ...doc(ALL), reference_time: at(3).toISOString(), valid_times: hourly.slice(3) }) : json({}, 404);
+
+  it('a newer run resolved in port gives way to the saved one once the network is gone', async () => {
+    const net = network(true);
+    const hn = build({ fetcher: newer, offline: regionStore(), connectivity: net.connectivity, state: { layer: 'wind' } });
+    await settled(hn, 'ready');
+    net.set(false);
+    hn.store.update({ time: at(9).toISOString() });
+    await vi.waitFor(() => expect(hn.controller.status.source?.runs.offline?.savedAt).toBe(SAVED));
+    await settled(hn, 'ready');
+    expect(hn.controller.status.offline?.savedAt).toBe(SAVED);
+  });
+
+  it('after a reported failure, a newer run whose field does not load gives way to the saved one', async () => {
+    const net = network(true);
+    net.connectivity.reportFailure();
+    h.setUrl.mockImplementation((_id, url) => (url.includes('/0300Z/') ? Promise.reject(new Error('no signal')) : Promise.resolve()));
+    const hn = build({ fetcher: newer, offline: regionStore(), connectivity: net.connectivity, state: { layer: 'wind' } });
+    await settled(hn, 'ready');
+    expect(hn.controller.status.source?.runs.offline?.savedAt).toBe(SAVED);
+  });
+
+  it('online, saved runs shown after a server error are dated and asked for again at the next render', async () => {
+    const hn = build({ fetcher: () => json({}, 503), offline: regionStore(), connectivity: network(true).connectivity, state: { layer: 'wind' } });
+    await settled(hn, 'ready');
+    expect(hn.controller.status.offline?.savedAt).toBe(SAVED);
+    hn.fetcher.mode = published();
+    hn.store.update({ time: at(9).toISOString() });
+    await vi.waitFor(() => expect(hn.controller.status.stepIndex).toBe(9));
+    await settled(hn, 'ready');
+    expect(hn.controller.status.source?.runs.offline).toBeUndefined();
+    expect(hn.controller.status.offline).toBeUndefined();
+  });
+
+  it('back on screen after the saved forecast ended, « maintenant » is no longer drawn', async () => {
+    let onVisibility = () => {};
+    vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: (_type: string, fn: () => void) => void (onVisibility = fn), removeEventListener: () => undefined });
+    const hn = offline({ time: null });
+    await settled(hn, 'ready');
+    const cleared = removedCount(hn, 'wx-field');
+    vi.setSystemTime(at(30));
+    onVisibility();
+    await settled(hn, 'unavailable');
+    expect(hn.controller.status.reason).toContain('La prévision téléchargée s’arrête le');
+    expect(removedCount(hn, 'wx-field')).toBeGreaterThan(cleared);
+  });
 });

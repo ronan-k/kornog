@@ -485,6 +485,15 @@ describe('download', () => {
     expect(t.store.get('r1')).toMatchObject({ complete: false, stopReason: 'weather-budget' });
   });
 
+  it('adds no further step when a download stopped by the weather budget is resumed', async () => {
+    const t = setup();
+    t.world.bytesFactor = REGION_LIMITS.maxWeatherBytes / BLOCK_BYTES;
+    await t.download();
+    t.warm.mockClear();
+    expect(await t.downloader.resume('r1')).toMatchObject({ status: 'incomplete', stopReason: 'weather-budget' });
+    expect(t.warm).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a tile', isVectorTile],
     ['a weather block', (url: string) => url.startsWith('https://omfiles.local/')],
@@ -628,6 +637,23 @@ describe('update', () => {
     region = t.store.get('r1')!;
     expect(region.sources[0].files.map((f) => f.url)).toEqual(fresh);
     expect(t.caches.urls('r1')).not.toContain(old[0]);
+  });
+
+  it('never stores an incomplete region as complete while its update is running', async () => {
+    const t = setup();
+    const lost = `${TILE_HOST}/planet/v1/0/0/0.pbf`;
+    t.world.respond = (url) => (url === lost ? new Response(null, { status: 404 }) : undefined);
+    await t.download();
+    newerRun(t);
+    // What a tab closed at any of these moments would leave behind
+    const stored: string[] = [];
+    const look = () => stored.push(regionState(new RegionStore(t.storage).get('r1')!, new Date(NOW)));
+    t.world.onFetch = (url) => {
+      if (url === lost) look();
+    };
+    t.world.onWarm = look;
+    await t.downloader.update('r1');
+    expect(stored).toEqual(['incomplete', 'incomplete', 'incomplete']);
   });
 
   it.each([0, 4 * HOUR])('fetches no block again and deletes nothing when no newer run is out (%i ms later)', async (later) => {

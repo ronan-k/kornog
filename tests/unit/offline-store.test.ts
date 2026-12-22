@@ -127,6 +127,25 @@ describe('region store', () => {
     expect(new RegionStore(new MemStorage()).available).toBe(true);
   });
 
+  it('keeps what another tab saved or removed when it writes', async () => {
+    const storage = new MemStorage();
+    const first = new RegionStore(storage);
+    first.save(manifest('a'));
+    const second = new RegionStore(storage);
+    second.save(manifest('b'));
+    first.save(manifest('c'));
+    expect(new RegionStore(storage).list().map((r) => r.id)).toEqual(['a', 'b', 'c']);
+    second.remove('a');
+    first.remove('c');
+    expect(new RegionStore(storage).list().map((r) => r.id)).toEqual(['b']);
+    second.save(manifest('d'));
+    await first.reconcile({ has: async () => false });
+    expect(new RegionStore(storage).list().map((r) => [r.id, r.erased])).toEqual([
+      ['b', true],
+      ['d', true]
+    ]);
+  });
+
   it('reports a failed write', () => {
     const store = new RegionStore({
       getItem: () => null,
