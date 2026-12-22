@@ -10,6 +10,14 @@ Carte météo animée pour la voile, libre et gratuite : **https://ronan-k.githu
 
 **Sommaire** : [Prise en main](#prise-en-main) · [Sur l'écran d'accueil](#sur-lécran-daccueil) · [Pour la voile](#pour-la-voile) · [Zones hors ligne](#zones-hors-ligne) · [Limites et sécurité](#limites-et-sécurité) · [Sources et licences](#sources-et-licences) · [Pour les développeurs](#pour-les-développeurs)
 
+<p align="center">
+  <img src="docs/screenshots/vent.jpg" width="230" alt="Carte du vent sur la Bretagne sud, avec la frise des heures en bas">
+  <img src="docs/screenshots/lieu.jpg" width="230" alt="Prévision d'un lieu : vent du moment, mer, pluie, la journée en une phrase et heure par heure">
+  <img src="docs/screenshots/carte.jpg" width="230" alt="Vue carte : terre, profondeurs par couleur et balises à l'entrée de La Trinité-sur-Mer">
+</p>
+
+*Le vent, la prévision d'un lieu, la vue carte. Captures du 23 décembre 2026.*
+
 ## Prise en main
 
 | Pour | Faites |
@@ -37,9 +45,18 @@ Sur iPhone, Safari et l'app de l'écran d'accueil ne partagent pas leurs donnée
 
 ## Pour la voile
 
-- **Prévision d'un lieu.** Vent, rafales, mer et pluie heure par heure. L'onglet **Mer** donne les vagues, la houle et la marée ; l'onglet **Fenêtre**, les heures qui respectent vos limites de vent, de mer et de pluie. Les jours à force 7 ou plus sont signalés.
+- **Prévision d'un lieu.** En tête, le vent du moment, la mer, la pluie, la journée en une phrase et les 24 heures à venir ; dessous, le tableau heure par heure et les graphiques. Si vous déplacez la frise ou touchez une heure du tableau, la tuile du haut montre cette heure et nomme son jour (« Demain, 15 h »). L'onglet **Mer** donne les vagues, la houle, la marée avec son coefficient et le courant près des passages connus ; l'onglet **Fenêtre**, les heures qui respectent vos limites de vent, de mer et de pluie. Les jours à force 7 ou plus sont signalés.
 - **Carte.** La couche **Carte** remplace les couleurs météo par la terre, la mer, les profondeurs et les balises. Vous pouvez y ajouter les flèches de vent. C'est une aide, pas une carte marine officielle.
-- **Itinéraire.** Posez vos étapes sur la carte : Kornog donne l'heure de passage, le vent rencontré et l'allure, selon les polaires de votre bateau. Il peut aussi comparer plusieurs heures de départ et chercher une route.
+- **Itinéraire.** Posez vos étapes sur la carte, ou importez un fichier GPX. Kornog :
+  - contourne la côte dessinée et se tient à l'écart des roches, épaves et hauts-fonds connus d'OpenStreetMap ; ce qui reste trop près du tracé est nommé, tronçon par tronçon ;
+  - donne l'heure de passage, le vent rencontré et l'allure, selon les polaires de votre bateau ;
+  - signale la nuit, et le courant contraire dans les passages connus ;
+  - compare les heures de départ sur 5 jours, d'après vos propres limites de vent et de mer ;
+  - peut chercher une route optimisée.
+
+  Le tracé reste indicatif : il ne connaît ni les fonds, ni les ponts, ni les zones réglementées.
+
+  <p align="center"><img src="docs/screenshots/itineraire.jpg" width="720" alt="Itinéraire de la rade de Brest à la baie de Douarnenez : le tracé contourne la presqu'île de Crozon, le trajet direct reste en pointillé, le plan de passage signale la nuit et le courant du goulet"></p>
 - **Navigation.** Cap et distance vers la prochaine étape, vitesse et route du GPS, alarme de mouillage, journal de bord avec export GPX. Gardez Kornog ouvert et l'écran allumé : fermé, il ne peut pas sonner.
 - **Régate.** Un écran à cinq onglets, à lire sur le pont :
   - **Départ** : compte à rebours, pavillons, ligne et temps pour la rejoindre ;
@@ -50,14 +67,19 @@ Sur iPhone, Safari et l'app de l'écran d'accueil ne partagent pas leurs donnée
 
   Après une fermeture ou un rechargement, « Reprendre » rouvre la régate en cours.
 
+  <p align="center"><img src="docs/screenshots/regate.jpg" width="230" alt="Écran de régate, onglet Départ : compte à rebours de 5 minutes, ligne à relever depuis le bateau"></p>
+
 ## Zones hors ligne
 
 Pour naviguer au-delà de la couverture mobile, « Zones hors ligne » enregistre la zone que montre la carte.
+
+<p align="center"><img src="docs/screenshots/hors-ligne.jpg" width="230" alt="Fenêtre Zones hors ligne : nom, durée de prévision, modèle, couches et poids estimé du téléchargement"></p>
 
 **Ce qui est enregistré :**
 
 - le fond de carte de la zone, jusqu'au zoom que permettent les limites ;
 - le vent et, au choix, les rafales et les vagues, sur 48 h ou 24 h ;
+- les balises, phares et dangers connus d'OpenStreetMap (les profondeurs ne sont pas enregistrées) ;
 - la prévision des favoris et des étapes d'itinéraire situés dans la zone.
 
 **Les limites :**
@@ -71,6 +93,13 @@ Pour naviguer au-delà de la couverture mobile, « Zones hors ligne » enregistr
 Les champs météo sont téléchargés entiers : réduire la zone ne réduit pas leur poids. Avec le modèle ECMWF, les rafales viennent d'une grille de 9 km très lourde et dépassent la limite : décochez « Rafales » ou choisissez AROME.
 
 Un téléchargement est toujours lancé par vous : rien n'est rafraîchi en arrière-plan. Une région dont la prévision est passée est gardée, signalée « Périmée » : elle n'est jamais présentée comme la prévision du moment. Hors ligne, chaque valeur porte sa date de téléchargement, et ce qui n'a pas été enregistré est annoncé comme tel.
+
+**Hors de la zone enregistrée, sans réseau**, la vue carte ne montre que ce que l'appareil possède :
+
+- une zone **grise** n'a pas de carte du tout : ce gris n'est ni la terre ni la mer ;
+- autour d'une zone enregistrée, la côte vient d'une carte à plus petite échelle : la légende indique « Carte peu détaillée ici », des îles et des roches peuvent manquer.
+
+Au retour du réseau, la carte se complète d'elle-même.
 
 ## Limites et sécurité
 
@@ -128,7 +157,10 @@ Ce que Kornog ne propose pas, faute de source ouverte utilisable depuis un navig
 | Satellite | NASA GIBS, EUMETSAT | selon le fournisseur |
 | Fond de carte | [OpenFreeMap](https://openfreemap.org/), © OpenMapTiles, données [OpenStreetMap](https://www.openstreetmap.org/copyright) | attribution |
 | Balises et phares | [OpenSeaMap](https://www.openseamap.org/) | attribution |
+| Balises et dangers enregistrés sur l'appareil, dangers le long d'un itinéraire | contributeurs [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL |
 | Profondeurs | [EMODnet Bathymetry Consortium](https://emodnet.ec.europa.eu/en/bathymetry) (2024) | CC BY 4.0 |
+| Marées de 26 ports français | constantes harmoniques [TICON-4](https://doi.org/10.17882/109129) (Hart-Davis et al., 2025) ; niveaux de référence du [Shom](https://doi.org/10.17183/MAREE_COURANTS_RAM) | CC BY 4.0 ; Licence Ouverte 2.0 |
+| Courants de marée dans les passages | [Shom](https://doi.org/10.17183/ATLASCOURANTS2D_NETCDF), atlas de courants de marée 2D (2026) | Licence Ouverte 2.0 |
 
 Le code est sous licence GPL-2.0, imposée par la bibliothèque de rendu `@openmeteo/weather-map-layer`. La police Atkinson Hyperlegible Next est sous licence SIL Open Font License. Le détail est dans l'application : **Aide**, puis « Sources, licences et vie privée ».
 
