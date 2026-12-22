@@ -21,6 +21,8 @@ export interface HourlySeries {
   speedKn: (number | null)[];
   /** Direction the wind comes from, degrees. */
   dir: (number | null)[];
+  /** Gusts, knots; absent when they were not asked for. */
+  gustKn?: (number | null)[];
 }
 
 
@@ -39,8 +41,8 @@ function sampleVec(s: HourlySeries, i: number): Vec | null {
   return toVec({ twsKn: sp, twd: d });
 }
 
-function vecAt(s: HourlySeries, tMs: number): Vec | null {
-  const t = s.timesMs;
+/** The hours either side of an instant and its place between them (f 0 = on `lo`); null outside the series. */
+function hoursAround(t: number[], tMs: number): { lo: number; hi: number; f: number } | null {
   const n = t.length;
   if (n === 0 || tMs < t[0] || tMs > t[n - 1]) return null;
   let lo = 0;
@@ -50,11 +52,25 @@ function vecAt(s: HourlySeries, tMs: number): Vec | null {
     if (t[mid] <= tMs) lo = mid;
     else hi = mid;
   }
-  if (tMs === t[lo] || n === 1) return sampleVec(s, lo);
-  const a = sampleVec(s, lo);
-  const b = sampleVec(s, hi);
-  if (!a || !b) return null;
-  return mix(a, b, (tMs - t[lo]) / (t[hi] - t[lo]));
+  return { lo, hi, f: hi > lo ? (tMs - t[lo]) / (t[hi] - t[lo]) : 0 };
+}
+
+function vecAt(s: HourlySeries, tMs: number): Vec | null {
+  const at = hoursAround(s.timesMs, tMs);
+  if (!at) return null;
+  const a = sampleVec(s, at.lo);
+  if (at.f === 0) return a;
+  const b = sampleVec(s, at.hi);
+  return a && b ? mix(a, b, at.f) : null;
+}
+
+function gustFromSeries(s: HourlySeries, tMs: number): number | null {
+  const at = s.gustKn ? hoursAround(s.timesMs, tMs) : null;
+  if (!at) return null;
+  const a = s.gustKn![at.lo] ?? null;
+  if (at.f === 0 || a === null) return a;
+  const b = s.gustKn![at.hi] ?? null;
+  return b === null ? null : a + (b - a) * at.f;
 }
 
 /** Wind at an instant: linear in time on the wind vector. Null outside the series or next to a missing hour. */
@@ -67,6 +83,7 @@ export interface HourlyBlockLike {
   time?: number[];
   wind_speed_10m?: (number | null)[];
   wind_direction_10m?: (number | null)[];
+  wind_gusts_10m?: (number | null)[];
 }
 
 /** One location's API block (unix-seconds times) as a series; `speedFactor` converts the wind unit to knots. */
@@ -74,7 +91,8 @@ export function seriesFromBlock(block: HourlyBlockLike | undefined, speedFactor:
   if (!block?.time?.length || !block.wind_speed_10m || !block.wind_direction_10m) return undefined;
   const speedKn = block.wind_speed_10m.map((v) => (typeof v === 'number' ? v * speedFactor : null));
   if (!speedKn.some((v) => v !== null)) return undefined;
-  return { timesMs: block.time.map((t) => t * 1000), speedKn, dir: block.wind_direction_10m.map((d) => (typeof d === 'number' ? d : null)) };
+  const gustKn = block.wind_gusts_10m?.map((v) => (typeof v === 'number' ? v * speedFactor : null));
+  return { timesMs: block.time.map((t) => t * 1000), speedKn, dir: block.wind_direction_10m.map((d) => (typeof d === 'number' ? d : null)), ...(gustKn ? { gustKn } : {}) };
 }
 
 /* ------------------------------------------------------------------ grid */
@@ -95,8 +113,8 @@ export class WindGrid {
     return { south: lats[0], north: lats[lats.length - 1], west: lons[0], east: lons[lons.length - 1] };
   }
 
-  /** Wind at a point and time: bilinear in space on the vector, linear in time; null outside or on a gap. */
-  at(p: LatLon, tMs: number): WindAt | null {
+  /** The four series around a point and its place between them; null outside the grid. */
+  private around(p: LatLon): { corners: (HourlySeries | undefined)[]; fx: number; fy: number } | null {
     const { lats, lons, series } = this.data;
     const nx = lons.length;
     if (p.lat < lats[0] || p.lat > lats[lats.length - 1] || p.lon < lons[0] || p.lon > lons[nx - 1]) return null;
@@ -107,17 +125,28 @@ export class WindGrid {
     };
     const y = cell(lats, p.lat);
     const x = cell(lons, p.lon);
-    const corner = (dy: number, dx: number) => {
-      const s = series[(y.i + dy) * nx + x.i + dx];
-      return s ? vecAt(s, tMs) : null;
-    };
-    const sw = corner(0, 0);
-    const se = corner(0, 1);
-    const nw = corner(1, 0);
-    const ne = corner(1, 1);
+    const i = y.i * nx + x.i;
+    return { corners: [series[i], series[i + 1], series[i + nx], series[i + nx + 1]], fx: x.f, fy: y.f };
+  }
+
+  /** Wind at a point and time: bilinear in space on the vector, linear in time; null outside or on a gap. */
+  at(p: LatLon, tMs: number): WindAt | null {
+    const a = this.around(p);
+    if (!a) return null;
+    const [sw, se, nw, ne] = a.corners.map((s) => (s ? vecAt(s, tMs) : null));
     // Corners with no weight in this cell need not exist, but a missing one anywhere in the cell is a gap
     if (!sw || !se || !nw || !ne) return null;
-    return fromVec(mix(mix(sw, se, x.f), mix(nw, ne, x.f), y.f));
+    return fromVec(mix(mix(sw, se, a.fx), mix(nw, ne, a.fx), a.fy));
+  }
+
+  /** Gust at a point and time, knots, interpolated the same way; null outside, on a gap, or when gusts were not asked for. */
+  gustAt(p: LatLon, tMs: number): number | null {
+    const a = this.around(p);
+    if (!a) return null;
+    const [sw, se, nw, ne] = a.corners.map((s) => (s ? gustFromSeries(s, tMs) : null));
+    if (sw === null || se === null || nw === null || ne === null) return null;
+    const south = sw + (se - sw) * a.fx;
+    return south + (nw + (ne - nw) * a.fx - south) * a.fy;
   }
 }
 

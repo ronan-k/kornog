@@ -1,6 +1,6 @@
 /**
  * The way round: the shortest path by water through the user's points, over the land mask, reduced
- * to a few waypoints that keep a small distance from the coast. In a passage too narrow for that
+ * to a few waypoints that keep the distance asked from the coast. In a passage too narrow for that
  * distance the path keeps to the middle instead of giving up. The user's own points stay where they
  * are, except one that lies on land (a quay, a harbour closed at this resolution), which is moved
  * to the nearest water that leads to the others, and reported.
@@ -14,8 +14,8 @@ import { cellCentre, cellIndex, cellKm, cellsWhere, distanceField, downhill, gri
  */
 const IN_MARGIN = 3;
 const AGAINST_LAND = 6;
-/** Share of the margin still kept where one waypoint fewer is worth it. */
-const LOOSE = 0.5;
+/** The distance table overstates by up to this factor, worst for a knight's move (5 half cells for 4.47). */
+const CHAMFER = Math.sqrt(5) / 2;
 
 export interface WaterPoint extends LatLon {
   /** Index of the user's point this is; absent on a waypoint added to go round. */
@@ -226,30 +226,15 @@ function tighten(g: LandGrid, ok: Uint8Array, path: LatLon[]): LatLon[] {
   return out;
 }
 
-/** Waypoints that can go without coming much closer to the coast. */
-function thinOut(g: LandGrid, ok: Uint8Array, path: LatLon[]): LatLon[] {
-  const out = path.slice();
-  for (let k = 1; k < out.length - 1; ) {
-    if (segmentClear(g, ok, out[k - 1], out[k + 1])) out.splice(k, 1);
-    else k++;
-  }
-  return out;
-}
-
 export function followWater(g: LandGrid, points: LatLon[], opts: FollowOptions): WaterPath {
   const water = cellsWhere(g, (s) => s !== LAND);
   const placed = snapAll(g, bodies(g, water), points, opts.maxSnapKm);
   if (!placed.ok) return placed;
 
-  // Half cells from centre to centre: two more than the margin, since land may fill its cell up to the corner
-  const wanted = Math.min(254, Math.ceil((2 * opts.marginKm) / cellKm(g, points[0].lat)) + 2);
+  // Half cells from centre to centre: three more than the margin, since both the land and the boat may be in the near corner of their cell
+  const wanted = Math.min(254, Math.ceil((2 * opts.marginKm * CHAMFER) / cellKm(g, points[0].lat)) + 3);
   const dist = landDistance(g);
-  const atLeast = (min: number) => {
-    const out = new Uint8Array(dist.length);
-    for (let i = 0; i < out.length; i++) out[i] = dist[i] >= min ? 1 : 0;
-    return out;
-  };
-  const passable = atLeast(wanted);
+  const passable = Uint8Array.from(dist, (d) => (d >= wanted ? 1 : 0));
 
   const at = placed.at;
   const ways: (LatLon[] | null)[] = [];
@@ -289,11 +274,9 @@ export function followWater(g: LandGrid, points: LatLon[], opts: FollowOptions):
     ways.push(way);
   }
 
-  const loose = atLeast(wanted * LOOSE);
-  for (let i = 0; i < loose.length; i++) loose[i] |= passable[i];
   const path: WaterPoint[] = [{ ...at[0], user: 0 }];
   ways.forEach((way, k) => {
-    if (way) path.push(...thinOut(g, loose, tighten(g, passable, corners(g, passable, way))).slice(1, -1));
+    if (way) path.push(...tighten(g, passable, corners(g, passable, way)).slice(1, -1));
     path.push({ ...at[k + 1], user: k + 1 });
   });
   const known = cellsWhere(g, (s) => s !== UNKNOWN);

@@ -40,12 +40,12 @@ function makeClient(respond: (url: string) => unknown) {
 }
 
 describe('windGridRequest', () => {
-  it('is one multi-location call for hourly wind in knots, with its estimated cost', () => {
+  it('is one multi-location call for hourly wind and gusts in knots, with its estimated cost', () => {
     const r = windGridRequest(grid, DEP, DEP + 2 * DAY, NOW);
     const u = new URL(r.url);
     expect(u.searchParams.get('latitude')!.split(',')).toHaveLength(6);
     expect(u.searchParams.get('longitude')!.split(',')).toHaveLength(6);
-    expect(u.searchParams.get('hourly')).toBe('wind_speed_10m,wind_direction_10m');
+    expect(u.searchParams.get('hourly')).toBe('wind_speed_10m,wind_direction_10m,wind_gusts_10m');
     expect(u.searchParams.get('wind_speed_unit')).toBe('kn');
     expect(u.searchParams.get('timeformat')).toBe('unixtime');
     expect(Number(u.searchParams.get('forecast_days'))).toBe(3);

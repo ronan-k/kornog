@@ -2,7 +2,7 @@
  * Polar diagrams: boat speed as a function of true wind speed (TWS) and true wind angle (TWA).
  *
  * Pure functions (no DOM): bilinear interpolation on a table, the no-go zone, best VMG when
- * beating or running (tacking and gybing), polar file parsing with French errors, three generic
+ * beating or running (tacking and gybing), polar file parsing with French errors, the generic
  * built-in profiles and the user's persisted choices. Speeds and wind are in knots, angles in
  * degrees; the TWA is the angle between the heading and where the wind comes from.
  */
@@ -186,11 +186,13 @@ function profile(id: string, label: string, rows: [number, number[]][], scale = 
   };
 }
 
-/** Three generic profiles. They are approximations, not measured polars of any boat. */
+/** Generic profiles. They are approximations, not measured polars of any boat. */
 export const BUILTIN_POLARS: Polar[] = [
   profile('croiseur-30', 'Croiseur 30 pieds', CRUISER_36, 0.92),
   profile('croiseur-36', 'Croiseur 36 pieds', CRUISER_36),
-  profile('sport-25', 'Voilier de sport 25 pieds', SPORT_25)
+  profile('sport-25', 'Voilier de sport 25 pieds', SPORT_25),
+  // Shorter on the waterline and less close to the wind: the cruiser's shape scaled down, without its 40° row
+  profile('petit-6m', 'Petit voilier de 6 m environ (générique)', CRUISER_36.slice(1), 0.7)
 ];
 
 /* ------------------------------------------------------------------ file parsing */

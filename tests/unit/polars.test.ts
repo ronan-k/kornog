@@ -117,8 +117,11 @@ describe('clampEfficiency', () => {
 });
 
 describe('built-in profiles', () => {
-  it('offers the three generic profiles, labelled as approximations', () => {
-    expect(BUILTIN_POLARS.map((p) => p.label)).toEqual(['Croiseur 30 pieds', 'Croiseur 36 pieds', 'Voilier de sport 25 pieds']);
+  it('offers generic profiles, a small boat of about 6 m among them', () => {
+    expect(BUILTIN_POLARS.map((p) => p.label)).toEqual(['Croiseur 30 pieds', 'Croiseur 36 pieds', 'Voilier de sport 25 pieds', 'Petit voilier de 6 m environ (générique)']);
+    // Slower than the 30 footer on every heading and in every wind
+    const [c30, , , small] = BUILTIN_POLARS;
+    for (const twa of [50, 90, 120, 180]) for (const tws of [6, 12, 20]) expect(polarSpeed(small, twa, tws)).toBeLessThan(polarSpeed(c30, twa, tws));
   });
   it('are well formed: ascending axes, rectangular, plausible speeds', () => {
     for (const p of BUILTIN_POLARS) {

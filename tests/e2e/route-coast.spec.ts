@@ -26,7 +26,7 @@ async function mockForecast(page: Page) {
 /** Brest roads and Douarnenez bay, as a GPX import: exact points whatever the size of the map. */
 async function lay(page: Page, points = [[48.33, -4.45], [48.13, -4.4]]) {
   await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
-  await page.locator('input[type=file][accept*=".gpx"]').setInputFiles({
+  await page.locator('.route__file[accept*=".gpx"]').setInputFiles({
     name: 'r.gpx',
     mimeType: 'application/gpx+xml',
     buffer: Buffer.from(`<gpx xmlns="http://www.topografix.com/GPX/1/1"><rte>${points.map(([la, lo]) => `<rtept lat="${la}" lon="${lo}"/>`).join('')}</rte></gpx>`)
@@ -61,7 +61,7 @@ test('a leg across land is deviated by default, everywhere the route is used, an
   await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
   await expect(page.locator('.plan__go').first()).toHaveText('→1a');
-  await expect(page.locator('.route__caution').first()).toContainText('fonds, roches, balisage');
+  await expect(page.locator('.route__caution').first()).toContainText('fonds, roches, balisage, ponts, écluses');
   expect((await rtept(page)).text).toContain('<time>');
 });
 
@@ -82,6 +82,27 @@ test('the optimised route goes round too', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Routage optimisé' })).toBeVisible();
   await expect(page.locator('.route__caution').first()).toContainText('trait de côte du fond de carte évité');
   expect(Math.min(...(await rtept(page)).points.map((p) => p[1]))).toBeLessThan(-4.62);
+});
+
+test('the distance from the coast is chosen, kept, and said to be reduced where it was', async ({ page }) => {
+  await open(page);
+  // From the port of Brest, through the Goulet, to Douarnenez
+  await lay(page, [[48.3789, -4.49], [48.097, -4.33]]);
+  const coast = page.getByTestId('route-coast');
+  await expect(coast).toContainText('Distance à la côte réduite sous 0,25 NM');
+  await expect(coast).toContainText('près du départ');
+  await expect(coast).toContainText('près de l’arrivée');
+  const west = async () => Math.min(...(await rtept(page)).points.map((p) => p[1]));
+  const near = await west();
+  await page.getByLabel('Distance à la côte').selectOption('1');
+  await expect(coast).toContainText('Distance à la côte réduite sous 1 NM');
+  expect(await west()).toBeLessThan(near - 0.005);
+  await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
+  await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
+  await expect(page.locator('body')).toContainText('s’en écarte de 1 NM, sauf aux endroits signalés');
+  await page.reload();
+  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await expect(page.getByLabel('Distance à la côte')).toHaveValue('1');
 });
 
 test('without the tiles, routing works and says the coast was not checked', async ({ page }) => {

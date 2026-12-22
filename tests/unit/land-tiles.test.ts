@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PbfWriter } from 'pbf';
-import { cellKm, createGrid, LAND, pathClear, pointOf, stateAt, UNKNOWN, WATER } from '../../src/tools/routing/land-grid';
+import { samplePolyline } from '../../src/tools/geo';
+import { cellKm, createGrid, LAND, mercX, mercY, pathClear, pointOf, stateAt, UNKNOWN, WATER } from '../../src/tools/routing/land-grid';
 import { decodeWater, LandUnavailableError, MAX_BASE_TILES, MAX_CELLS, paintTile, planMask, routeByWater, type WaterShapes } from '../../src/tools/routing/land-tiles';
 
 const ring = (...xy: number[]) => Float32Array.from(xy);
@@ -141,6 +142,18 @@ describe('routeByWater', () => {
     expect(pathClear(r.grid, Uint8Array.from(r.grid.cells, (c) => (c === LAND ? 0 : 1)), r.path)).toBe(true);
     expect(stateAt(r.grid, { lat: 46.549, lon: -4.4 })).toBe(LAND);
   });
+  for (const marginKm of [0.1852, 0.463, 1.852])
+    it(`reads every fine tile the path crosses, corners included (${marginKm} km from the coast)`, async () => {
+      for (let k = 0; k < 14; k++) {
+        const reads = new Set<string>();
+        const readTile = async (z: number, x: number, y: number): Promise<WaterShapes> => (reads.add(`${z}/${x}/${y}`), [[FULL]]);
+        const r = await routeByWater([{ lat: 46 + k * 0.05, lon: -7 }, { lat: 47.5 + k * 0.09, lon: -4 + k * 0.02 }], { template: '', maxZoom: 14 }, { readTile, marginKm });
+        if (!r.ok) throw new Error(r.reason);
+        const n = 2 ** r.fineZoom;
+        const crossed = new Set(samplePolyline(r.path, 0.005).map((p) => `${r.fineZoom}/${Math.floor(mercX(p.lon, n))}/${Math.floor(mercY(p.lat, n))}`));
+        expect([...crossed].filter((t) => !reads.has(t))).toEqual([]);
+      }
+    }, 60_000);
   it('says the coast is unchecked where a tile is missing', async () => {
     const r = await routeByWater([A, B], src, { readTile: async (z, x, y) => (lonX(-4.4, z) >= x && lonX(-4.4, z) < x + 1 ? null : sea(20)(z, x, y)) });
     expect(r.ok && r.unknown).toBe(true);

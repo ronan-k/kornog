@@ -5,6 +5,7 @@
  */
 import type { LatLon } from '../geo';
 import type { LandInput } from './isochrone';
+import type { Reduced } from './clearance';
 import { LAND, cellsWhere, segmentClear } from './land-grid';
 import { LandUnavailableError, routeByWater, type ReadTile, type TileSource, type WaterRoute, type WaterRouteOk } from './land-tiles';
 import type { Snap, WaterPathFail, WaterPoint } from './water-path';
@@ -17,13 +18,20 @@ export interface WaterAnswerOk {
   unknown: boolean;
   /** The user's legs, by index, whose straight line touches land. */
   crossed: number[];
+  /** Some other straight leg could not be checked entirely. */
+  straightUnknown: boolean;
+  /** Distance from the coast asked for, km. */
+  marginKm: number;
+  /** Where the path, and the user's straight legs, come closer to the coast than that. */
+  reduced: Reduced[];
+  direct: Reduced[];
   cellKm: number;
   fineZoom: number;
 }
 export type WaterAnswer = WaterAnswerOk | WaterPathFail;
 
 export type WaterCall =
-  | { op: 'solve'; points: LatLon[]; source: TileSource }
+  | { op: 'solve'; points: LatLon[]; source: TileSource; marginKm?: number }
   /** Path recomputed after `check` found new land. */
   | { op: 'again' }
   /** Fine tiles read along another path: did they show new land, were they all read? */
@@ -33,6 +41,7 @@ export type WaterCall =
 export interface CheckAnswer {
   changed: boolean;
   checked: boolean;
+  reduced: Reduced[];
 }
 
 export interface WaterService {
@@ -44,13 +53,32 @@ export interface WaterService {
 export function createWaterService(readTile?: ReadTile): WaterService {
   let route: WaterRouteOk | null = null;
   let ctl = new AbortController();
-  const plain = (r: WaterRoute): WaterAnswer => {
-    route = r.ok ? r : null;
-    if (!r.ok) return r;
-    const water = cellsWhere(r.grid, (s) => s !== LAND);
+  const plain = async (first: WaterRoute): Promise<WaterAnswer> => {
+    let r = first;
+    let crossed: number[] = [];
+    let straightUnknown = false;
+    // The user's straight legs may be followed as they are: those that look clear get the fine tiles too
+    for (;;) {
+      if (!r.ok) {
+        route = null;
+        return r;
+      }
+      const { grid, check, checked } = r;
+      const water = cellsWhere(grid, (s) => s !== LAND);
+      const users = r.path.filter((p) => p.user !== undefined);
+      crossed = [];
+      const clear: LatLon[][] = [];
+      users.slice(1).forEach((p, i) => (segmentClear(grid, water, users[i], p) ? clear.push([users[i], p]) : crossed.push(i)));
+      let changed = false;
+      for (const leg of clear) if (await check(leg)) changed = true;
+      straightUnknown = clear.some((leg) => !checked(leg));
+      if (!changed) break;
+      // New land: the way round and the mask handed to the search must know it. Ends, as each tile is read once
+      r = await r.again();
+    }
+    route = r;
     const users = r.path.filter((p) => p.user !== undefined);
-    const crossed = users.slice(1).flatMap((p, i) => (segmentClear(r.grid, water, users[i], p) ? [] : [i]));
-    return { ok: true, path: r.path, snaps: r.snaps, unknown: r.unknown, crossed, cellKm: r.cellKm, fineZoom: r.fineZoom };
+    return { ok: true, path: r.path, snaps: r.snaps, unknown: r.unknown, crossed, straightUnknown, marginKm: r.marginKm, reduced: r.reduced(r.path), direct: r.reduced(users), cellKm: r.cellKm, fineZoom: r.fineZoom };
   };
   return {
     abort: () => ctl.abort(),
@@ -59,16 +87,18 @@ export function createWaterService(readTile?: ReadTile): WaterService {
         ctl.abort();
         const own = (ctl = new AbortController());
         route = null;
-        const r = await routeByWater(call.points, call.source, { signal: own.signal, readTile });
+        const r = await routeByWater(call.points, call.source, { signal: own.signal, readTile, marginKm: call.marginKm });
         own.signal.throwIfAborted();
-        return plain(r);
+        const answer = await plain(r);
+        own.signal.throwIfAborted();
+        return answer;
       }
       if (!route) return null;
       if (call.op === 'again') return plain(await route.again());
       if (call.op === 'mask') return { grid: route.grid, passable: route.passable } satisfies LandInput;
       const held = route;
       const changed = await held.check(call.path);
-      return { changed, checked: held.checked(call.path) } satisfies CheckAnswer;
+      return { changed, checked: held.checked(call.path), reduced: held.reduced(call.path) } satisfies CheckAnswer;
     }
   };
 }
@@ -119,8 +149,8 @@ export class WaterRouter {
   }
 
   /** The points joined by water; an earlier request still running is rejected with an AbortError. */
-  solve(points: LatLon[], source: TileSource): Promise<WaterAnswer> {
-    return this.call({ op: 'solve', points: points.map((p) => ({ lat: p.lat, lon: p.lon })), source }) as Promise<WaterAnswer>;
+  solve(points: LatLon[], source: TileSource, marginKm?: number): Promise<WaterAnswer> {
+    return this.call({ op: 'solve', points: points.map((p) => ({ lat: p.lat, lon: p.lon })), source, marginKm }) as Promise<WaterAnswer>;
   }
   again(): Promise<WaterAnswer | null> {
     return this.call({ op: 'again' }) as Promise<WaterAnswer | null>;

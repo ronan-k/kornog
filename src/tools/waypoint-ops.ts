@@ -73,14 +73,22 @@ export function rememberRouteStart(p: LatLon | undefined): void {
   }
 }
 
+let heldStart: LatLon | null = null;
+
+/** The route tool reports its points: a start laid alone waits for its destination, even once the tool is closed. */
+export function holdRouteStart(points: LatLon[]): void {
+  heldStart = points.length === 1 ? { ...points[0] } : null;
+}
+
 /**
- * Points to hand to the route tool. "to": start from the live GPS fix, else the last route start;
+ * Points to hand to the route tool. "to": start from the one already laid without a destination,
+ * else the live GPS fix, else the last route start (never the destination itself);
  * with neither, only the destination is placed and the next tap on the map becomes the start
  * (`startFirst`). "from": the place is the start and the user taps or searches the destination.
  */
 export function placeRoutePoints(kind: 'to' | 'from', place: LatLon, known: { gps: LatLon | null; last: LatLon | null }): { points: LatLon[]; startFirst: boolean } {
   if (kind === 'from') return { points: [place], startFirst: false };
-  const start = known.gps ?? known.last;
+  const start = [heldStart, known.gps, known.last].find((p) => p && haversine(p, place) > 0.02);
   return start ? { points: [start, place], startFirst: false } : { points: [place], startFirst: true };
 }
 

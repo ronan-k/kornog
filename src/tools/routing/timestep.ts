@@ -25,6 +25,8 @@ export interface TimeStepInput {
   current?: CurrentFn;
   /** Pro settings (rendements, ris, moteur, virements); `efficiency` above stays the global factor. */
   settings?: Partial<SailSettings>;
+  /** Writes a wind in the user's unit, for the messages (default: knots). */
+  windText?: (kn: number) => string;
   /** Time step, ms (default 10 min). */
   stepMs?: number;
   /** Give up this long after departure (default 14 days). */
@@ -41,6 +43,8 @@ export interface TimeStepLeg {
   durationH: number;
   /** Time-weighted means over the leg. */
   twsKn: number;
+  /** The strongest wind met on the leg, and where and when. */
+  maxTws: { kn: number; distKm: number; tMs: number };
   twa: number;
   pointOfSail: PointOfSail;
   /** Polar boat speed (efficiency applied), knots. */
@@ -86,6 +90,7 @@ const clock = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric
 
 export function timeStepRoute(input: TimeStepInput): TimeStepResult {
   const { points, departureMs, efficiency, wind } = input;
+  const windText = input.windText ?? ((kn: number) => `${kn.toFixed(1)} nd`);
   const sail: SailSettings = { ...DEFAULT_SAIL, ...input.settings, efficiency };
   const polar = adjustPolar(input.polar, sail.minTwa);
   let prevSide: 'babord' | 'tribord' | null = null;
@@ -104,6 +109,10 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
     const legKm = haversine(points[i], end);
     const acc = { w: 0, tws: 0, twa: 0, boat: 0, along: 0, sog: 0, direct: 0, tack: 0, gybe: 0, motor: 0 };
     const legStart = t;
+    const maxTws = { kn: 0, distKm: travelled, tMs: t };
+    const met = (kn: number) => {
+      if (kn > maxTws.kn) Object.assign(maxTws, { kn, distKm: travelled, tMs: t });
+    };
     const headingDeg = bearing(points[i], end);
     let side: 'babord' | 'tribord' = 'tribord';
     let first = true;
@@ -113,6 +122,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       if (t >= horizon) return fail('horizon', `Le trajet dépasse ${Math.round((horizon - departureMs) / (24 * HOUR))} jours : arrêt du calcul.`);
       const w = wind(cur, t, travelled);
       if (!w) return fail('no-wind', `Pas de données de vent le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : calcul arrêté, aucune vitesse n’est supposée.`);
+      met(w.twsKn);
       const heading = bearing(cur, end);
       const twa = trueWindAngle(heading, w.twd);
       const ls = sailSpeed(polar, twa, w.twsKn, sail);
@@ -128,7 +138,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
           track.push({ distKm: travelled, tMs: t });
         }
       }
-      if (ls.alongKn < sail.minAlongKn) return fail('calm', `Vent trop faible (${w.twsKn.toFixed(1)} nd) le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus, calcul arrêté.`);
+      if (ls.alongKn < sail.minAlongKn) return fail('calm', `Vent trop faible (${windText(w.twsKn)}) le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus, calcul arrêté.`);
       const sog = groundAlongKn(ls.alongKn, heading, input.current?.(cur, t) ?? null);
       if (sog < sail.minAlongKn) return fail('calm', `Le courant empêche le voilier d’avancer sur le fond le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus sur le fond, calcul arrêté.`);
       const kmh = sog * KM_PER_NM;
@@ -155,6 +165,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       track.push({ distKm: travelled, tMs: t });
     }
     cur = end;
+    met(wind(cur, t, travelled)?.twsKn ?? 0);
     // Zig-zag inside the leg: one tack or gybe per hour of it, at least one
     for (const kind of ['tack', 'gybe'] as const) {
       if (acc[kind] <= 0) continue;
@@ -176,6 +187,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       endMs: t,
       durationH: (t - legStart) / HOUR,
       twsKn: acc.tws / w,
+      maxTws,
       twa,
       pointOfSail: pointOfSail(twa),
       boatKn: acc.boat / w,

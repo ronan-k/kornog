@@ -1,6 +1,6 @@
 /**
  * The wind field for isochrone routing: ONE multi-location Open-Meteo call over a coarse grid of
- * the route's bounding box (hourly 10 m wind in knots), its cost reserved by the client budget,
+ * the route's bounding box (hourly 10 m wind and gusts in knots), its cost reserved by the client budget,
  * plus the limits that keep a routing request inside the free tier.
  */
 import { API, buildUrl, estimateCost, type PointClient } from '../../data/point-client';
@@ -14,7 +14,7 @@ export const ROUTING_MAX_DAYS = 5;
 const DAY = 86_400_000;
 const MAX_FORECAST_DAYS = 16;
 const MAX_PAST_DAYS = 92;
-const HOURLY = ['wind_speed_10m', 'wind_direction_10m'] as const;
+const HOURLY = ['wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'] as const;
 
 export class RoutingDataError extends Error {
   name = 'RoutingDataError';

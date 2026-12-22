@@ -120,9 +120,10 @@ describe('isochroneRoute with land', () => {
     const end = destination({ lat: 47.5, lon: -3.2 }, 90, 20 * KM_PER_NM);
     const way = followWater(g, [start, end], { marginKm: 0.2, maxSnapKm: 3 });
     if (!way.ok) throw new Error(way.reason);
-    const t = performance.now();
+    // Processor time: other programs on the machine do not count
+    const t = process.cpuUsage();
     const r = isochroneRoute({ start, end, departureMs: DEP, polar: BUILTIN_POLARS[1], efficiency: 0.85, wind: uniform(12, 90), land: { grid: g, passable: way.passable } });
     expect(r.ok).toBe(true);
-    expect(performance.now() - t).toBeLessThan(5000);
-  });
+    expect(process.cpuUsage(t).user / 1000).toBeLessThan(5000);
+  }, 30_000);
 });

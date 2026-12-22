@@ -4,11 +4,14 @@
  * Pure functions (GPX parsing uses DOMParser), unit-tested.
  */
 import { POINT_OF_SAIL_LABEL, pointOfSail, type PointOfSail } from '../../panels/sailing';
-import { bearing, haversine, KM_PER_NM, type LatLon } from '../geo';
+import { convert, DEFAULT_UNITS, KN_PER_MS, type UnitPrefs } from '../../data/units';
+import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
+import { windNumber, windUnit } from '../route-wind';
 import { withMargin, type CalcMode, type SailSettings } from '../polars';
 import type { RoutePoint } from './isochrone';
 import type { CoastStatus } from '../route-coast';
 import type { TimeStepLeg } from './timestep';
+import type { WindFn } from './wind';
 
 const HOUR = 3_600_000;
 
@@ -30,7 +33,10 @@ export interface PlanLeg {
   durationH: number;
   /** True heading, degrees. */
   headingDeg: number;
+  /** Average wind on the leg. */
   twsKn: number;
+  /** Strongest wind met on it. */
+  maxTwsKn: number;
   gustKn: number | null;
   /** Wind angle, 0-180. */
   twa: number;
@@ -62,6 +68,7 @@ export function legsFromTimeStep(points: LatLon[], legs: TimeStepLeg[], names?: 
       durationH: l.durationH,
       headingDeg: l.headingDeg,
       twsKn: l.twsKn,
+      maxTwsKn: l.maxTws.kn,
       gustKn: null,
       twa: l.twa,
       side: l.side,
@@ -78,7 +85,7 @@ export function legsFromTimeStep(points: LatLon[], legs: TimeStepLeg[], names?: 
 }
 
 /** Legs of an optimised route: one per point of the path (the manoeuvre is booked on the leg that ends with it). */
-export function legsFromIsochrone(path: RoutePoint[], sail: Pick<SailSettings, 'tackLossS' | 'gybeLossS'>): PlanLeg[] {
+export function legsFromIsochrone(path: RoutePoint[], sail: Pick<SailSettings, 'tackLossS' | 'gybeLossS'>, names?: string[]): PlanLeg[] {
   const legs: PlanLeg[] = [];
   let cum = 0;
   for (let i = 1; i < path.length; i++) {
@@ -92,6 +99,7 @@ export function legsFromIsochrone(path: RoutePoint[], sail: Pick<SailSettings, '
     const gybe = b.maneuver === 'gybe';
     legs.push({
       index: i - 1,
+      ...(names?.[i] ? { toName: names[i] } : {}),
       from: { lat: a.lat, lon: a.lon },
       to: { lat: b.lat, lon: b.lon },
       distKm: dist,
@@ -101,6 +109,7 @@ export function legsFromIsochrone(path: RoutePoint[], sail: Pick<SailSettings, '
       durationH,
       headingDeg: b.heading ?? bearing(a, b),
       twsKn: b.twsKn ?? 0,
+      maxTwsKn: b.twsKn ?? 0,
       gustKn: null,
       twa,
       side: b.side ?? 'tribord',
@@ -127,6 +136,23 @@ export function attachGusts(legs: PlanLeg[], samples: { distKm: number; gustKn: 
   });
 }
 
+/** The strongest wind and gust of a wind field met along each leg, read every 10 minutes or 5 km. */
+export function attachField(legs: PlanLeg[], wind: WindFn, gustAt: (p: LatLon, tMs: number) => number | null): PlanLeg[] {
+  return legs.map((l) => {
+    const n = Math.max(1, Math.ceil(l.durationH * 6), Math.ceil(l.distKm / 5));
+    let maxTwsKn = l.maxTwsKn;
+    let gustKn: number | null = null;
+    for (let k = 0; k <= n; k++) {
+      const p = destination(l.from, bearing(l.from, l.to), (l.distKm * k) / n);
+      const t = l.startMs + ((l.endMs - l.startMs) * k) / n;
+      maxTwsKn = Math.max(maxTwsKn, wind(p, t)?.twsKn ?? 0);
+      const g = gustAt(p, t);
+      if (g !== null) gustKn = Math.max(gustKn ?? 0, g);
+    }
+    return { ...l, maxTwsKn, gustKn };
+  });
+}
+
 /* ------------------------------------------------------------------ summary */
 
 export interface PlanSummary {
@@ -140,10 +166,11 @@ export interface PlanSummary {
   avgKn: number;
   /** Share of the sailing time per point of sail, whole percent, largest first. */
   shares: { pos: PointOfSail; pct: number }[];
+  /** Strongest wind met at any moment, not an average. */
   maxTwsKn: number;
   maxGustKn: number | null;
   /** The hardest leg: the strongest wind (the gust when known). */
-  worst: { index: number; windKn: number; pointOfSail: PointOfSail } | null;
+  worst: { index: number; windKn: number; gust: boolean; pointOfSail: PointOfSail } | null;
   tacks: number;
   gybes: number;
   lostS: number;
@@ -167,8 +194,8 @@ export function summarize(legs: PlanLeg[], departureMs: number, marginPct: numbe
   let worst: PlanSummary['worst'] = null;
   let maxGust: number | null = null;
   for (const l of legs) {
-    const w = l.gustKn ?? l.twsKn;
-    if (!worst || w > worst.windKn) worst = { index: l.index, windKn: w, pointOfSail: l.pointOfSail };
+    const w = l.gustKn ?? l.maxTwsKn;
+    if (!worst || w > worst.windKn) worst = { index: l.index, windKn: w, gust: l.gustKn !== null, pointOfSail: l.pointOfSail };
     if (l.gustKn !== null) maxGust = maxGust === null ? l.gustKn : Math.max(maxGust, l.gustKn);
   }
   return {
@@ -180,7 +207,7 @@ export function summarize(legs: PlanLeg[], departureMs: number, marginPct: numbe
     durationH,
     avgKn: durationH > 0 ? distKm / KM_PER_NM / durationH : 0,
     shares,
-    maxTwsKn: legs.reduce((m, l) => Math.max(m, l.twsKn), 0),
+    maxTwsKn: legs.reduce((m, l) => Math.max(m, l.maxTwsKn), 0),
     maxGustKn: maxGust,
     worst,
     tacks: legs.reduce((a, l) => a + l.maneuvers.tacks, 0),
@@ -197,17 +224,20 @@ const csvCell = (s: string) => (/[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"
 const isoZ = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 /** Semicolon CSV with decimal commas (what French spreadsheets open), UTF-8 with BOM, units in the header. */
-export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi' }): string {
+export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi'; units?: UnitPrefs }): string {
+  const units = opts.units ?? DEFAULT_UNITS;
+  // One decimal, except for a Beaufort force
+  const wind = (kn: number) => (units.speed === 'bft' ? windNumber(kn, units) : dec(convert(kn / KN_PER_MS, 'speed', units), 1));
   const perUnit = opts.distUnit === 'NM' ? KM_PER_NM : opts.distUnit === 'mi' ? 1.609344 : 1;
-  const head = ['Tronçon', 'Passage (UTC)', 'Cap vrai (°)', `Distance (${opts.distUnit})`, 'Vent (nd)', 'Rafales (nd)', 'Angle au vent (°)', 'Amures', 'Allure', 'Vitesse polaire (nd)', 'VMG (nd)', 'Virements', 'Empannages', 'Moteur', 'Durée (min)', 'Latitude arrivée', 'Longitude arrivée'];
+  const head = ['Tronçon', 'Passage (UTC)', 'Cap vrai (°)', `Distance (${opts.distUnit})`, `Vent moyen (${windUnit(units)})`, `Rafales (${windUnit(units)})`, 'Angle au vent (°)', 'Amures', 'Allure', 'Vitesse polaire (nd)', 'VMG (nd)', 'Virements', 'Empannages', 'Moteur', 'Durée (min)', 'Latitude arrivée', 'Longitude arrivée'];
   const rows = legs.map((l) =>
     [
       String(l.index + 1),
       isoZ(l.endMs),
       String(Math.round(l.headingDeg)),
       dec(l.distKm / perUnit, 2),
-      dec(l.twsKn, 1),
-      l.gustKn === null ? '' : dec(l.gustKn, 1),
+      wind(l.twsKn),
+      l.gustKn === null ? '' : wind(l.gustKn),
       String(Math.round(l.twa)),
       SIDE_LABEL[l.side],
       POINT_OF_SAIL_LABEL[l.pointOfSail],
@@ -317,7 +347,7 @@ export interface AssumptionInput {
    */
   current?: { maxKn: number; endMs: number | null } | null;
   /** What was done about the coast; absent = it was not checked. `cellKm` is the detail of the land mask. */
-  coast?: { status: CoastStatus; cellKm?: number };
+  coast?: { status: CoastStatus; cellKm?: number; clearanceNm?: number };
 }
 
 const pctFmt = (v: number) => `${Math.round(v * 100)} %`;
@@ -351,13 +381,13 @@ export function assumptions(a: AssumptionInput): { label: string; value: string 
   const coast = a.coast ?? { status: 'unchecked' as const };
   const detail = coast.cellKm ? `, au détail de ${coast.cellKm < 1 ? `${Math.max(10, Math.round(coast.cellKm * 100) * 10)} m` : `${numFr(coast.cellKm)} km`}` : '';
   const COAST: Record<CoastStatus, string> = {
-    avoided: `trait de côte du fond de carte (OpenStreetMap)${detail} : le tracé ne le touche pas et s’en écarte d’environ 200 m quand la place le permet. Ponts, écluses et barrages ne sont pas connus`,
+    avoided: `trait de côte du fond de carte (OpenStreetMap)${detail} : le tracé ne le touche pas${coast.clearanceNm ? ` et s’en écarte de ${numFr(coast.clearanceNm, 2)} NM, sauf aux endroits signalés` : ''}. S’écarter du trait de côte n’écarte pas des roches. Ponts, écluses et barrages ne sont pas connus, et une digue plus fine que ce détail peut manquer`,
     partial: `trait de côte du fond de carte (OpenStreetMap)${detail}, incomplet : une partie du tracé n’a pas pu être vérifiée`,
     crossing: 'contournement désactivé : le tracé direct traverse la terre ou part d’un point à terre',
     unchecked: 'non vérifié : le tracé peut traverser la terre',
     'no-way': 'aucun passage par l’eau trouvé : le tracé direct peut traverser la terre'
   };
   rows.push({ label: 'Côte', value: COAST[coast.status] });
-  rows.push({ label: 'Non modélisé', value: `${a.current ? '' : 'courant, '}profondeurs, roches et bancs, balisage, rails de trafic, hauteurs de marée, zones réglementées, vagues, bords tirés dans un tronçon face au vent (non vérifiés contre la côte), évolution des polaires avec l’état de la mer${a.current ? ', vent ressenti sur l’eau en mouvement' : ''}` });
+  rows.push({ label: 'Non modélisé', value: `${a.current ? '' : 'courant, '}profondeurs, roches et bancs, balisage, ponts, écluses et barrages, rails de trafic, hauteurs de marée, zones réglementées, vagues, bords tirés dans un tronçon face au vent (non vérifiés contre la côte), évolution des polaires avec l’état de la mer${a.current ? ', vent ressenti sur l’eau en mouvement' : ''}` });
   return rows;
 }

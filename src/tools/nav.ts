@@ -37,13 +37,19 @@ const fmtEta = (ms: number | null) => (ms === null ? '—' : hm.format(ms));
 
 let navigator_: Navigator | null = null;
 let lastRoute: LatLon[] = [];
+let beginLast: (() => void) | null = null;
 
 export function setNavigator(n: Navigator | null): void {
   navigator_ = n;
 }
-/** The route tool reports its points here so the toolbar can start a navigation on them. */
-export function setNavRoute(points: LatLon[]): void {
+/**
+ * The route tool reports its points here so the toolbar can start a navigation on them. `begin`
+ * is given when they are not known to clear the coast: it then starts the navigation itself, once
+ * the coast is checked or with a warning.
+ */
+export function setNavRoute(points: LatLon[], begin?: () => void): void {
   lastRoute = points.map((p) => ({ ...p }));
+  beginLast = begin ?? null;
 }
 export function lastNavRoute(): LatLon[] {
   return lastRoute;
@@ -51,6 +57,10 @@ export function lastNavRoute(): LatLon[] {
 /** Start navigating the given route. False when there is no navigator or fewer than two points. */
 export function requestNavigation(points: LatLon[]): boolean {
   if (!navigator_ || points.length < 2) return false;
+  if (points === lastRoute && beginLast) {
+    beginLast();
+    return true;
+  }
   navigator_.start(points);
   return true;
 }

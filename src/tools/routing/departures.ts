@@ -4,7 +4,7 @@
  * between batches so the page stays responsive and can be cancelled.
  */
 import { parseStoredObject, safeStorage, type KeyValueStorage } from '../../state/storage';
-import { KM_PER_NM, type LatLon } from '../geo';
+import { KM_PER_NM } from '../geo';
 import { timeStepRoute, timeAtDistance, type TimeStepInput } from './timestep';
 
 const HOUR = 3_600_000;
@@ -61,9 +61,9 @@ export interface DepartureScores {
   recommended: (DepartureOk & { score: number; overLimit: boolean }) | null;
 }
 
-/** Whole hours from the next whole hour, `days` long. */
-export function departureCandidates(nowMs: number, days = SWEEP_DAYS, stepMs = HOUR): number[] {
-  const first = Math.ceil(nowMs / HOUR) * HOUR;
+/** Whole hours from the first one at or after `fromMs`, `days` long. */
+export function departureCandidates(fromMs: number, days = SWEEP_DAYS, stepMs = HOUR): number[] {
+  const first = Math.ceil(fromMs / HOUR) * HOUR;
   const n = Math.floor((days * 24 * HOUR) / stepMs);
   return Array.from({ length: n }, (_, i) => first + i * stepMs);
 }
@@ -71,18 +71,13 @@ export function departureCandidates(nowMs: number, days = SWEEP_DAYS, stepMs = H
 export type SweepInput = Omit<TimeStepInput, 'departureMs'>;
 
 /**
- * One departure: the route sailed by the engine. The strongest wind is read along the recorded
- * track (every engine step), the strongest gust at the sample distances given.
+ * One departure: the route sailed by the engine. The strongest wind is the engine's own (the one
+ * the plan shows), the strongest gust is read at the sample distances given.
  */
 export function evaluateDeparture(input: SweepInput, departureMs: number, gustAt: GustFn, sampleKm: number[]): DepartureEval {
   const res = timeStepRoute({ ...input, departureMs });
   if (!res.ok) return { ok: false, departureMs, reason: res.error.message };
-  const origin: LatLon = input.points[0];
-  let maxWindKn = 0;
-  for (const tp of res.track) {
-    const w = input.wind(origin, tp.tMs, tp.distKm);
-    if (w && w.twsKn > maxWindKn) maxWindKn = w.twsKn;
-  }
+  const maxWindKn = Math.max(0, ...res.legs.map((l) => l.maxTws.kn));
   let maxGustKn: number | null = null;
   let gustGaps = 0;
   sampleKm.forEach((km, i) => {
@@ -158,4 +153,4 @@ export function saveMaxWind(kn: number, storage: Pick<KeyValueStorage, 'setItem'
   }
 }
 
-export const clampMaxWind = (kn: number) => Math.min(MAX_MAX_WIND_KN, Math.max(MIN_MAX_WIND_KN, Math.round(kn)));
+export const clampMaxWind = (kn: number) => Math.min(MAX_MAX_WIND_KN, Math.max(MIN_MAX_WIND_KN, Math.round(kn * 10) / 10));

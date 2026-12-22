@@ -5,8 +5,10 @@
  * secondary columns fold into a detail line under the row.
  */
 import { POINT_OF_SAIL_LABEL, type PointOfSail } from '../panels/sailing';
+import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
 import { h, uid } from '../ui/dom';
 import { KM_PER_MILE, KM_PER_NM } from './geo';
+import { windNumber, windText, windUnit } from './route-wind';
 import { SIDE_LABEL, type PlanLeg, type PlanSummary } from './routing/plan';
 
 export interface PlanViewInput {
@@ -14,6 +16,10 @@ export interface PlanViewInput {
   summary: PlanSummary;
   assumptions: { label: string; value: string }[];
   distUnit: 'NM' | 'km' | 'mi';
+  /** The user's units: winds follow them, boat speeds stay in knots. */
+  units?: UnitPrefs;
+  /** The boat the times are for. */
+  boat?: string;
   /** Whether the passage spans several days (then the day is shown). */
   multiDay: boolean;
   /** Called with a leg when its row is chosen, with null when it is chosen again. */
@@ -56,6 +62,7 @@ const statTile = (label: string, value: string, sub?: string) => h('div.plan__st
 
 export function renderPlan(input: PlanViewInput): HTMLElement {
   const { legs, summary: s, distUnit } = input;
+  const units = input.units ?? DEFAULT_UNITS;
 
   /* Header */
   const stats = h(
@@ -65,10 +72,10 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     statTile('Départ', dayHm.format(s.departureMs)),
     statTile('Arrivée (ETA)', dayHm.format(s.etaMs)),
     s.marginPct > 0 ? statTile(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, dayHm.format(s.etaMarginMs)) : null,
-    statTile('Durée', formatDurationH(s.durationH)),
+    statTile('Durée', formatDurationH(s.durationH), input.boat),
     statTile('Vitesse moyenne', `${kn1.format(s.avgKn)} nd`),
-    statTile(s.maxGustKn !== null ? 'Vent / rafales max' : 'Vent max', s.maxGustKn !== null ? `${int0.format(s.maxTwsKn)} / ${int0.format(s.maxGustKn)} nd` : `${int0.format(s.maxTwsKn)} nd`),
-    s.worst ? statTile('Tronçon le plus dur', `n° ${s.worst.index + 1}`, `${int0.format(s.worst.windKn)} nd, ${POINT_OF_SAIL_LABEL[s.worst.pointOfSail]}`) : null
+    statTile(s.maxGustKn !== null ? 'Vent / rafales max' : 'Vent max', s.maxGustKn !== null ? `${windNumber(s.maxTwsKn, units)} / ${windText(s.maxGustKn, units)}` : windText(s.maxTwsKn, units)),
+    s.worst ? statTile('Tronçon le plus dur', `n° ${s.worst.index + 1}`, `${s.worst.gust ? 'rafales ' : ''}${windText(s.worst.windKn, units)}, ${POINT_OF_SAIL_LABEL[s.worst.pointOfSail]}`) : null
   );
 
   const shares = SAIL_ORDER.map((pos) => s.shares.find((x) => x.pos === pos)).filter((x): x is NonNullable<typeof x> => !!x);
@@ -112,7 +119,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
       h('td.plan__time', null, ...(input.multiDay ? [h('span.plan__day', null, dayOnly.format(l.endMs)), hm.format(l.endMs)] : [hm.format(l.endMs)])),
       h('td', null, `${int0.format(l.headingDeg)}`),
       h('td', null, distNumber(l.distKm, distUnit)),
-      h('td', null, l.gustKn !== null ? `${int0.format(l.twsKn)}/${int0.format(l.gustKn)}` : int0.format(l.twsKn)),
+      h('td', null, l.gustKn !== null ? `${windNumber(l.twsKn, units)}/${windNumber(l.gustKn, units)}` : windNumber(l.twsKn, units)),
       h('td', null, `${int0.format(l.twa)}`, h('span.plan__tack', { title: `${SIDE_LABEL[l.side]} amures` }, l.side === 'babord' ? 'Bb' : 'Tb', h('span.sr-only', null, ` (${SIDE_LABEL[l.side]} amures)`))),
       h('td.plan__sec.plan__sail', null, POINT_OF_SAIL_LABEL[l.pointOfSail]),
       h('td.plan__sec', null, kn1.format(l.boatKn)),
@@ -165,7 +172,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
         h('th', { scope: 'col' }, 'Passage'),
         h('th', { scope: 'col' }, 'Cap vrai (°)'),
         h('th', { scope: 'col' }, `Dist. (${distUnit})`),
-        h('th', { scope: 'col' }, 'Vent / raf. (nd)'),
+        h('th', { scope: 'col' }, `Vent moy. / raf. (${windUnit(units)})`),
         h('th', { scope: 'col' }, 'Angle (°) amures'),
         h('th.plan__sec', { scope: 'col' }, 'Allure'),
         h('th.plan__sec', { scope: 'col' }, 'Vit. polaire (nd)'),
@@ -190,7 +197,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     stats,
     h('div.plan__sail', null, h('p.plan__caption.small', null, 'Allures (part du temps de navigation)'), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
     h('div.plan__scroll', null, table),
-    h('p.plan__key.muted.small', null, 'Cap vrai : cap par rapport au nord géographique. Bb : bâbord amures, Tb : tribord amures. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.'),
+    h('p.plan__key.muted.small', null, 'Cap vrai : cap par rapport au nord géographique. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.'),
     assumptionList
   );
 }

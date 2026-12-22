@@ -3,13 +3,14 @@ import { coastSentences, followedRoute, type CoastStatus } from '../../src/tools
 import { routingCaution } from '../../src/tools/route';
 import { DEFAULT_SAIL } from '../../src/tools/polars';
 import { assumptions, buildGpx, legsFromIsochrone, type AssumptionInput } from '../../src/tools/routing/plan';
+import { mercX, mercY } from '../../src/tools/routing/land-grid';
 import { WaterRouter, type WaterAnswer } from '../../src/tools/routing/water-router';
 import type { WaterShapes } from '../../src/tools/routing/land-tiles';
 
 const A = { lat: 46.5, lon: -4.6 };
 const B = { lat: 46.5, lon: -4.2 };
 const answer = (over: Partial<Extract<WaterAnswer, { ok: true }>> = {}): WaterAnswer => ({
-  ok: true, path: [{ ...A, user: 0 }, { lat: 46.4, lon: -4.5 }, { lat: 46.4, lon: -4.3 }, { ...B, user: 1 }], snaps: [], unknown: false, crossed: [0], cellKm: 0.05, fineZoom: 13, ...over
+  ok: true, path: [{ ...A, user: 0 }, { lat: 46.4, lon: -4.5 }, { lat: 46.4, lon: -4.3 }, { ...B, user: 1 }], snaps: [], unknown: false, crossed: [0], straightUnknown: false, marginKm: 0.463, reduced: [], direct: [], cellKm: 0.05, fineZoom: 13, ...over
 });
 
 describe('followedRoute', () => {
@@ -88,7 +89,31 @@ describe('WaterRouter (no Worker here: runs inline)', () => {
     const land = await r.mask();
     expect(land!.passable.length).toBe(land!.grid.w * land!.grid.h);
     expect(structuredClone(land)!.grid.w).toBe(land!.grid.w);
-    expect(await r.check([A, B])).toEqual({ changed: false, checked: true });
+    expect(await r.check([A, B])).toMatchObject({ changed: false, checked: true });
+  });
+  /** A channel 330 m wide between two lands, with an islet in it that only the fine tiles show. */
+  const channel = (missing: boolean) => async (z: number, x: number, y: number): Promise<WaterShapes | null> => {
+    const n = 2 ** z;
+    const hole = (s: number, w: number, no: number, e: number) => Float32Array.from([[s, w], [no, w], [no, e], [s, e]].flatMap(([la, lo]) => [mercX(lo, n) - x, mercY(la, n) - y]));
+    const islet = hole(46.9992, -3.81, 47.0008, -3.8);
+    const inTile = islet.some((v, i) => i % 2 === 0 && v >= 0 && v <= 1 && islet[i + 1] >= 0 && islet[i + 1] <= 1);
+    if (missing && z >= 13 && inTile) return null;
+    return [[FULL, hole(47.0015, -3.95, 47.03, -3.65), hole(46.95, -3.95, 46.9985, -3.65), ...(z >= 13 && !missing ? [islet] : [])]];
+  };
+  const ENDS = [{ lat: 47, lon: -4 }, { lat: 47, lon: -3.6 }];
+  it('reads the fine tiles along the straight legs too: an islet there is a crossing', async () => {
+    const a = await new WaterRouter({ readTile: channel(false) }).solve(ENDS, { template: '', maxZoom: 14 }, 1.852);
+    if (!a.ok) throw new Error(a.reason);
+    expect(a.path.length).toBeGreaterThan(2);
+    expect(a.crossed).toEqual([0]);
+    expect(followedRoute(ENDS, a, false).status).toBe('crossing');
+  });
+  it('a tile missing along a straight leg leaves it partly checked, even when the way round is known', async () => {
+    const a = await new WaterRouter({ readTile: channel(true) }).solve(ENDS, { template: '', maxZoom: 14 }, 1.852);
+    if (!a.ok) throw new Error(a.reason);
+    expect(a.unknown).toBe(false);
+    expect(followedRoute(ENDS, a, false).status).toBe('partial');
+    expect(followedRoute(ENDS, a, true).status).toBe('avoided');
   });
   it('drops the earlier request when a new one comes', async () => {
     const slow = vi.fn((_z: number, _x: number, _y: number, signal?: AbortSignal) => new Promise<WaterShapes>((ok, no) => {

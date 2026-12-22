@@ -4,15 +4,16 @@
  * number bounded; then the tiles along the path found are read again at a much finer zoom, because
  * the coarse ones leave out small islands, and the path is recomputed until nothing new turns up.
  *
- * A cell is water only when all of it is: any doubt is land. A tile that cannot be read leaves its
+ * A cell partly on land is land, but a strip of land thinner than a quarter of a cell (a dyke, a mole) can be missed. A tile that cannot be read leaves its
  * cells unknown, which the caller must say. The mask knows the drawn coastline and nothing else:
  * no depths, rocks awash, drying areas, bridges, locks or dams.
  */
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { withTimeout } from '../../data/timeout';
-import { samplePolyline, type LatLon } from '../geo';
+import { KM_PER_NM, samplePolyline, type LatLon } from '../geo';
 import { cellKm, cellsWhere, createGrid, LAND, mercX, mercY, pathClear, UNKNOWN, WATER, type LandGrid } from './land-grid';
+import { reducedStretches, type Reduced } from './clearance';
 import { followWater, type WaterPathFail, type WaterPathOk } from './water-path';
 
 /** Tiles read for the area, at most; the zoom follows from it. */
@@ -24,8 +25,8 @@ export const MAX_CELLS = 6_000_000;
 const MIN_CELL_POWER = 9;
 const MAX_CELL_POWER = 20;
 const MAX_BASE_ZOOM = 12;
-/** The path keeps this far from the drawn coast where there is room. */
-export const COAST_MARGIN_KM = 0.2;
+/** The path keeps this far from the drawn coast where there is room, unless asked otherwise. */
+export const COAST_MARGIN_KM = 0.25 * KM_PER_NM;
 /** A point on land is moved to water at most this far away (or a few cells, on a coarse mask). */
 export const MAX_SNAP_KM = 3;
 const TILE_TIMEOUT_MS = 12_000;
@@ -197,13 +198,17 @@ function tilesAlong(path: LatLon[], z: number, marginKm: number): TileId[] {
   const n = 2 ** z;
   const out = new Map<number, TileId>();
   const tileKm = (40030 * Math.cos((path[0].lat * Math.PI) / 180)) / n;
-  // Finer than the margin, so that a tile whose corner the path clips is not stepped over
-  for (const p of samplePolyline(path, Math.min(tileKm / 4, marginKm / 2))) {
-    const m = marginKm / ((40030 * Math.cos((p.lat * Math.PI) / 180)) / n);
+  const step = Math.min(tileKm / 4, marginKm);
+  for (const p of samplePolyline(path, step)) {
+    // Half a step more than the margin: a corner clipped between two samples counts too
+    const m = (marginKm + step / 2) / ((40030 * Math.cos((p.lat * Math.PI) / 180)) / n);
     const x = mercX(p.lon, n);
     const y = mercY(p.lat, n);
-    for (const dx of [-m, 0, m])
-      for (const dy of [-m, 0, m]) {
+    // A wide margin spans several tiles: the offsets are never more than a tile apart
+    const k = Math.max(1, Math.ceil(m));
+    const around = Array.from({ length: 2 * k + 1 }, (_, i) => (m * (i - k)) / k);
+    for (const dx of around)
+      for (const dy of around) {
         const tx = ((Math.floor(x + dx) % n) + n) % n;
         const ty = Math.min(n - 1, Math.max(0, Math.floor(y + dy)));
         out.set(ty * n + tx, { z, x: tx, y: ty });
@@ -272,6 +277,8 @@ async function inParallel<T>(items: T[], work: (item: T) => Promise<void>): Prom
 
 export interface WaterRouteOptions {
   readTile?: ReadTile;
+  /** Distance to keep from the coast where there is room, km. */
+  marginKm?: number;
   signal?: AbortSignal;
 }
 
@@ -285,6 +292,10 @@ export interface WaterRouteOk extends WaterPathOk {
   check: (path: LatLon[]) => Promise<boolean>;
   /** Whether the coast along a path is known: no missing tile, coarse or fine. */
   checked: (path: LatLon[]) => boolean;
+  /** Distance from the coast asked for, km. */
+  marginKm: number;
+  /** Where a path comes closer to the coast than that. */
+  reduced: (path: LatLon[]) => Reduced[];
   /** Path recomputed on the mask as it now is. */
   again: () => Promise<WaterRoute>;
 }
@@ -320,7 +331,8 @@ async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan,
   if (read === 0) throw new LandUnavailableError();
 
   const km = cellKm(grid, points[0].lat);
-  const follow = { marginKm: COAST_MARGIN_KM, maxSnapKm: Math.max(MAX_SNAP_KM, 8 * km) };
+  const marginKm = opts.marginKm ?? COAST_MARGIN_KM;
+  const follow = { marginKm, maxSnapKm: Math.max(MAX_SNAP_KM, 8 * km) };
   let fineZoom = 0;
   const seen = new Map<string, boolean>();
   const tile = async (t: TileId): Promise<boolean> => {
@@ -337,12 +349,12 @@ async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan,
     if (!fineZoom) {
       // A cell must not be larger than a tile, and the number of tiles stays bounded
       fineZoom = Math.min(source.maxZoom, Math.log2(grid.world));
-      while (fineZoom > plan.tileZoom && tilesAlong(path, fineZoom, COAST_MARGIN_KM).length > MAX_FINE_TILES) fineZoom--;
+      while (fineZoom > plan.tileZoom && tilesAlong(path, fineZoom, marginKm).length > MAX_FINE_TILES) fineZoom--;
     }
     if (fineZoom <= plan.tileZoom) return false;
     let found = false;
     let budget = MAX_FINE_TILES;
-    let todo = tilesAlong(path, fineZoom, COAST_MARGIN_KM);
+    let todo = tilesAlong(path, fineZoom, marginKm);
     while (todo.length) {
       const next: TileId[] = [];
       await inParallel(todo.filter((t) => !seen.has(`${t.x}/${t.y}`)), async (t) => {
@@ -358,7 +370,7 @@ async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan,
     return found;
   };
   /** Whether the coast along a path is known, fine tiles included. */
-  const checked = (path: LatLon[]) => pathClear(grid, cellsWhere(grid, (s) => s !== UNKNOWN), path) && (fineZoom <= plan.tileZoom || tilesAlong(path, fineZoom, COAST_MARGIN_KM).every((t) => seen.get(`${t.x}/${t.y}`)));
+  const checked = (path: LatLon[]) => pathClear(grid, cellsWhere(grid, (s) => s !== UNKNOWN), path) && (fineZoom <= plan.tileZoom || tilesAlong(path, fineZoom, marginKm).every((t) => seen.get(`${t.x}/${t.y}`)));
 
   const solve = async (): Promise<WaterRoute> => {
     for (let round = 1; ; round++) {
@@ -369,7 +381,7 @@ async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan,
       // Out of rounds with land still turning up: one last path, which `checked` then judges
       const last = changed ? followWater(grid, points, follow) : r;
       if (!last.ok) return last;
-      return { ...last, unknown: last.unknown || !checked(last.path), grid, cellKm: km, fineZoom: Math.max(fineZoom, plan.tileZoom), check, checked, again: solve };
+      return { ...last, unknown: last.unknown || !checked(last.path), grid, cellKm: km, fineZoom: Math.max(fineZoom, plan.tileZoom), check, checked, marginKm, reduced: (path) => reducedStretches(grid, path, marginKm), again: solve };
     }
   };
   return solve();
