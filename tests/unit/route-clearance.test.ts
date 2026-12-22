@@ -95,7 +95,7 @@ describe('what the panel says', () => {
     expect(t).toContain('de 16,2 NM du départ jusqu’à l’arrivée (');
   });
   const cut = { fromKm: 0, toKm: 1, minKm: 0.004 };
-  const answer = { ok: true as const, path: [{ ...W, user: 0 }, { lat: 47.09, lon: -3.7 }, { ...E, user: 1 }], snaps: [], unknown: false, crossed: [], straightUnknown: false, marginKm: 0.25 * NM, reduced: [cut], direct: [{ ...cut, fromKm: 10, toKm: 11 }], cellKm: 0.05, fineZoom: 14 };
+  const answer = { ok: true as const, path: [{ ...W, user: 0 }, { lat: 47.09, lon: -3.7 }, { ...E, user: 1 }], snaps: [], unknown: false, crossed: [], straightUnknown: false, zoneLegs: [], marginKm: 0.25 * NM, reduced: [cut], direct: [{ ...cut, fromKm: 10, toKm: 11 }], cellKm: 0.05, fineZoom: 14 };
   it('tells the followed path when going round, the straight legs otherwise', () => {
     const round = coastSentences(followedRoute([W, E], answer, true)).join(' ');
     expect(round).toContain('Tracé dévié pour contourner la côte ou s’en écarter de 0,25 NM');

@@ -91,11 +91,14 @@ export function coastSentences(f: FollowedRoute): string[] {
     for (const s of answer.snaps) out.push(`${pointName(s.index, users)} : point hors de l’eau navigable de la carte.`);
     return out;
   }
-  if (f.added > 0) out.push(`Tracé dévié pour contourner la côte ou s’en écarter de ${nm(askedNm)} NM : ${f.added} point${f.added > 1 ? 's' : ''} de passage ajouté${f.added > 1 ? 's' : ''}, ${formatNauticalMiles(pathLength(f.points))} au lieu de ${formatNauticalMiles(f.directKm)} en ligne droite. Vos étapes restent où vous les avez posées.`);
+  // Named only when a leg was bent for them, and never as avoided: a forced passage may still cross their ground
+  const dangers = answer.zoneLegs.length > 0;
+  if (f.added > 0) out.push(`Tracé dévié pour contourner la côte ou s’en écarter de ${nm(askedNm)} NM${dangers ? ', et pour tenir compte des dangers connus d’OpenStreetMap (roches, épaves, cardinales)' : ''} : ${f.added} point${f.added > 1 ? 's' : ''} de passage ajouté${f.added > 1 ? 's' : ''}, ${formatNauticalMiles(pathLength(f.points))} au lieu de ${formatNauticalMiles(f.directKm)} en ligne droite. Vos étapes restent où vous les avez posées.`);
   if (f.points.length === answer.path.length)
     for (const s of answer.snaps) out.push(`${pointName(s.index, users)} à terre, à quai ou dans un port trop étroit pour la carte : le tracé ${s.index === 0 ? 'part de' : 'passe par'} l’eau navigable la plus proche, à ${metres(s.km)}. L’accès au point lui-même n’est pas vérifié.`);
   const straight = f.points.length === users && f.points.length !== answer.path.length;
   out.push(...clearanceSentences(straight ? answer.direct : answer.reduced, askedNm, pathLength(f.points), straight));
+  if (answer.marksUnread) out.push('Une partie des dangers et des balises n’a pas pu être lue : le contournement a été cherché sans tout ou partie d’entre eux.');
   if (status === 'partial') out.push('Une partie du trait de côte n’a pas pu être lue : contrôlez le tracé vous-même.');
   return out;
 }

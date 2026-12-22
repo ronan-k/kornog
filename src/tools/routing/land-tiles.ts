@@ -14,6 +14,7 @@ import { withTimeout } from '../../data/timeout';
 import { KM_PER_NM, samplePolyline, type LatLon } from '../geo';
 import { cellKm, cellsWhere, createGrid, LAND, mercX, mercY, pathClear, UNKNOWN, WATER, type LandGrid } from './land-grid';
 import { reducedStretches, type Reduced } from './clearance';
+import type { KeepOut } from './keep-out';
 import { followWater, type WaterPathFail, type WaterPathOk } from './water-path';
 
 /** Tiles read for the area, at most; the zoom follows from it. */
@@ -150,8 +151,8 @@ export interface MaskPlan {
   tiles: TileId[];
 }
 
-/** The area, cell size and tiles for a route; `spread` widens the area when no way was found in it. */
-export function planMask(points: LatLon[], maxZoom: number, spread = 1): MaskPlan {
+/** The waters the mask of a route covers; east may pass 180. */
+export function maskBox(points: LatLon[], spread = 1): { west: number; south: number; east: number; north: number } {
   let west = points[0].lon;
   let east = west;
   let lon = west;
@@ -170,7 +171,12 @@ export function planMask(points: LatLon[], maxZoom: number, spread = 1): MaskPla
   north = Math.min(85, north + pad);
   west -= pad / cos;
   east = Math.min(west + 359.9, east + pad / cos);
+  return { west, south, east, north };
+}
 
+/** The area, cell size and tiles for a route; `spread` widens the area when no way was found in it. */
+export function planMask(points: LatLon[], maxZoom: number, spread = 1): MaskPlan {
+  const { south, north, west, east } = maskBox(points, spread);
   const span = (world: number) => {
     const x0 = Math.floor(mercX(west, world));
     const y0 = Math.floor(mercY(north, world));
@@ -279,6 +285,8 @@ export interface WaterRouteOptions {
   readTile?: ReadTile;
   /** Distance to keep from the coast where there is room, km. */
   marginKm?: number;
+  /** Ground of charted dangers to keep off where there is another way. */
+  zones?: readonly KeepOut[];
   signal?: AbortSignal;
 }
 
@@ -332,7 +340,7 @@ async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan,
 
   const km = cellKm(grid, points[0].lat);
   const marginKm = opts.marginKm ?? COAST_MARGIN_KM;
-  const follow = { marginKm, maxSnapKm: Math.max(MAX_SNAP_KM, 8 * km) };
+  const follow = { marginKm, maxSnapKm: Math.max(MAX_SNAP_KM, 8 * km), zones: opts.zones };
   let fineZoom = 0;
   const seen = new Map<string, boolean>();
   const tile = async (t: TileId): Promise<boolean> => {

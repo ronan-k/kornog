@@ -27,6 +27,21 @@ export interface DepartureViewInput extends DepartureVerdict {
   onEditLimits: () => void;
   /** True when the route compared goes round the coast rather than straight between the user's points. */
   goesRound?: boolean;
+  /** What is known against the track itself (see `trackNote`): a departure is never advised without it. */
+  trackNote?: string | null;
+}
+
+/**
+ * What to say of the track the departures are compared on, when « conseillé » could be read as « sûr »:
+ * charted dangers near it, dangers that could not be checked, or a coast not known to be cleared.
+ * Null when nothing is known against it, which is not a proof either.
+ */
+export function trackNote(report: { hazards: readonly unknown[]; unread: boolean; outside: boolean } | null, coastAvoided: boolean): string | null {
+  const n = report?.hazards.length ?? 0;
+  if (n > 0) return `Tracé à vérifier avant de partir : ${n} danger${n > 1 ? 's' : ''} connu${n > 1 ? 's' : ''} à proximité, détaillé${n > 1 ? 's' : ''} sous l’itinéraire.`;
+  if (!report || report.unread || report.outside) return 'Tracé à vérifier avant de partir : les dangers connus n’ont pas pu être contrôlés partout.';
+  if (!coastAvoided) return 'Tracé à vérifier avant de partir : le trait de côte n’a pas pu être contourné ou contrôlé partout.';
+  return null;
 }
 
 const PERIOD = '5 prochains jours';
@@ -62,12 +77,12 @@ function conditions(r: JudgedOk, units: UnitPrefs): string {
 const passage = (r: JudgedOk) => `${dayHm.format(r.departureMs)} : arrivée ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} de mer, ${nightNote(r.light, hm) ?? 'de jour'}.`;
 
 /** The lead sentence: the recommended departure, or that there is none and why. */
-export function departureLead(v: DepartureVerdict, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS, period = PERIOD): string {
+export function departureLead(v: DepartureVerdict, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS, period = PERIOD, track: string | null = null): string {
   const ok = calculable(v.results);
   if (!ok.length) return `Aucun départ n’est calculable sur les ${period} : voir la raison de chaque départ ci-dessous.`;
   if (v.recommended) {
     const unknown = v.recommended.passages.filter((p) => !p.stream).map((p) => p.name);
-    return glue(`Départ conseillé ${passage(v.recommended)} ${conditions(v.recommended, units)}${unknown.length ? ` Sous réserve du courant, non connu de Kornog : ${unknown.join(', ')}.` : ''}`);
+    return glue(`Départ conseillé ${passage(v.recommended)} ${conditions(v.recommended, units)}${unknown.length ? ` Sous réserve du courant, non connu de Kornog : ${unknown.join(', ')}.` : ''}${track ? ` ${track}` : ''}`);
   }
   const why: Record<Breach, string> = {
     wind: `vent moyen au-dessus de ${windWords(limits.windMaxKn, units)}`,
@@ -119,7 +134,7 @@ function badge(r: JudgedOk, best: boolean): HTMLElement | null {
 
 const sub = (text: string) => h('span.departures__sub', null, text);
 
-function row(r: JudgedDeparture, recommendedMs: number | null, units: UnitPrefs, onChoose: (ms: number) => void): HTMLElement {
+function row(r: JudgedDeparture, recommendedMs: number | null, units: UnitPrefs, onChoose: (ms: number) => void, track: string | null = null): HTMLElement {
   const when = dayHm.format(r.departureMs);
   if (!r.ok) {
     return h('tr.departures__row.departures__row--fail', null, h('th', { scope: 'row' }, when), h('td.departures__reason', { colspan: '2' }, `Non calculable : ${r.reason}`));
@@ -129,7 +144,7 @@ function row(r: JudgedDeparture, recommendedMs: number | null, units: UnitPrefs,
   return h(
     'tr',
     { class: `departures__row${best ? ' departures__row--best' : ''}${r.breaches.length ? ' departures__row--over' : ''}` },
-    h('th', { scope: 'row' }, when, badge(r, best), h('button.btn.departures__choose', { type: 'button', 'aria-label': `Choisir le départ ${when}`, onclick: () => onChoose(r.departureMs) }, 'Choisir')),
+    h('th', { scope: 'row' }, when, badge(r, best), best && track ? sub('tracé à vérifier') : null, h('button.btn.departures__choose', { type: 'button', 'aria-label': `Choisir le départ ${when}`, onclick: () => onChoose(r.departureMs) }, 'Choisir')),
     h(
       'td',
       null,
@@ -151,7 +166,7 @@ function row(r: JudgedDeparture, recommendedMs: number | null, units: UnitPrefs,
   );
 }
 
-function table(caption: string, rows: JudgedDeparture[], recommendedMs: number | null, units: UnitPrefs, onChoose: (ms: number) => void): HTMLElement {
+function table(caption: string, rows: JudgedDeparture[], recommendedMs: number | null, units: UnitPrefs, onChoose: (ms: number) => void, track: string | null = null): HTMLElement {
   return h(
     'div.plan__scroll.departures__scroll',
     null,
@@ -160,7 +175,7 @@ function table(caption: string, rows: JudgedDeparture[], recommendedMs: number |
       null,
       h('caption.sr-only', null, caption),
       h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Départ'), h('th', { scope: 'col' }, 'Durée, arrivée'), h('th', { scope: 'col', title: 'Vent moyen le plus fort / rafale la plus forte sur le trajet, et vagues les plus hautes' }, 'Vent / rafales, vagues'))),
-      h('tbody', null, ...rows.map((r) => row(r, recommendedMs, units, onChoose)))
+      h('tbody', null, ...rows.map((r) => row(r, recommendedMs, units, onChoose, track)))
     )
   );
 }
@@ -170,13 +185,14 @@ export function renderDepartures(input: DepartureViewInput): HTMLElement {
   const units = input.units ?? DEFAULT_UNITS;
   const period = input.period ?? PERIOD;
   const recMs = recommended?.departureMs ?? null;
+  const track = input.trackNote ?? null;
   const top = calculable(results).sort(byPreference).slice(0, TOP);
   const allId = uid('departures-all');
   return h(
     'section.plan.departures',
     { 'aria-labelledby': `${allId}-h` },
     h('h3.route__heading', { id: `${allId}-h` }, 'Meilleure heure de départ'),
-    h('p.departures__lead', { class: recommended ? undefined : 'departures__lead--none' }, recommended ? null : icon(ICONS.alert), h('span', null, departureLead(input, limits, units, period))),
+    h('p.departures__lead', { class: recommended ? undefined : 'departures__lead--none' }, recommended ? null : icon(ICONS.alert), h('span', null, departureLead(input, limits, units, period, track))),
     recommended?.passages.length ? h('ul.departures__passages', null, ...recommended.passages.map((p) => h('li', null, crossingText(p, hm, units)))) : null,
     leastBad ? h('p.departures__least', null, leastBadText(leastBad, limits, units)) : null,
     input.wavesKnown ? null : h('p.departures__least', null, 'La prévision de vagues n’a pas pu être obtenue : aucun départ ne peut être conseillé sans elle. Relancez la comparaison dans un moment.'),
@@ -186,12 +202,12 @@ export function renderDepartures(input: DepartureViewInput): HTMLElement {
       h('p', null, `${limitsChosen ? 'Vos limites' : 'Limites par défaut, pour un équipage habitué'} : ${limitsText(limits, units)}.${limitsChosen ? '' : ' Réglez les vôtres avant de vous y fier.'}`),
       h('button.btn', { type: 'button', onclick: input.onEditLimits }, 'Modifier les limites')
     ),
-    top.length ? table(recommended ? 'Les départs dans vos limites d’abord, du plus court au plus long' : 'Les départs les moins éloignés de vos limites', top, recMs, units, onChoose) : null,
+    top.length ? table(recommended ? 'Les départs dans vos limites d’abord, du plus court au plus long' : 'Les départs les moins éloignés de vos limites', top, recMs, units, onChoose, track) : null,
     h(
       'p.muted.small',
       null,
       `Trajet calculé aux polaires pour un départ à chaque heure pleine des ${period} (${input.goesRound ? 'route par vos étapes, déviée pour contourner la côte' : 'route directe par vos étapes'}). Les départs dans les limites passent d’abord, du plus court au plus long. Une valeur inconnue ne compte jamais comme bonne. La pluie et la visibilité ne sont pas prises en compte. ${calculable(results).some((r) => r.passages.length) ? streamRule(units) : 'Le courant n’entre pas dans la durée.'}`
     ),
-    h('details.departures__all', null, h('summary', null, `Tous les départs (${results.length}), dans l’ordre`), table('Tous les départs dans l’ordre chronologique', results, recMs, units, onChoose))
+    h('details.departures__all', null, h('summary', null, `Tous les départs (${results.length}), dans l’ordre`), table('Tous les départs dans l’ordre chronologique', results, recMs, units, onChoose, track))
   );
 }

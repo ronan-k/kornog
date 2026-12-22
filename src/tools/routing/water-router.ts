@@ -6,6 +6,7 @@
 import type { LatLon } from '../geo';
 import type { LandInput } from './isochrone';
 import type { Reduced } from './clearance';
+import { keepOuts, type PlacedMark } from './keep-out';
 import { LAND, cellsWhere, segmentClear } from './land-grid';
 import { LandUnavailableError, routeByWater, type ReadTile, type TileSource, type WaterRoute, type WaterRouteOk } from './land-tiles';
 import type { Snap, WaterPathFail, WaterPoint } from './water-path';
@@ -20,6 +21,10 @@ export interface WaterAnswerOk {
   crossed: number[];
   /** Some other straight leg could not be checked entirely. */
   straightUnknown: boolean;
+  /** The user's legs, by index, clear of the coast but bent to keep off the ground of a charted danger. */
+  zoneLegs: number[];
+  /** Set by the page: some files of marks could not be read, so not every known danger was kept off. */
+  marksUnread?: boolean;
   /** Distance from the coast asked for, km. */
   marginKm: number;
   /** Where the path, and the user's straight legs, come closer to the coast than that. */
@@ -31,7 +36,7 @@ export interface WaterAnswerOk {
 export type WaterAnswer = WaterAnswerOk | WaterPathFail;
 
 export type WaterCall =
-  | { op: 'solve'; points: LatLon[]; source: TileSource; marginKm?: number }
+  | { op: 'solve'; points: LatLon[]; source: TileSource; marginKm?: number; marks?: PlacedMark[] }
   /** Path recomputed after `check` found new land. */
   | { op: 'again' }
   /** Fine tiles read along another path: did they show new land, were they all read? */
@@ -78,7 +83,7 @@ export function createWaterService(readTile?: ReadTile): WaterService {
     }
     route = r;
     const users = r.path.filter((p) => p.user !== undefined);
-    return { ok: true, path: r.path, snaps: r.snaps, unknown: r.unknown, crossed, straightUnknown, marginKm: r.marginKm, reduced: r.reduced(r.path), direct: r.reduced(users), cellKm: r.cellKm, fineZoom: r.fineZoom };
+    return { ok: true, path: r.path, snaps: r.snaps, unknown: r.unknown, crossed, straightUnknown, zoneLegs: r.zoneLegs, marginKm: r.marginKm, reduced: r.reduced(r.path), direct: r.reduced(users), cellKm: r.cellKm, fineZoom: r.fineZoom };
   };
   return {
     abort: () => ctl.abort(),
@@ -87,7 +92,7 @@ export function createWaterService(readTile?: ReadTile): WaterService {
         ctl.abort();
         const own = (ctl = new AbortController());
         route = null;
-        const r = await routeByWater(call.points, call.source, { signal: own.signal, readTile, marginKm: call.marginKm });
+        const r = await routeByWater(call.points, call.source, { signal: own.signal, readTile, marginKm: call.marginKm, zones: call.marks?.length ? keepOuts(call.marks) : undefined });
         own.signal.throwIfAborted();
         const answer = await plain(r);
         own.signal.throwIfAborted();
@@ -149,8 +154,8 @@ export class WaterRouter {
   }
 
   /** The points joined by water; an earlier request still running is rejected with an AbortError. */
-  solve(points: LatLon[], source: TileSource, marginKm?: number): Promise<WaterAnswer> {
-    return this.call({ op: 'solve', points: points.map((p) => ({ lat: p.lat, lon: p.lon })), source, marginKm }) as Promise<WaterAnswer>;
+  solve(points: LatLon[], source: TileSource, marginKm?: number, marks?: PlacedMark[]): Promise<WaterAnswer> {
+    return this.call({ op: 'solve', points: points.map((p) => ({ lat: p.lat, lon: p.lon })), source, marginKm, marks }) as Promise<WaterAnswer>;
   }
   again(): Promise<WaterAnswer | null> {
     return this.call({ op: 'again' }) as Promise<WaterAnswer | null>;

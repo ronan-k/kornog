@@ -253,16 +253,23 @@ export function fieldAt(g: LandGrid, field: Float32Array, p: LatLon): number | n
   return c >= 0 && Number.isFinite(field[c]) ? field[c] : null;
 }
 
-/** The next cell on the way down the field, -1 at the bottom. */
-export function downhill(g: LandGrid, ok: Uint8Array, field: Float32Array, c: number): number {
+/**
+ * The next cell on the way down the field, -1 at the bottom. With the `weight` the field was built
+ * with, the cell the shortest way really goes through; without, the lowest neighbour, which is the
+ * same thing when every cell costs the same.
+ */
+export function downhill(g: LandGrid, ok: Uint8Array, field: Float32Array, c: number, weight?: (cell: number) => number): number {
   let best = -1;
-  let d = field[c];
+  let d = weight ? Infinity : field[c];
   const open = exits(g, ok, c);
   for (let k = 0; k < 8; k++) {
     if (!(open & (1 << k))) continue;
     const n = c + DY[k] * g.w + DX[k];
-    if (field[n] < d) {
-      d = field[n];
+    if (!(field[n] < field[c])) continue;
+    // What leaving through that cell costs, as the field counted it
+    const through = weight ? field[n] + cellKm(g, pointOf(g, 0, Math.floor(n / g.w) + 0.5).lat) * (k < 4 ? 1 : Math.SQRT2) * weight(n) : field[n];
+    if (through < d) {
+      d = through;
       best = n;
     }
   }

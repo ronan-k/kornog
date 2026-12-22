@@ -6,20 +6,15 @@
  */
 import type { Cardinal, Mark, MarkKind } from '../layers/marks/marks';
 import { markStore, type MarkBox, type MarkStore } from '../layers/marks/store';
-import { bearing, destination, haversine, KM_PER_NM, rad, type LatLon } from './geo';
-import { cellKm, gridXY, pointOf, type LandGrid } from './routing/land-grid';
+import { bearing, destination, haversine, type LatLon } from './geo';
+import { CARDINAL_REACH_M, covers, DANGERS, flat, isCardinal, keepOuts, MARK_CLOSE_M } from './routing/keep-out';
 
-/** Nearest a route may pass to a danger: 0.15 NM, metres. */
-export const DANGER_M = 0.15 * KM_PER_NM * 1000;
-/** How far behind a cardinal its danger is taken to lie: 0.3 NM, metres. Further, real passages between two shoals would be reported. */
-export const CARDINAL_REACH_M = 0.3 * KM_PER_NM * 1000;
-/** Nearest a route may pass to a cardinal on any side, metres. */
-const MARK_CLOSE_M = 60;
+export { CARDINAL_REACH_M, DANGER_M, keepOuts, keepTable, warningMarks, type KeepOut, type PlacedMark } from './routing/keep-out';
+
 /** A leg is taken as straight on this length, km. */
 const CHUNK_KM = 5;
 /** Step of the search for the wrong side of a cardinal, metres. */
 const STEP_M = 20;
-const M_PER_DEG = 111_195;
 
 /**
  * danger: a rock, wreck, obstruction or isolated danger too close. wrong-side: over the ground a
@@ -46,62 +41,6 @@ export interface HazardReport {
   unread: boolean;
   /** Part of the route is outside the waters the files cover. */
   outside: boolean;
-}
-
-const DANGERS: ReadonlySet<MarkKind> = new Set<MarkKind>(['rock', 'wreck', 'obstruction', 'isolated']);
-/** Bearing from a cardinal to its danger, degrees. */
-const DANGER_BEARING: Record<Cardinal, number> = { north: 180, south: 0, east: 270, west: 90 };
-const isCardinal = (kind: MarkKind): kind is Cardinal => kind in DANGER_BEARING;
-
-interface Flat {
-  /** Metres east and north of a mark. */
-  x: number;
-  y: number;
-}
-
-const flat = (origin: LatLon, p: LatLon): Flat => ({ x: ((((p.lon - origin.lon + 540) % 360) + 360) % 360 - 180) * M_PER_DEG * Math.cos(rad(origin.lat)), y: (p.lat - origin.lat) * M_PER_DEG });
-
-/** How far a place is towards a bearing, metres. */
-const ahead = (p: Flat, bearingDeg: number) => p.x * Math.sin(rad(bearingDeg)) + p.y * Math.cos(rad(bearingDeg));
-
-/** Inside the quarter of the horizon centred on a bearing. */
-function towards(p: Flat, bearingDeg: number): boolean {
-  const aside = p.x * Math.cos(rad(bearingDeg)) - p.y * Math.sin(rad(bearingDeg));
-  const on = ahead(p, bearingDeg);
-  return on > 0 && Math.abs(aside) <= on + 1e-6;
-}
-
-/** Ground to keep off. */
-export interface KeepOut extends LatLon {
-  radiusM: number;
-  /** For a cardinal: only the quarter towards this bearing. */
-  towards?: number;
-  /** Cardinals on the far side of the same danger: past them the water is safe again. */
-  beyond?: { mark: LatLon; safe: number }[];
-}
-
-/** The ground each mark warns about; marks that warn about none are left out. Plain data, fit for a worker. */
-export function keepOuts(marks: readonly Mark[]): KeepOut[] {
-  const cardinals = marks.filter((m) => isCardinal(m.kind));
-  return marks.flatMap((m): KeepOut[] => {
-    const { lat, lon, kind } = m;
-    if (DANGERS.has(kind)) return [{ lat, lon, radiusM: DANGER_M }];
-    if (!isCardinal(kind)) return [];
-    const side = DANGER_BEARING[kind];
-    const beyond = cardinals.flatMap((o) => {
-      if (o === m) return [];
-      const at = flat(m, o);
-      return Math.hypot(at.x, at.y) <= CARDINAL_REACH_M && towards(at, side) ? [{ mark: { lat: o.lat, lon: o.lon }, safe: (DANGER_BEARING[o.kind as Cardinal] + 180) % 360 }] : [];
-    });
-    return [{ lat, lon, radiusM: CARDINAL_REACH_M, towards: side, ...(beyond.length ? { beyond } : {}) }];
-  });
-}
-
-/** Whether a place, `d` from the centre, is on the ground to keep off. */
-function covers(k: KeepOut, p: LatLon, d: Flat): boolean {
-  if (Math.hypot(d.x, d.y) > k.radiusM) return false;
-  if (k.towards === undefined) return true;
-  return towards(d, k.towards) && !k.beyond?.some((b) => ahead(flat(b.mark, p), b.safe) > 0);
 }
 
 interface Chunk {
@@ -249,25 +188,4 @@ export function hazardSentences({ hazards, unread, outside }: HazardReport, name
   if (!hazards.length && !unread && !outside) out.push('Aucun danger connu d’OpenStreetMap à moins de 280 m du tracé, ni cardinale laissée du mauvais côté à moins de 550 m. Cela ne prouve pas qu’il est sûr : des roches et des balises manquent, les profondeurs ne sont pas contrôlées.');
   else out.push('Des dangers et des balises manquent dans OpenStreetMap, et les profondeurs ne sont pas contrôlées : vérifiez le tracé sur une carte marine officielle.');
   return out;
-}
-
-/* ------------------------------------------------------------------ the way round */
-
-/**
- * Make the ground to keep off look, to the search of a way by water, like water right against the
- * coast: dear, but still open when there is no other way. `dist` is the table of `landDistance`
- * (half cells, 0 on land), changed in place.
- */
-export function coverDangers(g: LandGrid, dist: Uint8Array, zones: readonly KeepOut[]): void {
-  for (const zone of zones) {
-    const { x, y } = gridXY(g, zone);
-    const r = Math.ceil(zone.radiusM / 1000 / cellKm(g, zone.lat));
-    for (let j = Math.max(0, Math.floor(y) - r); j <= Math.min(g.h - 1, Math.floor(y) + r); j++)
-      for (let i = Math.max(0, Math.floor(x) - r); i <= Math.min(g.w - 1, Math.floor(x) + r); i++) {
-        const c = j * g.w + i;
-        if (dist[c] <= 1) continue;
-        const p = pointOf(g, i + 0.5, j + 0.5);
-        if (covers(zone, p, flat(zone, p))) dist[c] = 1;
-      }
-  }
 }

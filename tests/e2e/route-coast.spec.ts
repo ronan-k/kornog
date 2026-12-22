@@ -52,6 +52,10 @@ test('a leg across land is deviated by default, everywhere the route is used, an
   const coast = page.getByTestId('route-coast');
   await expect(coast).toContainText('Tracé dévié pour contourner la côte');
   await expect(page.locator('.tool__point')).toHaveCount(2);
+  // The way round keeps off the rocks and cardinals of the Toulinguet too: none is left to report
+  await expect(coast).toContainText('tenir compte des dangers connus d’OpenStreetMap');
+  await expect(coast).toContainText('Aucun danger connu d’OpenStreetMap');
+  await expect(coast).not.toContainText('Danger, tronçon');
   const gpx = await rtept(page);
   expect(gpx.points.length).toBeGreaterThan(3);
   expect(gpx.text).toContain('<name>Point 1a</name>');

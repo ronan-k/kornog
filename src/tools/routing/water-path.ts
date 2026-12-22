@@ -6,6 +6,7 @@
  * to the nearest water that leads to the others, and reported.
  */
 import { haversine, type LatLon } from '../geo';
+import { keepTable, OFF_GROUND, type KeepOut } from './keep-out';
 import { cellCentre, cellIndex, cellKm, cellsWhere, connected, distanceField, downhill, gridXY, LAND, pathClear, segmentClear, UNKNOWN, type LandGrid } from './land-grid';
 
 /**
@@ -14,6 +15,9 @@ import { cellCentre, cellIndex, cellKm, cellsWhere, connected, distanceField, do
  */
 const IN_MARGIN = 3;
 const AGAINST_LAND = 6;
+/** The ground of a charted danger is dearer than the margin of the coast, and much dearer at the mark: a way forced across it stays away from the mark. */
+const ON_GROUND = 4;
+const AT_MARK = 40;
 /** The distance table overstates by up to this factor, worst for a knight's move (5 half cells for 4.47). */
 const CHAMFER = Math.sqrt(5) / 2;
 
@@ -35,8 +39,10 @@ export interface WaterPathOk {
   snaps: Snap[];
   /** Part of the path crosses cells no tile could be read for. */
   unknown: boolean;
-  /** 1 where a boat may go: water at the asked distance from the coast, or the narrow passages this path needs. */
+  /** 1 where a boat may go: water at the asked distance from the coast and off the ground of charted dangers, or the narrow passages this path needs. */
   passable: Uint8Array;
+  /** The user's legs, by index, whose path was drawn with the ground of a charted danger in its way: it runs along one, or across it. */
+  zoneLegs: number[];
 }
 
 export interface WaterPathFail {
@@ -53,6 +59,8 @@ export interface FollowOptions {
   marginKm: number;
   /** A point on land further than this from navigable water is refused. */
   maxSnapKm: number;
+  /** Ground of charted dangers to keep off where there is another way. */
+  zones?: readonly KeepOut[];
 }
 
 /** Distance to the nearest land, in half cells, capped at 255 (two-pass chamfer). */
@@ -226,6 +234,23 @@ function tighten(g: LandGrid, ok: Uint8Array, path: LatLon[]): LatLon[] {
   return out;
 }
 
+interface Ground {
+  keep: Uint8Array;
+  beside: Uint8Array;
+  owner: Uint16Array;
+}
+/** The tables of the grounds depend on the mask's frame and the margin, not on its land: built once for the rounds of one search. */
+const grounds = new WeakMap<readonly KeepOut[], { g: LandGrid; wanted: number; ground: Ground }>();
+function groundOf(g: LandGrid, zones: readonly KeepOut[], wanted: number): Ground {
+  const held = grounds.get(zones);
+  if (held && held.g === g && held.wanted === wanted) return held.ground;
+  const beside = new Uint8Array(g.w * g.h);
+  const owner = new Uint16Array(g.w * g.h);
+  const ground = { keep: keepTable(g, zones, wanted, beside, owner), beside, owner };
+  grounds.set(zones, { g, wanted, ground });
+  return ground;
+}
+
 export function followWater(g: LandGrid, points: LatLon[], opts: FollowOptions): WaterPath {
   const water = cellsWhere(g, (s) => s !== LAND);
   const placed = snapAll(g, bodies(g, water), points, opts.maxSnapKm);
@@ -234,42 +259,61 @@ export function followWater(g: LandGrid, points: LatLon[], opts: FollowOptions):
   // Half cells from centre to centre: three more than the margin, since both the land and the boat may be in the near corner of their cell
   const wanted = Math.min(254, Math.ceil((2 * opts.marginKm * CHAMFER) / cellKm(g, points[0].lat)) + 3);
   const dist = landDistance(g);
+  const ground = opts.zones?.length ? groundOf(g, opts.zones, wanted) : null;
+  const keep = ground?.keep ?? null;
+  const beside = ground?.beside ?? null;
+  const owner = ground?.owner ?? null;
   // A plain loop: Uint8Array.from with a function is many times slower on millions of cells
   const passable = new Uint8Array(dist.length);
-  for (let i = 0; i < dist.length; i++) passable[i] = dist[i] >= wanted ? 1 : 0;
+  for (let i = 0; i < dist.length; i++) passable[i] = dist[i] >= wanted && (!keep || keep[i] === OFF_GROUND) ? 1 : 0;
+
+  // With grounds, a straight leg is judged on the water as it is before any passage is opened: one opened for a leg must not let the next one through
+  const straight = keep ? passable.slice() : passable;
 
   const at = placed.at;
   const ways: (LatLon[] | null)[] = [];
+  const zoneLegs: number[] = [];
   for (let leg = 1; leg < at.length; leg++) {
     const a = at[leg - 1];
     const b = at[leg];
-    if (segmentClear(g, passable, a, b)) {
+    if (segmentClear(g, straight, a, b)) {
       ways.push(null);
       continue;
     }
     const from = cellIndex(g, a);
-    const weight = (c: number) => (dist[c] >= wanted ? 1 : IN_MARGIN + ((AGAINST_LAND - IN_MARGIN) * (wanted - dist[c])) / wanted);
-    const field = distanceField(g, water, b, { weight, maxWeight: AGAINST_LAND, until: from });
+    const coast = (c: number) => (dist[c] >= wanted ? 1 : IN_MARGIN + ((AGAINST_LAND - IN_MARGIN) * (wanted - dist[c])) / wanted);
+    // A ground adds to what the coast already costs: in a narrow channel too, the water off the ground is the cheaper
+    const weight = keep ? (c: number) => (keep[c] === OFF_GROUND ? coast(c) : coast(c) - 1 + ON_GROUND + (AT_MARK - ON_GROUND) * ((wanted - keep[c]) / wanted) ** 2) : coast;
+    const field = distanceField(g, water, b, { weight, maxWeight: keep ? AGAINST_LAND + AT_MARK - 1 : AGAINST_LAND, until: from });
     if (!Number.isFinite(field[from])) return { ok: false, reason: 'no-way', index: leg };
     const way: LatLon[] = [a];
     const reach = Math.ceil(wanted / 2);
     let before = from;
-    const beside: number[] = [];
-    for (let c = from; c >= 0; c = downhill(g, water, field, c)) {
+    /** Cells beside each diagonal move, with the two cells of the move. */
+    const leaning: number[] = [];
+    // A cell is opened only when it is no closer to land than the way itself (as far as the margin goes), and no deeper in the ground the way is on: never on the ground of another danger
+    const noDeeper = (n: number, c: number) => (keep ? Math.min(dist[n], wanted) >= Math.min(dist[c], wanted) && (keep[n] === OFF_GROUND || (keep[n] >= keep[c] && owner![n] === owner![c])) : dist[n] >= dist[c]);
+    for (let c = from; c >= 0; c = downhill(g, water, field, c, keep ? weight : undefined)) {
       if (c !== from) {
         way.push(cellCentre(g, c));
-        beside.push(Math.floor(before / g.w) * g.w + (c % g.w), Math.floor(c / g.w) * g.w + (before % g.w));
+        leaning.push(Math.floor(before / g.w) * g.w + (c % g.w), before, c, Math.floor(c / g.w) * g.w + (before % g.w), before, c);
       }
       before = c;
-      if (dist[c] >= wanted) continue;
-      // Too narrow for the margin: open the passage around the way, no closer to land than the way itself
+      if (dist[c] >= wanted && (!keep || keep[c] === OFF_GROUND)) continue;
+      // Too narrow for the margin, or across a ground: open the passage around the way
+      passable[c] = 1;
       const cx = c % g.w;
       const cy = Math.floor(c / g.w);
       for (let y = Math.max(0, cy - reach); y <= Math.min(g.h - 1, cy + reach); y++)
-        for (let x = Math.max(0, cx - reach); x <= Math.min(g.w - 1, cx + reach); x++) if (dist[y * g.w + x] >= dist[c]) passable[y * g.w + x] = 1;
+        for (let x = Math.max(0, cx - reach); x <= Math.min(g.w - 1, cx + reach); x++) if (noDeeper(y * g.w + x, c)) passable[y * g.w + x] = 1;
     }
     // A diagonal move leans on the two cells beside it: where the way would otherwise be cut, they open too
-    if (!connected(g, passable, from, cellIndex(g, b))) for (const c of beside) passable[c] = 1;
+    if (!connected(g, passable, from, cellIndex(g, b)))
+      for (let k = 0; k < leaning.length; k += 3) {
+        const n = leaning[k];
+        // Never a cell deeper in a ground than both ends of the move
+        if (!keep || keep[n] >= Math.min(keep[leaning[k + 1]], keep[leaning[k + 2]])) passable[n] = 1;
+      }
     // The last cell holds the destination: its exact position replaces the centre
     if (way.length > 1) way.pop();
     way.push(b);
@@ -277,10 +321,18 @@ export function followWater(g: LandGrid, points: LatLon[], opts: FollowOptions):
   }
 
   const path: WaterPoint[] = [{ ...at[0], user: 0 }];
+  let clearOf: Uint8Array | null = null;
   ways.forEach((way, k) => {
+    const from = path.length - 1;
     if (way) path.push(...tighten(g, passable, corners(g, passable, way)).slice(1, -1));
     path.push({ ...at[k + 1], user: k + 1 });
+    if (!beside) return;
+    if (!clearOf) {
+      clearOf = new Uint8Array(beside.length);
+      for (let i = 0; i < beside.length; i++) clearOf[i] = beside[i] ? 0 : 1;
+    }
+    if (!pathClear(g, clearOf, path.slice(from))) zoneLegs.push(k);
   });
   const known = cellsWhere(g, (s) => s !== UNKNOWN);
-  return { ok: true, path, snaps: placed.snaps, unknown: !pathClear(g, known, path), passable };
+  return { ok: true, path, snaps: placed.snaps, unknown: !pathClear(g, known, path), passable, zoneLegs };
 }

@@ -31,7 +31,9 @@ import { holdRouteStart, rememberRouteStart, takeHandoff, takeStartFirst } from 
 import { BUILTIN_POLARS, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, parsePolar, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, withMargin, type CalcMode, type Polar, type PolarPrefs } from './polars';
 import { RoutingOverlay } from './routing/overlay';
 import { assumptions, attachField, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFromTimeStep, parseGpx, summarize, type PlanLeg } from './routing/plan';
-import { findTileSource } from './routing/land-tiles';
+import { findTileSource, maskBox } from './routing/land-tiles';
+import { warningMarks, type PlacedMark } from './routing/keep-out';
+import { markStore } from '../layers/marks/store';
 import { runIsochrone } from './routing/runner';
 import { WaterRouter, type WaterAnswer } from './routing/water-router';
 import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/timestep';
@@ -42,7 +44,7 @@ import { departureCandidates, departureLimits, judgeDepartures, passageHorizonMs
 import { isDark, lightSentence, passageLight } from './routing/daylight';
 import { crossings, crossingText, STREAMS_IGNORED, STREAMS_UNDERSTATED, trackNodes, type PassageWind, type RouteNode } from './routing/passages';
 import { fetchRouteWaves } from './routing/waves';
-import { departureLead, renderDepartures } from './departure-view';
+import { departureLead, renderDepartures, trackNote } from './departure-view';
 import '../styles/route-coast.css';
 
 /** Most forecast locations sampled along one route. */
@@ -59,6 +61,8 @@ const ROUTING_MAX_LOCATIONS = 25;
 const COAST_DEBOUNCE_MS = 500;
 /** Past this, the coast is reported unchecked rather than waited for. */
 const COAST_TIMEOUT_MS = 30_000;
+/** The files of marks are small and usually stored: past this, the way round is looked for without them, and says so. */
+const MARKS_TIMEOUT_MS = 6_000;
 /** Times the optimised route is recomputed when finer tiles show land on it. */
 const ISOCHRONE_ROUNDS = 3;
 const HOURLY = ['temperature_2m', 'precipitation', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'] as const;
@@ -348,6 +352,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (wp.points.length && !handedOn) offerReopen();
     abort?.abort();
     clearTimeout(coastTimer);
+    // A request still reading its marks must not start a worker after this
+    coastTurn++;
     router.destroy();
     chart?.destroy();
     overlay.destroy();
@@ -460,15 +466,15 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const limitFields = createLimitFields(ctx);
   const limits = () => departureLimits(ctx.settings.get().window);
   /** The last comparison on screen, judged again in place when the limits change. */
-  let shownSweep: { evals: DepartureEval[]; node: HTMLElement; wavesKnown: boolean; period?: string } | null = null;
+  let shownSweep: { evals: DepartureEval[]; node: HTMLElement; wavesKnown: boolean; period?: string; track: string | null } | null = null;
   function judgeAgain() {
     if (!shownSweep?.node.isConnected) return;
-    const { evals, period, wavesKnown } = shownSweep;
+    const { evals, period, wavesKnown, track } = shownSweep;
     const verdict = judgeDepartures(evals, limits());
-    const node = departuresNode(verdict, wavesKnown, period);
+    const node = departuresNode(verdict, wavesKnown, period, track);
     shownSweep.node.replaceWith(node);
-    shownSweep = { evals, node, wavesKnown, period };
-    ctx.announce(`Limites changées. ${departureLead(verdict, limits(), units(), period)}`);
+    shownSweep = { evals, node, wavesKnown, period, track };
+    ctx.announce(`Limites changées. ${departureLead(verdict, limits(), units(), period, track)}`);
   }
   const plannerBtn = h('button.btn', { type: 'button', 'data-testid': 'route-departures', onclick: () => void computeDepartures() }, icon(ICONS.route), 'Meilleure heure de départ (5 jours)');
   const plannerBox = h(
@@ -541,7 +547,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     refreshCoast();
     invalidate();
   });
-  const roundField = h('div.route__round', null, h('label', { for: roundId }, roundInput, ' Contourner la côte automatiquement'), h('label', { for: clearanceId }, 'Distance à la côte ', clearanceSelect), h('span.muted.small', null, 'Tenue par le contournement et le routage optimisé, réduite dans les passages étroits et près du départ et de l’arrivée. D’après le trait de côte de la carte seulement : ni fonds, ni roches, ni balisage, ni ponts, ni écluses.'));
+  const roundField = h('div.route__round', null, h('label', { for: roundId }, roundInput, ' Contourner la côte automatiquement'), h('label', { for: clearanceId }, 'Distance à la côte ', clearanceSelect), h('span.muted.small', null, 'Tenue par le contournement et le routage optimisé, réduite dans les passages étroits et près du départ et de l’arrivée. D’après le trait de côte de la carte, et les roches, épaves et cardinales connues d’OpenStreetMap, où il en manque : ni fonds, ni balisage latéral, ni ponts, ni écluses.'));
 
   const keyOf = (points: LatLon[]) => points.map((p) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`).join(' ');
 
@@ -556,6 +562,22 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return report;
   }
 
+  /** The charted dangers of the waters a way round is looked for in; `unread` when some file could not be had in time. */
+  async function dangerMarks(points: LatLon[]): Promise<{ marks: PlacedMark[]; unread: boolean }> {
+    const box = maskBox(points);
+    if (box.east > 180 || box.west < -180) return { marks: [], unread: false };
+    // null: not read in time, or not at all
+    const read = await Promise.all(
+      markStore.cellsIn(box).map((c) => {
+        let timer = 0;
+        const slow = new Promise<null>((resolve) => (timer = window.setTimeout(() => resolve(null), MARKS_TIMEOUT_MS)));
+        return Promise.race([markStore.load(c), slow]).catch(() => null).finally(() => clearTimeout(timer));
+      })
+    );
+    return { marks: warningMarks(read.flatMap((r) => r ?? [])), unread: read.includes(null) };
+  }
+  let coastTurn = 0;
+
   /** An answer holds for some points and one distance from the coast. */
   const coastKey = (points: LatLon[]) => `${clearance} ${keyOf(points)}`;
 
@@ -567,14 +589,19 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     maskKey = '';
     let timer = 0;
     let late = false;
+    const turn = ++coastTurn;
     try {
+      const known = await dangerMarks(points);
+      // A newer request started while the marks were read: this one must not stop it
+      if (turn !== coastTurn) throw new DOMException('Overtaken', 'AbortError');
       timer = window.setTimeout(() => {
         late = true;
         router.destroy();
       }, COAST_TIMEOUT_MS);
-      const answer = await router.solve(points, await findTileSource(ctx.map), clearance * KM_PER_NM);
-      // Incomplete answers are asked again next time: the missing tiles may be there by then
-      if (!answer.ok || !(answer.unknown || answer.straightUnknown)) answers.set(key, answer);
+      const solved = await router.solve(points, await findTileSource(ctx.map), clearance * KM_PER_NM, known.marks);
+      const answer: WaterAnswer = solved.ok && known.unread ? { ...solved, marksUnread: true } : solved;
+      // Incomplete answers are asked again next time: the missing tiles or marks may be there by then
+      if (!answer.ok || !(answer.unknown || answer.straightUnknown || answer.marksUnread)) answers.set(key, answer);
       maskKey = key;
       return answer;
     } catch (e) {
@@ -614,7 +641,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       coastBox.prepend(...hazardSentences(report, f.names).map((t) => h('p', null, t)));
       if (report.hazards.length) ctx.announce(hazardSentences(report, f.names)[0]);
     });
-    if (!f.answer) coastBox.append(h('button.btn', { type: 'button', onclick: () => refreshCoast() }, icon(ICONS.refresh), 'Vérifier à nouveau'));
+    // A track found without all the marks may already carry a plan: that goes too
+    if (!f.answer || (f.answer.ok && f.answer.marksUnread)) coastBox.append(h('button.btn', { type: 'button', onclick: () => { refreshCoast(); if (f.answer) invalidate(); } }, icon(ICONS.refresh), 'Vérifier à nouveau'));
     renderSummaryLine();
     refreshExport();
   }
@@ -622,6 +650,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   /** Forget the path followed and look for it again shortly. */
   function refreshCoast() {
     clearTimeout(coastTimer);
+    // Whatever was being asked is for points or settings that no longer hold
+    coastTurn++;
     followed = null;
     overlay.setWay(null);
     clear(coastBox);
@@ -1120,11 +1150,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       clear(results);
       const source = { stale: hourly.stale || (waves?.stale ?? false), fetchedAt: waves?.stale ? Math.min(hourly.fetchedAt, waves.fetchedAt) : hourly.fetchedAt };
       staleNote(source);
-      const node = departuresNode(verdict, waves !== null, period);
+      // « Conseillé » speaks of the weather only: what is known against the track goes with it
+      const track = mode.id === 'boat' ? trackNote(await askHazards(points).catch(() => null), route.status === 'avoided') : null;
+      if (ctrl.signal.aborted) return;
+      const node = departuresNode(verdict, waves !== null, period, track);
       results.append(node, cautionNode(prefs.profile === 'custom', route.status, false, true));
-      shownSweep = { evals, node, wavesKnown: waves !== null, period };
+      shownSweep = { evals, node, wavesKnown: waves !== null, period, track };
       results.scrollIntoView?.({ block: 'nearest' });
-      ctx.announce(`Comparaison des départs terminée. ${departureLead(verdict, limits(), units(), period)}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`);
+      ctx.announce(`Comparaison des départs terminée. ${departureLead(verdict, limits(), units(), period, track)}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`);
     } catch (e) {
       showFailure(e, ctrl, () => void computeDepartures());
     } finally {
@@ -1133,7 +1166,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   }
 
   /** The departures judged; « Choisir » sets that departure and plans it. */
-  function departuresNode(verdict: ReturnType<typeof judgeDepartures>, wavesKnown: boolean, period?: string): HTMLElement {
+  function departuresNode(verdict: ReturnType<typeof judgeDepartures>, wavesKnown: boolean, period?: string, track: string | null = null): HTMLElement {
     return renderDepartures({
       ...verdict,
       limits: limits(),
@@ -1142,6 +1175,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       onEditLimits: limitFields.open,
       units: units(),
       period,
+      trackNote: track,
       goesRound: (followed?.added ?? 0) > 0,
       onChoose: (ms) => {
         departure = ms;

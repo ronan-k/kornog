@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UNITS } from '../../src/data/units';
-import { departureLead, leastBadText, limitsText, renderDepartures } from '../../src/tools/departure-view';
+import { departureLead, leastBadText, limitsText, renderDepartures, trackNote } from '../../src/tools/departure-view';
 import type { PassageCrossing } from '../../src/tools/routing/passages';
 import type { PassageLight } from '../../src/tools/routing/daylight';
 import { judgeDepartures, type DepartureEval, type DepartureLimits, type DepartureOk } from '../../src/tools/routing/departures';
@@ -23,6 +23,30 @@ function view(evals: DepartureEval[], patch: Partial<Parameters<typeof renderDep
 const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s/g, ' ');
 
 describe('renderDepartures', () => {
+  it('says with the advised departure what is known against the track, and keeps saying it nowhere else', () => {
+    const note = trackNote({ hazards: [1, 2], unread: false, outside: false }, true)!;
+    expect(note).toMatch(/2 dangers connus à proximité/);
+    const { node } = view([ok(0, 4), ok(1, 5)], { trackNote: note });
+    expect(text(node.querySelector('.departures__lead'))).toMatch(/Départ conseillé.*Tracé à vérifier avant de partir : 2 dangers/);
+    expect(text(node.querySelector('.departures__row--best th'))).toContain('tracé à vérifier');
+    expect(node.querySelectorAll('.departures__row--best').length).toBeGreaterThan(0);
+    expect([...node.querySelectorAll('tr:not(.departures__row--best) th')].some((th) => /tracé à vérifier/.test(th.textContent ?? ''))).toBe(false);
+    // None advised: the lead already says so
+    const none = view([ok(0, 3, { maxGustKn: 31 })], { trackNote: note });
+    expect(text(none.node.querySelector('.departures__lead'))).not.toContain('Tracé à vérifier');
+    expect(text(view([ok(0, 4)]).node)).not.toContain('racé à vérifier');
+  });
+
+  it('words the track note by what is known, and gives none when nothing is', () => {
+    expect(trackNote({ hazards: [1], unread: false, outside: false }, true)).toMatch(/1 danger connu à proximité, détaillé sous/);
+    expect(trackNote({ hazards: [], unread: true, outside: false }, true)).toMatch(/n’ont pas pu être contrôlés/);
+    expect(trackNote({ hazards: [], unread: false, outside: true }, true)).toMatch(/n’ont pas pu être contrôlés/);
+    expect(trackNote(null, true)).toMatch(/n’ont pas pu être contrôlés/);
+    expect(trackNote({ hazards: [], unread: false, outside: false }, false)).toMatch(/trait de côte/);
+    expect(trackNote({ hazards: [], unread: false, outside: false }, true)).toBeNull();
+    for (const t of [trackNote({ hazards: [1], unread: false, outside: false }, true), trackNote(null, false)]) expect(t).not.toMatch(/\b0 danger|sûr/);
+  });
+
   it('puts the recommended departure first, even when a faster one is outside the limits', () => {
     const { node } = view([ok(0, 3, { maxGustKn: 31 }), ok(1, 5), ok(2, 6)]);
     const first = node.querySelector('table tbody tr')!;

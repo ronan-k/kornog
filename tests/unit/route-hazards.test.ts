@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Mark, MarkKind } from '../../src/layers/marks/marks';
 import { MarkStore } from '../../src/layers/marks/store';
 import { createGrid, WATER } from '../../src/tools/routing/land-grid';
-import { landDistance } from '../../src/tools/routing/water-path';
 import { cellIndex } from '../../src/tools/routing/land-grid';
-import { coverDangers, hazardSentences, keepOuts, readRouteHazards, routeHazards } from '../../src/tools/route-hazards';
+import { hazardSentences, keepOuts, keepTable, readRouteHazards, routeHazards } from '../../src/tools/route-hazards';
 
 const mark = (kind: MarkKind, lat: number, lon: number, name = '', info = ''): Mark => ({ kind, lat, lon, name, info, floating: false });
 const M = 1 / 111_195;
@@ -134,20 +133,15 @@ describe('for the search of a way round', () => {
     expect(north.towards).toBe(180);
   });
 
-  it('marks those cells as if they were right against the coast, the others unchanged', () => {
+  it('marks those cells as ground to keep off, the others unchanged', () => {
     const g = createGrid({ south: 47.98, north: 48.02, west: -5.03, east: -4.97 }, 2 ** 20);
     g.cells.fill(WATER);
-    const dist = landDistance(g);
-    coverDangers(g, dist, keepOuts([put('north', 0, 0), put('rock', 1500, 0)]));
-    const cost = (e: number, n: number) => dist[cellIndex(g, off(e, n))];
+    const keep = keepTable(g, keepOuts([put('north', 0, 0), put('rock', 1500, 0)]), 2);
+    const cost = (e: number, n: number) => keep[cellIndex(g, off(e, n))];
     expect(cost(0, -300)).toBe(1);
     expect(cost(0, 300)).toBe(255);
     expect(cost(300, 0)).toBe(255);
     expect(cost(1600, 100)).toBe(1);
     expect(cost(1500, 600)).toBe(255);
-    // Land stays land
-    const land = landDistance({ ...g, cells: new Uint8Array(g.cells.length).fill(1) });
-    coverDangers(g, land, keepOuts([put('rock', 0, 0)]));
-    expect(land[cellIndex(g, off(0, 0))]).toBe(0);
   });
 });

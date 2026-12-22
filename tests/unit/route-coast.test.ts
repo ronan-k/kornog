@@ -10,7 +10,7 @@ import type { WaterShapes } from '../../src/tools/routing/land-tiles';
 const A = { lat: 46.5, lon: -4.6 };
 const B = { lat: 46.5, lon: -4.2 };
 const answer = (over: Partial<Extract<WaterAnswer, { ok: true }>> = {}): WaterAnswer => ({
-  ok: true, path: [{ ...A, user: 0 }, { lat: 46.4, lon: -4.5 }, { lat: 46.4, lon: -4.3 }, { ...B, user: 1 }], snaps: [], unknown: false, crossed: [0], straightUnknown: false, marginKm: 0.463, reduced: [], direct: [], cellKm: 0.05, fineZoom: 13, ...over
+  ok: true, path: [{ ...A, user: 0 }, { lat: 46.4, lon: -4.5 }, { lat: 46.4, lon: -4.3 }, { ...B, user: 1 }], snaps: [], unknown: false, crossed: [0], straightUnknown: false, zoneLegs: [], marginKm: 0.463, reduced: [], direct: [], cellKm: 0.05, fineZoom: 13, ...over
 });
 
 describe('followedRoute', () => {
@@ -55,6 +55,18 @@ describe('honest wording', () => {
   it('says which point was moved off the land, and how far', () => {
     const f = followedRoute([A, B], answer({ snaps: [{ index: 0, to: A, km: 0.35 }] }), true);
     expect(coastSentences(f).join(' ')).toMatch(/Départ.*350 m/);
+  });
+  it('names charted dangers only when a leg was bent for them, and never as avoided', () => {
+    const plain = coastSentences(followedRoute([A, B], answer(), true)).join(' ');
+    expect(plain).toMatch(/Tracé dévié pour contourner la côte ou s’en écarter de 0,25 NM : 2 points/);
+    expect(plain).not.toMatch(/danger/i);
+    const bent = coastSentences(followedRoute([A, B], answer({ zoneLegs: [0] }), true)).join(' ');
+    expect(bent).toMatch(/tenir compte des dangers connus d’OpenStreetMap/);
+    expect(bent).not.toMatch(/évit|sûr/);
+  });
+  it('says when the marks could not all be read', () => {
+    expect(coastSentences(followedRoute([A, B], answer({ marksUnread: true }), true)).join(' ')).toMatch(/dangers et des balises n’a pas pu être lue/);
+    expect(coastSentences(followedRoute([A, B], answer(), true)).join(' ')).not.toMatch(/pas pu être lue/);
   });
   it('lists the coast in the assumptions', () => {
     const base: AssumptionInput = { calc: 'polar', profileLabel: 'x', imported: false, edited: false, settings: DEFAULT_SAIL, marginPct: 0, stepMin: 60, fetchedAt: 0, stale: false };
@@ -114,6 +126,25 @@ describe('WaterRouter (no Worker here: runs inline)', () => {
     expect(a.unknown).toBe(false);
     expect(followedRoute(ENDS, a, false).status).toBe('partial');
     expect(followedRoute(ENDS, a, true).status).toBe('avoided');
+  });
+  it('bends a leg clear of the coast round a charted rock, says which, and keeps doing so when the path is asked again', async () => {
+    const rock = { kind: 'rock' as const, lat: 46.5, lon: -4.4 };
+    const r = new WaterRouter({ readTile });
+    const plain = await r.solve([A, B], { template: '', maxZoom: 14 });
+    expect(plain).toMatchObject({ ok: true, zoneLegs: [] });
+    const a = await r.solve([A, B], { template: '', maxZoom: 14 }, undefined, [rock]);
+    if (!a.ok) throw new Error(a.reason);
+    expect(a.zoneLegs).toEqual([0]);
+    expect(a.crossed).toEqual([]);
+    expect(a.path.length).toBeGreaterThan(2);
+    const again = await r.again();
+    expect(again).toMatchObject({ ok: true, zoneLegs: [0] });
+    // The mask handed to the optimised routing is closed on the rock
+    const land = (await r.mask())!;
+    const at = Math.floor(mercY(rock.lat, land.grid.world) - land.grid.y0) * land.grid.w + Math.floor(mercX(rock.lon, land.grid.world) - land.grid.x0);
+    expect(land.passable[at]).toBe(0);
+    // Switched off, the straight leg is kept and is not said to cross land
+    expect(followedRoute([A, B], a, false)).toMatchObject({ points: [A, B], status: 'avoided' });
   });
   it('drops the earlier request when a new one comes', async () => {
     const slow = vi.fn((_z: number, _x: number, _y: number, signal?: AbortSignal) => new Promise<WaterShapes>((ok, no) => {
