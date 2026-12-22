@@ -1,0 +1,249 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+/** A phone on deck, with a GPS and a clock driven by the test. */
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+
+const O = { lat: 47.53, lon: -3.02 };
+const M_PER_DEG = 111_195;
+const at = (x: number, y: number) => ({ lat: O.lat + y / M_PER_DEG, lon: O.lon + x / (M_PER_DEG * Math.cos((O.lat * Math.PI) / 180)) });
+
+type Second = [lat: number, lon: number, kn: number, cog: number | null];
+interface Rig {
+  __run: (path: Second[]) => void;
+  __watches: () => number;
+}
+
+async function rig(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const real = Date.now.bind(Date);
+    let off = Number(sessionStorage.getItem('off') ?? 0);
+    Date.now = () => real() + off;
+    const watches = new Map<number, (p: unknown) => void>();
+    let id = 0;
+    let last: unknown = null;
+    Object.defineProperty(navigator, 'geolocation', {
+      value: {
+        watchPosition: (ok: (p: unknown) => void) => {
+          watches.set(++id, ok);
+          if (last) setTimeout(() => ok(last));
+          return id;
+        },
+        clearWatch: (i: number) => watches.delete(i),
+        getCurrentPosition: (ok: (p: unknown) => void) => last && ok(last)
+      }
+    });
+    Object.assign(window, {
+      __watches: () => watches.size,
+      // One scripted second per point: the clock, the app's own tick, then the GPS
+      __run: (path: [number, number, number, number | null][]) => {
+        for (const [latitude, longitude, kn, heading] of path) {
+          off += 1000;
+          document.dispatchEvent(new Event('visibilitychange'));
+          last = { timestamp: Date.now(), coords: { latitude, longitude, accuracy: 4, speed: kn * 0.514444, heading } };
+          for (const f of watches.values()) f(last);
+        }
+        sessionStorage.setItem('off', String(off));
+      }
+    });
+  });
+  await page.goto('/?lat=47.53&lon=-3.02&z=13');
+}
+
+/** Sails straight from one place to another. */
+async function sail(page: Page, from: [number, number], to: [number, number], kn: number): Promise<void> {
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  const cog = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+  const steps = Math.max(1, Math.round(Math.hypot(dx, dy) / (kn * 0.514444)));
+  const path = Array.from({ length: steps }, (_, i): Second => {
+    const p = at(from[0] + (dx * (i + 1)) / steps, from[1] + (dy * (i + 1)) / steps);
+    return [p.lat, p.lon, kn, cog];
+  });
+  await page.evaluate((x) => (window as unknown as Rig).__run(x), path);
+}
+async function wait(page: Page, where: [number, number], s: number): Promise<void> {
+  const p = at(...where);
+  await page.evaluate((x) => (window as unknown as Rig).__run(x), Array.from({ length: s }, (): Second => [p.lat, p.lon, 0, null]));
+}
+
+async function open(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Outils', exact: true }).click();
+  await page.getByTestId('race-open').click();
+  await expect(page.getByTestId('race')).toBeVisible();
+}
+const hold = async (page: Page, id: string) => {
+  await page.getByTestId(id).hover();
+  await page.mouse.down();
+  await page.waitForTimeout(900);
+  await page.mouse.up();
+};
+const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('kornog.race.v1') ?? '{}'));
+const clock = async (page: Page) => (await page.getByTestId('race-clock').textContent())!.split(':').reduce((a, b) => a * 60 + Number(b), 0);
+
+async function pingLine(page: Page): Promise<void> {
+  await wait(page, [-60, 0], 2);
+  await page.getByTestId('race-ping-pin').click();
+  await wait(page, [60, 0], 2);
+  await page.getByTestId('race-ping-committee').click();
+}
+
+test('start: line pinged from the boat, clock kept through a reload, over at the gun', async ({ page }) => {
+  await rig(page);
+  await open(page);
+  expect(await page.evaluate(() => (window as unknown as Rig).__watches())).toBe(1);
+  await pingLine(page);
+  await expect(page.getByTestId('race-length')).toHaveText('120');
+  await page.getByTestId('race-go').click();
+  await wait(page, [0, -80], 72);
+  await expect(page.getByTestId('race-next')).toContainText('Une minute');
+  // 3:48 left: one touch brings it to the nearest minute
+  await page.getByTestId('race-sync').click();
+  expect(Math.abs((await clock(page)) - 240)).toBeLessThanOrEqual(2);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Reprendre' }).click();
+  expect(await clock(page)).toBeGreaterThan(215);
+  expect(await clock(page)).toBeLessThanOrEqual(240);
+
+  await wait(page, [0, -80], (await clock(page)) - 24);
+  await sail(page, [0, -60], [0, 20], 6);
+  await expect(page.getByTestId('race-verdict')).toContainText('Au-dessus');
+  await sail(page, [0, 20], [0, -30], 4);
+  await expect(page.getByTestId('race-verdict')).toBeHidden();
+});
+
+test('course placed on the map comes back after a theme change and a lost map context', async ({ page }) => {
+  await rig(page);
+  await open(page);
+  await wait(page, [0, 0], 2);
+  await page.getByTestId('race-tab-course').click();
+  await page.getByTestId('race-add-mark').click();
+  await expect(page.getByTestId('race-pick')).toBeVisible();
+  await page.touchscreen.tap(195, 300);
+  await expect(page.getByTestId('race-pick')).toBeHidden();
+  await page.getByTestId('race-add-mark').click();
+  await page.touchscreen.tap(260, 200);
+  await expect(page.locator('.race-mark')).toHaveCount(2);
+  expect((await stored(page)).course.marks.every((m: { at: unknown }) => m.at)).toBe(true);
+  await page.getByTestId('race-save-course').click();
+  await expect(page.locator('.race-saved__name')).toHaveCount(1);
+
+  // Drawn lines are read from the canvas's own style through a screenshot of the leg
+  const lineDrawn = async () => {
+    const box = await page.evaluate(() => {
+      const [a, b] = [...document.querySelectorAll('.race-mark')].map((m) => m.getBoundingClientRect());
+      return { x: (a.x + b.x) / 2 + a.width / 2, y: (a.y + b.y) / 2 + a.height / 2 };
+    });
+    const clip = { x: box.x - 6, y: box.y - 6, width: 12, height: 12 };
+    const away = { ...clip, x: clip.x + 40 };
+    const [on, off] = [await page.screenshot({ clip }), await page.screenshot({ clip: away })];
+    return on.length > off.length * 1.3;
+  };
+  await expect.poll(lineDrawn).toBe(true);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.waitForTimeout(3000);
+  await expect.poll(lineDrawn).toBe(true);
+  await page.evaluate(() => {
+    const gl = document.querySelector<HTMLCanvasElement>('#map .maplibregl-canvas')!.getContext('webgl2')!;
+    const lose = gl.getExtension('WEBGL_lose_context')!;
+    lose.loseContext();
+    setTimeout(() => lose.restoreContext(), 500);
+  });
+  await page.waitForTimeout(4000);
+  await expect.poll(lineDrawn).toBe(true);
+});
+
+test('wind from both tacks across north, then the race to its analysis', async ({ page }) => {
+  await rig(page);
+  await open(page);
+  await pingLine(page);
+  await page.getByTestId('race-tab-wind').click();
+  // 330 on starboard and 060 on port: wind from 015
+  const set = async (id: string, value: number) => {
+    const row = page.getByTestId(id).locator('..');
+    const read = async () => parseInt((await page.getByTestId(id).textContent())!, 10);
+    await row.getByRole('button').nth(2).click();
+    for (let i = 0; i < 200 && (await read()) !== value; i++) {
+      const d = ((value - (await read()) + 540) % 360) - 180;
+      await row.getByRole('button').nth(Math.abs(d) >= 10 ? (d > 0 ? 3 : 0) : d > 0 ? 2 : 1).click();
+    }
+  };
+  await set('race-cap-a', 330);
+  await set('race-cap-b', 60);
+  await page.getByTestId('race-compute-wind').click();
+  await expect(page.getByTestId('race-tacks-result')).toContainText('015°');
+  await expect(page.getByTestId('race-wind-now')).toContainText('015°');
+  await set('race-twd', 0);
+  await set('race-tws', 12);
+
+  await page.getByTestId('race-tab-course').click();
+  await page.getByTestId('race-template-banane').click();
+  await expect(page.getByTestId('race-marks')).toContainText('près');
+  await page.getByTestId('race-tab-start').click();
+  await page.getByTestId('race-go').click();
+  await wait(page, [0, -40], (await clock(page)) - 10);
+  await sail(page, [0, -40], [0, -4], 3);
+  await sail(page, [0, -4], [300, 296], 5.6);
+  await page.getByTestId('race-tab-leg').click();
+  await expect(page.getByTestId('race-vmg')).toHaveText(/^[34],\d$/);
+  await expect(page.getByTestId('race-twa')).toHaveText(/^\d\d$/);
+  await expect(page.getByTestId('race-layline')).toHaveText(/^\d+:\d\d$/);
+  await sail(page, [300, 296], [0, 596], 5.6);
+  await hold(page, 'race-map-mode');
+  await page.getByTestId('race-tab-start').click();
+  await hold(page, 'race-finish');
+  await page.getByTestId('race-tab-review').click();
+  await expect(page.getByTestId('race-summary')).toContainText('de moyenne');
+  await expect(page.getByTestId('race-maneuvers')).toContainText('Virement vers tribord amure');
+  await expect(page.getByTestId('race-points')).toContainText('Près');
+  const download = page.waitForEvent('download');
+  await page.getByTestId('race-export').click();
+  const file = await (await download).path();
+  // Its own track as the rival: level all along
+  await page.getByTestId('race-compare').click();
+  await page.getByTestId('race-gpx-input').setInputFiles({ name: 'autre.gpx', mimeType: 'application/gpx+xml', buffer: (await import('node:fs')).readFileSync(file) });
+  await expect(page.getByTestId('race-replay-gap')).toHaveText(/^0\sm$/);
+});
+
+test('every control is big enough for a wet thumb, nothing scrolls sideways, and closing gives the map back', async ({ page }) => {
+  await rig(page);
+  await open(page);
+  await pingLine(page);
+  for (const [width, height] of [[390, 844], [844, 390], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    for (const tab of ['start', 'course', 'leg', 'wind', 'review']) {
+      await page.getByTestId(`race-tab-${tab}`).click();
+      const { small, wide } = await page.evaluate(() => {
+        const body = document.querySelector('.race-body')!;
+        const shown = [...document.querySelectorAll<HTMLElement>('.race button, .race select')].filter((b) => b.offsetParent && !b.closest('[hidden]'));
+        return { small: shown.filter((b) => b.offsetHeight < 44 || b.offsetWidth < 44).map((b) => b.textContent), wide: body.scrollWidth - body.clientWidth };
+      });
+      expect(small, `${tab} ${width}`).toEqual([]);
+      expect(wide, `${tab} ${width}`).toBeLessThanOrEqual(0);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('race-lock').click();
+  await page.touchscreen.tap(40, 820);
+  await expect(page.getByTestId('race-tab-review')).toHaveAttribute('aria-selected', 'true');
+  await hold(page, 'race-unlock');
+  await page.getByTestId('race-close').click();
+  await expect(page.getByTestId('race')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Outils', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as Rig).__watches())).toBe(0);
+});
+
+test('screens have no accessibility fault, by day and by night', async ({ page }) => {
+  await rig(page);
+  await open(page);
+  await pingLine(page);
+  for (const night of [false, true]) {
+    if (night) await page.getByTestId('race-night').click();
+    for (const tab of ['start', 'course', 'leg', 'wind', 'review']) {
+      await page.getByTestId(`race-tab-${tab}`).click();
+      const { violations } = await new AxeBuilder({ page }).include('.race').analyze();
+      expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`), `${tab} ${night ? 'night' : 'day'}`).toEqual([]);
+    }
+  }
+});

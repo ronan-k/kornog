@@ -238,7 +238,8 @@
 
 /* Cockpit night mode: red on black keeps the night vision. Only reds, no blue or white. */
 .cockpit[data-night='true'],
-.nav-hud[data-night='true'] {
+.nav-hud[data-night='true'],
+.race[data-night='true'] {
   --cockpit-bg: #000000;
   --cockpit-tile: #140000;
   --cockpit-fg: #ff5a4a;

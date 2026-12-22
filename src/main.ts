@@ -13,6 +13,7 @@ import './styles/live.css';
 import './styles/nav.css';
 import './styles/mobile.css';
 import './styles/offline.css';
+import './styles/race.css';
 import { defaultOmProtocolSettings, getProtocolInstance } from '@openmeteo/weather-map-layer';
 import type { AppContext } from './app';
 import { resolveSource } from './data/availability';
@@ -43,6 +44,7 @@ import { Favourites, createFavouriteToggle, createFavouritesMenu } from './tools
 import { startMeasure } from './tools/measure';
 import { startRoute } from './tools/route';
 import { lastRouteStart, placeRoutePoints, setStartFirst, toRouteHandoff } from './tools/waypoint-ops';
+import { mountRace } from './race';
 import { LivePosition, createLiveControls } from './tools/position';
 import { createAnchorLogControls } from './tools/anchor-log-ui';
 import { Navigator, lastNavRoute, requestNavigation, setNavigator } from './tools/nav';
@@ -378,6 +380,7 @@ async function boot() {
     const nav = new Navigator(ctx, live);
     setNavigator(nav);
     app.append(nav.el);
+    const race = mountRace(ctx, live, map);
     // Toolbar entry (the Outils sheet on phones): navigates the route being built, else asks for one
     const navButton = h('button.btn.btn--icon.surface', {
       type: 'button',
@@ -418,6 +421,7 @@ async function boot() {
       liveControls.button,
       cockpit.button,
       navButton,
+      race.button,
       toolGap(),
       toolButton('measure', 'Mesurer une distance', 'ruler', startMeasure),
       toolButton('route', 'Météo sur un itinéraire', 'route', startRoute),
@@ -588,6 +592,7 @@ async function boot() {
     const page = h('div.nomap');
     const cockpit = new Cockpit(ctx, live, [page]);
     app.append(cockpit.el);
+    const race = mountRace(ctx, live, null);
     // "Ma position" has no map to show: the first fix opens that place's forecast instead
     let hadFix = false;
     live.subscribe((st) => {
@@ -611,6 +616,7 @@ async function boot() {
       favButton,
       liveControls.button,
       cockpit.button,
+      race.button,
       offlineButton(),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),

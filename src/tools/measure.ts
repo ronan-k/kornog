@@ -19,7 +19,7 @@ let activeStop: (() => void) | null = null;
  * Enter tool mode: stops the tool already running, marks `ctx.activeTool`, and wires Escape.
  * Returns the idempotent stop function, which runs `teardown` once.
  */
-export function claimTool(ctx: AppContext, name: 'measure' | 'route', teardown: () => void): () => void {
+export function claimTool(ctx: AppContext, name: 'measure' | 'route' | 'race', teardown: () => void): () => void {
   activeStop?.();
   let stopped = false;
   const onKey = (e: KeyboardEvent) => {

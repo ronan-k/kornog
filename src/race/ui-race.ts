@@ -1,0 +1,502 @@
+/**
+ * « Régate »: the racing module. A full screen of numbers with five tabs under the thumb, which can
+ * share the screen with the map or leave it whole. The clock and the signals go on when it is
+ * closed; the GPS is the app's own (LivePosition), never a second watch.
+ */
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { AppContext } from '../app';
+import { safeStorage } from '../state/storage';
+import type { LatLon } from '../tools/geo';
+import { claimTool } from '../tools/measure';
+import { loadPolarPrefs, resolvePolar, sailSettings } from '../tools/polars';
+import type { LivePosition } from '../tools/position';
+import { CurrentGrid, fetchCurrentGrid } from '../tools/routing/current';
+import { h, icon } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import { briefingRequest, buildBriefing, modelsFromResponse, type BriefingResponse } from './briefing';
+import { midpoint } from './course';
+import { distanceM } from './plane';
+import { RaceSession, type Snapshot } from './session';
+import { formatClock } from './timer';
+import { button, holdButton } from './ui-parts';
+import { createCourseView } from './ui-course';
+import { createLegView } from './ui-leg';
+import { RaceMap } from './ui-map';
+import { createReviewView } from './ui-review';
+import { SignalSound } from './ui-sound';
+import { createStartView } from './ui-start';
+import type { MapMode, RaceUi, RaceView, ViewId } from './ui-types';
+import { createWindView, type BriefingState } from './ui-wind';
+
+export interface Race {
+  open: () => void;
+  close: () => void;
+  /** Toolbar button; it also shows in the phone « Outils » sheet. */
+  button: HTMLButtonElement;
+}
+
+const TABS: [ViewId, string][] = [['start', 'Départ'], ['course', 'Parcours'], ['leg', 'Bord'], ['wind', 'Vent'], ['review', 'Analyse']];
+/** The map each screen opens with. */
+const MAP_DEFAULT: Record<ViewId, MapMode> = { start: 'off', course: 'half', leg: 'off', wind: 'off', review: 'half' };
+const MODE_NAMES: Record<MapMode, string> = { off: 'Carte', half: 'Plein', full: 'Chiffres' };
+const MODE_ARIA: Record<MapMode, string> = { off: 'Montrer la carte', half: 'Carte en plein écran', full: 'Revenir aux chiffres' };
+
+const TICK_MS = 200;
+const REFIT_MS = 5000;
+const FORECAST_TTL_MS = 30 * 60_000;
+/** The forecast is asked again when the race place moves by more than this. */
+const MOVED_M = 3000;
+const HOUR = 3_600_000;
+
+const FLAG = '<path d="M5 21V4"/><path d="M5 4h13l-4 4.5L18 13H5" fill="currentColor"/>';
+const LOCK = '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>';
+
+export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap | null): Race {
+  const storage = safeStorage();
+  const readBoat = () => {
+    const prefs = loadPolarPrefs();
+    return { polar: resolvePolar(prefs), sail: sailSettings(prefs) };
+  };
+  let boat = readBoat();
+  const session = new RaceSession({ storage, now: Date.now, boat: () => boat });
+  session.closeAbandoned();
+  const drawing = new RaceMap(map, session);
+  const sound = new SignalSound();
+
+  let opened = false;
+  let view: ViewId = 'start';
+  let mode: MapMode = 'off';
+  let release: (() => void) | null = null;
+  let startedGps = false;
+  let hadLock = false;
+  let returnTo: HTMLElement | null = null;
+
+  /* ---------------------------------------------------------------- forecast and current */
+
+  let brief: BriefingState = { status: 'idle' };
+  let briefAt: { place: LatLon; from: number; to: number; at: number } | null = null;
+  let hours = 2;
+  let plannedAt: number | null = null;
+  let seq = 0;
+  let currentGrid: CurrentGrid | null = null;
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Where the race is: the line, else the first mark, else the boat, else the map. */
+  const place = (): LatLon | null => {
+    if (session.line) return midpoint(session.line.pin, session.line.committee);
+    const mark = session.data.course.marks.find((m) => m.at)?.at;
+    if (mark) return mark;
+    const f = live.state.fix;
+    if (f) return { lat: f.lat, lon: f.lon };
+    const c = map?.getCenter().wrap();
+    return c ? { lat: c.lat, lon: c.lng } : { lat: ctx.store.get().lat, lon: ctx.store.get().lon };
+  };
+  const raceWindow = () => {
+    const from = session.data.timer.gunAt ?? plannedAt ?? Math.ceil(Date.now() / 900_000) * 900_000;
+    return { from, to: from + hours * HOUR };
+  };
+
+  const useCurrent = (force = false) => {
+    const p = place();
+    if (!currentGrid || !p || (!force && session.data.current?.source === 'manual')) return;
+    const c = currentGrid.at(p, Math.max(Date.now(), session.phase === 'idle' ? raceWindow().from : 0));
+    const old = session.data.current;
+    if (c && (!old || old.source !== 'forecast' || Math.abs(old.kn - c.kn) > 0.05 || Math.abs(old.to - c.to) > 3)) session.setCurrent({ ...c, source: 'forecast' });
+  };
+
+  async function loadForecast(force = false): Promise<void> {
+    const p = place();
+    if (!p) return;
+    const { from, to } = raceWindow();
+    if (!force && briefAt && distanceM(briefAt.place, p) < MOVED_M && briefAt.from === from && briefAt.to === to && Date.now() - briefAt.at < FORECAST_TTL_MS) return;
+    briefAt = { place: p, from, to, at: Date.now() };
+    const mine = ++seq;
+    if (brief.status !== 'ready') brief = { status: 'loading' };
+    views[view].rebuild();
+    ctx.loading.begin('race');
+    try {
+      const { url, cost, models } = briefingRequest(p.lat, p.lon, from / 1000, to / 1000, Date.now() / 1000);
+      const r = await ctx.client.get<BriefingResponse>(url, { cost, ttlMs: FORECAST_TTL_MS });
+      if (mine !== seq) return;
+      const b = buildBriefing(modelsFromResponse(r.data, models), from / 1000, to / 1000);
+      brief = { status: 'ready', briefing: b, stale: r.stale, at: r.fetchedAt };
+      if (b) session.setForecast({ twd: b.twd, twsKn: b.twsKn, sigma: Math.max(10, b.spreadDeg) });
+    } catch {
+      if (mine === seq) brief = { status: 'error' };
+    } finally {
+      ctx.loading.end('race');
+    }
+    if (mine !== seq) return;
+    if (opened) views[view].rebuild();
+    const d = 0.06;
+    const grid = await fetchCurrentGrid(ctx.client, { lats: [p.lat - d, p.lat + d], lons: [p.lon - d, p.lon + d] }, from, to, Date.now()).catch(() => null);
+    if (mine !== seq) return;
+    currentGrid = grid ? new CurrentGrid(grid) : null;
+    useCurrent();
+  }
+  const reloadSoon = () => {
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => void loadForecast(), 700);
+  };
+
+  /* ---------------------------------------------------------------- picking on the map */
+
+  const pickText = h('p.race-pick__text', { role: 'status', 'data-testid': 'race-pick' });
+  const pickBar = h('div.race-pick', { hidden: true }, pickText, button('Annuler', () => stopPick()));
+  const onPickKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    stopPick();
+  };
+  const stopPick = () => {
+    if (pickBar.hidden) return;
+    drawing.pick(null);
+    pickBar.hidden = true;
+    delete el.dataset.picking;
+    document.removeEventListener('keydown', onPickKey, true);
+    layout();
+  };
+  const pick: RaceUi['pick'] = (prompt, done) => {
+    if (!map) return;
+    stopPick();
+    live.setFollowing(false);
+    pickText.textContent = prompt;
+    pickBar.hidden = false;
+    el.dataset.picking = '';
+    document.addEventListener('keydown', onPickKey, true);
+    layout();
+    drawing.pick((p) => {
+      if (!done(p)) stopPick();
+    });
+  };
+
+  /* ---------------------------------------------------------------- screens */
+
+  const ui: RaceUi = { ctx, live, session, map: drawing, hasMap: map !== null, sound, pick, stopPick, fit: (points) => fit(points), say: (t) => say(t) };
+  const views: Record<ViewId, RaceView> = {
+    start: createStartView(ui),
+    course: createCourseView(ui),
+    leg: createLegView(ui, () => {
+      boat = readBoat();
+      views.leg.rebuild();
+    }),
+    wind: createWindView(ui, {
+      window: raceWindow,
+      setStart: (ms) => {
+        plannedAt = Math.max(Math.floor(Date.now() / 900_000) * 900_000, ms);
+        reloadSoon();
+      },
+      hours: () => hours,
+      setHours: (v) => {
+        hours = v;
+        reloadSoon();
+      },
+      state: () => brief,
+      reload: () => void loadForecast(true),
+      forecastCurrent: () => {
+        if (currentGrid) useCurrent(true);
+        else ui.say('Pas de courant prévu à cet endroit.');
+      }
+    }),
+    review: createReviewView(ui, () => boat)
+  };
+
+  /* ---------- top bar ---------- */
+  const strip = h('button.race-strip', { type: 'button', 'data-testid': 'race-strip', 'aria-label': 'Chrono, aller au départ', onclick: () => show('start') });
+  const top = (label: string, paths: string, run: () => void, testId: string) => {
+    const text = h('span', null, label);
+    const b = h('button.race-top', { type: 'button', 'aria-label': label, 'data-testid': testId, onclick: run }, icon(paths), text);
+    return { b, text };
+  };
+  const mapButton = top('Carte', ICONS.map, () => setMode(mode === 'off' ? 'half' : mode === 'half' ? 'full' : 'off'), 'race-map-mode');
+  mapButton.b.hidden = map === null;
+  const nightButton = top('Nuit', ICONS.moon, () => session.setSetting('night', !session.data.settings.night), 'race-night');
+  const lockButton = top('Verrou', LOCK, () => setLocked(true), 'race-lock');
+  const closeButton = top('Fermer', ICONS.close, () => close(), 'race-close');
+  const bar = h('header.race-bar', null, strip, mapButton.b, nightButton.b, lockButton.b, closeButton.b);
+
+  /* ---------- body, tabs, messages ---------- */
+  const body = h('div.race-body', { id: 'race-body', role: 'tabpanel', tabindex: '-1' }, Object.values(views).map((v) => v.el));
+  const tabs = TABS.map(([id, label]) => h('button.race-tab', { type: 'button', role: 'tab', id: `race-tab-${id}`, 'aria-controls': 'race-body', 'data-testid': `race-tab-${id}`, onclick: () => show(id) }, label));
+  const tablist = h('nav.race-tabs', { role: 'tablist', 'aria-label': 'Écrans de régate', onkeydown: (e: KeyboardEvent) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const i = (TABS.findIndex(([id]) => id === view) + step + TABS.length) % TABS.length;
+    show(TABS[i][0]);
+    tabs[i].focus();
+  } }, tabs);
+  const toast = h('p.race-toast', { role: 'status', hidden: true });
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  const say = (text: string) => {
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast.hidden = true), 3500);
+  };
+  const gps = h('p.race-warning', { role: 'status', hidden: true });
+  const recentre = button('Recentrer', () => {
+    autoFit = true;
+    fit();
+  }, { cls: 'race-recentre', testId: 'race-recentre' });
+  recentre.hidden = true;
+  const lock = h('div.race-lock', { hidden: true }, holdButton('Déverrouiller', () => setLocked(false), 'race-unlock'));
+  const panel = h('div.race-panel', null, bar, gps, body, tablist);
+  const el = h('section.race', { hidden: true, 'aria-label': 'Régate', 'data-testid': 'race' }, panel, pickBar, recentre, toast, lock);
+  const veil = h('div.race-veil', { hidden: true, 'aria-hidden': 'true' });
+  map?.getContainer().append(veil);
+  (document.getElementById('app') ?? document.body).append(el);
+
+  const setLocked = (on: boolean) => {
+    lock.hidden = !on;
+    panel.inert = on;
+    if (on) say('Écran verrouillé contre la pluie et les faux gestes.');
+    (on ? lock.querySelector('button') : lockButton.b)?.focus();
+  };
+
+  /* ---------------------------------------------------------------- map frame */
+
+  let autoFit = true;
+  let lastFit = 0;
+
+  /** Tells the map which part of it the panel covers. */
+  function layout(): void {
+    if (!opened) return;
+    const shown = el.dataset.picking === undefined ? mode : 'full';
+    el.dataset.map = shown;
+    document.documentElement.dataset.raceMap = shown;
+    mapButton.text.textContent = MODE_NAMES[mode];
+    mapButton.b.setAttribute('aria-label', MODE_ARIA[mode]);
+    if (map && shown !== 'off') {
+      const r = panel.getBoundingClientRect();
+      const side = r.width < innerWidth - 1;
+      const cover = el.dataset.picking === undefined ? r : pickBar.getBoundingClientRect();
+      const bottom = side && el.dataset.picking === undefined ? 0 : innerHeight - cover.top;
+      document.documentElement.style.setProperty('--race-map-bottom', `${bottom}px`);
+      const left = side && el.dataset.picking === undefined ? r.width : 0;
+      document.documentElement.style.setProperty('--race-map-left', `${left}px`);
+      map.setPadding({ top: 0, right: 0, bottom, left });
+    }
+  }
+
+  function framed(): LatLon[] {
+    const s = session.snapshot();
+    const { pin, committee } = session.data.line;
+    const own = s.boat ? [s.boat] : [];
+    if (view === 'leg' && s.leg) return [...own, s.leg.target];
+    const line = [pin, committee].filter((p) => p !== null);
+    if (view === 'start') return [...line, ...own];
+    return [...line, ...session.data.course.marks.flatMap((m) => [m.at, m.at2 ?? null]).filter((p) => p !== null), ...own];
+  }
+
+  function fit(points = framed()): void {
+    if (!map || !opened || mode === 'off' || !points.length) return;
+    lastFit = Date.now();
+    if (live.state.following) live.setFollowing(false);
+    drawing.fit(points, { top: 56, right: 48, bottom: innerWidth > innerHeight ? 84 : 48, left: 48 }, !ctx.settings.reducedMotion());
+  }
+
+  const onMapMove = (e: { originalEvent?: unknown }) => {
+    if (e.originalEvent) autoFit = false;
+  };
+
+  function setMode(m: MapMode): void {
+    mode = map ? m : 'off';
+    autoFit = true;
+    layout();
+    draw();
+    if (view !== 'review') fit();
+  }
+
+  function draw(): void {
+    if (!opened) return;
+    drawing.drawCourse();
+    const s = session.snapshot();
+    drawing.drawLaylines(view === 'leg' || view === 'start' ? s.boat : null);
+  }
+
+  function show(id: ViewId): void {
+    stopPick();
+    views[view].hidden?.();
+    view = id;
+    TABS.forEach(([t], i) => {
+      tabs[i].setAttribute('aria-selected', String(t === id));
+      tabs[i].tabIndex = t === id ? 0 : -1;
+      views[t].el.hidden = t !== id;
+    });
+    body.setAttribute('aria-labelledby', `race-tab-${id}`);
+    body.scrollTop = 0;
+    el.dataset.view = id;
+    setMode(MAP_DEFAULT[id]);
+    views[id].rebuild();
+    const s = session.snapshot();
+    views[id].update(s);
+    views[id].shown?.();
+    if (id === 'wind' || id === 'start') void loadForecast();
+  }
+
+  /* ---------------------------------------------------------------- clock */
+
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  let lastDraw = 0;
+  let lastPhase = session.phase;
+
+  function paintStrip(s: Snapshot): void {
+    const text = s.remainingMs === null ? 'Chrono' : s.phase === 'finished' ? 'Terminée' : formatClock(s.remainingMs);
+    if (strip.textContent !== text) strip.textContent = text;
+    strip.dataset.phase = s.phase;
+  }
+
+  function tick(): void {
+    const due = session.tick();
+    const set = session.data.settings;
+    // After a freeze several may be due: the last one is the one that counts
+    if (due.length) sound.play(due[due.length - 1].kind, set);
+    for (const x of due) if (x.kind !== 'tick') ctx.announce(x.atS === 0 ? 'Départ !' : `${x.atS / 60} minute${x.atS > 60 ? 's' : ''}`);
+    const phase = session.phase;
+    const turned = phase !== lastPhase;
+    lastPhase = phase;
+    if (opened && !document.hidden) {
+      const s = session.snapshot();
+      if (turned) views[view].rebuild();
+      paintStrip(s);
+      views[view].update(s);
+      const now = Date.now();
+      if (now - lastDraw >= 1000 && mode !== 'off') {
+        lastDraw = now;
+        if (view === 'leg' || view === 'start') drawing.drawLaylines(s.boat);
+        if (autoFit && now - lastFit > REFIT_MS && (view === 'leg' || view === 'start') && el.dataset.picking === undefined) fit();
+      }
+      recentre.hidden = autoFit || mode === 'off' || view === 'review' || el.dataset.picking !== undefined;
+    }
+    schedule();
+  }
+
+  /** The clock runs while the module is open or a race is on. */
+  function schedule(): void {
+    const wanted = opened || session.phase === 'countdown' || session.phase === 'racing';
+    if (wanted && ticker === undefined) ticker = setInterval(tick, TICK_MS);
+    if (!wanted && ticker !== undefined) {
+      clearInterval(ticker);
+      ticker = undefined;
+    }
+    toolbarButton.setAttribute('aria-pressed', String(wanted));
+  }
+
+  /* ---------------------------------------------------------------- open and close */
+
+  const sync = () => {
+    const { night } = session.data.settings;
+    const changed = el.dataset.night !== String(night);
+    el.dataset.night = String(night);
+    nightButton.b.setAttribute('aria-pressed', String(night));
+    veil.hidden = !(opened && night);
+    document.documentElement.toggleAttribute('data-race-night', opened && night);
+    if (changed) drawing.repaint();
+  };
+
+  const onResize = () => {
+    layout();
+    if (view !== 'review') fit();
+  };
+
+  function open(): void {
+    if (opened) return;
+    returnTo = document.activeElement as HTMLElement | null;
+    ctx.store.update({ point: null });
+    ctx.notices.dismiss('race-on');
+    // One tool at a time owns the touches on the map; Escape closes it
+    release = claimTool(ctx, 'race' as 'route', leave);
+    opened = true;
+    boat = readBoat();
+    el.hidden = false;
+    document.documentElement.dataset.race = 'on';
+    drawing.attach();
+    map?.on('movestart', onMapMove);
+    addEventListener('resize', onResize);
+    startedGps = live.state.status === 'off';
+    if (startedGps || live.state.status === 'error') live.start();
+    hadLock = live.state.wakeLock;
+    if (!hadLock) void live.setWakeLock(true);
+    sync();
+    show(session.phase === 'racing' ? 'leg' : session.phase === 'finished' ? 'review' : view);
+    schedule();
+    tick();
+    body.focus({ preventScroll: true });
+  }
+
+  function leave(): void {
+    opened = false;
+    stopPick();
+    setLockedOff();
+    views[view].hidden?.();
+    drawing.detach();
+    map?.off('movestart', onMapMove);
+    map?.setPadding({ top: 0, right: 0, bottom: 0, left: 0 });
+    removeEventListener('resize', onResize);
+    el.hidden = true;
+    delete document.documentElement.dataset.race;
+    delete document.documentElement.dataset.raceMap;
+    sync();
+    session.save();
+    // A race on the way keeps its GPS and its screen; otherwise leave things as they were
+    const racing = session.phase === 'countdown' || session.phase === 'racing';
+    if (!racing) {
+      if (!hadLock) void live.setWakeLock(false);
+      if (startedGps) live.stop();
+    } else ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 8000, text: 'La régate continue : chrono, signaux et trace restent actifs.', actions: [{ label: 'Revenir', run: open }] });
+    schedule();
+    if (returnTo?.isConnected) returnTo.focus();
+  }
+  const setLockedOff = () => {
+    lock.hidden = true;
+    panel.inert = false;
+  };
+  const close = () => release?.();
+
+  const toolbarButton = h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Régate', title: 'Régate : départ, parcours, analyse', 'aria-pressed': 'false', 'data-testid': 'race-open', onclick: open }, icon(FLAG));
+
+  /* ---------------------------------------------------------------- wiring */
+
+  let seen = 0;
+  live.subscribe((s) => {
+    if (s.fix && s.motion && s.fix.t !== seen) {
+      seen = s.fix.t;
+      if (opened || ticker !== undefined) session.onFix(s.fix, s.motion);
+      // The first position flies the map to the boat: take the frame back
+      if (opened && s.following && mode !== 'off') queueMicrotask(() => view !== 'review' && fit());
+    }
+    if (!s.fix) session.forgetFix();
+    const text = s.status === 'error' ? (s.error ?? '') : s.status === 'locating' ? 'Recherche du GPS…' : opened && !s.wakeLock && s.status === 'active' ? 'L’écran peut s’éteindre : coupez la veille automatique.' : '';
+    gps.textContent = text;
+    gps.hidden = text === '';
+  });
+  session.subscribe(() => {
+    if (!opened) return;
+    sync();
+    views[view].rebuild();
+    // At once, not at the next tick: a sync must show under the finger
+    const s = session.snapshot();
+    paintStrip(s);
+    views[view].update(s);
+    draw();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) session.save();
+    else if (ticker !== undefined) tick();
+  });
+  addEventListener('pagehide', () => session.save());
+  // A reloaded page may not sound before a touch: any touch in the module gives the sound back
+  el.addEventListener('pointerdown', () => {
+    if (session.data.settings.sound && !sound.ready) sound.unlock();
+  });
+
+  schedule();
+  if (ticker !== undefined) {
+    // Reloaded in the middle of a race: the clock is right, the GPS and the sound need the sailor
+    ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 0, text: 'Une régate est en cours.', actions: [{ label: 'Reprendre', run: () => (sound.unlock(), open()) }] });
+  }
+
+  return { open, close, button: toolbarButton };
+}

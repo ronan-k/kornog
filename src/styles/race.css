@@ -1,0 +1,1064 @@
+/*
+ * « Régate ». Read at arm's length, in the sun, with one wet thumb: black on white by day, white on
+ * black in the dark theme, red at night. Readouts are ruled like an instrument face, not carded;
+ * the clock band is the only coloured surface, and it carries the flags.
+ */
+.race {
+  --race-bg: var(--color-surface-solid);
+  --race-fg: var(--color-text);
+  --race-muted: var(--color-text-muted);
+  --race-line: var(--color-border-strong);
+  --race-fill: var(--color-accent-fill);
+  --race-on-fill: var(--color-accent-contrast);
+  --race-good: var(--color-success);
+  --race-warn: var(--color-warning);
+  --race-bad: var(--color-danger);
+  --race-prep: var(--series-1);
+  --race-prep-centre: var(--marker-ring);
+  --race-starboard: var(--color-success);
+  --race-port: var(--color-danger);
+  --race-focus: var(--color-text);
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-cockpit);
+  pointer-events: none;
+  color: var(--race-fg);
+  font-family: var(--font-numeric);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+}
+:root[data-theme='dark'] .race {
+  --race-bg: var(--cockpit-bg);
+  --race-fg: var(--cockpit-fg);
+  --race-muted: var(--cockpit-muted);
+  --race-line: var(--cockpit-line);
+  --race-focus: var(--cockpit-focus);
+}
+/* Only reds: a green or a blue would undo half an hour of night vision */
+.race.race[data-night='true'] {
+  color-scheme: dark;
+  --race-bg: var(--cockpit-bg);
+  --race-fg: var(--cockpit-fg);
+  --race-muted: var(--cockpit-muted);
+  --race-line: var(--cockpit-line);
+  --race-fill: var(--cockpit-muted);
+  --race-on-fill: var(--cockpit-bg);
+  --race-good: var(--cockpit-fg);
+  --race-warn: var(--cockpit-gust);
+  --race-bad: var(--cockpit-gust);
+  --race-prep: var(--cockpit-muted);
+  --race-prep-centre: var(--cockpit-bg);
+  --race-starboard: var(--cockpit-fg);
+  --race-port: var(--cockpit-muted);
+  --race-focus: var(--cockpit-focus);
+}
+.race [hidden],
+.race[hidden],
+.race-veil[hidden] {
+  display: none !important;
+}
+:where(.race) :is(p, h3, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+html[data-race='on'] .chrome {
+  visibility: hidden;
+}
+/* Passing messages of the map would cover the clock; warnings and errors still show */
+html[data-race='on'] .notice--info {
+  display: none;
+}
+html[data-race-map='off'] .map {
+  visibility: hidden;
+}
+html[data-race='on'] #app .maplibregl-ctrl-bottom-right,
+html[data-race='on'] #app .maplibregl-ctrl-bottom-left {
+  bottom: var(--race-map-bottom, 0);
+}
+html[data-race='on'] #app .maplibregl-ctrl-bottom-left {
+  left: var(--race-map-left, 0);
+}
+/* A dark grey map under a red veil; the day map is already light, so it is inverted first */
+html[data-race-night] .maplibregl-canvas {
+  filter: grayscale(1) contrast(1.3);
+}
+html[data-race-night]:not([data-theme='dark']) .maplibregl-canvas {
+  filter: grayscale(1) invert(1) contrast(1.3);
+}
+.race-veil {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-controls);
+  background: var(--color-danger);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+/* ---------- frame ---------- */
+.race-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--race-bg);
+  pointer-events: auto;
+}
+.race[data-map='half'] .race-panel {
+  top: 42%;
+  padding-top: 0;
+  border-top: 2px solid var(--race-line);
+}
+.race[data-map='full'] .race-panel {
+  top: auto;
+  padding-top: 0;
+  border-top: 2px solid var(--race-line);
+}
+.race[data-map='full'] .race-body {
+  display: none;
+}
+/* The whole map keeps one strip of numbers on the leg */
+.race[data-map='full'][data-view='leg'] .race-body {
+  display: block;
+  padding: 0;
+}
+.race[data-map='full'][data-view='leg'] .race-view--leg > :not(.race-key) {
+  display: none;
+}
+.race[data-map='full'] .race-key {
+  grid-template-columns: repeat(3, 1fr);
+}
+.race[data-map='full'] .race-key .race-num:nth-child(3),
+.race[data-map='full'] .race-key .race-num:nth-child(4),
+.race[data-map='full'] .race-key .race-num:nth-child(5) {
+  display: none;
+}
+.race[data-map='full'] .race-key .race-num__value {
+  font-size: var(--cockpit-size-big);
+}
+.race[data-picking] .race-panel {
+  display: none;
+}
+.race-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3);
+  outline: none;
+}
+.race-view {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* ---------- bars ---------- */
+.race-bar {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 2px solid var(--race-line);
+}
+.race-strip {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--cockpit-touch);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--cockpit-size-big);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.race-strip[data-phase='idle'],
+.race-strip[data-phase='finished'] {
+  font-size: var(--font-size-lg);
+}
+.race[data-view='start'][data-map='off'] .race-strip {
+  visibility: hidden;
+}
+.race-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: var(--cockpit-touch);
+  min-height: var(--cockpit-touch);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.race-top[aria-pressed='true'] {
+  background: var(--race-fg);
+  color: var(--race-bg);
+}
+.race-tabs {
+  display: flex;
+  border-top: 2px solid var(--race-line);
+}
+.race-tab {
+  flex: 1 1 auto;
+  min-height: calc(var(--cockpit-touch) + var(--space-1));
+  padding: 0 var(--space-1);
+  border: 0;
+  border-top: 5px solid transparent;
+  background: transparent;
+  color: var(--race-muted);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+.race-tab[aria-selected='true'] {
+  border-top-color: var(--race-fill);
+  color: var(--race-fg);
+  font-weight: var(--font-weight-bold);
+}
+.race-warning {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 2px solid var(--race-line);
+  color: var(--race-warn);
+  font-size: var(--font-size-md);
+}
+.race-toast,
+.race-pick {
+  position: absolute;
+  right: var(--space-3);
+  left: var(--space-3);
+  z-index: 2;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--race-fg);
+  color: var(--race-bg);
+  font-weight: var(--font-weight-bold);
+}
+.race-toast {
+  top: calc(env(safe-area-inset-top) + var(--space-3));
+}
+.race-pick {
+  bottom: calc(env(safe-area-inset-bottom) + var(--space-3));
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  pointer-events: auto;
+}
+.race-pick__text {
+  flex: 1;
+}
+.race-pick .race-btn {
+  border-color: var(--race-bg);
+  color: var(--race-bg);
+}
+.race-recentre {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + var(--space-3));
+  right: var(--space-3);
+  pointer-events: auto;
+}
+.race-lock {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: var(--space-3) var(--space-3) calc(env(safe-area-inset-bottom) + var(--space-2));
+  pointer-events: auto;
+  touch-action: none;
+}
+.race-lock .race-btn {
+  width: 100%;
+  background: var(--race-fg);
+  color: var(--race-bg);
+}
+
+/* ---------- controls ---------- */
+.race-btn,
+.race-choice__btn,
+.race-step__btn,
+.race-select,
+.race-input {
+  min-height: var(--cockpit-touch);
+  border: 2px solid var(--race-line);
+  border-radius: var(--radius-md);
+  background: var(--race-bg);
+  color: var(--race-fg);
+  font: inherit;
+  font-weight: var(--font-weight-bold);
+}
+.race-btn {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1) var(--space-3);
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.race-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.race-btn--main {
+  border-color: var(--race-fill);
+  background: var(--race-fill);
+  color: var(--race-on-fill);
+}
+.race-btn--warn {
+  border-color: var(--race-warn);
+  color: var(--race-warn);
+}
+.race-btn[aria-pressed='true'] {
+  border-color: var(--race-fg);
+  background: var(--race-fg);
+  color: var(--race-bg);
+}
+.race-btn__text,
+.race-btn__hint {
+  position: relative;
+}
+.race-btn__hint {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+/* The fill shows how long is left to hold */
+.race-btn--hold::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--race-fill);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.race-btn--hold.is-holding {
+  color: var(--race-on-fill);
+}
+.race-btn--hold.is-holding::before {
+  transform: scaleX(1);
+  transition: transform 700ms linear;
+}
+.race :is(button, select, input):focus-visible {
+  outline: 4px solid var(--race-focus);
+  outline-offset: 2px;
+}
+.race-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.race-row > * {
+  flex: 1 1 auto;
+}
+.race-choice {
+  display: flex;
+}
+.race-choice__btn {
+  flex: 1;
+  border-radius: 0;
+  cursor: pointer;
+}
+.race-choice__btn + .race-choice__btn {
+  margin-left: -2px;
+}
+.race-choice__btn:first-child {
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+.race-choice__btn:last-child {
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+.race-choice__btn[aria-checked='true'] {
+  border-color: var(--race-fg);
+  background: var(--race-fg);
+  color: var(--race-bg);
+}
+.race-step__label {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--race-muted);
+  font-size: var(--font-size-md);
+}
+.race-step__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.race-step__btn {
+  flex: 0 0 var(--cockpit-touch);
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.race-step__value {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.race-select,
+.race-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0 var(--space-3);
+}
+.race-block {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 2px solid var(--race-line);
+}
+.race-block + .race-block {
+  margin-top: var(--space-4);
+}
+.race-block__title {
+  font-size: var(--font-size-lg);
+}
+.race-note,
+.race-rules {
+  color: var(--race-muted);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+}
+.race-note:empty {
+  display: none;
+}
+
+/* ---------- readouts ---------- */
+.race-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  border-block: 2px solid var(--race-line);
+  background: var(--race-line);
+}
+.race-num {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-2);
+  background: var(--race-bg);
+}
+.race-num__label,
+.race-num__sub {
+  color: var(--race-muted);
+  font-size: var(--cockpit-size-label);
+}
+.race-num__sub:empty {
+  display: none;
+}
+.race-num__line {
+  white-space: nowrap;
+}
+.race-num__value {
+  font-size: var(--cockpit-size-big);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+.race-num__unit {
+  margin-left: 0.2em;
+  font-size: var(--font-size-lg);
+}
+.race-num--hero .race-num__value {
+  font-size: var(--cockpit-size-hero);
+}
+.race-num[data-tone='good'] .race-num__value {
+  color: var(--race-good);
+}
+.race-num[data-tone='warn'] .race-num__value {
+  color: var(--race-warn);
+}
+.race-num[data-tone='bad'] .race-num__value {
+  color: var(--race-bad);
+}
+
+.race-num--wide {
+  grid-column: 1 / -1;
+}
+
+:is(.race-view, .race-view > div:first-child) > .race-block:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* ---------- start ---------- */
+.race-start__main,
+.race-start__line,
+.race-start__more {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.race-band {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--race-line);
+  border-radius: var(--radius-md);
+}
+.race-band[data-phase='countdown'] {
+  border-color: var(--race-fg);
+  background: var(--race-fg);
+  color: var(--race-bg);
+}
+.race-band[data-last='true'] {
+  border-color: var(--race-fill);
+  background: var(--race-fill);
+  color: var(--race-on-fill);
+}
+.race-clock {
+  grid-column: 2;
+  font-size: clamp(4.5rem, 26vmin, 12rem);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+  text-align: right;
+}
+.race-next {
+  grid-column: 1 / -1;
+}
+.race-flags {
+  display: grid;
+  gap: var(--space-2);
+}
+.race-flag {
+  width: 3.25rem;
+  height: auto;
+  border-left: 3px solid currentColor;
+  transition: opacity var(--duration-fast), transform var(--duration-normal) var(--easing-standard);
+}
+.race-flag.is-down {
+  opacity: 0;
+  transform: translateY(60%);
+}
+html[data-motion='reduce'] .race-flag {
+  transition: none;
+}
+.race-flag__field {
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.race-flag--class .race-flag__field {
+  fill: var(--race-prep-centre);
+}
+.race-flag__disc {
+  fill: var(--race-fill);
+}
+.race-flag--prep .race-flag__field {
+  fill: var(--race-prep);
+}
+.race-flag__centre {
+  fill: var(--race-prep-centre);
+}
+.race-controls {
+  display: grid;
+  gap: var(--space-2);
+}
+.race-controls--count {
+  grid-template-columns: auto 1fr auto;
+}
+.race-controls--pair {
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.race-controls .race-btn--main {
+  min-height: calc(var(--cockpit-touch) * 1.4);
+  font-size: var(--font-size-xl);
+}
+
+/* Early on the right, late on the left; the bar is as wide as the doubt */
+.race-rail {
+  display: grid;
+  gap: var(--space-1);
+}
+.race-rail__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+}
+.race-rail__value {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.race-rail__track {
+  position: relative;
+  height: 1.75rem;
+  border: 2px solid var(--race-line);
+}
+.race-rail__zero {
+  position: absolute;
+  inset: -6px auto;
+  left: calc(50% - 2px);
+  width: 4px;
+  background: var(--race-fg);
+}
+.race-rail__marker {
+  position: absolute;
+  inset-block: 3px;
+  background: var(--race-fill);
+}
+.race-rail__ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--race-muted);
+  font-size: var(--font-size-md);
+}
+.race-rail[data-tone='good'] .race-rail__verdict {
+  color: var(--race-good);
+}
+.race-rail[data-tone='warn'] .race-rail__verdict {
+  color: var(--race-warn);
+}
+.race-rail[data-tone='bad'] .race-rail__head {
+  padding: var(--space-2);
+  background: var(--race-bad);
+  color: var(--race-bg);
+}
+.race-bias {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+}
+.race-lineup {
+  display: grid;
+  gap: var(--space-2);
+}
+.race-lineup__scene {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+.race-scene {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-height: 12rem;
+}
+.race-scene__wind {
+  fill: none;
+  stroke: var(--race-fg);
+  stroke-width: 4;
+}
+.race-scene__line {
+  stroke: var(--race-fg);
+  stroke-width: 4;
+}
+.race-scene__end {
+  fill: var(--race-bg);
+  stroke: var(--race-fg);
+  stroke-width: 3;
+}
+.race-scene__end.is-best {
+  fill: var(--race-fill);
+}
+.race-scene__error {
+  fill: var(--race-fg);
+  fill-opacity: 0.14;
+}
+.race-scene__boat {
+  fill: var(--race-fg);
+}
+.race-scene__boat.is-off {
+  fill: var(--race-muted);
+}
+.race-ping span {
+  font-weight: var(--font-weight-regular);
+  font-size: var(--font-size-md);
+}
+.race-ping[data-set='true'] {
+  border-color: var(--race-fg);
+}
+.race-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--race-warn);
+}
+
+/* ---------- course ---------- */
+.race-marks__item {
+  border-bottom: 1px solid var(--race-line);
+}
+.race-marks__item[data-active='true'] .race-marks__no {
+  background: var(--race-fill);
+  color: var(--race-on-fill);
+}
+.race-marks__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--cockpit-touch);
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.race-marks__head[aria-expanded='true'] .icon {
+  transform: rotate(180deg);
+}
+.race-marks__no {
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--race-fg);
+  color: var(--race-bg);
+  font-weight: var(--font-weight-bold);
+  line-height: 2.25rem;
+  text-align: center;
+}
+.race-marks__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+.race-marks__text > span {
+  color: var(--race-muted);
+  font-size: var(--font-size-md);
+}
+.race-edit {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2) 0 var(--space-4);
+}
+.race-saved {
+  display: grid;
+  gap: var(--space-2);
+}
+.race-saved__row {
+  display: flex;
+  gap: var(--space-2);
+}
+.race-saved__name {
+  flex: 1;
+}
+.race-mark {
+  display: grid;
+  place-items: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 var(--space-1);
+  border: 2px solid var(--brand-ink);
+  border-radius: var(--radius-pill);
+  background: var(--marker-ring);
+  color: var(--brand-ink);
+  font: var(--font-weight-bold) var(--font-size-md) / 1 var(--font-sans);
+  pointer-events: none;
+}
+.race-mark--end,
+.race-mark--active {
+  background: var(--brand-accent);
+}
+.race-mark--own {
+  z-index: 2;
+  background: var(--brand-accent);
+}
+.race-mark--other {
+  z-index: 1;
+  background: var(--series-1);
+  color: var(--marker-ring);
+}
+
+/* ---------- leg ---------- */
+.race-leg__head {
+  display: grid;
+  grid-template-columns: var(--cockpit-touch) 1fr var(--cockpit-touch);
+  align-items: center;
+  gap: var(--space-2);
+}
+.race-leg__mark {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  text-align: center;
+}
+.race-tacks {
+  display: grid;
+  gap: var(--space-2);
+}
+.race-tacks__row {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr 3.5rem;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--race-muted);
+  font-size: var(--font-size-md);
+}
+.race-tacks__row[data-now='true'] {
+  color: var(--race-fg);
+  font-weight: var(--font-weight-bold);
+}
+.race-tacks__track {
+  height: 1.25rem;
+}
+.race-tacks__fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: var(--race-starboard);
+}
+.race-tacks__row[data-tack='port'] .race-tacks__fill {
+  background: var(--race-port);
+}
+.race-tacks__text {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.race-tacks__advice,
+.race-shift {
+  font-weight: var(--font-weight-bold);
+}
+.race-shift {
+  font-size: var(--font-size-xl);
+}
+.race-shift[data-tone='good'] {
+  color: var(--race-good);
+}
+.race-shift[data-tone='warn'] {
+  color: var(--race-warn);
+}
+
+/* ---------- wind ---------- */
+.race-wind__now {
+  font-size: var(--cockpit-size-big);
+  font-weight: var(--font-weight-bold);
+}
+.race-shifts svg {
+  display: block;
+  width: 100%;
+  max-width: 34rem;
+}
+.race-shifts__range {
+  fill: var(--race-fill);
+  fill-opacity: 0.25;
+}
+.race-shifts__mean {
+  stroke: var(--race-line);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+.race-shifts__path {
+  fill: none;
+  stroke: var(--race-fg);
+  stroke-width: 3;
+}
+.race-shifts__dot {
+  fill: var(--race-fg);
+}
+.race-shifts__tick {
+  fill: var(--race-muted);
+  font-size: 13px;
+}
+.race-brief__headline {
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-normal);
+}
+.race-brief__headline:empty {
+  display: none;
+}
+.race-brief__table {
+  overflow-x: auto;
+}
+.race-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-md);
+  font-variant-numeric: tabular-nums;
+}
+.race-table :is(th, td) {
+  padding: var(--space-2) var(--space-1);
+  border-bottom: 1px solid var(--race-line);
+  text-align: right;
+}
+.race-table th:first-child {
+  text-align: left;
+}
+.race-table thead th {
+  color: var(--race-muted);
+  font-weight: var(--font-weight-regular);
+}
+.race-cap {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* ---------- review ---------- */
+.race-replay__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.race-replay__play {
+  flex: none;
+  width: var(--cockpit-touch);
+}
+.race-slider {
+  flex: 1;
+  min-width: 0;
+  height: var(--cockpit-touch);
+  accent-color: var(--race-fill);
+}
+.race-replay__time {
+  font-variant-numeric: tabular-nums;
+}
+.race-review__body {
+  display: grid;
+  gap: var(--space-4);
+}
+.race-summary {
+  font-weight: var(--font-weight-bold);
+}
+.race-events {
+  color: var(--race-muted);
+}
+.race-maneuver {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px var(--space-2);
+  width: 100%;
+  min-height: var(--cockpit-touch);
+  padding: var(--space-2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--race-line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-md);
+  text-align: left;
+  cursor: pointer;
+}
+.race-maneuver strong {
+  order: -1;
+}
+.race-maneuver span:last-child {
+  grid-column: 1 / -1;
+  color: var(--race-muted);
+}
+.race-share {
+  margin-bottom: var(--space-3);
+}
+.race-share__name {
+  font-weight: var(--font-weight-bold);
+}
+.race-share__track {
+  display: block;
+  height: 0.875rem;
+  margin: var(--space-1) 0;
+  border: 1px solid var(--race-line);
+}
+.race-share__fill {
+  display: block;
+  height: 100%;
+  background: var(--race-fill);
+}
+.race-share__value {
+  color: var(--race-muted);
+  font-size: var(--font-size-md);
+}
+
+/* ---------- landscape phone and wide screens: numbers on the left, map or second column on the right ---------- */
+@media (orientation: landscape) {
+  .race[data-map='half'] .race-panel {
+    top: 0;
+    right: 50%;
+    padding-top: env(safe-area-inset-top);
+    padding-right: 0;
+    border-top: 0;
+    border-right: 2px solid var(--race-line);
+  }
+  .race[data-map='off'] :is(.race-view--start, .race-view--wind) {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+  .race[data-map='off'] .race-view--start .race-start__more,
+  .race[data-map='off'] .race-view--wind > .race-note {
+    grid-column: 1 / -1;
+  }
+  .race[data-map='off'] .race-key {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .race-scene {
+    max-height: 9rem;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .race-tab {
+    min-height: var(--touch-target);
+  }
+  .race-top,
+  .race-strip {
+    min-height: var(--touch-target);
+  }
+  .race-top {
+    flex-direction: row;
+    gap: var(--space-1);
+  }
+  .race[data-map='half'] .race-top span {
+    display: none;
+  }
+  .race-body {
+    padding: var(--space-2) var(--space-3);
+  }
+  .race-clock {
+    font-size: 5rem;
+  }
+  .race-flags {
+    grid-auto-flow: column;
+  }
+  .race-band {
+    padding-block: 0 var(--space-1);
+  }
+  .race-start__main {
+    gap: var(--space-2);
+  }
+  .race-controls .race-btn--main {
+    min-height: var(--cockpit-touch);
+  }
+}
+@media (min-width: 1000px) {
+  .race[data-map='half'] .race-panel {
+    right: calc(100% - 30rem);
+  }
+}
+/* Its white and orange would show at night, and nothing here waits for the weather layers */
+html[data-race='on'] .loadbar {
+  display: none;
+}
+.race[data-night='true'] .race-slider {
+  accent-color: var(--cockpit-fg);
+}

@@ -1,0 +1,226 @@
+/**
+ * After the race: tacks and gybes with what each one cost, speed against the polar, time on each
+ * point of sail, and two boats side by side. Everything is worked out from positions and times, so
+ * it does as well with someone else's GPX file as with our own track.
+ */
+import { rad, type LatLon } from '../tools/geo';
+import type { TrackPoint } from '../tools/logbook';
+import { angleDiff } from '../tools/nav-math';
+import { adjustPolar, polarSpeed, totalEfficiency, type Polar, type SailSettings } from '../tools/polars';
+import { pointOfSail, type PointOfSail } from './course';
+import { bearingOf, distanceM, dot, MS_PER_KN, norm, polar as vec, toLocal } from './plane';
+import { targetsFor } from './targets';
+import type { Tack } from './wind';
+
+export interface Sample extends TrackPoint {
+  sogKn: number;
+  /** Null when hardly moving. */
+  cog: number | null;
+}
+
+/** Half-width of the smoothing window, ms: long enough to calm GPS noise, short enough for a tack. */
+const SMOOTH_MS = 4000;
+/** Two points further apart than this do not belong to the same piece of track. */
+export const TRACK_GAP_MS = 90_000;
+
+/** Speed and course at each point, from the positions a few seconds before and after it. */
+export function smoothTrack(points: TrackPoint[]): Sample[] {
+  let lo = 0;
+  let hi = 0;
+  return points.map((p, i) => {
+    while (points[lo].t < p.t - SMOOTH_MS) lo++;
+    hi = Math.max(hi, i);
+    while (hi + 1 < points.length && points[hi + 1].t <= p.t + SMOOTH_MS) hi++;
+    // Sparse tracks: at least the neighbours, unless a gap separates them
+    let a = lo;
+    let b = hi;
+    if (a === i && i > 0 && p.t - points[i - 1].t <= TRACK_GAP_MS) a = i - 1;
+    if (b === i && i + 1 < points.length && points[i + 1].t - p.t <= TRACK_GAP_MS) b = i + 1;
+    const dt = (points[b].t - points[a].t) / 1000;
+    if (dt <= 0) return { ...p, sogKn: 0, cog: null };
+    const v = toLocal(points[a], points[b]);
+    const sogKn = norm(v) / dt / MS_PER_KN;
+    return { ...p, sogKn, cog: sogKn > 0.3 ? bearingOf(v) : null };
+  });
+}
+
+export interface AnalysisOptions {
+  windAt: (t: number) => { twd: number; twsKn: number | null };
+  polar: Polar;
+  sail: SailSettings;
+}
+
+export interface Maneuver {
+  kind: 'tack' | 'gybe';
+  t: number;
+  at: LatLon;
+  /** The new tack. */
+  to: Tack;
+  /** Metres and seconds lost along the wind against the VMG before and after; null when it cannot be measured. */
+  lossM: number | null;
+  lossS: number | null;
+}
+
+export interface PointShare {
+  point: PointOfSail;
+  seconds: number;
+  /** Share of the time, 0 to 1. */
+  share: number;
+  distanceM: number;
+  meanKn: number;
+  /** Mean speed over the polar's, or VMG over the best VMG close-hauled and dead downwind, percent; null without wind speed. */
+  percent: number | null;
+}
+
+export interface Analysis {
+  distanceM: number;
+  durationS: number;
+  meanKn: number;
+  maxKn: number;
+  maneuvers: Maneuver[];
+  byPoint: PointShare[];
+}
+
+/** A tack counts once held this long. */
+const MIN_RUN_MS = 8000;
+/** The cost is measured from 10 s before to 30 s after, against 25 s of steady sailing on each side. */
+const BEFORE_S = 10;
+const AFTER_S = 30;
+const REFERENCE_S = 25;
+
+interface Run {
+  tack: Tack;
+  from: number;
+  to: number;
+}
+
+export function analyse(points: TrackPoint[], o: AnalysisOptions): Analysis {
+  const s = smoothTrack(points);
+  const twa = s.map((p) => (p.cog === null ? null : angleDiff(p.cog, o.windAt(p.t).twd)));
+  const total = tally(s, twa, o);
+  return { ...total, maneuvers: findManeuvers(s, twa, o) };
+}
+
+/** No boat holds a course closer to the wind than this: she is turning, or shooting a mark. */
+const NO_GO_DEG = 25;
+
+function findManeuvers(s: Sample[], twa: (number | null)[], o: AnalysisOptions): Maneuver[] {
+  // Stretches held on one tack; near head to wind or dead downwind the side says nothing
+  const runs: Run[] = [];
+  let run: Run | null = null;
+  s.forEach((p, i) => {
+    const a = twa[i];
+    if (run && p.t - s[i - 1].t > TRACK_GAP_MS) {
+      runs.push(run);
+      run = null;
+    }
+    if (a === null || Math.abs(a) < NO_GO_DEG || Math.abs(a) > 165) return;
+    const tack: Tack = a > 0 ? 'starboard' : 'port';
+    if (run?.tack === tack) run.to = i;
+    else {
+      if (run) runs.push(run);
+      run = { tack, from: i, to: i };
+    }
+  });
+  if (run) runs.push(run);
+  const held = runs.filter((r) => s[r.to].t - s[r.from].t >= MIN_RUN_MS);
+
+  const out: Maneuver[] = [];
+  for (let k = 1; k < held.length; k++) {
+    const a = held[k - 1];
+    const b = held[k];
+    if (a.tack === b.tack || s.slice(a.to, b.from + 1).some((p, j, l) => j > 0 && p.t - l[j - 1].t > TRACK_GAP_MS)) continue;
+    const t = (s[a.to].t + s[b.from].t) / 2;
+    const kind = (Math.abs(twa[a.to]!) + Math.abs(twa[b.from]!)) / 2 < 90 ? 'tack' : 'gybe';
+    out.push({ kind, t, at: positionAt(s, t) ?? s[b.from], to: b.tack, lossM: null, lossS: null });
+  }
+  return out.map((m, i) => {
+    const alone = (n: Maneuver | undefined) => !n || Math.abs(n.t - m.t) >= (BEFORE_S + AFTER_S + REFERENCE_S) * 1000;
+    return alone(out[i - 1]) && alone(out[i + 1]) ? { ...m, ...cost(s, m, o) } : m;
+  });
+}
+
+function cost(s: Sample[], m: Maneuver, o: AnalysisOptions): Pick<Maneuver, 'lossM' | 'lossS'> {
+  const none = { lossM: null, lossS: null };
+  const axis = vec(o.windAt(m.t).twd + (m.kind === 'gybe' ? 180 : 0), 1);
+  const made = (fromS: number, toS: number): number | null => {
+    const a = positionAt(s, m.t + fromS * 1000);
+    const b = positionAt(s, m.t + toS * 1000);
+    return a && b ? dot(toLocal(a, b), axis) : null;
+  };
+  const before = made(-BEFORE_S - REFERENCE_S, -BEFORE_S);
+  const during = made(-BEFORE_S, AFTER_S);
+  const after = made(AFTER_S, AFTER_S + REFERENCE_S);
+  if (before === null || during === null || after === null) return none;
+  const ref = (before + after) / 2 / REFERENCE_S;
+  // One side much slower than the other: a mark, a lull or another leg, not the cost of the turn
+  if (ref < 0.3 || Math.min(before, after) < 0.5 * Math.max(before, after)) return none;
+  const lossM = ref * (BEFORE_S + AFTER_S) - during;
+  return { lossM, lossS: lossM / ref };
+}
+
+const POINTS: PointOfSail[] = ['près', 'bon plein', 'travers', 'largue', 'grand largue', 'vent arrière'];
+
+function tally(s: Sample[], twa: (number | null)[], o: AnalysisOptions): Omit<Analysis, 'maneuvers'> {
+  const by = new Map(POINTS.map((point) => [point, { seconds: 0, distanceM: 0, doneM: 0, targetM: 0 }]));
+  const table = adjustPolar(o.polar, o.sail.minTwa);
+  let distance = 0;
+  let duration = 0;
+  let maxKn = 0;
+  for (let i = 1; i < s.length; i++) {
+    const dt = (s[i].t - s[i - 1].t) / 1000;
+    if (dt <= 0 || dt * 1000 > TRACK_GAP_MS) continue;
+    const d = distanceM(s[i - 1], s[i]);
+    distance += d;
+    duration += dt;
+    maxKn = Math.max(maxKn, s[i].sogKn);
+    const a = twa[i];
+    if (a === null) continue;
+    const point = pointOfSail(a);
+    const b = by.get(point)!;
+    b.seconds += dt;
+    b.distanceM += d;
+    const tws = o.windAt(s[i].t).twsKn;
+    if (tws === null) continue;
+    // Close-hauled and dead downwind the way made good counts, not the speed: a pinched boat is fast against a polar that stops there
+    const vmg = point === 'près' ? targetsFor(o.polar, o.sail, tws, 0).vmgKn : point === 'vent arrière' ? targetsFor(o.polar, o.sail, tws, 180).vmgKn : null;
+    b.doneM += vmg === null ? d : d * Math.abs(Math.cos(rad(a)));
+    b.targetM += (vmg ?? polarSpeed(table, a, tws) * totalEfficiency(a, tws, o.sail)) * MS_PER_KN * dt;
+  }
+  const sailed = [...by.values()].reduce((x, b) => x + b.seconds, 0);
+  const byPoint = POINTS.map((point) => ({ point, ...by.get(point)! }))
+    .filter((b) => b.seconds > 0)
+    .map((b) => ({ point: b.point, seconds: b.seconds, share: b.seconds / sailed, distanceM: b.distanceM, meanKn: b.distanceM / b.seconds / MS_PER_KN, percent: b.targetM > 0 ? (b.doneM / b.targetM) * 100 : null }));
+  return { distanceM: distance, durationS: duration, meanKn: duration > 0 ? distance / duration / MS_PER_KN : 0, maxKn, byPoint };
+}
+
+/** Where a boat was at a time, between its two nearest points; null outside the track or in a gap. */
+export function positionAt(points: TrackPoint[], t: number): LatLon | null {
+  if (!points.length || t < points[0].t || t > points[points.length - 1].t) return null;
+  let lo = 0;
+  let hi = points.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid].t <= t) lo = mid;
+    else hi = mid;
+  }
+  const a = points[lo];
+  const b = points[hi];
+  if (b.t - a.t > TRACK_GAP_MS) return null;
+  const f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+  return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f };
+}
+
+export interface Comparison {
+  /** How far the first boat is ahead along `axisDeg`, metres (negative: behind). */
+  aheadM: number;
+  apartM: number;
+}
+
+export function compareAt(a: TrackPoint[], b: TrackPoint[], t: number, axisDeg: number): Comparison | null {
+  const pa = positionAt(a, t);
+  const pb = positionAt(b, t);
+  if (!pa || !pb) return null;
+  const v = toLocal(pb, pa);
+  return { aheadM: dot(v, vec(axisDeg, 1)), apartM: norm(v) };
+}
