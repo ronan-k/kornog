@@ -5,6 +5,7 @@
 import type { AppContext } from '../app';
 import type { ChartOverlays, DepthState } from '../layers/chart-overlays';
 import { DEPTH_TOKENS } from '../layers/chart-tiles';
+import { markStore } from '../layers/marks/store';
 import { isChart } from '../layers/registry';
 import { h } from './dom';
 
@@ -32,6 +33,15 @@ export function depthNote(s: DepthState): string {
   }
 }
 
+const day = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' });
+
+/** What to know about the sea marks on screen; empty when they are the live ones. */
+export function marksNote({ marks }: DepthState): string {
+  if (marks === 'saved') return `Balises enregistrées sur l’appareil : © OpenStreetMap, ${day.format(new Date(markStore.date))}. Il peut en manquer.`;
+  if (marks === 'missing') return 'Balises, phares et dangers manquants ici : pas de connexion, et rien d’enregistré.';
+  return '';
+}
+
 export class ChartKey {
   readonly el: HTMLElement;
 
@@ -50,13 +60,15 @@ export class ChartKey {
       BANDS.map((label, i) => h('li', null, h('span.chart-key__swatch', { 'aria-hidden': 'true', style: { background: `var(${DEPTH_TOKENS[i]})` } }), h('span', null, label)))
     );
     const note = h('p.chart-key__note', { role: 'status' });
+    const marks = h('p.chart-key__marks', { role: 'status', hidden: true });
     const windSwitch = h('label.switch.chart-key__wind', null, wind, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, 'Vent'));
     this.el = h(
       'section.chart-key.surface',
-      { 'aria-label': 'Légende de la carte marine' },
+      { 'aria-label': 'Légende de la carte' },
       h('div.chart-key__head', null, h('h2.chart-key__title', null, 'Profondeurs (m)'), windSwitch),
       scale,
       note,
+      marks,
       h('p.chart-key__warning', null, CHART_WARNING)
     );
     const root = document.documentElement;
@@ -72,6 +84,9 @@ export class ChartKey {
     sync();
     overlays.subscribe((s) => {
       note.textContent = depthNote(s);
+      const said = marksNote(s);
+      if (marks.textContent !== said) marks.textContent = said;
+      marks.hidden = !said;
       scale.hidden = s.kind !== 'ok' && s.kind !== 'loading';
       // With no colours to explain, the reason is what the key has to say, folded or not
       this.el.toggleAttribute('data-no-depths', scale.hidden);

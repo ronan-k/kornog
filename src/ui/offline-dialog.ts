@@ -16,6 +16,7 @@ import {
 } from '../offline/downloader';
 import {
   forecastEnd,
+  REGION_LIMITS,
   regionBytes,
   regionState,
   type RegionBBox,
@@ -25,6 +26,7 @@ import {
 } from '../offline/regions';
 import type { Connectivity } from '../offline/connectivity';
 import type { RegionStore } from '../offline/store';
+import { markStore } from '../layers/marks/store';
 import { clear, h, icon, uid } from './dom';
 import { ICONS } from './icons';
 import type { Notices } from './notices';
@@ -72,6 +74,7 @@ const oneDecimal = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, ma
 const whole = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 const dateTime = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const dayName = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long' });
+const dataDay = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' });
 const runTime = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 
 /** Megabytes, with one decimal under 10. */
@@ -156,19 +159,38 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
   let persisted = false;
   let noticeAt = -1;
   let nameEdited = false;
+  /** Duration or layers were chosen by hand: they are then left alone. */
+  let chosen = false;
+  /** What was taken off the first choice to keep it within the limit. */
+  let fitted = '';
 
   /* The form */
 
   const nameInput = h('input.input', { type: 'text', maxlength: '60', autocomplete: 'off', oninput: () => (nameEdited = true) });
+  const choose = () => {
+    chosen = true;
+    fitted = '';
+    void refreshEstimate();
+  };
   const windowName = uid('window');
   const windowRadio = (hours: WindowHours) => {
-    const input = h('input.sr-only', { type: 'radio', name: windowName, value: String(hours), checked: hours === 48, onchange: () => void refreshEstimate() });
+    const input = h('input.sr-only', { type: 'radio', name: windowName, value: String(hours), checked: hours === 48, onchange: choose });
     return h('label.segmented__opt', null, input, h('span', null, `${hours} h`));
   };
   const windowField = h('fieldset.settings__row', null, h('legend', null, 'Durée de prévision'), h('div.segmented', null, windowRadio(24), windowRadio(48)));
-  const modelSelect = h('select.select', { onchange: () => void refreshEstimate() });
+  const modelSelect = h('select.select', {
+    onchange: () => {
+      // Another model, another size: the first choice is tried again whole
+      if (!chosen && fitted) {
+        form.querySelector<HTMLInputElement>('input[type="radio"][value="48"]')!.checked = true;
+        waves.input.checked = true;
+        fitted = '';
+      }
+      void refreshEstimate();
+    }
+  });
   const check = (label: string, checked: boolean) => {
-    const input = h('input', { type: 'checkbox', checked, onchange: () => void refreshEstimate() });
+    const input = h('input', { type: 'checkbox', checked, onchange: choose });
     return { input, el: h('label.offline-dialog__check', null, input, h('span', null, label)) };
   };
   // Gusts start unticked: several models publish them only on their finest hourly grid (ECMWF:
@@ -183,6 +205,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     { role: 'note' },
     'Sur iPhone, ajoutez d’abord Kornog à l’écran d’accueil et téléchargez depuis l’app installée : une zone enregistrée dans Safari n’y est pas reprise. Sans cela, Safari peut effacer la zone après 7 jours sans visite.'
   );
+  const contents = h('p.small.offline-dialog__contents');
   const form = h(
     'section.offline-dialog__section',
     null,
@@ -192,6 +215,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     windowField,
     h('label.field', null, 'Modèle météo', modelSelect),
     h('fieldset.settings__row', null, h('legend', null, 'Couches, en plus du vent'), h('div.offline-dialog__checks', null, gusts.el, waves.el)),
+    contents,
     estimateBox,
     hint,
     download
@@ -261,6 +285,28 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     modelSelect.value = wanted ?? offered[0]?.id ?? '';
   }
 
+  /** What the zone will hold besides the forecast, and what it will not. */
+  function drawContents([west, south, east, north]: RegionBBox) {
+    const box = { west, south, east, north };
+    const files = markStore.cellsIn(box).length > 0;
+    const all = markStore.covers(box);
+    const date = dataDay.format(new Date(markStore.date));
+    const marks = `balises, phares et dangers connus d’OpenStreetMap (données du ${date}, incomplètes)`;
+    contents.textContent = files || all ? `Compris\u00a0: ${marks}${all ? '' : ', sur une partie de la zone seulement'}. Non compris\u00a0: les profondeurs.` : 'Non compris\u00a0: les profondeurs, les balises, les phares et les dangers.';
+  }
+
+  /** Take something off a first choice over the weather limit; false when nothing is left to take off. */
+  function lighten(): boolean {
+    if (selectedWindow() === 48) {
+      form.querySelector<HTMLInputElement>('input[type="radio"][value="24"]')!.checked = true;
+      fitted = 'Durée ramenée à 24 h';
+    } else if (waves.input.checked) {
+      waves.input.checked = false;
+      fitted = fitted ? `${fitted}, sans les vagues` : 'Zone préparée sans les vagues';
+    } else return false;
+    return true;
+  }
+
   const selectedWindow = (): WindowHours => (form.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value === '24' ? 24 : 48);
 
   function selectedLayers(): RegionLayer[] {
@@ -296,6 +342,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
       next = { status: 'failed', message: OFFLINE_REASONS.network };
     }
     if (seq !== planSeq) return;
+    if (!chosen && next.status === 'ready' && next.plan.refusal === 'weather-budget' && lighten()) return refreshEstimate(forced);
     estimate = next;
     drawEstimate();
     layout();
@@ -327,6 +374,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
       parts.push(h('p.small', null, `${c.kind === 'waves' ? 'Vagues' : 'Météo'}, ${modelName(c.modelId)}\u00a0: prévision jusqu’au ${dateTime.format(new Date(c.end))}${short}`));
     }
     if (freeSpace !== undefined) parts.push(h('p.small.muted', null, `Espace disponible sur cet appareil\u00a0: ${formatFree(freeSpace)}`));
+    if (fitted && !plan.refusal) parts.push(h('p.small', null, `${fitted}\u00a0: au-delà, la météo dépasse la limite par région (${formatMo(REGION_LIMITS.maxWeatherBytes)}).`));
     if (plan.refusal) parts.push(h('p.offline-dialog__refusal', null, OFFLINE_REASONS[plan.refusal]));
     estimateBox.replaceChildren(...parts.filter((p): p is HTMLElement => p !== null));
   }
@@ -535,7 +583,10 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
   /** What is read afresh at each opening and after each download. */
   function prepare() {
     const area = deps.area();
-    if (area) fillModels(area);
+    if (area) {
+      fillModels(area);
+      drawContents(area);
+    }
     if (!nameEdited) nameInput.value = `Zone du ${dayName.format(now())}`;
     void deps.persisted().then(
       (p) => {

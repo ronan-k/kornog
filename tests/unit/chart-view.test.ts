@@ -95,7 +95,7 @@ describe('chart view in the layer list and the link', () => {
     expect(LAYERS[0].id).toBe('chart');
     expect(isChart('chart')).toBe(true);
     expect(isChart('wind')).toBe(false);
-    expect(getLayer('chart')!.label).toBe('Carte marine');
+    expect(getLayer('chart')!.label).toBe('Carte');
   });
 
   const roundTrip = (patch: Partial<AppState>) => decodeState(encodeState({ ...DEFAULT_STATE, ...patch }));

@@ -9,6 +9,8 @@
  *    network fails, basemap assets are looked up in any cache. Tiles are read from any cache before
  *    the network and are never written here. The size request (HEAD) on a weather file is answered
  *    from a region's metadata entry when there is one. Weather data is not cached by this worker.
+ * 4. Files of sea marks (seamarks/*.json, dated in their address): kept once read, then answered from
+ *    any cache; without a network an older date will do.
  */
 const SHELL = 'kornog-shell-v2';
 const BASEMAP = 'kornog-basemap-v1';
@@ -61,17 +63,17 @@ async function networkFirst(request) {
   }
 }
 
+/** Hashed assets and basemap URLs identify their content, so a Vary header must not hide a stored response. */
+const ANY_CACHE_MATCH = { ignoreVary: true };
+
 async function cacheFirst(request) {
   const cache = await caches.open(SHELL);
-  const cached = await cache.match(request);
+  const cached = await cache.match(request, ANY_CACHE_MATCH);
   if (cached) return isolate(cached);
   const response = await fetch(request);
   if (response.ok) cache.put(request, response.clone());
   return isolate(response);
 }
-
-/** Basemap URLs identify their content, so a Vary header must not hide a stored response. */
-const ANY_CACHE_MATCH = { ignoreVary: true };
 
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(BASEMAP);
@@ -91,6 +93,21 @@ async function staleWhileRevalidate(request) {
 /** Tiles: any cache first, then the network, never written (only a user download stores tiles). */
 async function tileFromAnyCache(request) {
   return (await caches.match(request, ANY_CACHE_MATCH).catch(() => undefined)) || fetch(request);
+}
+
+/** A file of sea marks. Failing is an answer too: the app page in its place would read as « no mark ». */
+async function markFile(request) {
+  const held = await caches.match(request, ANY_CACHE_MATCH).catch(() => undefined);
+  if (held) return isolate(held);
+  try {
+    const response = await fetch(request);
+    if (response.ok) (await caches.open(SHELL)).put(request, response.clone());
+    return isolate(response);
+  } catch (error) {
+    const older = await caches.match(request, { ...ANY_CACHE_MATCH, ignoreSearch: true }).catch(() => undefined);
+    if (older) return isolate(older);
+    throw error;
+  }
 }
 
 /** The metadata entry a region keeps for a weather file, stored by a GET under the file's URL. */
@@ -129,6 +146,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin) {
     if (request.mode === 'navigate') event.respondWith(networkFirst(request));
     else if (url.pathname.includes('/assets/')) event.respondWith(cacheFirst(request));
+    else if (url.pathname.includes('/seamarks/')) event.respondWith(markFile(request));
     else event.respondWith(networkFirst(request));
     return;
   }

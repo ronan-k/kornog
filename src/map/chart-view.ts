@@ -58,7 +58,7 @@ export function offerChartAtSea(
     asked = true;
     void overWater(fix.lat, fix.lon).then((sea) => {
       if (!sea || isChart(store.get().layer)) return;
-      notices.show({ id: 'chart-offer', kind: 'info', timeout: 15_000, text: 'Vous êtes sur l’eau.', actions: [{ label: 'Voir la carte marine', run: () => store.update({ layer: 'chart', level: 'surface' }) }] });
+      notices.show({ id: 'chart-offer', kind: 'info', timeout: 15_000, text: 'Vous êtes sur l’eau.', actions: [{ label: 'Voir la carte', run: () => store.update({ layer: 'chart', level: 'surface' }) }] });
     }, () => undefined);
   });
 }

@@ -25,6 +25,7 @@ import { createLimitFields } from './route-limits';
 import { guardSlider } from './route-slider';
 import { renderPlan, type PlanWarning } from './plan-view';
 import { CLEARANCES_NM, clearanceSentences, COAST_CAUTION, coastSentences, followedRoute, loadClearance, loadGoRound, optimisedNames, saveClearance, saveGoRound, type CoastStatus, type FollowedRoute } from './route-coast';
+import { hazardSentences, readRouteHazards, type HazardReport } from './route-hazards';
 import { createPolarPanel } from './polar-view';
 import { holdRouteStart, rememberRouteStart, takeHandoff, takeStartFirst } from './waypoint-ops';
 import { BUILTIN_POLARS, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, parsePolar, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, withMargin, type CalcMode, type Polar, type PolarPrefs } from './polars';
@@ -544,6 +545,17 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   const keyOf = (points: LatLon[]) => points.map((p) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`).join(' ');
 
+  /** Charted dangers near each path asked about; a reading that failed is asked again. */
+  const hazardReports = new Map<string, HazardReport>();
+  async function askHazards(points: LatLon[]): Promise<HazardReport> {
+    const key = keyOf(points);
+    const held = hazardReports.get(key);
+    if (held && !held.unread) return held;
+    const report = await readRouteHazards(points);
+    hazardReports.set(key, report);
+    return report;
+  }
+
   /** An answer holds for some points and one distance from the coast. */
   const coastKey = (points: LatLon[]) => `${clearance} ${keyOf(points)}`;
 
@@ -595,6 +607,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     coastBox.hidden = texts.length === 0;
     coastBox.classList.toggle('route__coast--warn', f.status !== 'avoided');
     coastBox.append(...texts.map((t) => h('p', null, t)));
+    void askHazards(f.points).then((report) => {
+      if (followed !== f) return;
+      coastBox.hidden = false;
+      if (report.hazards.length || report.unread || report.outside) coastBox.classList.add('route__coast--warn');
+      coastBox.prepend(...hazardSentences(report, f.names).map((t) => h('p', null, t)));
+      if (report.hazards.length) ctx.announce(hazardSentences(report, f.names)[0]);
+    });
     if (!f.answer) coastBox.append(h('button.btn', { type: 'button', onclick: () => refreshCoast() }, icon(ICONS.refresh), 'Vérifier à nouveau'));
     renderSummaryLine();
     refreshExport();
@@ -890,11 +909,15 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   };
 
   /** Everything to say at the head of the plan; other checks of the route add theirs here. */
-  function planWarnings(way: { nodes: RouteNode[]; wind: PassageWind }, multiDay: boolean, withCurrent: boolean): PlanWarning[] {
+  function planWarnings(legs: PlanLeg[], way: { nodes: RouteNode[]; wind: PassageWind }, multiDay: boolean, withCurrent: boolean): PlanWarning[] {
     const met = crossings(way.nodes, way.wind);
     const streams: PlanWarning[] = met.map((c) => ({ text: crossingText(c, multiDay ? dayTimeFmt : timeFmt, units()), danger: c.against || c.windAgainst || c.across || !c.stream }));
     if (met.some((c) => c.stream)) streams.push({ text: withCurrent ? STREAMS_UNDERSTATED : STREAMS_IGNORED });
-    return streams;
+    const path = legs.length ? [legs[0].from, ...legs.map((l) => l.to)] : [];
+    const names = path.map((_, i) => legs[i - 1]?.toName ?? String(i + 1));
+    const report = hazardReports.get(keyOf(path)) ?? { hazards: [], unread: true, outside: false };
+    const dangers = hazardSentences(report, names).map((text, i) => ({ text, danger: i < new Set(report.hazards.map((z) => z.leg)).size || report.unread || report.outside }));
+    return [...dangers, ...streams];
   }
 
   /** The passage plan of a result: summary, legs, assumptions; choosing a leg shows it on the map and moves the timeline. */
@@ -911,7 +934,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       units: units(),
       boat: base.label,
       multiDay,
-      warnings: planWarnings(way, multiDay, !!current),
+      warnings: planWarnings(legs, way, multiDay, !!current),
       onSelect: (leg) => {
         if (!leg) {
           overlay.highlight(null);
@@ -1000,6 +1023,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const wind = alongRouteWind(samples, series);
       const res = timeStepRoute({ points, departureMs: departure, polar, efficiency: eff, settings: sail, wind, windText: (kn) => windText(kn, units()) });
       const way = { nodes: trackNodes(points, res.track), wind };
+      await askHazards(res.ok ? points : points.slice(0, res.legs.length + 1));
+      if (ctrl.signal.aborted) return;
       clear(results);
       staleNote(hourly);
       const source = { fetchedAt: hourly.fetchedAt, stale: hourly.stale };
@@ -1241,6 +1266,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         }
         sailed = next;
       }
+      if (result.ok) await askHazards(result.path);
       if (ctrl.signal.aborted) return;
       const coastInfo = { status: coast, ...(sailed?.ok ? { cellKm: sailed.cellKm, clearanceNm: clearance } : {}) };
       clear(results);

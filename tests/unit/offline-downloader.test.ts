@@ -242,7 +242,8 @@ function setup() {
     now: () => world.now,
     visibility,
     wakeLock,
-    newId: () => `r${++ids}`
+    newId: () => `r${++ids}`,
+    marks: () => []
   };
 
   const request: PlanRequest = {
@@ -308,6 +309,17 @@ describe('plan', () => {
 });
 
 describe('download', () => {
+  it('stores the sea marks of the area, and says when one is missing', async () => {
+    const MARKS = 'https://app.test/seamarks/48_-5.json';
+    const t = setup();
+    t.deps.marks = (bbox) => (bbox[0] === HARBOUR[0] ? [MARKS] : []);
+    expect((await t.download()).status).toBe('complete');
+    expect(t.caches.urls('r1')).toContain(MARKS);
+    t.world.respond = (url) => (url === MARKS ? new Response('', { status: 503 }) : undefined);
+    expect(await t.download()).toMatchObject({ status: 'incomplete', stopReason: 'missing-items' });
+    expect(t.store.get('r2')!.missing).toEqual([MARKS]);
+  });
+
   it('stores tiles, steps and points, and counts what it stored', async () => {
     const t = setup();
     const states: string[] = [];

@@ -241,6 +241,72 @@ describe('offline dialog: estimate', () => {
   });
 });
 
+describe('offline dialog: what a zone holds', () => {
+  it('says that depths are not in it, and that sea marks are', async () => {
+    const t = mount();
+    await t.open();
+    expect(t.text()).toMatch(/Non compris\u00a0: les profondeurs/);
+    expect(t.text()).toMatch(/balises, phares et dangers connus d’OpenStreetMap/);
+  });
+
+  it('says that sea marks are missing where none were extracted', async () => {
+    const t = mount({ deps: { area: () => [-62, 14, -60, 16] } });
+    await t.open();
+    expect(t.text()).toMatch(/Non compris\u00a0: les profondeurs, les balises/);
+  });
+});
+
+describe('offline dialog: a first choice that can be downloaded', () => {
+  const sized = (max: { hours: number; waves: boolean }) => {
+    const asked: string[] = [];
+    const t = mount();
+    t.downloader.plan.mockImplementation(async (...args: unknown[]) => {
+      const r = args[0] as { windowHours: number; layers: string[] };
+      const waves = r.layers.includes('waves');
+      asked.push(`${r.windowHours}${waves ? '+' : ''}`);
+      return plan({ refusal: r.windowHours > max.hours || (waves && !max.waves) ? 'weather-budget' : null });
+    });
+    return { ...t, asked };
+  };
+
+  it('comes down to 24 h when 48 h is over the limit, and says so', async () => {
+    const t = sized({ hours: 24, waves: true });
+    await t.open();
+    expect(t.asked).toEqual(['48+', '24+']);
+    expect(t.button('Télécharger')!.disabled).toBe(false);
+    expect(t.el.querySelector<HTMLInputElement>('input[type="radio"]:checked')!.value).toBe('24');
+    expect(t.text()).toMatch(/Durée ramenée à 24 h/);
+  });
+
+  it('tries the whole choice again with another model', async () => {
+    const t = sized({ hours: 24, waves: true });
+    await t.open();
+    t.el.querySelector('select')!.dispatchEvent(new Event('change'));
+    await flush();
+    expect(t.asked).toEqual(['48+', '24+', '48+', '24+']);
+  });
+
+  it('gives up the waves last', async () => {
+    const t = sized({ hours: 24, waves: false });
+    await t.open();
+    expect(t.asked).toEqual(['48+', '24+', '24']);
+    expect(t.button('Télécharger')!.disabled).toBe(false);
+    expect(t.text()).toMatch(/sans les vagues/);
+  });
+
+  it('leaves the choice of the user alone, with the reason of the refusal', async () => {
+    const t = sized({ hours: 24, waves: true });
+    await t.open();
+    const long = t.el.querySelector<HTMLInputElement>('input[type="radio"][value="48"]')!;
+    long.checked = true;
+    long.dispatchEvent(new Event('change'));
+    await flush();
+    expect(t.button('Télécharger')!.disabled).toBe(true);
+    expect(t.text()).toContain('La météo dépasse la limite');
+    expect(t.text()).not.toMatch(/ramenée/);
+  });
+});
+
 describe('offline dialog: download', () => {
   it('updates the counters of each part and the progress element', async () => {
     const t = await started();

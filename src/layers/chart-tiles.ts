@@ -2,7 +2,8 @@
  * Map tiles painted in the browser, each under its own URL scheme:
  * - kornog-depth: depth colours, cut at the drawn coastline;
  * - kornog-land: land alone, laid over the weather field at close zoom;
- * - kornog-seamarks: OpenSeaMap marks with a pale edge, readable on any water.
+ * - kornog-seamarks: OpenSeaMap marks with a pale edge, readable on any water; when OpenSeaMap does
+ *   not answer, the marks of the files on the device (marks/), drawn here.
  */
 import type { AddProtocolAction, RequestParameters } from 'maplibre-gl';
 import { CHART_DEPTHS, LAND_VEIL } from '../map/basemap';
@@ -10,6 +11,9 @@ import { readWater, type WaterTile } from '../map/water-tiles';
 import { token } from '../ui/dom';
 import { shadePixels, type Rgb } from './depth/bands';
 import { DepthStore, gridsIn, levelFor, type Box } from './depth/grid';
+import { boxAround, drawMarks, drawNames, placeMarks } from './marks/draw';
+import { seamarkFeed } from './marks/feed';
+import { markStore } from './marks/store';
 import { SEAMARKS_PROTOCOL, SEAMARKS_TILES } from './seamarks';
 
 const SIZE = 512;
@@ -110,21 +114,60 @@ async function landTile(t: TileAddress, signal: AbortSignal): Promise<ImageBitma
   return picture(canvas);
 }
 
-/** Pixels the pale edge reaches around a mark. */
+/** Pixels the pale edge reaches around a mark, on a tile of 256. */
 const EDGE = 1.5;
+/** At sea a phone often shows a signal that never answers: past this, the marks of the device are drawn. */
+const SEAMARKS_TIMEOUT_MS = 8_000;
 
-async function seamarkTile(t: TileAddress, signal: AbortSignal): Promise<ImageBitmap> {
-  const url = SEAMARKS_TILES.replace('{z}', String(t.z)).replace('{x}', String(t.x)).replace('{y}', String(t.y));
-  const r = await fetch(url, { signal });
-  if (!r.ok) throw new Error(`seamarks: ${r.status}`);
-  const mark = await createImageBitmap(await r.blob());
-  const { canvas, ctx } = canvasOf(mark.width);
-  for (let k = 0; k < 8; k++) ctx.drawImage(mark, EDGE * Math.cos((k * Math.PI) / 4), EDGE * Math.sin((k * Math.PI) / 4));
+function withEdge(mark: CanvasImageSource, size: number): { canvas: Canvas; ctx: Ctx } {
+  const { canvas, ctx } = canvasOf(size);
+  const edge = (EDGE * size) / 256;
+  for (let k = 0; k < 8; k++) ctx.drawImage(mark, edge * Math.cos((k * Math.PI) / 4), edge * Math.sin((k * Math.PI) / 4));
   ctx.globalCompositeOperation = 'source-in';
   ctx.fillStyle = token('--chart-mark-edge');
-  ctx.fillRect(0, 0, mark.width, mark.height);
+  ctx.fillRect(0, 0, size, size);
   ctx.globalCompositeOperation = 'source-over';
   ctx.drawImage(mark, 0, 0);
+  return { canvas, ctx };
+}
+
+/** The marks of the files on the device; `missing` when some of the tile is in no file that can be read. */
+async function savedMarks(t: TileAddress): Promise<ImageBitmap> {
+  const read = await Promise.allSettled(markStore.cellsIn(boxAround(t)).map((c) => markStore.load(c)));
+  const marks = read.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  seamarkFeed.record(t, markStore.covers(boxOf(t)) && read.every((r) => r.status === 'fulfilled') ? 'saved' : 'missing');
+  const placed = placeMarks(marks, t);
+  const symbols = canvasOf(SIZE);
+  drawMarks(symbols.ctx, placed, SIZE);
+  const { canvas, ctx } = withEdge(symbols.canvas, SIZE);
+  drawNames(ctx, placed, SIZE, token('--chart-sounding'), token('--chart-water-halo'));
+  return picture(canvas);
+}
+
+/** The picture of OpenSeaMap; null when it does not answer. */
+async function seamarkPicture(t: TileAddress, signal: AbortSignal): Promise<ImageBitmap | null> {
+  const url = SEAMARKS_TILES.replace('{z}', String(t.z)).replace('{x}', String(t.x)).replace('{y}', String(t.y));
+  let status: number;
+  let blob: Blob;
+  try {
+    const r = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(SEAMARKS_TIMEOUT_MS)]) });
+    status = r.status;
+    blob = await r.blob();
+  } catch {
+    signal.throwIfAborted();
+    return null;
+  }
+  if (status >= 500) return null;
+  seamarkFeed.record(t, 'live');
+  // It answers, and has no such tile
+  if (status !== 200) throw new Error(`seamarks: ${status}`);
+  return createImageBitmap(blob);
+}
+
+async function seamarkTile(t: TileAddress, signal: AbortSignal): Promise<ImageBitmap> {
+  const mark = await seamarkPicture(t, signal);
+  if (!mark) return savedMarks(t);
+  const { canvas } = withEdge(mark, mark.width);
   mark.close();
   return picture(canvas);
 }

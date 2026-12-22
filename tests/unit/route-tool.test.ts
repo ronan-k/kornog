@@ -78,6 +78,31 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+describe('charted dangers', () => {
+  const across = [{ lat: 48.285, lon: -4.6585 }, { lat: 48.24, lon: -4.6583 }];
+  const files = (answer: () => Response) => vi.stubGlobal('fetch', vi.fn(async (u: string | URL) => (String(u).includes('/seamarks/') ? answer() : Promise.reject(new TypeError('no network')))));
+  afterEach(() => vi.unstubAllGlobals());
+
+  // First: the page keeps a file once it is read
+  it('are said not to be checked when their file cannot be read', async () => {
+    files(() => new Response('', { status: 503 }));
+    const t = open(across);
+    await until(() => /pas pu être lus/.test(t.text('.route__coast')));
+    t.close();
+  });
+
+  it('are named under the route before any calculation, then at the head of the plan', async () => {
+    files(() => new Response(JSON.stringify({ marks: [['N', 4826763, -465704, 1, 'Mendufa'], ['r', 4826420, -465743, 0, 'Mendufa Bian', 'awash']] })));
+    const t = open(across);
+    await until(() => /Mendufa Bian \(roche/.test(t.text('.route__coast')));
+    expect(t.text('.route__coast')).toMatch(/tronçon 1 → 2 : Mendufa \(cardinale nord\) laissée du mauvais côté/);
+    t.press('Calculer l’arrivée aux polaires');
+    await until(() => t.host.querySelector('.plan__warnings'));
+    expect(t.text('.plan__warnings')).toMatch(/Danger, tronçon 1 → 2 : Mendufa/);
+    t.close();
+  });
+});
+
 describe('best departure', () => {
   it('stays inside the sailor’s limits, gives wind, gusts and waves, and says the limits are the default ones', async () => {
     const t = open();
@@ -116,7 +141,7 @@ describe('passage plan through the Raz de Sein', () => {
   it('names it with the time and the stream, and says the arrival ignores the stream', async () => {
     const t = open([{ lat: 48.12, lon: -4.76 }, { lat: 47.97, lon: -4.76 }]);
     t.press('Calculer l’arrivée aux polaires');
-    await until(() => t.host.querySelector('.plan'));
+    await until(() => t.host.querySelector('.plan__warnings'));
     expect(t.text('.plan__warnings')).toMatch(/Raz de Sein de \d\d:\d\d à \d\d:\d\d : courant \d,\d nd (contre|portant|de travers), renverse vers \d\d:\d\d/);
     expect(t.text('.plan__warnings')).toContain('L’heure d’arrivée ne tient pas compte de ces courants');
     t.close();
@@ -128,7 +153,7 @@ describe('return trip', () => {
     const t = open();
     const out = coords(t.host);
     t.press('Calculer l’arrivée aux polaires');
-    await until(() => t.host.querySelector('.plan'));
+    await until(() => t.host.querySelector('.plan__warnings'));
     const dep = () => new Date(t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!.value).getTime();
     const before = dep();
     const first = t.host.querySelector('.plan');
@@ -151,7 +176,7 @@ describe('return trip after sunset', () => {
     dep.value = `2026-12-22T${p(at.getHours())}:${p(at.getMinutes())}`;
     dep.dispatchEvent(new Event('change'));
     t.press('Calculer l’arrivée aux polaires');
-    await until(() => t.host.querySelector('.plan'));
+    await until(() => t.host.querySelector('.plan__warnings'));
     expect(t.text('.plan__light')).toContain('Arrivée de nuit');
     t.press('Préparer le retour');
     const ms = new Date(dep.value).getTime();

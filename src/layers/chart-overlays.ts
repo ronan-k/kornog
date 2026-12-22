@@ -10,13 +10,18 @@ import { insideWater, readWater, type WaterTile } from '../map/water-tiles';
 import { depthStore } from './chart-tiles';
 import { DEPTH_MAX_ZOOM, DEPTH_MIN_ZOOM, gridsIn, levelFor, type Box } from './depth/grid';
 import { inNarrows, pickSoundings, type Sounding } from './depth/soundings';
-import { SeamarksOverlay } from './seamarks';
+import { seamarkFeed, type MarkSource } from './marks/feed';
+import { markStore } from './marks/store';
+import { Reachability } from '../offline/reachability';
+import { SEAMARKS_MIN_ZOOM, SEAMARKS_SOURCE, SeamarksOverlay } from './seamarks';
 
 /** `far` and `close`: the scale does not suit the source. `none`: the source has nothing there. */
 export type DepthKind = 'off' | 'far' | 'close' | 'loading' | 'ok' | 'none' | 'error';
 export interface DepthState {
   kind: DepthKind;
   spacingM: number;
+  /** Where the sea marks on screen come from; absent when none are shown. */
+  marks?: MarkSource;
 }
 
 /** Room between two figures, pixels. */
@@ -37,6 +42,7 @@ export class ChartOverlays {
     this.timer = window.setTimeout(() => void this.readView(), SETTLE_MS);
   };
   private unsubs: (() => void)[] = [];
+  private reach: Reachability | null = null;
 
   constructor(
     private ctx: Pick<AppContext, 'store' | 'settings' | 'connectivity'>,
@@ -47,7 +53,17 @@ export class ChartOverlays {
     this.seamarks = new SeamarksOverlay(map, SEAMARKS_ANCHOR, () => ctx.settings.dark());
     this.unsubs.push(ctx.store.on(['layer', 'seamarks', 'chartSeamarks', 'depths'], () => this.sync()));
     // Depth and land tiles that failed without a network are asked for again
-    if (ctx.connectivity) this.unsubs.push(ctx.connectivity.subscribe((s) => void (s === 'online' && this.retry())));
+    if (ctx.connectivity) {
+      const reach = new Reachability(ctx.connectivity);
+      this.reach = reach;
+      this.unsubs.push(ctx.connectivity.subscribe((s) => void (s === 'online' && this.retry())), () => reach.dispose());
+    }
+    this.unsubs.push(
+      seamarkFeed.subscribe((source) => {
+        if (source !== 'live') this.reach?.suspect();
+        this.readMarks();
+      })
+    );
     map.on('moveend', this.onMove);
     this.sync();
   }
@@ -97,13 +113,29 @@ export class ChartOverlays {
 
   private emit(kind: DepthKind, spacingM = 0): void {
     if (this.state.kind === kind && this.state.spacingM === spacingM) return;
-    this.state = { kind, spacingM };
+    this.state = { ...this.state, kind, spacingM };
+    for (const l of this.listeners) l(this.state);
+  }
+
+  /** Say where the marks in view come from, and have their files on the device before the network goes. */
+  private readMarks(): void {
+    if (this.lost()) return;
+    const zoom = this.map.getZoom();
+    let marks: MarkSource | undefined;
+    if (seamarksShown(this.ctx.store.get()) && zoom >= SEAMARKS_MIN_ZOOM) {
+      const b = this.map.getBounds();
+      const box: Box = { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() };
+      marks = seamarkFeed.stateIn(zoom, box);
+      for (const cell of markStore.cellsIn(box)) markStore.load(cell).catch(() => undefined);
+    }
+    if (this.state.marks === marks) return;
+    this.state = { ...this.state, marks };
     for (const l of this.listeners) l(this.state);
   }
 
   private retry(): void {
     if (this.lost()) return;
-    for (const id of [CHART_DEPTHS, LAND_VEIL]) {
+    for (const id of [CHART_DEPTHS, LAND_VEIL, SEAMARKS_SOURCE]) {
       const src = this.map.getSource(id) as { tiles?: string[]; setTiles?: (t: string[]) => void } | undefined;
       if (src?.tiles) src.setTiles?.(src.tiles);
     }
@@ -119,6 +151,7 @@ export class ChartOverlays {
   /** Load the depths and coast of the view, say what there is, and write the figures. */
   private async readView(): Promise<void> {
     const seq = ++this.seq;
+    this.readMarks();
     if (!this.view.chart || !this.view.depths) {
       this.water.clear();
       return this.emit('off');
@@ -136,6 +169,7 @@ export class ChartOverlays {
     } catch (e) {
       if (seq !== this.seq) return;
       console.warn('[kornog] depths unavailable', e);
+      this.reach?.suspect();
       return this.emit('error');
     }
     if (seq !== this.seq || this.lost()) return;

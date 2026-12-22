@@ -71,6 +71,10 @@ test('a saved region is readable with no network', async ({ page, context }) => 
   // Save the visible harbour: 24 h, wind only
   await openRegions(page);
   const dialog = page.locator('.offline-dialog');
+  // As it opens, the choice offered can be downloaded, and what it lacks is said
+  await expect(dialog.getByRole('button', { name: 'Télécharger', exact: true })).toBeEnabled({ timeout: 60_000 });
+  await expect(dialog.locator('.offline-dialog__contents')).toContainText('Non compris : les profondeurs');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dialog.png` });
   await dialog.getByLabel('Nom').fill('Rade de Brest');
   await dialog.locator('.segmented__opt', { hasText: '24 h' }).click();
   await dialog.getByLabel('Rafales').uncheck();
@@ -90,6 +94,8 @@ test('a saved region is readable with no network', async ({ page, context }) => 
   // Only the region may answer from here on: drop what browsing alone had cached
   await page.evaluate(async () => {
     for (const name of await caches.keys()) if (name.startsWith('kornog-om-') || name.startsWith('kornog-basemap-')) await caches.delete(name);
+    const shell = await caches.open('kornog-shell-v2');
+    for (const r of await shell.keys()) if (r.url.includes('/seamarks/')) await shell.delete(r);
   });
 
   // No network: the browser says so, and nothing gets through to the data hosts
@@ -158,6 +164,15 @@ test('a saved region is readable with no network', async ({ page, context }) => 
   // The charts too, drawn as they come near the screen: their code is a lazy chunk that no panel had loaded while there was a network
   await panel.locator('.chart').first().scrollIntoViewIfNeeded();
   await expect(panel.locator('.uplot').first()).toBeAttached();
+
+  // The chart: marks from the region, said to be so, and the badge
+  await page.goto(`${VIEW}&couche=chart`);
+  await expect(page.locator('.chart-key__marks')).toContainText('Balises enregistrées sur l’appareil', { timeout: 60_000 });
+  await expect(badge).toContainText('Rade de Brest');
+  if (process.env.SHOTS) {
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: `${process.env.SHOTS}/chart-offline.png` });
+  }
 
   // The network returns
   await context.unroute(REMOTE);

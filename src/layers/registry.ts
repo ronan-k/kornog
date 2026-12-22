@@ -57,7 +57,7 @@ const wind = lvl('wind_speed', '10m');
 
 export const LAYERS: LayerDef[] = [
   // The chart has no field of its own: its variable is the wind its optional arrows are drawn from
-  { id: 'chart', label: 'Carte marine', category: 'chart', unit: 'speed', variable: () => 'wind_speed_10m', kind: 'atmosphere', palette: 'wind', description: 'Terre, mer, profondeurs et balises, sans couleur météo.' },
+  { id: 'chart', label: 'Carte', category: 'chart', unit: 'speed', variable: () => 'wind_speed_10m', kind: 'atmosphere', palette: 'wind', description: 'Terre, mer, profondeurs et balises, sans couleur météo.' },
   { id: 'wind', label: 'Vent', category: 'wind', unit: 'speed', variable: wind, levels: ATMO_LEVELS, kind: 'atmosphere', particles: true, palette: 'wind', description: 'Vitesse moyenne du vent et sa direction (particules).' },
   { id: 'gust', label: 'Rafales', category: 'wind', unit: 'speed', variable: () => 'wind_gusts_10m', kind: 'atmosphere', particleVariable: wind, palette: 'wind', description: 'Rafales maximales à 10 m sur le pas de temps.' },
   { id: 'temp', label: 'Température', category: 'temperature', unit: 'temperature', variable: lvl('temperature', '2m'), levels: ATMO_LEVELS, kind: 'atmosphere', particleVariable: wind, isolineInterval: 2, palette: 'temperature' },

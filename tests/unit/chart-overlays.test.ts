@@ -81,6 +81,18 @@ describe('chart layers of a map', () => {
   });
 });
 
+describe('sea marks in the key', () => {
+  const key = (marks: DepthState['marks']) =>
+    new ChartKey({ store: new Store({ ...DEFAULT_STATE, layer: 'chart' }), announce: () => undefined } as never, { subscribe: (l: (s: DepthState) => void) => (l({ kind: 'ok', spacingM: 115, marks }), () => undefined) } as never).el.querySelector<HTMLElement>('.chart-key__marks')!;
+
+  it('says when they are drawn from the device, and when they are missing', () => {
+    expect(key('live').hidden).toBe(true);
+    expect(key('saved').hidden).toBe(false);
+    expect(key('saved').textContent).toMatch(/enregistrées.*OpenStreetMap.*2026/);
+    expect(key('missing').textContent).toMatch(/^Balises, phares et dangers manquants ici/);
+  });
+});
+
 describe('depth key', () => {
   it('always says what the depths are, or why there are none', () => {
     expect(depthNote({ kind: 'ok', spacingM: 115 })).toMatch(/115 m/);

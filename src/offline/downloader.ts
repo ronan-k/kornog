@@ -10,6 +10,7 @@ import { estimateCost, UpstreamError, type PointClient } from '../data/point-cli
 import { describeRun, omFileUrl, S3_BASE } from '../data/runs';
 import { withTimeout } from '../data/timeout';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
+import { markStore } from '../layers/marks/store';
 import { LAYER_BY_ID } from '../layers/registry';
 import { marineUrl } from '../panels/marine';
 import { forecastRestUrl, REST_VARIABLES } from '../panels/meteogram';
@@ -155,7 +156,11 @@ export interface DownloaderDeps {
   visibility: VisibilitySource;
   wakeLock: { acquire(): Promise<void>; release(): Promise<void> };
   newId?: () => string;
+  /** Addresses of the files of sea marks of an area; those of the app when absent. */
+  marks?: (bbox: RegionBBox) => string[];
 }
+
+const appMarks = ([west, south, east, north]: RegionBBox): string[] => markStore.urlsIn({ west, south, east, north });
 
 const REQUEST_TIMEOUT_MS = 30_000;
 /** The manifest is saved every so many basemap items, and after every weather step. */
@@ -678,7 +683,8 @@ export class Downloader {
       }
     }
     const fill = (tileTemplate: string, { z, x, y }: Tile) => tileTemplate.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
-    const queue = [...assets, ...(rasterTemplate ? raster.map((t) => fill(rasterTemplate, t)) : []), ...vector.map((t) => fill(template, t))];
+    // Marks first: small, and what a sailor misses most if the download stops
+    const queue = [...(this.deps.marks ?? appMarks)(manifest.bbox), ...assets, ...(rasterTemplate ? raster.map((t) => fill(rasterTemplate, t)) : []), ...vector.map((t) => fill(template, t))];
     part.total = documents + queue.length;
 
     let next = 0;

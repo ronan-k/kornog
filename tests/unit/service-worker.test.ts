@@ -11,10 +11,17 @@ const norm = (x: string | Request) => new URL(typeof x === 'string' ? x : x.url,
 
 class FakeCache {
   store = new Map<string, Response>();
-  async match(req: string | Request, _options?: CacheQueryOptions) {
+  async match(req: string | Request, options?: CacheQueryOptions) {
     // As in browsers, a non-GET request matches nothing
     if (typeof req !== 'string' && req.method !== 'GET') return undefined;
-    return this.store.get(norm(req))?.clone();
+    if (options?.ignoreSearch) {
+      const bare = (u: string) => u.split('?')[0];
+      return [...this.store].find(([u]) => bare(u) === bare(norm(req)))?.[1].clone();
+    }
+    const held = this.store.get(norm(req));
+    // Stored by the page's own fetch, asked for by a <script crossorigin>: the Origin header differs
+    if (held?.headers.get('Vary') === 'Origin' && !options?.ignoreVary) return undefined;
+    return held?.clone();
   }
   async put(req: string | Request, res: Response) {
     this.store.set(norm(req), res);
@@ -363,5 +370,43 @@ describe('service worker: region caches', () => {
     for (const name of ['kornog-offline-x', 'kornog-om-256k', 'kornog-shell-v1']) await sw.caches.open(name);
     await sw.lifecycle('activate');
     expect(await sw.caches.keys()).toEqual(['kornog-offline-x', 'kornog-om-256k']);
+  });
+});
+
+describe('service worker: hashed assets', () => {
+  it('are found whatever the server says they vary with', async () => {
+    const sw = load(async () => {
+      throw new TypeError('offline');
+    });
+    await (await sw.caches.open('kornog-shell-v2')).put(BASE + 'assets/index-1.js', ok('code', { Vary: 'Origin' }));
+    expect(await (await sw.dispatch(BASE + 'assets/index-1.js')).response!.text()).toBe('code');
+  });
+});
+
+describe('service worker: files of sea marks', () => {
+  const FILE = BASE + 'seamarks/48_-5.json?d=2026-12-22';
+  const down = async (): Promise<Response> => {
+    throw new TypeError('offline');
+  };
+
+  it('keeps each one read, then answers without the network', async () => {
+    let up = true;
+    const sw = load(async () => (up ? ok('marks') : down()));
+    await sw.dispatch(FILE);
+    up = false;
+    expect(await (await sw.dispatch(FILE)).response!.text()).toBe('marks');
+    expect(sw.fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds them in a saved region, even dated otherwise', async () => {
+    const sw = load(down);
+    await (await sw.caches.open('kornog-offline-r1')).put(BASE + 'seamarks/48_-5.json?d=2026-01-01', new Response('older marks'));
+    expect(await (await sw.dispatch(FILE)).response!.text()).toBe('older marks');
+  });
+
+  it('never answers with the app page in their place', async () => {
+    const sw = load(down);
+    await (await sw.caches.open('kornog-shell-v2')).put(BASE + 'index.html', new Response('page'));
+    await expect(sw.dispatch(FILE)).rejects.toThrow();
   });
 });

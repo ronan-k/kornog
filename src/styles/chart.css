@@ -67,6 +67,15 @@
   font-weight: var(--font-weight-medium);
 }
 
+.chart-key__marks {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+}
+.chart-key__marks[hidden] {
+  display: none;
+}
+
 /* No weather on screen: no colour legend, and no timeline or model until the wind is asked for */
 :root[data-chart] .legend,
 :root[data-chart]:not([data-chart-wind]) .timeline,
