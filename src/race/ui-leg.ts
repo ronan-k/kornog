@@ -10,6 +10,21 @@ const TACK_NAMES = { starboard: 'Tribord amure', port: 'Bâbord amure' } as cons
 /** A lift or a header under this is within what a phone can tell. */
 const SHIFT_NOISE_DEG = 4;
 
+/** What the course says of the wind, and what it cannot tell from the helm. Null when there is nothing to say. */
+function shiftText(s: Snapshot): { text: string; tone: Tone } | null {
+  const f = s.lift;
+  const n = f ? Math.round(Math.abs(f.deg)) : 0;
+  if (f && Math.abs(f.deg) >= SHIFT_NOISE_DEG) {
+    const since = f.base === 'tack' ? ' depuis le début de ce bord' : '';
+    if (f.deg > 0) return { tone: 'good', text: f.sure ? `Adonne de ${n}°${since} : restez sur ce bord` : `Adonne de ${n}°, ou vous pincez : la vitesse a chuté` };
+    return { tone: 'warn', text: f.sure ? `Refuse de ${n}°${since} : ${since ? 'pensez à virer' : 'l’autre bord gagne'}` : `Refus de ${n}°, ou vous abattez : si vous êtes au près serré, virez` };
+  }
+  if (f?.base === 'mean') return { tone: 'plain', text: 'Vent au cap moyen sur ce bord' };
+  // Before the tacking angle is known, a gap with the polar is no shift: it is this boat, or the wind entered
+  if (s.low === null || Math.abs(s.low) < SHIFT_NOISE_DEG) return null;
+  return { tone: 'plain', text: `Cap ${Math.round(Math.abs(s.low))}° plus ${s.low > 0 ? 'bas' : 'haut'} que la polaire (${num(s.leg!.targets!.twa)}°)` };
+}
+
 export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
   const { session } = ui;
 
@@ -60,7 +75,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
   const polar = block('Polaire', profile, efficiency.el, note('Les polaires fournies sont génériques. Importez celle de votre bateau dans l’outil Itinéraire pour des cibles justes.'));
   const finish = holdButton('Arrivée', () => session.finish());
 
-  const el = h('div.race-view.race-view--leg', null, head, key, need, tacks, shift, h('div.race-row', null, finish), polar);
+  const el = h('div.race-view.race-view--leg', null, head, key, h('div.race-leg__say', null, need, shift, tacks), h('div.race-row', null, finish), polar);
 
   function why(s: Snapshot): string {
     if (s.stale) return 'GPS muet : les chiffres reviendront avec la position.';
@@ -102,7 +117,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
       else if (!y) lay.set('—', '', '');
       else if (y.state === 'fetching') lay.set('Passe', '', 'sur ce bord', 'good');
       else if (y.state === 'past') lay.set('Virez', '', 'layline dépassée', 'warn');
-      else lay.set(duration(y.timeS), '', `${y.maxS === null ? `dès ${duration(y.minS)}` : `${duration(y.minS)} à ${duration(y.maxS)}`}, ${distanceText(y.distM)}`, y.minS < 20 ? 'warn' : 'plain');
+      else lay.set(duration(y.timeS), '', `${y.maxS === null ? `dès ${duration(y.minS)}` : `${duration(y.minS)} à ${duration(y.maxS)}`}, ${distanceText(y.distM)}${l!.sailed ? '' : ', à la vitesse cible'}`, y.minS < 20 ? 'warn' : 'plain');
 
       const sol = l?.solution;
       tacks.hidden = !sol;
@@ -118,12 +133,11 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
         if (advice.textContent !== a) advice.textContent = a;
       }
 
-      const f = s.lift;
+      const f = shiftText(s);
       shift.hidden = !f;
       if (f) {
-        const n = Math.round(Math.abs(f.deg));
-        shift.dataset.tone = Math.abs(f.deg) < SHIFT_NOISE_DEG ? 'plain' : f.deg > 0 ? 'good' : 'warn';
-        shift.textContent = `${Math.abs(f.deg) < SHIFT_NOISE_DEG ? 'Vent au cap moyen sur ce bord' : f.deg > 0 ? `Adonne de ${n}° : restez sur ce bord` : `Refuse de ${n}° : l’autre bord gagne`}${f.measured ? '' : ' (angle de virement supposé)'}`;
+        shift.dataset.tone = f.tone;
+        if (shift.textContent !== f.text) shift.textContent = f.text;
       }
     },
     rebuild() {

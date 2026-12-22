@@ -15,7 +15,7 @@ import { CurrentGrid, fetchCurrentGrid } from '../tools/routing/current';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { briefingRequest, buildBriefing, modelsFromResponse, type BriefingResponse } from './briefing';
-import { midpoint } from './course';
+import { MARK_KINDS, midpoint } from './course';
 import { distanceM } from './plane';
 import { RaceSession, type Snapshot } from './session';
 import { formatClock } from './timer';
@@ -106,9 +106,10 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const useCurrent = (force = false) => {
     const p = place();
     if (!currentGrid || !p || (!force && session.data.current?.source === 'manual')) return;
-    const c = currentGrid.at(p, Math.max(Date.now(), session.phase === 'idle' ? raceWindow().from : 0));
+    const t = Math.max(Date.now(), session.phase === 'idle' ? raceWindow().from : 0);
+    const c = currentGrid.at(p, t);
     const old = session.data.current;
-    if (c && (!old || old.source !== 'forecast' || Math.abs(old.kn - c.kn) > 0.05 || Math.abs(old.to - c.to) > 3)) session.setCurrent({ ...c, source: 'forecast' });
+    if (c && (!old || old.source !== 'forecast' || Math.abs(old.kn - c.kn) > 0.05 || Math.abs(old.to - c.to) > 3 || Math.abs((old.for ?? 0) - t) >= 60_000)) session.setCurrent({ ...c, source: 'forecast', for: t });
   };
 
   const running = () => session.phase === 'countdown' || session.phase === 'racing';
@@ -123,7 +124,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const applyBriefing = () => {
     if (brief.status !== 'ready' || !brief.briefing) return;
     const b = brief.briefing;
-    session.setForecast({ twd: b.twd, twsKn: b.twsKn, sigma: Math.max(10, b.spreadDeg) });
+    session.setForecast({ twd: b.twd, twsKn: b.twsKn, sigma: Math.max(10, b.spreadDeg), for: briefAt?.from });
   };
 
   async function loadForecast(force = false): Promise<void> {
@@ -199,7 +200,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
 
   /* ---------------------------------------------------------------- screens */
 
-  const ui: RaceUi = { ctx, live, session, map: drawing, hasMap: map !== null, sound, pick, stopPick, place, fit: (points) => fit(points), say: (t) => say(t) };
+  const ui: RaceUi = { ctx, live, session, map: drawing, hasMap: map !== null, sound, pick, stopPick, place, fit: (points) => fit(points), say: (t) => say(t), prepare: () => show('wind') };
   const views: Record<ViewId, RaceView> = {
     start: createStartView(ui),
     course: createCourseView(ui),
@@ -210,7 +211,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     wind: createWindView(ui, {
       window: raceWindow,
       setStart: (ms) => {
-        plannedAt = Math.max(Math.floor(Date.now() / 900_000) * 900_000, ms);
+        plannedAt = ms === null ? null : Math.max(Math.floor(Date.now() / 900_000) * 900_000, ms);
         reloadSoon();
       },
       hours: () => hours,
@@ -264,13 +265,33 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     toastTimer = setTimeout(() => (toast.hidden = true), 3500);
   };
   const gps = h('p.race-warning', { role: 'status', hidden: true });
+
+  /* ---------- what must not be missed, whatever the screen ---------- */
+  const ocsText = h('div.race-ocs', { hidden: true, 'data-testid': 'race-ocs' }, h('span', null, 'Au-dessus au coup de canon : si pavillon X, revenez'), button('Pas rappelé', () => session.notRecalled(), { testId: 'race-not-recalled' }));
+  const missedLine = h('div.race-ask', { hidden: true, 'data-testid': 'race-missed-line' }, h('span', null, 'Ligne non coupée : vous l’avez passée hors des bouts. Revenez la couper.'), button('Compris', () => session.dismissMissedLine(), { testId: 'race-missed-line-ok' }));
+  const askText = h('span');
+  const ask = h('div.race-ask', { hidden: true, 'data-testid': 'race-passed' }, askText, button('Oui', () => session.answerPassed(true), { testId: 'race-passed-yes', aria: 'Oui, passer à la marque suivante' }), button('Non', () => session.answerPassed(false), { testId: 'race-passed-no', aria: 'Non, pas encore passée' }));
+  const alerts = h('div.race-alerts', { role: 'status' }, ocsText, missedLine, ask);
+
+  function paintAlerts(s: Snapshot): void {
+    if (s.ask) {
+      const text = `${s.ask.kind === 'finish' ? 'Arrivée' : 'Marque'} passée ? ${s.ask.kind === 'finish' ? '' : `(${MARK_KINDS[s.ask.kind].toLowerCase()})`}`.trim();
+      if (askText.textContent !== text) askText.textContent = text;
+    }
+    const wanted: [HTMLElement, boolean][] = [[ocsText, s.ocs], [missedLine, s.missedLine], [ask, s.ask !== null]];
+    const changed = wanted.filter(([x, on]) => x.hidden === on);
+    for (const [x, on] of changed) x.hidden = !on;
+    // They take room from the map
+    if (changed.length && mode !== 'off') layout();
+  }
+
   const recentre = button('Recentrer', () => {
     autoFit = true;
     fit();
   }, { cls: 'race-recentre', testId: 'race-recentre' });
   recentre.hidden = true;
   const lock = h('div.race-lock', { hidden: true }, holdButton('Déverrouiller', () => setLocked(false), 'race-unlock'));
-  const panel = h('div.race-panel', null, bar, gps, body, tablist);
+  const panel = h('div.race-panel', null, bar, gps, alerts, body, tablist);
   const el = h('section.race', { hidden: true, 'aria-label': 'Régate', 'data-testid': 'race' }, panel, pickBar, recentre, toast, lock);
   const veil = h('div.race-veil', { hidden: true, 'aria-hidden': 'true' });
   map?.getContainer().append(veil);
@@ -360,6 +381,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     views[id].rebuild();
     const s = session.snapshot();
     views[id].update(s);
+    paintAlerts(s);
     views[id].shown?.();
     if (id === 'wind' || id === 'start' || !session.data.wind) void loadForecast();
   }
@@ -395,6 +417,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
       const s = session.snapshot();
       if (turned) views[view].rebuild();
       paintStrip(s);
+      paintAlerts(s);
       views[view].update(s);
       const now = Date.now();
       if (now - lastDraw >= 1000 && mode !== 'off') {
@@ -540,6 +563,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     // At once, not at the next tick: a sync must show under the finger
     const s = session.snapshot();
     paintStrip(s);
+    paintAlerts(s);
     views[view].update(s);
     draw();
   });

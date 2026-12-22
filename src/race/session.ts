@@ -10,6 +10,7 @@ import type { Fix, Motion } from '../tools/position';
 import { courseOptions, hasTwoEnds, MARK_KINDS, markTarget, midpoint, trackRounding, type Course, type CourseMark, type Rounding } from './course';
 import { timeToLayline, solveLaylines, type LaylineInput, type LaylineSolution, type ToLayline } from './laylines';
 import { behindM, crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
+import { OwnSailing, type Steady } from './own-sailing';
 import { bearingTo, distanceM, MS_PER_KN, norm360, offset } from './plane';
 import { loadRace, RACE_KEY, RaceTrack, writeJson, type RaceData, type RaceSettings, type RaceWind } from './store';
 import { TackWatch } from './tack-watch';
@@ -30,8 +31,34 @@ const SKEW_FIXES = 5;
 const ROUNDING_M = 60;
 const SMOOTHING = 0.35;
 const MAX_LOG = 500;
-/** Close-hauled: within this of the best angle. */
+/** Close-hauled for sure: within this of the angle she is known or supposed to sail. */
 const CLOSE_HAULED_DEG = 15;
+/** Off that angle by more than this she is reaching or shooting something, not following a shift. */
+const SHIFTED_DEG = 40;
+/** Up to this, a lower course on the wind is a header; beyond, bearing away looks just the same. */
+const DOUBT_DEG = 12;
+/** Higher than usual at less than this share of her speed: she may only be pinching. */
+const PINCHED = 0.8;
+/** A course held this long can be read; held twice as long, it is how she sails this tack. */
+const READ_MS = 10_000;
+const SETTLED_MS = 20_000;
+/** Her own speed is still worth more than the polar's this long after: the time of a tack. */
+const RECENT_MS = 60_000;
+/** Running, she may sail this far from the polar's best angle. */
+const RUN_DEG = 20;
+/** How far a boat not yet measured may be from the target speed. */
+const TARGET_SPREAD = 0.15;
+const MIN_SPREAD = 0.03;
+/** The other tack is known to this at best when it is not measured. */
+const MAX_OTHER_DEG = 20;
+/** A mark passed no closer than this, or than this share of the leg, may have been rounded: worth a question. */
+const WIDE_M = 200;
+const WIDE_SHARE = 0.2;
+/** How much she must have left the mark, and gained on the next one, before asking. */
+const LEFT_M = { seen: 50, blind: 15 };
+const GAINED_M = { seen: 30, blind: 8 };
+/** Nobody sails much faster than just before or after a silence. */
+const FASTER = 1.3;
 export const SIGMA_MANUAL = 5;
 export const SIGMA_TACKS = 4;
 const MIN_KN = 0.8;
@@ -57,16 +84,51 @@ export interface LegView {
   perf: Performance | null;
   solution: LaylineSolution | null;
   layline: ToLayline | null;
+  /** The laylines use the speed and angle she sails, not the polar's. */
+  sailed: boolean;
   /** Speed toward the mark over the ground, knots. */
   vmcKn: number | null;
 }
 
 export interface Lift {
-  /** Positive when the wind lifts this tack against the mean. */
+  /** Positive when the wind lifts this tack. */
   deg: number;
-  /** The tacking angle was measured, not taken from the polar. */
-  measured: boolean;
+  /** Against the mean wind, once the tacking angle is measured; until then against the course she settled on. */
+  base: 'mean' | 'tack';
+  /** False when the helm explains it as well as the wind: bearing away, or pinching. */
+  sure: boolean;
 }
+
+/** The boat's own close-hauled or running course, and the wind it shows. */
+interface Sailed {
+  at: number;
+  mode: Targets['mode'];
+  tack: Tack;
+  dir: number;
+  kn: number;
+  spread: number;
+  half: number;
+  twd: number;
+  /** The helm explains this course as well as the wind. */
+  doubtful: boolean;
+}
+
+/** The passage by the active mark, for the question asked when it was not seen from close by. */
+interface Approach {
+  minM: number;
+  /** Time of the closest point. */
+  t: number;
+  /** Furthest from the mark on this leg. */
+  maxM: number;
+  /** Distance to the next mark at the closest point; null without one. */
+  nextM: number | null;
+  /** The GPS was silent long enough to go to the mark and back. */
+  blind: boolean;
+  /** Furthest since the closest point. */
+  awayM: number;
+  state: 'open' | 'ask' | 'no';
+}
+const newApproach = (maxM = 0): Approach => ({ minM: Infinity, t: 0, maxM, nextM: null, blind: false, awayM: 0, state: 'open' });
 
 export interface Snapshot {
   now: number;
@@ -89,6 +151,12 @@ export interface Snapshot {
   leg: LegView | null;
   shifts: ShiftStats | null;
   lift: Lift | null;
+  /** Degrees she sails below the polar's best angle on the wind (negative: above); null when not on a steady beat. */
+  low: number | null;
+  /** The mark she seems to have passed without being seen to round it. */
+  ask: CourseMark | null;
+  /** She passed the start line outside its ends and can still go back. */
+  missedLine: boolean;
 }
 
 export interface SessionDeps {
@@ -111,6 +179,13 @@ export class RaceSession {
   private lastTick: number;
   private rounding: Rounding = { minM: Infinity, rounded: false };
   private tacks = new TackWatch();
+  private own = new OwnSailing();
+  /** The first steady close-hauled course of each tack on this leg. */
+  private settled: Partial<Record<Tack, { dir: number; kn: number; twa: number }>> = {};
+  private sailed: Sailed | null = null;
+  private approach = newApproach();
+  /** The last position known, even across a silence or a reload. */
+  private seen: { t: number; at: LatLon; kn: number } | null = null;
   /** The bow at the last fix. */
   private bow: LatLon | null = null;
   private lastCog: number | null = null;
@@ -123,6 +198,16 @@ export class RaceSession {
     const { gunAt, sequence, freeMin } = this.data.timer;
     if (gunAt !== null) this.track.since = gunAt - sequenceMinutes(sequence, freeMin) * 60_000;
     this.lastTick = this.gunSeen = deps.now();
+    const last = this.track.points[this.track.points.length - 1];
+    if (last && last.t >= this.track.since) this.seen = { t: last.t, at: last, kn: 0 };
+  }
+
+  /** Another leg, or another race: what was learnt on this one no longer holds. */
+  private newLeg(): void {
+    this.rounding = { minM: Infinity, rounded: false };
+    this.approach = newApproach();
+    this.settled = {};
+    this.sailed = null;
   }
 
   subscribe(l: () => void): () => void {
@@ -157,8 +242,8 @@ export class RaceSession {
     this.track.since = now;
     this.track.full = false;
     this.tacks = new TackWatch();
-    this.rounding = { minM: Infinity, rounded: false };
-    this.set({ timer: startTimer(sequence, freeMin, now), atGun: null, startedAt: null, finishedAt: null, events: [], leg: 0 });
+    this.newLeg();
+    this.set({ timer: startTimer(sequence, freeMin, now), atGun: null, missedLine: null, startedAt: null, finishedAt: null, events: [], leg: 0 });
   }
 
   choose(sequence: SequenceId, freeMin = this.data.timer.freeMin): void {
@@ -175,7 +260,7 @@ export class RaceSession {
 
   /** Stops the clock and forgets this start; line, course and wind stay. */
   cancel(): void {
-    this.set({ timer: { ...this.data.timer, gunAt: null }, atGun: null, startedAt: null, finishedAt: null, events: [], leg: 0 });
+    this.set({ timer: { ...this.data.timer, gunAt: null }, atGun: null, missedLine: null, startedAt: null, finishedAt: null, events: [], leg: 0 });
   }
 
   /** Puts a line end where the boat is now; false without a recent position. */
@@ -200,15 +285,37 @@ export class RaceSession {
   }
 
   setCourse(course: Course): void {
-    this.rounding = { minM: Infinity, rounded: false };
+    this.newLeg();
     this.set({ course, leg: Math.min(this.data.leg, Math.max(0, course.marks.length - 1)) });
   }
 
   /** Next or previous mark by hand. */
   moveLeg(delta: 1 | -1): void {
     const leg = Math.min(this.data.course.marks.length - 1, Math.max(0, this.data.leg + delta));
-    this.rounding = { minM: Infinity, rounded: false };
+    this.newLeg();
     if (leg >= 0 && leg !== this.data.leg) this.set({ leg, finishedAt: null });
+  }
+
+  /** The sailor's answer about the mark she seems to have passed. */
+  answerPassed(yes: boolean): void {
+    const mark = this.data.course.marks[this.data.leg];
+    if (!mark || this.approach.state !== 'ask') return;
+    if (yes) this.passed(mark, this.approach.t, this.data.leg === this.data.course.marks.length - 1);
+    else {
+      this.approach.state = 'no';
+      for (const l of this.listeners) l();
+    }
+  }
+
+  /** The GPS saw her over, the committee did not: she started with the gun. */
+  notRecalled(): void {
+    if (!this.over) return;
+    const t = this.data.timer.gunAt!;
+    this.set({ atGun: { ...this.data.atGun!, back: true }, startedAt: t, events: [...this.data.events, { t, kind: 'start', label: 'Départ' }] });
+  }
+
+  dismissMissedLine(): void {
+    this.set({ missedLine: 'dismissed' });
   }
 
   finish(): void {
@@ -231,6 +338,8 @@ export class RaceSession {
 
   setWind(w: Omit<RaceWind, 'at'>): void {
     const at = this.deps.now();
+    // The angles she was seen to sail were read against the wind now corrected
+    if (w.source === 'manual') this.settled = {};
     const wind: RaceWind = { ...w, twd: norm360(w.twd), at };
     const last = this.data.log[this.data.log.length - 1];
     // Steppers fire several times for one reading: keep the last of a minute
@@ -252,7 +361,7 @@ export class RaceSession {
   }
 
   /** The forecast only fills in what the sailor has not measured, or measured hours ago. */
-  setForecast(f: { twd: number; twsKn: number; sigma: number }): void {
+  setForecast(f: { twd: number; twsKn: number; sigma: number; for?: number }): void {
     const w = this.data.wind;
     const old = w !== null && w.source !== 'forecast' && this.deps.now() - w.at > OLD_WIND_MS;
     // Every measured tacking angle came with a wind: it is at least as old
@@ -358,7 +467,42 @@ export class RaceSession {
     const water = motion.cogDeg === null || motion.sogKt === null ? null : throughWater(motion.cogDeg, motion.sogKt, this.data.current);
     const wind = phase !== 'racing' ? null : this.tacks.add(fix.t, water?.dir ?? null, water?.kn ?? null, this.data.wind?.twd ?? null, this.tackingAngle());
     if (wind) this.applyTacks(wind);
+    this.own.add(fix.t, water?.dir ?? null, water?.kn ?? null);
+    this.learn(fix, phase);
     if (phase === 'racing') this.follow(prev && prevBow ? { t: prev.t, bow: prevBow } : null, fix, this.bow);
+    this.seen = { t: fix.t, at: fix, kn: motion.sogKt ?? 0 };
+  }
+
+  /** Angle and speed she really sails, from a course held long enough. */
+  private learn(fix: Fix, phase: Phase): void {
+    const wind = this.data.wind;
+    const now = this.own.steady(READ_MS);
+    const active = this.activeMark();
+    if (!wind || !now || now.kn < MIN_KN || !active) return;
+    const t = this.targets(fix, active.target);
+    if (!t || t.mode === 'reach' || t.blocked) return;
+    const tack = tackOf(now.dir, wind.twd);
+    const twa = Math.abs(angleDiff(now.dir, wind.twd));
+    const long = this.own.steady(SETTLED_MS);
+    if (phase === 'racing' && t.mode === 'beat' && !this.settled[tack] && long) {
+      const held = Math.abs(angleDiff(long.dir, wind.twd));
+      if (Math.abs(held - t.twa) <= CLOSE_HAULED_DEG) this.settled[tack] = { dir: long.dir, kn: long.kn, twa: held };
+    }
+    const half = t.mode === 'run' ? (Math.abs(twa - t.twa) <= RUN_DEG ? twa : null) : this.beatAngle(tack, twa, t);
+    if (half === null || Math.abs(twa - half) > SHIFTED_DEG) return;
+    this.sailed = { at: fix.t, mode: t.mode, tack, ...now, half, twd: twdFromHeading(now.dir, tack, half), doubtful: !this.clear(now, tack, twa, half, t) };
+  }
+
+  /** Her angle to the wind close-hauled: measured by two tacks, settled on this one, or sailed now when it looks right. */
+  private beatAngle(tack: Tack, twa: number, t: Targets): number | null {
+    if (this.data.tackAngle) return this.data.tackAngle / 2;
+    return this.settled[tack]?.twa ?? (Math.abs(twa - t.twa) <= CLOSE_HAULED_DEG ? twa : null);
+  }
+
+  /** The wind alone explains this course: neither bearing away nor pinching would look the same. */
+  private clear(now: Steady, tack: Tack, twa: number, half: number, t: Targets): boolean {
+    if (twa - half > DOUBT_DEG) return false;
+    return half - twa <= DOUBT_DEG || now.kn >= PINCHED * (this.settled[tack]?.kn ?? t.speedKn);
   }
 
   /** Angle this boat tacks through: measured, else twice the polar's best angle. */
@@ -394,10 +538,14 @@ export class RaceSession {
         // The whole hull has to come back (RRS 29.1), and pointing down the phone is the last to cross
         if (bowM > 0 && behindM(line, fix, dir) > 0) this.set({ atGun: { ...this.data.atGun!, back: true } });
       }
-      const f = !this.over && prev && prev.t >= gun - 2000 && fix.t - prev.t <= START_GAP_MS ? crossingFraction(prev.bow, bow, line.pin, line.committee) : null;
+      const step = !this.over && prev && prev.t >= gun - 2000 && fix.t - prev.t <= START_GAP_MS ? prev : null;
+      const f = step ? crossingFraction(step.bow, bow, line.pin, line.committee) : null;
+      if (bowM > 0) {
+        if (this.data.missedLine) this.set({ missedLine: null });
+      } else if (step && f === null && behindM(line, step.bow, dir) > 0 && this.toLine()?.beyond) this.set({ missedLine: 'seen' });
       if (f !== null && prev && bowM <= 0) {
         const t = Math.max(gun, prev.t + (fix.t - prev.t) * f);
-        this.set({ startedAt: t, events: [...this.data.events, { t, kind: 'start', label: 'Départ' }] });
+        this.set({ startedAt: t, missedLine: null, events: [...this.data.events, { t, kind: 'start', label: 'Départ' }] });
         return;
       }
     }
@@ -406,6 +554,7 @@ export class RaceSession {
     const places = courseOptions(mark);
     if (!places.length) return;
     const last = this.data.leg === this.data.course.marks.length - 1;
+    this.watchPassage(fix, places);
     if (hasTwoEnds(mark.kind) && mark.kind === 'finish' && places.length === 2) {
       const f = prev ? crossingFraction(prev.bow, bow, places[0], places[1]) : null;
       // The finish can be the start line: a course of a finish alone needs the start behind it
@@ -416,8 +565,39 @@ export class RaceSession {
     if (this.rounding.rounded) this.passed(mark, fix.t, last);
   }
 
+  /**
+   * A mark rounded wide, or while the GPS was silent, is never counted alone: once she leaves it for
+   * the next one, the sailor is asked.
+   */
+  private watchPassage(fix: Fix, places: LatLon[]): void {
+    const near = (p: LatLon) => Math.min(...places.map((m) => distanceM(p, m)));
+    const d = near(fix);
+    const next = this.data.course.marks[this.data.leg + 1];
+    const target = next ? markTarget(next) : null;
+    const nextM = target ? distanceM(fix, target) : null;
+    let a = this.approach;
+    a.maxM = Math.max(a.maxM, d);
+    const before = this.seen;
+    const silence = before ? (fix.t - before.t) / 1000 : 0;
+    if (before && silence * 1000 > STALE_MS) {
+      const was = near(before.at);
+      const fastest = Math.max(before.kn, this.motion?.sogKt ?? 0) * MS_PER_KN * FASTER;
+      if (was + d <= fastest * silence) a = this.approach = { minM: d, t: before.t + (fix.t - before.t) * (was / Math.max(was + d, 1)), maxM: a.maxM, nextM, blind: true, awayM: d, state: 'open' };
+    }
+    // Coming back to the mark: this will be another passage
+    if (a.state !== 'open' && d < a.awayM - LEFT_M.seen) a = this.approach = newApproach(a.maxM);
+    if (a.blind && d < a.minM - LEFT_M.blind) a.blind = false;
+    if (d < a.minM && !a.blind) Object.assign(a, { minM: d, t: fix.t, nextM, awayM: d });
+    a.awayM = Math.max(a.awayM, d);
+    if (a.state !== 'open' || (!a.blind && a.minM > Math.max(WIDE_M, WIDE_SHARE * a.maxM))) return;
+    const how = a.blind ? 'blind' : 'seen';
+    // Without a next mark nothing tells a rounding from a tack nearby, unless she was out of sight
+    const gained = nextM === null || a.nextM === null ? a.blind : a.nextM - nextM >= GAINED_M[how];
+    if (gained && d - a.minM >= LEFT_M[how]) a.state = 'ask';
+  }
+
   private passed(mark: CourseMark, t: number, last: boolean): void {
-    this.rounding = { minM: Infinity, rounded: false };
+    this.newLeg();
     const kind = mark.kind === 'finish' || last ? 'finish' : 'mark';
     const events = [...this.data.events, { t, kind, label: MARK_KINDS[mark.kind] } as const];
     if (kind === 'finish') {
@@ -475,9 +655,39 @@ export class RaceSession {
     if (!w || !mark) return null;
     const t = this.targets(boat, mark.target);
     if (!t || t.mode === 'reach' || t.blocked || t.speedKn < 0.3) return null;
+    const base = { boat, mark: mark.target, current: this.data.current };
+    const own = this.recent(t);
+    // Steady, her course shows the wind; while she turns only her speed and angle are kept
+    if (own) return { ...base, twd: this.reading(own) ? own.twd : w.twd, angle: own.half, speedKn: own.kn };
     // Beating, the tacking angle measured on the water beats the polar's
     const angle = t.mode === 'beat' && this.data.tackAngle ? this.data.tackAngle / 2 : t.twa;
-    return { boat, mark: mark.target, twd: w.twd, angle, speedKn: t.speedKn, current: this.data.current };
+    return { ...base, twd: w.twd, angle, speedKn: t.speedKn };
+  }
+
+  private recent(t: Targets): Sailed | null {
+    const s = this.sailed;
+    return s && this.fix && s.mode === t.mode && this.fix.t - s.at <= RECENT_MS ? s : null;
+  }
+
+  /** The course that was read is the one of this very moment. */
+  private reading(s: Sailed): boolean {
+    return s.at === this.fix?.t;
+  }
+
+  /** The other cases the readings cannot tell from `i`: wind, other tack and speed each as far off as they may be. */
+  private laylineDoubts(i: LaylineInput, t: Targets): LaylineInput[] {
+    const w = this.data.wind!;
+    const own = this.recent(t);
+    const spread = own ? Math.max(MIN_SPREAD, own.spread) : TARGET_SPREAD;
+    const speeds = [i.speedKn * (1 - spread), i.speedKn * (1 + spread)];
+    let winds: { twd: number; angle: number }[];
+    if (own && this.reading(own)) {
+      // Her course is what it is: only the other tack is in doubt, and it turns twice as much as the wind
+      const other = t.mode === 'beat' && this.data.tackAngle ? SIGMA_TACKS : Math.min(MAX_OTHER_DEG, 2 * w.sigma);
+      const off = [-other, other, ...(own.doubtful ? [angleDiff(own.twd, w.twd)] : [])];
+      winds = off.map((d) => ({ twd: norm360(i.twd + d / 2), angle: i.angle + (own.tack === 'starboard' ? d / 2 : -d / 2) }));
+    } else winds = [-w.sigma, w.sigma].map((d) => ({ twd: norm360(i.twd + d), angle: i.angle }));
+    return winds.flatMap((x) => speeds.map((speedKn) => ({ ...i, ...x, speedKn })));
   }
 
   private activeMark(): { mark: CourseMark; target: LatLon } | null {
@@ -495,9 +705,15 @@ export class RaceSession {
     if (!w || w.twsKn === null) return null;
     const { polar, sail } = this.deps.boat();
     const mark = this.data.course.marks[this.data.leg].id;
-    const t = legTargets({ polar, sail, twsKn: w.twsKn, twd: w.twd, boat: from, mark: to, tackAngle: this.data.tackAngle, current: this.data.current }, this.mode?.mark === mark ? this.mode.mode : null);
+    const t = legTargets({ polar, sail, twsKn: w.twsKn, twd: w.twd, boat: from, mark: to, tackAngle: this.data.tackAngle ?? this.settledAngle(), current: this.data.current }, this.mode?.mark === mark ? this.mode.mode : null);
     this.mode = { mark, mode: t.mode };
     return t;
+  }
+
+  /** Angle between the tacks as far as this leg has shown it; null before any steady course. */
+  private settledAngle(): number | null {
+    const seen = [this.settled.starboard, this.settled.port].flatMap((x) => (x ? [x.twa] : []));
+    return seen.length ? (2 * seen.reduce((a, b) => a + b, 0)) / seen.length : null;
   }
 
   private legView(boat: LatLon): LegView | null {
@@ -522,20 +738,29 @@ export class RaceSession {
       targets,
       perf: targets && water && w?.twsKn != null ? performance(polar, sail, w.twsKn, targets, water, w.twd) : null,
       solution: input ? solveLaylines(input) : null,
-      layline: input && tack && w ? timeToLayline(input, tack, w.sigma) : null,
+      layline: input && tack && targets ? timeToLayline(input, tack, this.laylineDoubts(input, targets)) : null,
+      sailed: input !== null && targets !== null && this.recent(targets) !== null,
       vmcKn: moving ? moving.kn * Math.cos((angleDiff(moving.cog, bearing) * Math.PI) / 180) : null
     };
   }
 
-  /** This tack against the mean wind, read from the heading when close-hauled. */
-  private liftNow(leg: LegView | null, shifts: ShiftStats | null): Lift | null {
-    const moving = this.smooth;
-    if (!shifts || !moving || moving.kn < MIN_KN || !leg?.tack || leg.targets?.mode !== 'beat' || !leg.perf) return null;
-    const measured = this.data.tackAngle !== null;
-    const half = measured ? this.data.tackAngle! / 2 : leg.targets.twa;
-    if (Math.abs(leg.perf.twa - half) > CLOSE_HAULED_DEG) return null;
-    const water = throughWater(moving.cog, moving.kn, this.data.current);
-    return { deg: liftDeg(leg.tack, twdFromHeading(water.dir, leg.tack, half), shifts.mean), measured };
+  /** This tack against the mean wind or against her own first course, read from a steady course close-hauled. */
+  private liftNow(leg: LegView | null): Lift | null {
+    const own = this.sailed;
+    if (!own || !this.reading(own) || own.mode !== 'beat' || leg?.targets?.mode !== 'beat') return null;
+    const sure = !own.doubtful;
+    // The mean of what was measured: a wind typed before the first tacks is only a guess
+    const first = this.data.log.findIndex((e) => e.source === 'tacks');
+    const shifts = shiftStats(this.data.log.slice(Math.max(0, first)));
+    if (this.data.tackAngle !== null && shifts) return { deg: liftDeg(own.tack, own.twd, shifts.mean), base: 'mean', sure };
+    const settled = this.settled[own.tack];
+    return settled ? { deg: liftDeg(own.tack, own.dir, settled.dir), base: 'tack', sure } : null;
+  }
+
+  private lowNow(leg: LegView | null): number | null {
+    if (leg?.targets?.mode !== 'beat' || !leg.perf || !this.own.steady(READ_MS)) return null;
+    const low = leg.perf.twa - leg.targets.twa;
+    return Math.abs(low) <= SHIFTED_DEG ? low : null;
   }
 
   snapshot(): Snapshot {
@@ -564,7 +789,10 @@ export class RaceSession {
       boat: p?.at ?? null,
       leg,
       shifts,
-      lift: this.liftNow(leg, shifts)
+      lift: this.liftNow(leg),
+      low: this.lowNow(leg),
+      ask: this.phase === 'racing' && this.approach.state === 'ask' ? (this.data.course.marks[this.data.leg] ?? null) : null,
+      missedLine: this.phase === 'racing' && this.data.missedLine === 'seen' && this.data.startedAt === null && this.data.leg === 0
     };
   }
 }

@@ -87,6 +87,9 @@ const MIN_RUN_MS = 8000;
 const BEFORE_S = 10;
 const AFTER_S = 30;
 const REFERENCE_S = 25;
+/** Under this a manoeuvre is said to be free; the two sides must then make the same way, to this share. */
+export const FREE_M = 1;
+const ALIKE = 0.9;
 
 interface Run {
   tack: Tack;
@@ -153,9 +156,13 @@ function cost(s: Sample[], m: Maneuver, o: AnalysisOptions): Pick<Maneuver, 'los
   const after = made(AFTER_S, AFTER_S + REFERENCE_S);
   if (before === null || during === null || after === null) return none;
   const ref = (before + after) / 2 / REFERENCE_S;
+  // Each side at its own rate: after a shift the two tacks no longer climb the axis alike
+  const expected = (before * BEFORE_S + after * AFTER_S) / REFERENCE_S;
   // One side much slower than the other: a mark, a lull or another leg, not the cost of the turn
   if (ref < 0.3 || Math.min(before, after) < 0.5 * Math.max(before, after)) return none;
-  const lossM = ref * (BEFORE_S + AFTER_S) - during;
+  const lossM = expected - during;
+  // No tack is free: with a shift in the middle, that only means the axis moved
+  if (lossM <= FREE_M && Math.min(before, after) < ALIKE * Math.max(before, after)) return none;
   return { lossM, lossS: lossM / ref };
 }
 

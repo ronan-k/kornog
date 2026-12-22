@@ -129,3 +129,15 @@ it('replays across the 180th meridian without going round the world', () => {
   expect(p.lon).toBeCloseTo(-179.9999, 6);
   expect(positionAt([{ lat: -18, lon: 179.9997, t: 0 }, { lat: -18, lon: -179.9999, t: 1000 }], 500)!.lon).toBeCloseTo(179.9999, 6);
 });
+
+it('a tack made while the wind shifts still shows what it cost', () => {
+  // Wind 10 degrees to the left during the tack: starboard on 315, then port on 035 and not 045
+  const a = analyse(sail([[120, 315, 6], [10, 0, 0.97], [120, 35, 6]]), opts);
+  // On the axis 2,183 m/s before and 2,528 after: 5 s of each, sailed at 0,5 m/s, cost 18,5 m
+  expect(Math.abs(a.maneuvers[0].lossM! - 18.5)).toBeLessThan(1);
+});
+
+it('a tack that seems free because the wind shifted has no known cost', () => {
+  const a = analyse(sail([[120, 315, 6], [120, 30, 6]]), opts);
+  expect(a.maneuvers[0].lossM).toBeNull();
+});

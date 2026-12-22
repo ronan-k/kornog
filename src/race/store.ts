@@ -20,6 +20,8 @@ export interface RaceWind {
   sigma: number;
   source: WindSource;
   at: number;
+  /** Time a forecast is for: the start planned when it was read. */
+  for?: number;
 }
 
 export interface WindEntry {
@@ -55,9 +57,11 @@ export interface RaceData {
   log: WindEntry[];
   /** Angle between the tacks last measured, degrees. */
   tackAngle: number | null;
-  current: (Current & { source: 'forecast' | 'manual' }) | null;
+  current: (Current & { source: 'forecast' | 'manual'; for?: number }) | null;
   /** The boat against the line at the gun; `back` once she has been wholly behind it since. */
   atGun: { distM: number; sigmaM: number; back: boolean } | null;
+  /** She passed the start line outside its ends; « dismissed » once the sailor knows. */
+  missedLine: 'seen' | 'dismissed' | null;
   startedAt: number | null;
   finishedAt: number | null;
   events: RaceEvent[];
@@ -74,6 +78,7 @@ export const emptyRace = (): RaceData => ({
   tackAngle: null,
   current: null,
   atGun: null,
+  missedLine: null,
   startedAt: null,
   finishedAt: null,
   events: [],
@@ -117,11 +122,12 @@ export function loadRace(storage: KeyValueStorage | undefined): RaceData {
     line: { pin: lineEnd(l.pin), committee: lineEnd(l.committee) },
     course,
     leg: Math.round(clamp(o.leg, 0, Math.max(0, course.marks.length - 1), 0)),
-    wind: finite(w.twd) && isSource(w.source) ? { twd: w.twd, twsKn: orNull(w.twsKn), sigma: clamp(w.sigma, 1, 90, 10), source: w.source, at: orNull(w.at) ?? 0 } : null,
+    wind: finite(w.twd) && isSource(w.source) ? { twd: w.twd, twsKn: orNull(w.twsKn), sigma: clamp(w.sigma, 1, 90, 10), source: w.source, at: orNull(w.at) ?? 0, ...(finite(w.for) ? { for: w.for } : {}) } : null,
     log: list(o.log).flatMap((e) => (finite(e.t) && finite(e.twd) && isSource(e.source) ? [{ t: e.t, twd: e.twd, twsKn: orNull(e.twsKn), source: e.source }] : [])),
     tackAngle: orNull(o.tackAngle),
-    current: finite(c.kn) && finite(c.to) ? { kn: clamp(c.kn, 0, 15, 0), to: c.to, source: c.source === 'forecast' ? 'forecast' : 'manual' } : null,
+    current: finite(c.kn) && finite(c.to) ? { kn: clamp(c.kn, 0, 15, 0), to: c.to, source: c.source === 'forecast' ? 'forecast' : 'manual', ...(finite(c.for) ? { for: c.for } : {}) } : null,
     atGun: finite(g.distM) && finite(g.sigmaM) ? { distM: g.distM, sigmaM: g.sigmaM, back: g.back === true } : null,
+    missedLine: o.missedLine === 'seen' || o.missedLine === 'dismissed' ? o.missedLine : null,
     startedAt: orNull(o.startedAt),
     finishedAt: orNull(o.finishedAt),
     events: list(o.events).flatMap((e): RaceEvent[] => (finite(e.t) && (e.kind === 'start' || e.kind === 'mark' || e.kind === 'finish') ? [{ t: e.t, kind: e.kind, label: String(e.label ?? '') }] : [])),

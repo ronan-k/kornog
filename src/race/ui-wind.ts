@@ -6,17 +6,23 @@ import { norm360 } from './plane';
 import type { WindSource } from './store';
 import { SIGMA_MANUAL } from './session';
 import { throughWater } from './targets';
-import { block, button, clockTime, deg3, holdButton, note, num, since, stepper, svg } from './ui-parts';
+import { block, button, clockTime, dayTime, deg3, holdButton, note, num, since, stepper, svg } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
 
 const SOURCES: Record<WindSource, string> = { forecast: 'prévision', manual: 'saisi à bord', tacks: 'mesuré par les deux bords' };
+
+/** Swings under this are the lot of every course. */
+const SWING_DEG = 15;
+/** Most races start in the late morning: a first guess for tomorrow, to be stepped to the hour of the notice. */
+const RACE_HOUR = 11;
 
 export type BriefingState = { status: 'idle' | 'loading' | 'error' } | { status: 'ready'; briefing: Briefing | null; stale: boolean; at: number };
 
 export interface WindDeps {
   /** Race window of the briefing, ms. */
   window: () => { from: number; to: number };
-  setStart: (ms: number) => void;
+  /** Null goes back to « as soon as possible ». */
+  setStart: (ms: number | null) => void;
   hours: () => number;
   setHours: (h: number) => void;
   state: () => BriefingState;
@@ -36,7 +42,7 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   const force = stepper({ label: 'Force', get: () => w()?.twsKn ?? null, initial: () => 10, set: (v) => void (session.setStrength(v) || ui.say('Donnez d’abord la direction du vent.')), step: 1, bigStep: 5, min: 0, max: 60, format: (v) => `${num(v)} nd`, testId: 'race-tws' });
   const useForecast = button('Reprendre la prévision', () => {
     const s = deps.state();
-    if (s.status === 'ready' && s.briefing) session.setWind({ twd: s.briefing.twd, twsKn: s.briefing.twsKn, sigma: Math.max(10, s.briefing.spreadDeg), source: 'forecast' });
+    if (s.status === 'ready' && s.briefing) session.setWind({ twd: s.briefing.twd, twsKn: s.briefing.twsKn, sigma: Math.max(10, s.briefing.spreadDeg), source: 'forecast', for: deps.window().from });
   });
 
   /* ---------- both tacks ---------- */
@@ -114,8 +120,19 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   }
 
   /* ---------- briefing ---------- */
-  const day = (ms: number) => (new Date(ms).toDateString() === new Date().toDateString() ? '' : `${new Date(ms).toLocaleDateString('fr-FR', { weekday: 'short' })} `);
-  const startAt = stepper({ label: 'Départ prévu (minutes)', get: () => deps.window().from / 60_000, set: (v) => deps.setStart(v * 60_000), step: 15, bigStep: 60, format: (v) => `${day(v * 60_000)}${clockTime(v * 60_000)}`, testId: 'race-start-at' });
+  const startAt = stepper({ label: 'Départ prévu (minutes)', get: () => deps.window().from / 60_000, set: (v) => deps.setStart(v * 60_000), step: 15, bigStep: 60, format: (v) => dayTime(v * 60_000), testId: 'race-start-at' });
+  const shortcuts = h(
+    'div.race-row',
+    null,
+    button('Au plus tôt', () => (deps.setStart(null), rebuild()), { testId: 'race-now' }),
+    button('Demain', () => {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      // Already planned for tomorrow: the hour chosen stays
+      if (new Date(deps.window().from).toDateString() !== d.toDateString()) deps.setStart(d.setHours(RACE_HOUR, 0, 0, 0));
+      rebuild();
+    }, { testId: 'race-tomorrow' })
+  );
   const hours = stepper({ label: 'Durée de course prévue', get: deps.hours, set: deps.setHours, step: 1, min: 1, max: 12, format: (v) => `${v} h`, testId: 'race-hours' });
   const headline = h('p.race-brief__headline', { 'data-testid': 'race-briefing', role: 'status' });
   const table = h('div.race-brief__table');
@@ -134,13 +151,13 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
     const apart = Math.max(b.spreadDeg / 10, b.spreadKn / 2);
     const agree = apart <= 1 ? 'les modèles sont d’accord' : apart <= 2.5 ? 'accord moyen entre modèles' : 'les modèles divergent, fiez-vous à l’eau';
     const turn = { right: 'rotation à droite', left: 'rotation à gauche', steady: 'direction stable', split: 'rotation incertaine, les modèles se contredisent' }[b.rotation];
-    headline.textContent = `De ${day(a)}${clockTime(a)} à ${clockTime(to)} : vent du ${deg3(b.twd)} vrai, ${num(b.twsKn)} nd, ${turn}. Écart ±${num(b.spreadDeg)}° et ±${num(b.spreadKn)} nd : ${agree}.${s.stale ? ' Prévision enregistrée, hors ligne.' : ''}`;
+    headline.textContent = `De ${dayTime(a)} à ${clockTime(to)} : vent du ${deg3(b.twd)} vrai, ${num(b.twsKn)} nd, ${turn}${b.swingDeg >= SWING_DEG ? `, avec des bascules jusqu’à ${num(b.swingDeg)}°` : ''}. Écart ±${num(b.spreadDeg)}° et ±${num(b.spreadKn)} nd : ${agree}.${s.stale ? ' Prévision enregistrée, hors ligne.' : ''}`;
     table.replaceChildren(
       h(
         'table.race-table',
         null,
-        h('thead', null, h('tr', null, ['Modèle', 'Début', 'Fin', 'Tourne', 'Moyen', 'Rafales'].map((t) => h('th', { scope: 'col' }, t)))),
-        h('tbody', null, b.models.map((m) => h('tr', null, h('th', { scope: 'row' }, m.label), h('td', null, deg3(m.fromDir)), h('td', null, deg3(m.toDir)), h('td', null, Math.abs(m.rotationDeg) < 1 ? '0°' : `${num(Math.abs(m.rotationDeg))}° ${m.rotationDeg > 0 ? 'D' : 'G'}`), h('td', null, num(m.meanKn)), h('td', null, m.gustKn === null ? '—' : num(m.gustKn)))))
+        h('thead', null, h('tr', null, ['Modèle', 'Début', 'Fin', 'Extrêmes', 'Moyen', 'Rafales'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', null, b.models.map((m) => h('tr', null, h('th', { scope: 'row' }, m.label), h('td', null, deg3(m.fromDir)), h('td', null, deg3(m.toDir)), h('td', null, m.swingDeg < 1 ? '—' : `${deg3(m.leftDir)} à ${deg3(m.rightDir)}`), h('td', null, num(m.meanKn)), h('td', null, m.gustKn === null ? '—' : num(m.gustKn)))))
       )
     );
   }
@@ -153,34 +170,43 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
 
   const clearLog = holdButton('Effacer les relevés', () => session.clearLog(), 'race-clear-log');
   const windBlock = block('Vent sur le parcours', now, from, dir.el, force.el, useForecast);
+  const before = block('Avant le départ', startAt.el, shortcuts, hours.el, headline, table, retry);
+  const measure = block('Mesurer au près', capA.el, capB.el, compute, result, angle, forget, declination.el);
   const el = h(
     'div.race-view.race-view--wind',
     null,
     h('div', null, windBlock, block('Bascules', chart, stats, h('div.race-row', null, clearLog), note('Chaque vent saisi ou mesuré par deux virements s’ajoute ici. En course, Kornog le mesure seul quand vous virez après 20 secondes stables sur chaque bord. Le courant indiqué plus bas est retiré ; la dérive et un courant mal connu faussent la mesure de quelques degrés.'))),
-    h('div', null, block('Mesurer au près', capA.el, capB.el, compute, result, angle, forget, declination.el), block('Avant le départ', startAt.el, hours.el, headline, table, retry), block('Courant', curNote, set.el, drift.el, h('div.race-row', null, button('Courant prévu', deps.forecastCurrent), button('Sans courant', () => session.setCurrent({ kn: 0, to: 0, source: 'manual' }))))),
+    h('div', null, measure, block('Courant', curNote, set.el, drift.el, h('div.race-row', null, button('Courant prévu', deps.forecastCurrent), button('Sans courant', () => session.setCurrent({ kn: 0, to: 0, source: 'manual' }))))),
     note('Girouette, speedo et compas du bord ne sont pas lus : une page web n’a pas accès au réseau NMEA, et un serveur Signal K ne répond à une page sécurisée que s’il a un certificat reconnu par le téléphone, ce qui est rare à bord.')
   );
 
+  function rebuild(): void {
+    // Before the race the briefing comes first; then the wind of the moment does
+    const first = session.phase === 'idle';
+    if (first && before.nextElementSibling !== windBlock) windBlock.before(before);
+    if (!first && before.previousElementSibling !== measure) measure.after(before);
+    const x = w();
+    now.textContent = x ? `${deg3(x.twd)} ±${num(x.sigma)}°${x.twsKn === null ? '' : `, ${num(x.twsKn)} nd`}` : 'Vent inconnu';
+    const measured = session.data.tackAngle;
+    angle.hidden = forget.hidden = measured === null;
+    angle.textContent = measured === null ? '' : `Laylines tracées avec l’angle de virement mesuré : ${num(measured)}°.`;
+    useForecast.hidden = !x || x.source === 'forecast' || deps.state().status !== 'ready';
+    for (const s of [dir, force, capA, capB, declination, startAt, hours, set, drift]) s.refresh();
+    clearLog.hidden = session.data.log.length < 2;
+    drawShifts();
+    drawBriefing();
+    const c = cur();
+    const time = c?.source === 'forecast' && c.for !== undefined ? `, prévu pour ${dayTime(c.for)}` : '';
+    curNote.textContent = !c ? 'Courant inconnu : laylines calculées sans lui.' : c.kn < 0.05 ? `Sans courant${time}.` : `${num(c.kn, 1)} nd vers le ${deg3(c.to)} vrai${time} (${c.source === 'forecast' ? 'modèle océanique à 8 km : ne voit ni les passes ni les veines côtières' : 'saisi à bord'}).`;
+  }
+
   return {
     el,
+    rebuild,
     update(s) {
       const x = w();
-      const text = x ? `Direction : ${SOURCES[x.source]}, ${since(x.at, s.now)}.` : 'Il viendra de la prévision, de votre saisie ou de vos virements.';
+      const text = x?.source === 'forecast' && x.for !== undefined ? `Direction : prévision pour ${dayTime(x.for, s.now)}.` : x ? `Direction : ${SOURCES[x.source]}, ${since(x.at, s.now)}.` : 'Il viendra de la prévision, de votre saisie ou de vos virements.';
       if (from.textContent !== text) from.textContent = text;
-    },
-    rebuild() {
-      const x = w();
-      now.textContent = x ? `${deg3(x.twd)} ±${num(x.sigma)}°${x.twsKn === null ? '' : `, ${num(x.twsKn)} nd`}` : 'Vent inconnu';
-      const measured = session.data.tackAngle;
-      angle.hidden = forget.hidden = measured === null;
-      angle.textContent = measured === null ? '' : `Laylines tracées avec l’angle de virement mesuré : ${num(measured)}°.`;
-      useForecast.hidden = !x || x.source === 'forecast' || deps.state().status !== 'ready';
-      for (const s of [dir, force, capA, capB, declination, startAt, hours, set, drift]) s.refresh();
-      clearLog.hidden = session.data.log.length < 2;
-      drawShifts();
-      drawBriefing();
-      const c = cur();
-      curNote.textContent = !c ? 'Courant inconnu : laylines calculées sans lui.' : c.kn < 0.05 ? 'Sans courant.' : `${num(c.kn, 1)} nd vers le ${deg3(c.to)} vrai (${c.source === 'forecast' ? 'modèle océanique à 8 km : ne voit ni les passes ni les veines côtières' : 'saisi à bord'}).`;
     }
   };
 }

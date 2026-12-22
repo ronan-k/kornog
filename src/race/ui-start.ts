@@ -16,6 +16,8 @@ import type { RaceUi, RaceView } from './ui-types';
 const END_NAMES: Record<LineEndId, string> = { pin: 'Bouée', committee: 'Comité' };
 /** Seconds from the middle of the rail to its ends. */
 const RAIL_S = 30;
+/** Under this a phone does not know where the boat goes, knots. */
+const STOPPED_KN = 0.8;
 /** No committee lays a line this far from square to the wind: an end or the wind is wrong. */
 const SKEWED_DEG = 40;
 
@@ -53,7 +55,8 @@ export function createStartView(ui: RaceUi): RaceView {
     session.start();
     ui.say(`Compte à rebours lancé, ${sequenceMinutes(session.data.timer.sequence, session.data.timer.freeMin)} minutes.`);
   }, { cls: 'race-btn--main', testId: 'race-go' });
-  const idle = h('div.race-controls', null, seq.el, free.el, go);
+  const prepare = button('Préparer : vent prévu pour la course', () => ui.prepare(), { testId: 'race-prepare' });
+  const idle = h('div.race-controls', null, seq.el, free.el, go, prepare);
   const sync = button('', () => {
     const m = syncTarget(session.data.timer, Date.now());
     ui.sound.unlock();
@@ -211,14 +214,8 @@ export function createStartView(ui: RaceUi): RaceView {
   function drawRail(s: Snapshot): void {
     const st = s.status;
     const show = s.phase === 'countdown' && session.line !== null;
-    rail.hidden = !show && !s.ocs;
-    if (s.ocs) {
-      rail.dataset.tone = 'bad';
-      verdict.textContent = 'Au-dessus au coup de canon : si pavillon X, revenez';
-      burn.textContent = '';
-      marker.hidden = true;
-      return;
-    }
+    // Over at the gun: said by the banner every screen shows
+    rail.hidden = !show;
     if (!st) {
       rail.dataset.tone = 'plain';
       verdict.textContent = s.stale ? 'GPS muet' : 'En attente du GPS';
@@ -229,7 +226,8 @@ export function createStartView(ui: RaceUi): RaceView {
     const [text, tone] = VERDICTS[st.state] ?? ['', 'plain'];
     rail.dataset.tone = tone;
     const past = st.state === 'doubt' ? s.toLine?.beyond : null;
-    verdict.textContent = past ? `Hors de la ligne, ${past === 'pin' ? 'après la bouée' : 'après le comité'}` : text;
+    const stopped = st.state === 'away' && (s.cog === null || (s.sogKn ?? 0) < STOPPED_KN);
+    verdict.textContent = stopped ? 'À l’arrêt' : past ? `Hors de la ligne, ${past === 'pin' ? 'après la bouée' : 'après le comité'}` : text;
     const sigma = Math.max(1, s.toLine?.sigmaS ?? 1);
     burn.textContent = st.burnS === null || st.state === 'over' || st.state === 'doubt' ? '' : `${duration(Math.abs(st.burnS))} ±${num(sigma)} s`;
     marker.hidden = st.burnS === null;
@@ -245,11 +243,13 @@ export function createStartView(ui: RaceUi): RaceView {
     update(s) {
       const t = session.data.timer;
       clock.textContent = s.remainingMs === null ? formatClock(sequenceMinutes(t.sequence, t.freeMin) * 60_000) : formatClock(s.phase === 'finished' ? t.gunAt! - session.data.finishedAt! : s.remainingMs);
+      const digits = clock.textContent.length;
+      clock.dataset.size = digits > 6 ? 'hours' : digits > 5 ? 'tens' : '';
       band.dataset.phase = s.phase;
       band.dataset.last = String(s.remainingMs !== null && s.remainingMs > 0 && s.remainingMs <= 60_000);
       const left = (s.remainingMs ?? -1) / 1000;
       const official = t.sequence === '5410';
-      hoist.el.hidden = !official;
+      hoist.el.hidden = !official || s.phase !== 'countdown';
       // Rule 26: class flag from 5 to 0, preparatory flag from 4 to 1
       hoist.set(left > 0 && left <= 300, left > 60 && left <= 240);
       const n = nextOfficial(t, s.now);

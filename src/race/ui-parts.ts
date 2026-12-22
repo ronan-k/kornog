@@ -31,6 +31,12 @@ export function duration(s: number): string {
 const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 export const clockTime = (ms: number): string => timeFmt.format(ms);
 
+/** « 14:30 » today, « mer. 11:00 » another day. */
+export function dayTime(ms: number, now = Date.now()): string {
+  const day = new Date(ms).toDateString() === new Date(now).toDateString() ? '' : `${new Date(ms).toLocaleDateString('fr-FR', { weekday: 'short' })} `;
+  return `${day}${clockTime(ms)}`;
+}
+
 const dayFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
 /** « à 14:05, il y a 25 min », with the date when it is not from today. */
 export function since(ms: number, now: number): string {
@@ -87,6 +93,9 @@ export interface StepperOptions {
   testId?: string;
 }
 
+/** A step with just the decimals it needs: « 1 », « 0,1 », « 0,05 ». */
+const stepText = (v: number): string => num(v, Number.isInteger(v) ? 0 : Number.isInteger(Math.round(v * 1000) / 100) ? 1 : 2);
+
 /** Minus and plus around a value. Holding repeats, faster and faster: no keyboard at sea. */
 export function stepper(o: StepperOptions): { el: HTMLElement; refresh: () => void } {
   const out = h('output.race-step__value', { 'data-testid': o.testId, 'aria-live': 'off' });
@@ -117,7 +126,7 @@ export function stepper(o: StepperOptions): { el: HTMLElement; refresh: () => vo
       'button.race-step__btn',
       {
         type: 'button',
-        'aria-label': `${o.label} : ${by > 0 ? 'plus' : 'moins'} ${num(Math.abs(by), Number.isInteger(by) ? 0 : 1)}`,
+        'aria-label': `${o.label} : ${by > 0 ? 'plus' : 'moins'} ${stepText(Math.abs(by))}`,
         onpointerdown: () => {
           repeated = false;
           again(450);
@@ -141,7 +150,7 @@ export function stepper(o: StepperOptions): { el: HTMLElement; refresh: () => vo
     'div.race-step',
     { role: 'group', 'aria-label': o.label },
     h('span.race-step__label', null, o.label),
-    h('div.race-step__row', null, big ? button(-big, `−${num(big)}`) : null, button(-o.step, big ? `−${num(o.step)}` : '−'), out, button(o.step, big ? `+${num(o.step)}` : '+'), big ? button(big, `+${num(big)}`) : null)
+    h('div.race-step__row', null, big ? button(-big, `−${stepText(big)}`) : null, button(-o.step, big ? `−${stepText(o.step)}` : '−'), out, button(o.step, big ? `+${stepText(o.step)}` : '+'), big ? button(big, `+${stepText(big)}`) : null)
   );
   refresh();
   return { el, refresh };

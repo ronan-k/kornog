@@ -66,6 +66,10 @@ export interface ModelBrief {
   meanKn: number;
   gustKn: number | null;
   meanDir: number;
+  /** Furthest left and furthest right in the window: a swing there and back does not show in start and end. */
+  leftDir: number;
+  rightDir: number;
+  swingDeg: number;
 }
 
 export interface Briefing {
@@ -76,6 +80,8 @@ export interface Briefing {
   /** Largest distance of a model from that mean. */
   spreadDeg: number;
   spreadKn: number;
+  /** Widest swing any model sees during the window. */
+  swingDeg: number;
   /** « split »: models turn in opposite directions. */
   rotation: 'right' | 'left' | 'steady' | 'split';
 }
@@ -104,8 +110,13 @@ function brief(m: ModelWind, fromS: number, toS: number): ModelBrief | null {
   // Added step by step, a rotation of more than 180 degrees keeps its direction
   let rotationDeg = 0;
   for (let k = 1; k < s.length; k++) rotationDeg += angleDiff(s[k - 1].dir, s[k].dir);
+  // The even steps miss the hours of the model, where its extremes are
+  const all = [fromS, ...m.time.filter((t) => t > fromS && t < toS), toS].map((t) => windAt(m, t)?.dir ?? s[0].dir);
+  let turned = 0;
+  const swing = all.map((d, k) => (turned += k ? angleDiff(all[k - 1], d) : 0));
+  const [left, right] = [Math.min(...swing), Math.max(...swing)];
   const gusts = m.gust.filter((g, i): g is number => g != null && m.time[i] > fromS - 3600 && m.time[i] < toS + 3600);
-  return { label: m.label, fromDir: s[0].dir, toDir: s[STEPS].dir, rotationDeg, meanKn: s.reduce((a, x) => a + x.kn, 0) / s.length, gustKn: gusts.length ? Math.max(...gusts) : null, meanDir: meanDirection(s.map((x) => x.dir)) ?? s[0].dir };
+  return { label: m.label, fromDir: s[0].dir, toDir: s[STEPS].dir, rotationDeg, meanKn: s.reduce((a, x) => a + x.kn, 0) / s.length, gustKn: gusts.length ? Math.max(...gusts) : null, meanDir: meanDirection(s.map((x) => x.dir)) ?? s[0].dir, leftDir: norm360(all[0] + left), rightDir: norm360(all[0] + right), swingDeg: right - left };
 }
 
 export function buildBriefing(models: ModelWind[], fromS: number, toS: number): Briefing | null {
@@ -116,5 +127,5 @@ export function buildBriefing(models: ModelWind[], fromS: number, toS: number): 
   const right = list.filter((b) => b.rotationDeg >= STEADY_DEG).length;
   const left = list.filter((b) => b.rotationDeg <= -STEADY_DEG).length;
   const rotation = right && left ? 'split' : right * 2 > list.length ? 'right' : left * 2 > list.length ? 'left' : 'steady';
-  return { models: list, twd, twsKn, spreadDeg: Math.max(...list.map((b) => Math.abs(angleDiff(twd, b.meanDir)))), spreadKn: Math.max(...list.map((b) => Math.abs(b.meanKn - twsKn))), rotation };
+  return { models: list, twd, twsKn, spreadDeg: Math.max(...list.map((b) => Math.abs(angleDiff(twd, b.meanDir)))), spreadKn: Math.max(...list.map((b) => Math.abs(b.meanKn - twsKn))), swingDeg: Math.max(...list.map((b) => b.swingDeg)), rotation };
 }

@@ -85,6 +85,22 @@ describe('over at the gun', () => {
     expect(rig(r.storage, r.clock.now).session.snapshot().ocs).toBe(false);
   });
 
+  it('is dropped when the committee did not recall her: she started at the gun', () => {
+    const r = rig();
+    r.line();
+    r.wind();
+    r.session.start('5410');
+    r.run(-10, 6, (s) => (s - 0.3) * V, 0, 6);
+    expect(r.session.snapshot().ocs).toBe(true);
+    r.session.notRecalled();
+    expect(r.session.snapshot().ocs).toBe(false);
+    expect(r.session.data.startedAt).toBe(GUN);
+    expect(r.session.data.events.filter((e) => e.kind === 'start')).toHaveLength(1);
+    r.run(6.1, 20, (s) => s * V, 0, 6);
+    expect(r.session.snapshot().ocs).toBe(false);
+    expect(r.session.data.events.filter((e) => e.kind === 'start')).toHaveLength(1);
+  });
+
   it('a boat that never goes back still has her marks followed', () => {
     const r = rig();
     r.line();

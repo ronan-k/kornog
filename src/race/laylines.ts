@@ -80,20 +80,24 @@ export interface ToLayline {
   state: 'before' | 'fetching' | 'past';
   timeS: number;
   distM: number;
-  /** Range from the wind uncertainty; `maxS` is null when one side of it never reaches the layline. */
+  /** Range from what is not known for sure; `maxS` is null when one side of it never reaches the layline. */
   minS: number;
   maxS: number | null;
 }
 
-/** Time and distance to the layline on the tack being sailed, with the range a wind error gives. */
-export function timeToLayline(i: LaylineInput, tack: Tack, sigmaDeg: number): ToLayline | null {
+/**
+ * Time and distance to the layline on the tack being sailed, with its range: `doubt` is the error of
+ * the wind in degrees, or the other cases that cannot be told from this one.
+ */
+export function timeToLayline(i: LaylineInput, tack: Tack, doubt: number | LaylineInput[]): ToLayline | null {
   const s = solveLaylines(i);
   if (!s) return null;
   const mine = s[tack];
   const rest = s[other(tack)];
   if (rest.timeS <= 0) return { state: 'fetching', timeS: 0, distM: 0, minS: 0, maxS: 0 };
   if (mine.timeS <= 0) return { state: 'past', timeS: 0, distM: 0, minS: 0, maxS: 0 };
-  const swung = [-sigmaDeg, sigmaDeg].map((d) => solveLaylines({ ...i, twd: norm360(i.twd + d) })?.[tack].timeS ?? null);
+  const cases = typeof doubt === 'number' ? [-doubt, doubt].map((d) => ({ ...i, twd: norm360(i.twd + d) })) : doubt;
+  const swung = cases.map((c) => solveLaylines(c)?.[tack].timeS ?? null);
   const known = [mine.timeS, ...swung.filter((t): t is number => t !== null)].map((t) => Math.max(0, t));
   return { state: 'before', timeS: mine.timeS, distM: mine.distM, minS: Math.min(...known), maxS: swung.includes(null) ? null : Math.max(...known) };
 }

@@ -247,3 +247,53 @@ test('screens have no accessibility fault, by day and by night', async ({ page }
     }
   }
 });
+
+test('long times fit, alerts follow from screen to screen, and the leg reads without scrolling in landscape', async ({ page }) => {
+  await page.addInitScript(() => {
+    const k = 'kornog.race.v1';
+    if (localStorage.getItem(k)) return;
+    const mark = (id: string, kind: string, y: number) => ({ id, kind, side: 'port', at: { lat: 47.53 + y / 111_195, lon: -3.02 } });
+    localStorage.setItem(k, JSON.stringify({ wind: { twd: 0, twsKn: 12, sigma: 5, source: 'manual', at: Date.now() }, log: [{ t: Date.now(), twd: 0, twsKn: 12, source: 'manual' }], course: { name: '', marks: [mark('a', 'windward', 1480), mark('b', 'leeward', 100)] } }));
+  });
+  await rig(page);
+  await open(page);
+  await pingLine(page);
+  await page.getByTestId('race-go').click();
+  await wait(page, [0, 20], 303);
+  await page.getByTestId('race-tab-leg').click();
+  await expect(page.getByTestId('race-ocs')).toBeVisible();
+  await sail(page, [0, 20], [0, -30], 5);
+  await expect(page.getByTestId('race-ocs')).toBeHidden();
+
+  await sail(page, [0, -30], [-200, 170], 6);
+  // Headed by 15 degrees
+  await sail(page, [-200, 170], [-246, 197], 6);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByTestId('race-shift')).toBeVisible();
+  const cut = await page.evaluate(() => {
+    const body = document.querySelector('.race-body')!.getBoundingClientRect();
+    const out = [...document.querySelectorAll<HTMLElement>('.race-key .race-num__sub, .race-key .race-num__line, [data-testid="race-shift"], [data-testid="race-advice"]')].filter((e) => e.textContent && !e.hidden);
+    return out.filter((e) => e.getBoundingClientRect().bottom > body.bottom || e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+  });
+  expect(cut).toEqual([]);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('race-tab-start').click();
+  const fits = () =>
+    page.evaluate(() => {
+      const c = document.querySelector<HTMLElement>('[data-testid="race-clock"]')!;
+      const b = document.querySelector('.race-body')!;
+      return c.scrollWidth <= c.clientWidth && b.scrollWidth <= b.clientWidth;
+    });
+  await wait(page, [-200, 170], 600);
+  await expect(page.getByTestId('race-clock')).toHaveText(/^\+1\d:\d\d$/);
+  expect(await fits()).toBe(true);
+  await wait(page, [-200, 170], 3600);
+  await expect(page.getByTestId('race-clock')).toHaveText(/^\+1:1\d:\d\d$/);
+  expect(await fits()).toBe(true);
+
+  await page.getByTestId('race-tab-review').click();
+  // A hull pointing where she goes, not a numbered disc
+  await expect(page.locator('.race-boat--own svg')).toBeVisible();
+  await expect(page.locator('.race-boat--own')).toHaveText('');
+});

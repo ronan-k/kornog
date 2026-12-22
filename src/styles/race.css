@@ -239,6 +239,35 @@ html[data-race-night] body {
   color: var(--race-warn);
   font-size: var(--font-size-md);
 }
+.race-ocs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--race-bad);
+  color: var(--race-bg);
+  font-weight: var(--font-weight-bold);
+}
+.race-ocs[hidden] {
+  display: none;
+}
+.race-ocs > span {
+  flex: 1;
+}
+.race-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-bottom: 2px solid var(--race-line);
+  font-weight: var(--font-weight-bold);
+}
+.race-ask > span {
+  flex: 1;
+}
+.race-ask .race-btn {
+  min-width: calc(var(--cockpit-touch) * 1.2);
+}
 .race-toast,
 .race-pick {
   position: absolute;
@@ -548,6 +577,13 @@ html[data-race-night] body {
   line-height: 0.95;
   text-align: right;
 }
+/* « +10:00 » and « +1:10:00 » are longer than the countdown the size is made for */
+.race-clock[data-size='tens'] {
+  font-size: clamp(4rem, 22vmin, 10rem);
+}
+.race-clock[data-size='hours'] {
+  font-size: clamp(3rem, 18vmin, 9rem);
+}
 .race-next {
   grid-column: 1 / -1;
 }
@@ -789,14 +825,29 @@ html[data-motion='reduce'] .race-flag {
 .race-mark--active {
   background: var(--brand-accent);
 }
-.race-mark--own {
-  z-index: 2;
-  background: var(--brand-accent);
-}
-.race-mark--other {
+/* Boats of the replay: hulls pointing where they go. One is solid, the other hollow, so that night reds tell them apart too */
+.race-boat {
   z-index: 1;
-  background: var(--series-1);
-  color: var(--marker-ring);
+  pointer-events: none;
+}
+.race-boat--own {
+  z-index: 2;
+}
+.race-boat svg {
+  display: block;
+  width: 1.75rem;
+  height: 2.5rem;
+  overflow: visible;
+}
+.race-boat path {
+  fill: var(--brand-accent);
+  stroke: var(--brand-ink);
+  stroke-width: 2;
+}
+.race-boat--other path {
+  fill: var(--marker-ring);
+  stroke: var(--series-1);
+  stroke-width: 4;
 }
 
 /* ---------- leg ---------- */
@@ -805,6 +856,10 @@ html[data-motion='reduce'] .race-flag {
   grid-template-columns: var(--cockpit-touch) 1fr var(--cockpit-touch);
   align-items: center;
   gap: var(--space-2);
+}
+.race-leg__say {
+  display: grid;
+  gap: var(--space-3);
 }
 .race-leg__mark {
   font-size: var(--font-size-xl);
@@ -1053,6 +1108,43 @@ html[data-motion='reduce'] .race-flag {
   }
   .race-controls .race-btn--main {
     min-height: var(--cockpit-touch);
+  }
+  /* Numbers on the left, what to do on the right: all of it above the fold */
+  .race[data-map='off'] .race-view--leg {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: auto auto 1fr;
+    gap: var(--space-2) var(--space-3);
+  }
+  .race[data-map='off'] .race-view--leg > :not(.race-key, .race-block) {
+    grid-column: 2;
+  }
+  .race[data-map='off'] .race-view--leg > .race-key {
+    grid-area: 1 / 1 / 4 / 2;
+    align-self: start;
+  }
+  .race[data-map='off'] .race-view--leg > .race-block {
+    grid-column: 1 / -1;
+  }
+  .race[data-map='off'] .race-key .race-num {
+    padding: var(--space-1) var(--space-2);
+  }
+  .race[data-map='off'] .race-num--hero .race-num__value {
+    font-size: 3rem;
+  }
+  .race-leg__say {
+    gap: var(--space-2);
+  }
+  .race-shift {
+    font-size: var(--font-size-lg);
+  }
+  .race-leg__mark {
+    font-size: var(--font-size-lg);
+  }
+  .race-tacks {
+    gap: var(--space-1);
+  }
+  .race-tacks__row {
+    grid-template-columns: 7.5rem 1fr 3rem;
   }
 }
 @media (min-width: 1000px) {

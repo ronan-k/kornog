@@ -102,3 +102,13 @@ describe('wind read from the tacks being sailed', () => {
     expect(feed(w, 400, 60, 45)).toEqual([]);
   });
 });
+
+it('keeps the swings that start and end hide', () => {
+  const b = buildBriefing([model('AROME', [281, 318, 320, 312, 297]), model('B', [300, 300, 300, 300, 300])], 0, 4 * H)!;
+  expect(b.models[0].leftDir).toBeCloseTo(281, 0);
+  expect(b.models[0].rightDir).toBeCloseTo(320, 0);
+  expect(b.swingDeg).toBeCloseTo(39, 0);
+  // Across north, and with hours that do not fall on the even steps of the window
+  const n = buildBriefing([model('A', [350, 340, 355, 15, 5, 0])], 0, 5 * H)!.models[0];
+  expect([n.leftDir, n.rightDir].map(Math.round)).toEqual([340, 15]);
+});

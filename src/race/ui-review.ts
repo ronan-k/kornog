@@ -6,9 +6,10 @@ import { rad } from '../tools/geo';
 import { gpxFileName, Logbook, toGpx, type TrackPoint } from '../tools/logbook';
 import { angleDiff } from '../tools/nav-math';
 import type { Polar, SailSettings } from '../tools/polars';
-import { analyse, compareAt, positionAt, smoothTrack, type Analysis, type Maneuver, type Sample } from './analysis';
+import { analyse, compareAt, FREE_M, positionAt, smoothTrack, type Analysis, type Maneuver, type Sample } from './analysis';
 import { parseGpx } from './gpx';
 import { bearingTo } from './plane';
+import type { BoatAt } from './ui-map';
 import { block, button, choice, clockTime, distanceText, duration, holdButton, note, num, readout } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
 
@@ -126,8 +127,13 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
     const c = other.length ? compareAt(own, other, at, axis(at)) : null;
     gap.el.hidden = !other.length;
     gap.set(c ? distanceText(Math.abs(c.aheadM)) : '—', '', c ? `${c.aheadM >= 0 ? 'devant' : 'derrière'}, à ${distanceText(c.apartM)} de lui` : 'pas en route à cet instant', c ? (c.aheadM >= 0 ? 'good' : 'warn') : 'plain');
-    ui.map.drawBoats(positionAt(own, at), other.length ? positionAt(other, at) : null);
+    ui.map.drawBoats(boatAt(own), boatAt(other));
   }
+
+  const boatAt = (s: Sample[]): BoatAt | null => {
+    const p = positionAt(s, at);
+    return p && { ...p, cog: s[nearest(s, at)].cog };
+  };
 
   const nearest = (s: Sample[], t: number): number => {
     let lo = 0;
@@ -161,7 +167,7 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
   const points = h('div', { 'data-testid': 'race-points' });
 
   function maneuverRow(m: Maneuver): HTMLElement {
-    return h('li', null, h('button.race-maneuver', { type: 'button', onclick: () => (pause(), seek(m.t)) }, h('span', null, new Date(m.t).toLocaleTimeString('fr-FR')), h('strong', null, `${m.kind === 'tack' ? 'Virement' : 'Empannage'} vers ${m.to === 'starboard' ? 'tribord' : 'bâbord'} amure`), h('span', null, m.lossM === null ? 'coût non mesurable' : m.lossM <= 1 ? 'sans perte' : `${num(m.lossM)} m, ${num(m.lossS!)} s perdus`)));
+    return h('li', null, h('button.race-maneuver', { type: 'button', onclick: () => (pause(), seek(m.t)) }, h('span', null, new Date(m.t).toLocaleTimeString('fr-FR')), h('strong', null, `${m.kind === 'tack' ? 'Virement' : 'Empannage'} vers ${m.to === 'starboard' ? 'tribord' : 'bâbord'} amure`), h('span', null, m.lossM === null ? 'coût non mesurable' : m.lossM <= FREE_M ? 'sans perte' : `${num(m.lossM)} m, ${num(m.lossS!)} s perdus`)));
   }
 
   function mean(kind: Maneuver['kind']): string | null {

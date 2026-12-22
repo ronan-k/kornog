@@ -26,6 +26,8 @@ export interface RaceUi {
   /** Frame the course, the line and the boat. */
   fit: (points?: LatLon[]) => void;
   say: (text: string) => void;
+  /** The forecast briefing, where a race is prepared. */
+  prepare: () => void;
 }
 
 export interface RaceView {

@@ -13,6 +13,9 @@ import { courseLegs, hasTwoEnds, MARK_KINDS } from './course';
 import { laylineBearings } from './laylines';
 import { distanceM, nearLon, norm360, offset } from './plane';
 import type { RaceSession } from './session';
+import { svg } from './ui-parts';
+
+export type BoatAt = LatLon & { cog: number | null };
 
 type Pos = [number, number];
 const pos = (p: LatLon): Pos => [p.lon, p.lat];
@@ -130,7 +133,7 @@ export class RaceMap {
     m.setLngLat(pos(at));
     el.textContent = text;
     el.setAttribute('aria-label', label);
-    for (const c of ['race-mark--end', 'race-mark--active', 'race-mark--own', 'race-mark--other']) el.classList.toggle(c, cls.includes(c));
+    for (const c of ['race-mark--end', 'race-mark--active']) el.classList.toggle(c, cls.includes(c));
   }
 
   /** Line, marks and legs. */
@@ -198,11 +201,29 @@ export class RaceMap {
     this.put('race-track', [...pieces(own, 'own'), ...pieces(other, 'other')]);
   }
 
-  /** The two boats of the replay. */
-  drawBoats(own: LatLon | null, other: LatLon | null): void {
+  /** The two boats of the replay, bow where they go. */
+  drawBoats(own: BoatAt | null, other: BoatAt | null): void {
     if (!this.attached) return;
-    this.mark('own', own, '1', 'race-mark--own', 'Mon bateau');
-    this.mark('other', other, '2', 'race-mark--other', 'Autre bateau');
+    this.boat('own', own, 'Mon bateau');
+    this.boat('other', other, 'Autre bateau');
+  }
+
+  private boat(id: 'own' | 'other', b: BoatAt | null, label: string): void {
+    let m = this.markers.get(id);
+    if (!b || !this.map) {
+      m?.remove();
+      this.markers.delete(id);
+      return;
+    }
+    if (!m) {
+      const hull = svg('svg', { viewBox: '-9 -15 18 28', 'aria-hidden': 'true' }, svg('path', { d: 'M0 -13 C6 -4 6 5 4 11 H-4 C-6 5 -6 -4 0 -13Z' }));
+      const element = h('div.race-boat', { class: `race-boat--${id}`, role: 'img', 'aria-label': label }, hull);
+      m = new maplibregl.Marker({ element, anchor: 'center', rotationAlignment: 'map' }).setLngLat(pos(b)).addTo(this.map);
+      this.markers.set(id, m);
+    }
+    m.setLngLat(pos(b));
+    // Hardly moving, she still points where she did
+    if (b.cog !== null) m.setRotation(b.cog);
   }
 
   /** Shows all these places in the part of the map the panel leaves free. */
