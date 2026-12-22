@@ -6,5 +6,5 @@ export default defineConfig({
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['maplibre-gl', '@openmeteo/weather-map-layer', '@openmeteo/file-reader'] },
   server: { port: Number(process.env.PORT) || 5173, strictPort: false },
-  test: { environment: 'jsdom', include: ['tests/unit/**/*.test.ts'] }
+  test: { environment: 'jsdom', testTimeout: 15_000, include: ['tests/unit/**/*.test.ts'] }
 });

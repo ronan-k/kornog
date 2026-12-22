@@ -33,7 +33,7 @@ async function open(page: Page, at = '47.45,-3.0,10', units?: string) {
 
 async function lay(page: Page, points: [number, number][]) {
   await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
-  await page.locator('input[type=file][accept*=".gpx"]').setInputFiles({
+  await page.locator('.route__file[accept*=".gpx"]').setInputFiles({
     name: 'r.gpx',
     mimeType: 'application/gpx+xml',
     buffer: Buffer.from(`<gpx xmlns="http://www.topografix.com/GPX/1/1"><rte>${points.map(([la, lo]) => `<rtept lat="${la}" lon="${lo}"/>`).join('')}</rte></gpx>`)
