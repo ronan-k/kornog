@@ -85,7 +85,7 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   const stats = h('p.race-shifts__stats', { 'data-testid': 'race-shift-stats' });
 
   function drawShifts(): void {
-    const log = session.data.log;
+    const log = session.shiftLog;
     const s = session.snapshot().shifts;
     chart.hidden = stats.hidden = !s || log.length < 2;
     if (!s || log.length < 2) return;

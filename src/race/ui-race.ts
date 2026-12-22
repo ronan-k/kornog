@@ -548,11 +548,13 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
           ? 'Recherche du GPS…'
           : opened && track.full
             ? 'Trace pleine : la suite n’est plus enregistrée. Exportez-la puis touchez « Nouvelle course » (onglet Analyse).'
-            : opened && !track.saved
-              ? 'Stockage plein ou bloqué : la trace sera perdue si la page se ferme.'
-              : opened && !s.wakeLock && s.status === 'active'
-                ? 'L’écran peut s’éteindre : coupez la veille automatique.'
-                : '';
+            : opened && !session.saved
+              ? 'Stockage plein ou bloqué : la course (chrono, ligne, marques) sera perdue si la page se ferme.'
+              : opened && !track.saved
+                ? 'Stockage plein ou bloqué : la trace sera perdue si la page se ferme.'
+                : opened && !s.wakeLock && s.status === 'active'
+                  ? 'L’écran peut s’éteindre : coupez la veille automatique.'
+                  : '';
     gps.textContent = text;
     gps.hidden = text === '';
   });

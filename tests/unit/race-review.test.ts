@@ -65,7 +65,8 @@ describe('after the race', () => {
     // 7,3 kn at 90 degrees and 5,3 kn dead downwind are the polar speeds at 12 kn
     expect(beam.percent).toBeCloseTo(100, -0.5);
     expect(run.meanKn).toBeCloseTo(5.3, 1);
-    expect(a.distanceM).toBeCloseTo(100 * MS_PER_KN * 12.6, -1);
+    // The smoothing that takes the GPS error out rounds the corner: a few metres
+    expect(Math.abs(a.distanceM / (100 * MS_PER_KN * 12.6) - 1)).toBeLessThan(0.01);
   });
 
   it('survives an empty track, a single point and a GPS gap', () => {

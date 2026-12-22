@@ -6,9 +6,8 @@ import { rad } from '../tools/geo';
 import { gpxFileName, Logbook, toGpx, type TrackPoint } from '../tools/logbook';
 import { angleDiff } from '../tools/nav-math';
 import type { Polar, SailSettings } from '../tools/polars';
-import { analyse, compareAt, FREE_M, positionAt, smoothTrack, type Analysis, type Maneuver, type Sample } from './analysis';
+import { analyse, compareAt, FREE_M, legAxis, positionAt, smoothTrack, type Analysis, type Maneuver, type Sample } from './analysis';
 import { parseGpx } from './gpx';
-import { bearingTo } from './plane';
 import type { BoatAt } from './ui-map';
 import { block, button, choice, clockTime, distanceText, duration, holdButton, note, num, readout } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
@@ -148,17 +147,7 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
 
   const windAt = (t: number) => (session.data.wind || session.data.log.length ? session.windAt(t) : null);
 
-  /** « Ahead » is measured along the leg being sailed: the course made over the next minutes. */
-  function axis(t: number): number {
-    const a = positionAt(own, t);
-    const b = positionAt(own, Math.min(own[own.length - 1].t, t + 240_000));
-    const made = a && b ? bearingTo(a, b) : 0;
-    const wind = windAt(t);
-    if (!wind) return made;
-    // Beating or running, the axis is the wind's
-    const off = Math.abs(angleDiff(made, wind.twd));
-    return off < 60 ? wind.twd : off > 120 ? wind.twd + 180 : made;
-  }
+  const axis = (t: number): number => legAxis(own, t, windAt(t)?.twd ?? null);
 
   /* ---------- results ---------- */
   const summary = h('p.race-summary', { 'data-testid': 'race-summary' });

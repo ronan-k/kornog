@@ -16,7 +16,7 @@ import { loadRace, RACE_KEY, RaceTrack, writeJson, type RaceData, type RaceSetti
 import { TackWatch } from './tack-watch';
 import { legTargets, performance, targetsFor, throughWater, type Motion2, type Performance, type Targets } from './targets';
 import { addMinutes, dueSignals, remainingMs, sequenceMinutes, startTimer, syncTimer, type SequenceId, type Signal } from './timer';
-import { liftDeg, shiftStats, tackOf, twdFromHeading, twdFromTacks, type ShiftStats, type Tack, type TackWind } from './wind';
+import { liftDeg, sameOuting, shiftStats, tackOf, twdFromHeading, twdFromTacks, type ShiftStats, type Tack, type TackWind } from './wind';
 
 /** Without a fix for this long, positions are not shown any more. */
 export const STALE_MS = 5000;
@@ -29,6 +29,8 @@ const SKEW_MS = 3000;
 const SKEW_FIXES = 5;
 /** Passing this close to a mark counts as rounding it. */
 const ROUNDING_M = 60;
+/** From further than this, leaving the mark may only be a tack under it. */
+const CLOSE_M = 25;
 const SMOOTHING = 0.35;
 const MAX_LOG = 500;
 /** Close-hauled for sure: within this of the angle she is known or supposed to sail. */
@@ -170,7 +172,11 @@ export class RaceSession {
   data: RaceData;
   readonly track: RaceTrack;
   private listeners = new Set<() => void>();
+  /** False when the last write was refused: the race is only in memory. */
+  saved = true;
   private fix: Fix | null = null;
+  /** Time of that fix as the GPS gave it. */
+  private rawT = -Infinity;
   private motion: Motion | null = null;
   private receivedAt = 0;
   /** How late the last fixes were against the phone's clock. */
@@ -217,13 +223,17 @@ export class RaceSession {
 
   private set(patch: Partial<RaceData>): void {
     this.data = { ...this.data, ...patch };
-    writeJson(this.deps.storage, RACE_KEY, this.data);
+    this.write();
     for (const l of this.listeners) l();
+  }
+
+  private write(): void {
+    this.saved = writeJson(this.deps.storage, RACE_KEY, this.data) || !this.deps.storage;
   }
 
   /** Everything to storage now (page hidden or closed). */
   save(): void {
-    writeJson(this.deps.storage, RACE_KEY, this.data);
+    this.write();
     this.track.save();
   }
 
@@ -291,9 +301,11 @@ export class RaceSession {
 
   /** Next or previous mark by hand. */
   moveLeg(delta: 1 | -1): void {
-    const leg = Math.min(this.data.course.marks.length - 1, Math.max(0, this.data.leg + delta));
+    const leg = Math.max(0, Math.min(this.data.course.marks.length - 1, this.data.leg + delta));
+    const reopen = this.data.finishedAt !== null && delta === -1;
     this.newLeg();
-    if (leg >= 0 && leg !== this.data.leg) this.set({ leg, finishedAt: null });
+    // A finish taken back is no longer one, even when there is no mark before it
+    if (leg !== this.data.leg || reopen) this.set({ leg, finishedAt: null, ...(reopen ? { events: this.data.events.filter((e) => e.kind !== 'finish') } : {}) });
   }
 
   /** The sailor's answer about the mark she seems to have passed. */
@@ -447,6 +459,9 @@ export class RaceSession {
 
   onFix(raw: Fix, motion: Motion): void {
     const now = this.deps.now();
+    // Late, it tells where she was: before the gun for instance. Unless the phone's clock was set back
+    if (this.fix && raw.t < this.rawT && this.rawT <= now) return;
+    this.rawT = raw.t;
     const fix = { ...raw, t: raw.t + this.skew(raw.t, now) };
     // A fix can come before the first tick after the gun
     this.passGun(now);
@@ -454,6 +469,8 @@ export class RaceSession {
     const prevBow = this.bow;
     this.fix = fix;
     this.motion = motion;
+    // She may have tacked while the GPS was silent
+    if (prev && fix.t - prev.t > STALE_MS) this.smooth = null;
     this.receivedAt = now;
     // Stopped, she still points about where she did
     this.lastCog = motion.cogDeg ?? this.lastCog;
@@ -469,7 +486,9 @@ export class RaceSession {
     if (wind) this.applyTacks(wind);
     this.own.add(fix.t, water?.dir ?? null, water?.kn ?? null);
     this.learn(fix, phase);
-    if (phase === 'racing') this.follow(prev && prevBow ? { t: prev.t, bow: prevBow } : null, fix, this.bow);
+    // After a reload the last point of the track stands for the fix before: the finish may lie between
+    const before = prev && prevBow ? { t: prev.t, bow: prevBow } : this.seen && { t: this.seen.t, bow: this.seen.at };
+    if (phase === 'racing') this.follow(before, fix, this.bow);
     this.seen = { t: fix.t, at: fix, kn: motion.sogKt ?? 0 };
   }
 
@@ -535,14 +554,21 @@ export class RaceSession {
       const dir = this.courseDir(line);
       const bowM = behindM(line, bow, dir);
       if (this.over) {
-        // The whole hull has to come back (RRS 29.1), and pointing down the phone is the last to cross
-        if (bowM > 0 && behindM(line, fix, dir) > 0) this.set({ atGun: { ...this.data.atGun!, back: true } });
+        // The whole hull has to come back (RRS 29.1), and pointing down the phone is the last to cross.
+        // By more than the GPS error: told she is back while still over, she would not go back
+        if (Math.min(bowM, behindM(line, fix, dir)) > fix.accuracy) this.set({ atGun: { ...this.data.atGun!, back: true } });
       }
       const step = !this.over && prev && prev.t >= gun - 2000 && fix.t - prev.t <= START_GAP_MS ? prev : null;
       const f = step ? crossingFraction(step.bow, bow, line.pin, line.committee) : null;
       if (bowM > 0) {
         if (this.data.missedLine) this.set({ missedLine: null });
       } else if (step && f === null && behindM(line, step.bow, dir) > 0 && this.toLine()?.beyond) this.set({ missedLine: 'seen' });
+      // On the line at the gun, within the GPS error: she never crosses it after
+      const g = this.data.atGun;
+      if (f === null && g && !this.over && !g.back && g.distM <= 0 && bowM < -fix.accuracy && !this.toLine()?.beyond) {
+        this.set({ startedAt: gun, missedLine: null, events: [...this.data.events, { t: gun, kind: 'start', label: 'Départ' }] });
+        return;
+      }
       if (f !== null && prev && bowM <= 0) {
         const t = Math.max(gun, prev.t + (fix.t - prev.t) * f);
         this.set({ startedAt: t, missedLine: null, events: [...this.data.events, { t, kind: 'start', label: 'Départ' }] });
@@ -562,7 +588,12 @@ export class RaceSession {
       return;
     }
     this.rounding = trackRounding(this.rounding, Math.min(...places.map((p) => distanceM(fix, p))), ROUNDING_M);
-    if (this.rounding.rounded) this.passed(mark, fix.t, last);
+    if (!this.rounding.rounded) return;
+    const next = this.data.course.marks[this.data.leg + 1];
+    const target = next ? markTarget(next) : null;
+    const { nextM } = this.approach;
+    if (this.rounding.minM <= CLOSE_M || !target || nextM === null || distanceM(fix, target) < nextM) this.passed(mark, fix.t, last);
+    else this.rounding = { minM: Infinity, rounded: false };
   }
 
   /**
@@ -744,14 +775,21 @@ export class RaceSession {
     };
   }
 
+  /** Readings of this outing: last week's wind would turn a header into a lift. */
+  get shiftLog(): RaceData['log'] {
+    return sameOuting(this.data.log, OLD_WIND_MS);
+  }
+
   /** This tack against the mean wind or against her own first course, read from a steady course close-hauled. */
   private liftNow(leg: LegView | null): Lift | null {
     const own = this.sailed;
     if (!own || !this.reading(own) || own.mode !== 'beat' || leg?.targets?.mode !== 'beat') return null;
     const sure = !own.doubtful;
     // The mean of what was measured: a wind typed before the first tacks is only a guess
-    const first = this.data.log.findIndex((e) => e.source === 'tacks');
-    const shifts = shiftStats(this.data.log.slice(Math.max(0, first)));
+    const log = this.shiftLog;
+    const first = log.findIndex((e) => e.source === 'tacks');
+    const fresh = log.length > 0 && this.deps.now() - log[log.length - 1].t <= OLD_WIND_MS;
+    const shifts = fresh ? shiftStats(log.slice(Math.max(0, first))) : null;
     if (this.data.tackAngle !== null && shifts) return { deg: liftDeg(own.tack, own.twd, shifts.mean), base: 'mean', sure };
     const settled = this.settled[own.tack];
     return settled ? { deg: liftDeg(own.tack, own.dir, settled.dir), base: 'tack', sure } : null;
@@ -770,7 +808,7 @@ export class RaceSession {
     const r = remainingMs(this.data.timer, now);
     const l = this.toLine();
     const leg = p ? this.legView(p.at) : null;
-    const shifts = shiftStats(this.data.log);
+    const shifts = shiftStats(this.shiftLog);
     return {
       now,
       phase: this.phase,

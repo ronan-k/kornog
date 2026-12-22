@@ -144,6 +144,12 @@ export class Navigator {
     this.event = '';
     this.lastFixRef = null;
     this.lastFixAt = Date.now();
+    // A position held from long ago is neither here nor now: it must not choose the leg
+    const held = this.live.state.fix;
+    if (held && Date.now() - held.t > SILENT_MS) {
+      this.lastFixRef = held;
+      this.lastFixAt = held.t;
+    }
     // Called from a tap: the right moment to unlock sound on iOS
     try {
       this.audio ??= new AudioContext();

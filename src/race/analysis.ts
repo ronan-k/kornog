@@ -22,6 +22,9 @@ export interface Sample extends TrackPoint {
 const SMOOTH_MS = 4000;
 /** Two points further apart than this do not belong to the same piece of track. */
 export const TRACK_GAP_MS = 90_000;
+const AXIS_MS = 240_000;
+/** At the finish nothing is left to sail: the leg is read from this long before it. */
+const LAST_AXIS_MS = 60_000;
 
 /** Speed and course at each point, from the positions a few seconds before and after it. */
 export function smoothTrack(points: TrackPoint[]): Sample[] {
@@ -177,7 +180,8 @@ function tally(s: Sample[], twa: (number | null)[], o: AnalysisOptions): Omit<An
   for (let i = 1; i < s.length; i++) {
     const dt = (s[i].t - s[i - 1].t) / 1000;
     if (dt <= 0 || dt * 1000 > TRACK_GAP_MS) continue;
-    const d = distanceM(s[i - 1], s[i]);
+    // One fix a second, each a few metres off: added up raw, the error doubles the way sailed
+    const d = dt * 1000 > SMOOTH_MS ? distanceM(s[i - 1], s[i]) : s[i].sogKn * MS_PER_KN * dt;
     distance += d;
     duration += dt;
     maxKn = Math.max(maxKn, s[i].sogKn);
@@ -217,6 +221,16 @@ export function positionAt(points: TrackPoint[], t: number): LatLon | null {
   const f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
   const lon = a.lon + (nearLon(b.lon, a.lon) - a.lon) * f;
   return { lat: a.lat + (b.lat - a.lat) * f, lon: Math.abs(lon) > 180 ? nearLon(lon, 0) : lon };
+}
+
+/** « Ahead » is measured along the leg being sailed: the course made over the next minutes, or the last one at the end. */
+export function legAxis(points: TrackPoint[], t: number, twd: number | null): number {
+  const near = (at: number) => points.reduce((a, p) => (Math.abs(p.t - at) < Math.abs(a.t - at) ? p : a));
+  const made = bearingOf(toLocal(near(Math.min(t, points[points.length - 1].t - LAST_AXIS_MS)), near(t + AXIS_MS)));
+  if (twd === null) return made;
+  // Beating or running, the axis is the wind's
+  const off = Math.abs(angleDiff(made, twd));
+  return off < 60 ? twd : off > 120 ? twd + 180 : made;
 }
 
 export interface Comparison {

@@ -57,6 +57,13 @@ export interface ShiftStats {
   trendDegPerH: number | null;
 }
 
+/** The readings of this outing: `gapMs` without any, and what came before belongs to another race. */
+export function sameOuting<T extends { t: number }>(log: T[], gapMs: number): T[] {
+  let from = log.length - 1;
+  while (from > 0 && log[from].t - log[from - 1].t <= gapMs) from--;
+  return log.slice(Math.max(0, from));
+}
+
 const MIN_TREND_MS = 10 * 60_000;
 
 export function shiftStats(log: { t: number; twd: number }[]): ShiftStats | null {

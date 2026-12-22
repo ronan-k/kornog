@@ -215,3 +215,17 @@ describe('Navigator started along the route', () => {
     expect(far.priv.next).toBe(1);
   });
 });
+
+describe('Navigator started on an old position', () => {
+  it('waits for a position of now before choosing the leg and showing figures', () => {
+    const { nav, live, fix, priv } = setup();
+    // Ten minutes ago she was on the last leg; the phone slept since
+    live.state = { ...live.state, status: 'active', fix: { ...nmFrom(P2, 0, 1), accuracy: 5, t: Date.now() - 600_000 } as never };
+    nav.start(POINTS);
+    expect(priv.next).toBe(1);
+    expect(nav.el.querySelector('[data-testid="nav-dist"]')!.textContent).toBe('—');
+    fix(nmFrom(A, 0, 0.5));
+    expect(priv.next).toBe(1);
+    expect(nav.el.querySelector('[data-testid="nav-dist"]')!.textContent).not.toBe('—');
+  });
+});
