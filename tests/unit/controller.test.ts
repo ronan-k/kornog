@@ -22,7 +22,12 @@ vi.mock('@openmeteo/weather-map-layer/gpu', () => ({
 }));
 
 import { WeatherController, type MapStatus } from '../../src/layers/controller';
-import { RunResolver } from '../../src/data/runs';
+import { getModel, MODELS } from '../../src/data/catalogue';
+import { omFileUrl, RunResolver, storedRunsProvider } from '../../src/data/runs';
+import { StepPrefetcher } from '../../src/layers/prefetch';
+import { Connectivity } from '../../src/offline/connectivity';
+import type { RegionManifest } from '../../src/offline/regions';
+import { RegionStore } from '../../src/offline/store';
 import { DEFAULT_STATE, Store } from '../../src/state/store';
 import { LoadingTracker } from '../../src/ui/loading-bar';
 
@@ -59,7 +64,7 @@ interface Harness {
 
 let current: Harness | null = null;
 
-function build(opts: { fetcher: (url: string) => Promise<Response>; state?: Partial<typeof DEFAULT_STATE> }): Harness {
+function build(opts: { fetcher: (url: string) => Promise<Response>; state?: Partial<typeof DEFAULT_STATE>; offline?: RegionStore; connectivity?: Connectivity }): Harness {
   const map = fakeMap();
   const store = new Store({ ...DEFAULT_STATE, time: '2026-12-19T06:00:00Z', ...opts.state });
   const real = new LoadingTracker();
@@ -69,7 +74,9 @@ function build(opts: { fetcher: (url: string) => Promise<Response>; state?: Part
   const ctx = {
     store,
     settings: { dark: () => false, reducedMotion: () => false, get: () => ({ particleDensity: 1 }), subscribe: () => () => undefined },
-    runs: new RunResolver((u) => fetcher.mode(u)),
+    runs: new RunResolver((u) => fetcher.mode(u), opts.offline && storedRunsProvider(opts.offline)),
+    offline: opts.offline,
+    connectivity: opts.connectivity,
     notices,
     loading,
     announce: () => undefined,
@@ -185,5 +192,206 @@ describe('WeatherController load states', () => {
     hn.store.update({ time: '2026-12-19T09:00:00Z' });
     await vi.waitFor(() => expect(removedCount(hn, 'wx-iso')).toBeGreaterThan(before));
     expect(hn.controller['isoSource' as keyof WeatherController]).toBeNull();
+  });
+});
+
+const DOMAIN = getModel(DEFAULT_STATE.models.atmosphere)!.domains[0];
+const at = (hour: number) => new Date(Date.parse(T0) + hour * 3_600_000);
+const SAVED = Date.parse('2026-12-18T21:00:00Z');
+
+/** A region holding the wind of the default model for hours 0 to 24. */
+function regionStore(empty = false): RegionStore {
+  const items = new Map<string, string>();
+  const store = new RegionStore({ getItem: (k) => items.get(k) ?? null, setItem: (k, v) => void items.set(k, v) });
+  if (empty) return store;
+  const part = { bytes: 1, done: 1, total: 1 };
+  const manifest: RegionManifest = {
+    id: 'brest',
+    name: 'Brest',
+    bbox: [-6, 47, -3, 49],
+    createdAt: SAVED,
+    savedAt: SAVED,
+    windowHours: 24,
+    layers: ['wind'],
+    sources: [
+      {
+        kind: 'atmosphere',
+        modelId: DEFAULT_STATE.models.atmosphere,
+        domain: DOMAIN,
+        latest: { reference: T0, validTimes: hourly, variables: ALL, completed: true },
+        files: Array.from({ length: 25 }, (_, i) => ({ url: omFileUrl(DOMAIN, at(0), at(i)), time: at(i).toISOString(), run: at(0).toISOString(), variables: ['wind_speed_10m'] }))
+      }
+    ],
+    places: [],
+    progress: { basemap: part, weather: part, points: part },
+    missing: [],
+    complete: true,
+    erased: false,
+    persisted: true
+  };
+  store.save(manifest);
+  return store;
+}
+
+function network(onLine: boolean) {
+  const nav = { onLine };
+  const handlers: Partial<Record<'online' | 'offline', () => void>> = {};
+  const connectivity = new Connectivity(nav, { addEventListener: (type, fn) => void (handlers[type] = fn) });
+  return {
+    connectivity,
+    set(up: boolean) {
+      nav.onLine = up;
+      handlers[up ? 'online' : 'offline']!();
+    }
+  };
+}
+
+const unreachable = () => Promise.reject(new TypeError('Failed to fetch'));
+
+describe('WeatherController offline', () => {
+  beforeEach(() => {
+    h.setUrl.mockReset();
+    h.setUrl.mockImplementation(() => Promise.resolve());
+    vi.stubGlobal('navigator', { connection: { saveData: true }, hardwareConcurrency: 4 });
+    vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => undefined, removeEventListener: () => undefined });
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at(6));
+  });
+  afterEach(() => {
+    current?.controller.dispose();
+    current = null;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const offline = (state: Partial<typeof DEFAULT_STATE> = {}) =>
+    build({ fetcher: unreachable, offline: regionStore(), connectivity: network(false).connectivity, state: { layer: 'wind', ...state } });
+  const loaded = () => (h.setUrl as unknown as ReturnType<typeof vi.fn>).mock.calls.filter((c) => c[0] === 'wx-field').length;
+
+  it('a stored step is ready and carries the download time and the stored steps', async () => {
+    const hn = offline();
+    await settled(hn, 'ready');
+    expect(hn.controller.status.offline?.savedAt).toBe(SAVED);
+    expect(hn.controller.status.offline?.steps).toEqual(Array.from({ length: 25 }, (_, i) => at(i).getTime()));
+  });
+
+  it('a step outside the stored window is "not downloaded", clears the field and loads nothing', async () => {
+    const hn = offline();
+    await settled(hn, 'ready');
+    const loads = loaded();
+    const cleared = removedCount(hn, 'wx-field');
+    hn.store.update({ time: at(27).toISOString() });
+    await settled(hn, 'unavailable');
+    expect(hn.controller.status.reason).toBe('Hors ligne : ce pas de temps n’a pas été téléchargé');
+    expect(loaded()).toBe(loads);
+    expect(removedCount(hn, 'wx-field')).toBeGreaterThan(cleared);
+    expect(hn.controller.status.steps).toHaveLength(49);
+    expect(hn.controller.status.offline?.steps).toHaveLength(25);
+  });
+
+  it('a layer that is not stored says so, without error or request', async () => {
+    const hn = offline({ layer: 'temp' });
+    await settled(hn, 'unavailable');
+    expect(hn.controller.status.reason).toBe('Hors ligne : cette couche n’a pas été téléchargée');
+    expect(hn.controller.status.offline).toBeUndefined();
+    expect(h.setUrl).not.toHaveBeenCalled();
+    expect(hn.loading.fail).not.toHaveBeenCalled();
+  });
+
+  it('a model that is not stored says so without asking for its runs', async () => {
+    const asked: string[] = [];
+    const other = MODELS.find((m) => m.kind === 'atmosphere' && !m.domains.includes(DOMAIN))!;
+    const hn = build({
+      fetcher: (u) => {
+        asked.push(u);
+        return unreachable();
+      },
+      offline: regionStore(),
+      connectivity: network(false).connectivity,
+      state: { layer: 'wind', models: { ...DEFAULT_STATE.models, atmosphere: other.id } }
+    });
+    await settled(hn, 'unavailable');
+    expect(hn.controller.status.reason).toBe('Hors ligne : ce modèle n’a pas été téléchargé');
+    expect(asked).toEqual([]);
+  });
+
+  it('« maintenant » well past the last stored step says the forecast ended; scrubbing back shows it', async () => {
+    vi.setSystemTime(at(36));
+    const hn = offline({ time: null });
+    await settled(hn, 'unavailable');
+    expect(hn.controller.status.reason).toContain('La prévision téléchargée s’arrête le ');
+    expect(h.setUrl).not.toHaveBeenCalled();
+    hn.store.update({ time: at(12).toISOString() });
+    await settled(hn, 'ready');
+    expect(hn.controller.status.offline?.savedAt).toBe(SAVED);
+  });
+
+  it('« maintenant » 2 h past the last stored step draws that step', async () => {
+    vi.setSystemTime(at(26));
+    const hn = offline({ time: null });
+    await settled(hn, 'ready');
+    expect(hn.controller.status.stepIndex).toBe(24);
+  });
+
+  it('online, a step outside the window of a region loads from the network', async () => {
+    const hn = build({ fetcher: published(), offline: regionStore(), connectivity: network(true).connectivity, state: { layer: 'wind', time: at(30).toISOString() } });
+    await settled(hn, 'ready');
+    expect(hn.controller.status.stepIndex).toBe(30);
+    expect(hn.controller.status.offline).toBeUndefined();
+  });
+
+  it('after a reported failure only, the load is attempted and "not downloaded" replaces its failure', async () => {
+    const net = network(true);
+    net.connectivity.reportFailure();
+    h.setUrl.mockImplementation(() => Promise.reject(new Error('no signal')));
+    const hn = build({ fetcher: published(), offline: regionStore(), connectivity: net.connectivity, state: { layer: 'wind', time: at(30).toISOString() } });
+    await settled(hn, 'unavailable');
+    expect(hn.controller.status.reason).toBe('Hors ligne : ce pas de temps n’a pas été téléchargé');
+    expect(loaded()).toBe(1);
+  });
+
+  it('after a reported failure and with no region, a step loads from the network as before', async () => {
+    const net = network(true);
+    net.connectivity.reportFailure();
+    const hn = build({ fetcher: published(), offline: regionStore(true), connectivity: net.connectivity, state: { layer: 'wind' } });
+    await settled(hn, 'ready');
+    expect(hn.controller.status.offline).toBeUndefined();
+  });
+
+  it('runs resolved online, then offline: the stored step carries the download time', async () => {
+    const net = network(true);
+    const hn = build({ fetcher: published(), offline: regionStore(), connectivity: net.connectivity, state: { layer: 'wind' } });
+    await settled(hn, 'ready');
+    net.set(false);
+    expect(hn.controller.status.offline?.savedAt).toBe(SAVED);
+    hn.store.update({ time: at(9).toISOString() });
+    await vi.waitFor(() => expect(hn.controller.status.stepIndex).toBe(9));
+    await settled(hn, 'ready');
+    expect(hn.controller.status.offline?.savedAt).toBe(SAVED);
+  });
+
+  it('no prefetch runs while offline', async () => {
+    const run = vi.spyOn(StepPrefetcher.prototype, 'run').mockResolvedValue(undefined);
+    const hn = offline();
+    await settled(hn, 'ready');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('going online drops the stored runs and the offline field', async () => {
+    const net = network(false);
+    const hn = build({ fetcher: unreachable, offline: regionStore(), connectivity: net.connectivity, state: { layer: 'wind' } });
+    await settled(hn, 'ready');
+    expect(hn.controller.status.source?.runs.offline?.savedAt).toBe(SAVED);
+    hn.fetcher.mode = published();
+    net.set(true);
+    await vi.waitFor(() => expect(hn.controller.status.source?.runs.offline).toBeUndefined());
+    await settled(hn, 'ready');
+    expect(hn.controller.status.offline).toBeUndefined();
   });
 });

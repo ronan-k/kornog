@@ -16,11 +16,15 @@ type BlockFetch = Parameters<BlockCache<string>['get']>[1];
 /** The part of CacheStorage used here. `match` never creates a cache, unlike `open`. */
 export type BlockStorage = Pick<CacheStorage, 'open' | 'match'>;
 
-/** Name of the region cache holding this `.om` file, if a region lists it. */
-export type PinnedLookup = (fileUrl: string) => string | undefined;
+/** Name, or names in the order to try them, of the region caches listing this `.om` file. */
+export type PinnedLookup = (fileUrl: string) => string | readonly string[] | undefined;
+
+type PinnedRegion = Pick<NonNullable<ReturnType<RegionStore['regionForFile']>>, 'id'>;
 
 export interface PinnedFileStore {
-  regionForFile(url: string): Pick<NonNullable<ReturnType<RegionStore['regionForFile']>>, 'id'> | undefined;
+  regionForFile(url: string): PinnedRegion | undefined;
+  /** Every region listing the file, best first; without it only the best one is read. */
+  regionsForFile?(url: string): readonly PinnedRegion[];
 }
 
 let pinnedStore: PinnedFileStore | null = null;
@@ -31,6 +35,7 @@ export function setPinnedFileStore(store: PinnedFileStore | null): void {
 }
 
 export const storedRegionCache: PinnedLookup = (fileUrl) => {
+  if (pinnedStore?.regionsForFile) return pinnedStore.regionsForFile(fileUrl).map((r) => regionCacheName(r.id));
   const region = pinnedStore?.regionForFile(fileUrl);
   return region && regionCacheName(region.id);
 };
@@ -90,8 +95,8 @@ export class PinnedBlockCache implements BlockCache<string> {
 
   async size(key: string): Promise<number | undefined> {
     const fileUrl = fileOfKey(key);
-    const cacheName = this.captures.get(fileUrl)?.cacheName ?? this.lookup(fileUrl);
-    if (cacheName) {
+    const capture = this.captures.get(fileUrl);
+    for (const cacheName of capture ? [capture.cacheName] : this.cacheNames(fileUrl)) {
       const size = (await this.stored(cacheName, key))?.headers.get('X-Om-File-Size');
       if (size) return parseInt(size, 10);
     }
@@ -115,8 +120,7 @@ export class PinnedBlockCache implements BlockCache<string> {
       await this.get(key, fetchFn, fileSize, signal).catch(() => {});
       return;
     }
-    const cacheName = this.lookup(fileUrl);
-    if (cacheName && (await this.stored(cacheName, key))) return;
+    for (const cacheName of this.cacheNames(fileUrl)) if (await this.stored(cacheName, key)) return;
     return this.inner.prefetch(key, fetchFn, fileSize, signal);
   }
 
@@ -132,6 +136,11 @@ export class PinnedBlockCache implements BlockCache<string> {
     };
   }
 
+  private cacheNames(fileUrl: string): readonly string[] {
+    const names = this.lookup(fileUrl);
+    return typeof names === 'string' ? [names] : (names ?? []);
+  }
+
   private async stored(cacheName: string, key: string): Promise<Response | undefined> {
     try {
       return await this.storage.match(blockCacheUrl(key), { cacheName });
@@ -142,14 +151,15 @@ export class PinnedBlockCache implements BlockCache<string> {
 
   /** The block from the region cache, or undefined when the file or the block is not pinned. */
   private async pinned(fileUrl: string, key: string): Promise<Uint8Array | undefined> {
-    const cacheName = this.lookup(fileUrl);
-    if (!cacheName) return undefined;
-    const response = await this.stored(cacheName, key);
-    try {
-      return response && new Uint8Array(await response.arrayBuffer());
-    } catch {
-      return undefined;
+    for (const cacheName of this.cacheNames(fileUrl)) {
+      const response = await this.stored(cacheName, key);
+      try {
+        if (response) return new Uint8Array(await response.arrayBuffer());
+      } catch {
+        // An unreadable entry: try the next region
+      }
     }
+    return undefined;
   }
 
   /** One fetch per block and region, cancelled only once no caller waits for it anymore. */

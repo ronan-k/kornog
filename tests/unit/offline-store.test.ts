@@ -102,6 +102,22 @@ describe('region store', () => {
     expect(store.isStored('old.om', 'wind_gusts_10m')).toBe(false);
   });
 
+  it('lists every region holding a file, best first, without the erased ones', () => {
+    const store = new RegionStore(new MemStorage());
+    const shared = manifest('x').sources;
+    store.save(manifest('a', { sources: shared }));
+    store.save(manifest('b', { sources: shared, savedAt: 2 }));
+    store.save(manifest('c', { sources: shared, savedAt: 3, erased: true }));
+    expect(store.regionsForFile('x.om').map((r) => r.id)).toEqual(['b', 'a']);
+    expect(store.regionsForFile('none.om')).toEqual([]);
+  });
+
+  it('round-trips the marker of an unfinished update', () => {
+    const storage = new MemStorage();
+    new RegionStore(storage).save(manifest('a', { update: { startedAt: 5, weatherBytes: 6 } }));
+    expect(new RegionStore(storage).get('a')?.update).toEqual({ startedAt: 5, weatherBytes: 6 });
+  });
+
   it('reports the feature unavailable without storage', () => {
     const store = new RegionStore(undefined);
     // An explicit undefined takes the default, which finds no localStorage in this environment

@@ -19,6 +19,7 @@ const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeri
 const longFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const shortFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const runFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', timeZone: 'UTC' });
+const savedFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
   const el = document.createElementNS(SVG, tag);
@@ -41,6 +42,25 @@ export function relativeLabel(time: Date, now = new Date()): string {
   return hours > 0 ? `dans ${span}` : `il y a ${span}`;
 }
 
+/**
+ * Time spans (UTC ms) of the downloaded window: each stored step covers half the way to its
+ * neighbours, so adjoining steps join and a missing one leaves a gap.
+ */
+export function offlineSpans(steps: readonly Step[], stored: readonly number[]): [number, number][] {
+  const have = new Set(stored);
+  const spans: [number, number][] = [];
+  for (let i = 0; i < steps.length; i++) {
+    const t = steps[i].time.getTime();
+    if (!have.has(t)) continue;
+    const from = (t + (steps[i - 1]?.time.getTime() ?? t)) / 2;
+    const to = (t + (steps[i + 1]?.time.getTime() ?? t)) / 2;
+    const previous = spans[spans.length - 1];
+    if (previous && previous[1] === from) previous[1] = to;
+    else spans.push([from, to]);
+  }
+  return spans;
+}
+
 export class Timeline {
   readonly el: HTMLElement;
   private ruler: HTMLElement;
@@ -55,6 +75,8 @@ export class Timeline {
   /** End of the chosen model's forecast when the ruler goes beyond it (UTC ms), with its label. */
   private horizon: { end: number; label: string } | null = null;
   private index = -1;
+  /** Downloaded steps drawn on the ruler, to redraw only when they change. */
+  private stored = '';
   private playing = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private status: MapStatus | null = null;
@@ -123,10 +145,13 @@ export class Timeline {
 
   private onStatus(s: MapStatus) {
     this.status = s;
+    this.el.classList.toggle('is-offline', !!s.offline);
+    const stored = s.offline?.steps.join() ?? '';
     // The ruler spans the chosen model and, beyond its end, the models that take over
     const steps = s.timeline.length ? s.timeline : s.steps;
     const horizon = s.horizonEnd === undefined ? null : { end: s.horizonEnd, label: `fin ${s.chosen.short}` };
-    const changed = steps !== this.steps || horizon?.end !== this.horizon?.end || horizon?.label !== this.horizon?.label;
+    const changed = steps !== this.steps || horizon?.end !== this.horizon?.end || horizon?.label !== this.horizon?.label || stored !== this.stored;
+    this.stored = stored;
     this.steps = steps;
     this.horizon = horizon;
     // A status for an older commit must not pull the thumb back while the user is still moving it
@@ -152,7 +177,10 @@ export class Timeline {
     const text = longFmt.format(step.time);
     this.timeLabel.textContent = formatStepTime(step.time, this.narrow.matches);
     this.relLabel.textContent = relativeLabel(step.time);
-    this.runLabel.textContent = `prévision du ${runFmt.format(step.run)} UTC`;
+    // The download time only belongs to a step that is actually in the saved region
+    const offline = this.status?.offline;
+    const saved = offline?.steps.includes(step.time.getTime()) ? ` · téléchargée le ${savedFmt.format(offline.savedAt)}` : '';
+    this.runLabel.textContent = `prévision du ${runFmt.format(step.run)} UTC${saved}`;
     this.ruler.setAttribute('aria-valuetext', `${text}, ${relativeLabel(step.time)}`);
   }
 
@@ -221,6 +249,11 @@ export class Timeline {
       }
     }
     svgEl.append(svg('line', { class: 'tl-base', x1: 0, x2: width, y1: base, y2: base }));
+    // Downloaded window, while offline
+    for (const [from, to] of offlineSpans(this.steps, this.status?.offline?.steps ?? [])) {
+      const x = this.x(from, width);
+      svgEl.append(svg('rect', { class: 'tl-offline', x, y: base - 4, width: Math.max(2, this.x(to, width) - x), height: 4, style: 'fill: var(--color-accent-fill)' }));
+    }
     // Run seams
     for (const i of runSeams(this.steps)) {
       // The horizon mark already says that another model takes over here

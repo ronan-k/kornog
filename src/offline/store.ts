@@ -80,6 +80,11 @@ export class RegionStore {
     return this.best((r) => filesOf(r, url).length > 0);
   }
 
+  /** Every region listing this `.om` file, best first: overlapping regions can hold different blocks of it. */
+  regionsForFile(url: string): RegionManifest[] {
+    return this.matching((r) => filesOf(r, url).length > 0);
+  }
+
   /** Whether some region has stored this file (and, when given, this variable of it). */
   isStored(url: string, variable?: string): boolean {
     return this.items.some(
@@ -99,9 +104,13 @@ export class RegionStore {
 
   /** Erased regions never match; complete ones come first, then the latest download. */
   private best(matches: (r: RegionManifest) => boolean): RegionManifest | undefined {
+    return this.matching(matches)[0];
+  }
+
+  private matching(matches: (r: RegionManifest) => boolean): RegionManifest[] {
     return this.items
       .filter((r) => !r.erased && matches(r))
-      .sort((a, b) => Number(b.complete) - Number(a.complete) || b.savedAt - a.savedAt)[0];
+      .sort((a, b) => Number(b.complete) - Number(a.complete) || b.savedAt - a.savedAt);
   }
 
   private commit(): boolean {
@@ -169,7 +178,8 @@ const checkManifest = shape({
   complete: isBoolean,
   erased: isBoolean,
   persisted: isBoolean,
-  stopReason: optional(isString)
+  stopReason: optional(isString),
+  update: optional(shape({ startedAt: isNumber, weatherBytes: isNumber }))
 } satisfies Record<keyof RegionManifest, Check>);
 
 function isManifest(v: unknown): v is RegionManifest {

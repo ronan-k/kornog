@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BlockCache } from '@openmeteo/weather-map-layer';
-import { PinnedBlockCache, blockCacheUrl } from '../../src/offline/pinned-blocks';
+import { PinnedBlockCache, blockCacheUrl, setPinnedFileStore, storedRegionCache } from '../../src/offline/pinned-blocks';
 
 const FILE = 'https://openmeteo.s3.amazonaws.com/data_spatial/model/2026/12/22/0000Z/2026-12-22T0600.om';
 const OTHER = 'https://openmeteo.s3.amazonaws.com/data_spatial/model/2026/12/22/0000Z/2026-12-22T0900.om';
@@ -272,5 +272,25 @@ describe('PinnedBlockCache capture', () => {
     await Promise.all(busy);
     await blocks.prefetch(key(7), fetchOf(1), 100);
     expect(late).not.toHaveBeenCalled();
+  });
+});
+
+describe('overlapping regions', () => {
+  it('tries each region listing the file in order', async () => {
+    const caches = new FakeCaches();
+    const inner = fakeInner();
+    const blocks = new PinnedBlockCache(inner, storedRegionCache, caches);
+    setPinnedFileStore({ regionForFile: () => ({ id: 'a' }), regionsForFile: () => [{ id: 'a' }, { id: 'b' }] });
+    caches.cache('kornog-offline-a');
+    caches.seed('kornog-offline-b', key(0), [1, 2], { 'X-Om-File-Size': '42' });
+    const fetchFn = fetchOf(9);
+
+    expect([...(await blocks.get(key(0), fetchFn))]).toEqual([1, 2]);
+    expect(await blocks.size(key(0))).toBe(42);
+    await blocks.prefetch(key(0), fetchFn);
+    expect(inner.get).not.toHaveBeenCalled();
+    expect(inner.prefetch).not.toHaveBeenCalled();
+    expect(fetchFn).not.toHaveBeenCalled();
+    setPinnedFileStore(null);
   });
 });

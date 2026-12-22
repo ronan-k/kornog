@@ -80,6 +80,10 @@
 :root[data-compact] .bottom:not(.is-expanded) .timeline__sub {
   display: none;
 }
+/* Offline, the download date of the forecast stays in sight */
+:root[data-compact] .bottom:not(.is-expanded) .timeline.is-offline .timeline__sub {
+  display: flex;
+}
 :root[data-compact] .bottom__row {
   gap: var(--space-2);
 }

@@ -12,6 +12,7 @@ import { getModel, MODELS, type ModelInfo } from '../data/catalogue';
 import { effectiveModel, extendTimeline, fallbackChain, type HorizonEntry } from '../data/horizon';
 import type { AppState } from '../state/store';
 import { nearestStepIndex, omFileUrl, stepHours, type Step } from '../data/runs';
+import type { RegionManifest } from '../offline/regions';
 import { omBlockCache } from './block-cache';
 import { LOAD_PRIORITY, LoadGate } from './load-priority';
 import { prefetchAllowed, StepPrefetcher, type PrefetchTarget } from './prefetch';
@@ -50,7 +51,25 @@ export interface MapStatus {
   reason?: string;
   /** The requested time was outside the model's horizon and was moved to the nearest step. */
   clamped?: boolean;
+  /**
+   * Set while offline when the shown step is read from a saved region, and on an `unavailable`
+   * status when other steps of the source are saved: download time of the region and valid times
+   * (UTC ms) of the stored steps of `source`.
+   */
+  offline?: { savedAt: number; steps: number[] };
 }
+
+/** A stored `.om` file of one variable, with the region that holds it. */
+interface StoredFile {
+  region: RegionManifest;
+  domain: string;
+  /** Valid time, UTC ms. */
+  time: number;
+}
+
+/** A downloaded forecast that ended longer ago than this (ms) is not « maintenant ». */
+const NOW_TOLERANCE_MS = 3 * 3_600_000;
+const endFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 const POLL_MS = 10 * 60_000;
 const NEW_RUN_NOTICE = 'new-run';
@@ -103,7 +122,7 @@ export class WeatherController {
   /** Reads the neighbouring steps into the block cache once the current one is shown. */
   private prefetcher = new StepPrefetcher({
     gate: this.gate,
-    allowed: () => prefetchAllowed(navigator as { connection?: { saveData?: boolean; effectiveType?: string } }, document),
+    allowed: () => !this.offlineNow() && prefetchAllowed(navigator as { connection?: { saveData?: boolean; effectiveType?: string } }, document),
     settle: (signal) => this.settleMap(signal),
     warm: (file, signal) => getProtocolInstance(this.protocol).omFileReader.prefetchVariable(file.url, file.variable, null, signal),
     warn: (m, e) => console.warn(m, e)
@@ -140,6 +159,23 @@ export class WeatherController {
       }),
       ctx.runs.onNewRun((domain) => this.offerNewRun(domain))
     );
+    if (ctx.connectivity) {
+      this.unsubs.push(
+        ctx.connectivity.subscribe((state) => {
+          if (state === 'online') {
+            // Runs rebuilt from a saved region give way to the published ones
+            ctx.runs.dropOffline();
+            void this.render();
+            void this.renderIsolines();
+          } else {
+            this.prefetcher.cancel();
+            this.prefetchPlan = null;
+            // What is on screen stays; it now says when it was downloaded
+            this.emit({});
+          }
+        })
+      );
+    }
     map.on('resize', () => this.applyParticles());
     // Panning, zooming or leaving the tab frees the network for what the user is looking at
     map.on('movestart', this.pausePrefetch);
@@ -197,7 +233,91 @@ export class WeatherController {
 
   private emit(patch: Partial<MapStatus>) {
     this.status = { ...this.status, ...patch };
+    this.status.offline = this.offlineInfo();
     for (const l of this.listeners) l(this.status);
+  }
+
+  private offlineNow(): boolean {
+    const c = this.ctx.connectivity;
+    return !!c && (c.state === 'offline' || c.browserOffline);
+  }
+
+  private hasRegions(): boolean {
+    return !!this.ctx.offline?.list().some((r) => !r.erased);
+  }
+
+  /**
+   * The browser itself has no network and there are saved regions: only what they hold is asked
+   * for. After a mere request failure the network is still tried.
+   */
+  private blind(): boolean {
+    return !!this.ctx.connectivity?.browserOffline && this.hasRegions();
+  }
+
+  /** Stored files of a variable by URL; complete regions win, then the latest download. */
+  private storedFiles(variable: string): Map<string, StoredFile> {
+    const files = new Map<string, StoredFile>();
+    const regions = (this.ctx.offline?.list() ?? [])
+      .filter((r) => !r.erased)
+      .sort((a, b) => Number(b.complete) - Number(a.complete) || b.savedAt - a.savedAt);
+    for (const region of regions) {
+      for (const source of [...region.sources, ...(region.nextSources ?? [])]) {
+        for (const f of source.files) {
+          if (f.variables.includes(variable) && !files.has(f.url)) files.set(f.url, { region, domain: source.domain, time: Date.parse(f.time) });
+        }
+      }
+    }
+    return files;
+  }
+
+  private offlineInfo(): MapStatus['offline'] {
+    const { source, steps, stepIndex, kind } = this.status;
+    const step = steps[stepIndex];
+    if (!source || !step || !this.offlineNow()) return undefined;
+    const files = this.storedFiles(source.variable);
+    const fileOf = (s: Step) => files.get(omFileUrl(source.domain, s.run, s.time));
+    const stored = steps.filter((s) => fileOf(s));
+    // An unavailable step still needs the downloaded window, to find the way back into it
+    const other = kind === 'unavailable' ? stored[stored.length - 1] : undefined;
+    const file = fileOf(step) ?? (other && fileOf(other));
+    return file && { savedAt: file.region.savedAt, steps: stored.map((s) => s.time.getTime()) };
+  }
+
+  /** Why nothing saved can show this variable of a model: the step, the layer or the model is missing. */
+  private notDownloadedReason(variable: string, domains: readonly string[]): string {
+    const files = [...this.storedFiles(variable).values()];
+    if (files.some((f) => domains.includes(f.domain))) return 'Hors ligne : ce pas de temps n’a pas été téléchargé';
+    const hasModel = this.ctx.offline?.list().some((r) => !r.erased && r.sources.some((s) => domains.includes(s.domain) && s.files.some((f) => f.variables.length > 0)));
+    return !hasModel && files.length ? 'Hors ligne : ce modèle n’a pas été téléchargé' : 'Hors ligne : cette couche n’a pas été téléchargée';
+  }
+
+  private clearData() {
+    this.field.clear();
+    this.flow.clear();
+    this.flowSource = null;
+    this.iso.clear();
+    this.isoSource = null;
+  }
+
+  /** A status with nothing to draw and no forecast steps to offer. */
+  private emitNoSource(kind: 'unavailable' | 'error', layer: LayerDef, chosen: ModelInfo, reason: string) {
+    this.field.clear();
+    this.flow.clear();
+    this.flowSource = null;
+    this.emit({
+      kind,
+      layer,
+      model: chosen,
+      chosen,
+      switched: undefined,
+      source: undefined,
+      steps: [],
+      stepIndex: -1,
+      timeline: [],
+      timelineIndex: -1,
+      horizonEnd: undefined,
+      reason
+    });
   }
 
   /** URL of the coloured field currently shown (for the value picker). */
@@ -258,16 +378,27 @@ export class WeatherController {
     return `om://${omFileUrl(src.domain, step.run, step.time)}?${params.toString()}${extra}`;
   }
 
-  /** Index of the step to show for a source and the requested time. */
-  private pickIndex(src: ResolvedSource, time: string | null): { index: number; clamped: boolean } {
+  /**
+   * Index of the step to show for a source and the requested time. `ended` is set when
+   * « maintenant » is past the downloaded forecast: the end of that forecast, UTC ms.
+   */
+  private pickIndex(src: ResolvedSource, time: string | null, variable: string): { index: number; clamped: boolean; ended?: number } {
     const steps = src.runs.steps;
     const target = time ? new Date(time) : new Date();
     const index = nearestStepIndex(steps, target);
     const first = steps[0].time.getTime();
     const last = steps[steps.length - 1].time.getTime();
     const t = target.getTime();
-    const tolerance = 3 * 3_600_000;
-    return { index, clamped: time !== null && (t < first - tolerance || t > last + tolerance) };
+    const tolerance = NOW_TOLERANCE_MS;
+    if (time !== null) return { index, clamped: t < first - tolerance || t > last + tolerance };
+    // « Maintenant » with a saved forecast: it must not pass for current once it is over
+    const storedTimes = [...this.storedFiles(variable).values()].filter((f) => f.domain === src.domain).map((f) => f.time);
+    const storedEnd = storedTimes.length ? Math.max(...storedTimes) : undefined;
+    if (!src.runs.offline && !(this.ctx.connectivity?.browserOffline && storedEnd !== undefined)) return { index, clamped: false };
+    const end = storedEnd ?? last;
+    if (t - end > tolerance) return { index, clamped: false, ended: end };
+    // Shortly after the last downloaded step, that step is the one to show
+    return { index: t > end ? nearestStepIndex(steps, new Date(end)) : index, clamped: false };
   }
 
   /**
@@ -307,49 +438,29 @@ export class WeatherController {
     const layer = getLayer(s.layer)!;
     const chosen = this.modelFor(s);
     const variable = layerVariable(layer, s.level);
+    // Without network, a model that no region holds and that was never resolved is not asked for
+    if (this.blind() && chosen.domains.every((d) => !this.ctx.offline?.regionForDomain(d) && !this.ctx.runs.get(d))) {
+      this.iso.clear();
+      this.isoSource = null;
+      this.emitNoSource('unavailable', layer, chosen, this.notDownloadedReason(variable, chosen.domains));
+      return;
+    }
     const sameSource = this.status.source && this.status.layer.id === layer.id && this.status.chosen.id === chosen.id && this.status.source.variable === variable;
     if (!sameSource) this.emit({ kind: 'resolving', layer, model: chosen, chosen, switched: undefined, reason: undefined });
     const res = await resolveSource(this.ctx.runs, chosen, variable);
     if (seq !== this.seq) return;
     if (!res.ok && res.reason === 'network') {
+      if (this.offlineNow() && this.hasRegions()) {
+        this.emitNoSource('unavailable', layer, chosen, this.notDownloadedReason(variable, chosen.domains));
+        return;
+      }
       // Not "unavailable": the source could not be reached, which "Réessayer" can overcome
-      this.field.clear();
-      this.flow.clear();
-      this.flowSource = null;
-      this.emit({
-        kind: 'error',
-        layer,
-        model: chosen,
-        chosen,
-        switched: undefined,
-        source: undefined,
-        steps: [],
-        stepIndex: -1,
-        timeline: [],
-        timelineIndex: -1,
-        horizonEnd: undefined,
-        reason: `Les cartes de ${chosen.short} n’ont pas pu être téléchargées. Vérifiez la connexion puis réessayez.`
-      });
+      this.emitNoSource('error', layer, chosen, `Les cartes de ${chosen.short} n’ont pas pu être téléchargées. Vérifiez la connexion puis réessayez.`);
       return 'error';
     }
     if (!res.ok) {
-      this.field.clear();
-      this.flow.clear();
-      this.flowSource = null;
-      this.emit({
-        kind: 'unavailable',
-        layer,
-        model: chosen,
-        chosen,
-        switched: undefined,
-        source: undefined,
-        steps: [],
-        stepIndex: -1,
-        timeline: [],
-        timelineIndex: -1,
-        horizonEnd: undefined,
-        reason: res.reason === 'no-data' ? `Les cartes de ${chosen.short} ne sont pas publiées en ce moment.` : `${chosen.short} ne fournit pas « ${layer.label.toLowerCase()} »${layer.levels && s.level !== 'surface' ? ' à ce niveau' : ''}.`
-      });
+      const reason = res.reason === 'no-data' ? `Les cartes de ${chosen.short} ne sont pas publiées en ce moment.` : `${chosen.short} ne fournit pas « ${layer.label.toLowerCase()} »${layer.levels && s.level !== 'surface' ? ' à ce niveau' : ''}.`;
+      this.emitNoSource('unavailable', layer, chosen, reason);
       return;
     }
     const requested = this.timeFor(s);
@@ -358,10 +469,11 @@ export class WeatherController {
     if (seq !== this.seq) return;
     const src = pick.source;
     const model = pick.model;
-    const { index, clamped } = this.pickIndex(src, requested);
+    const { index, clamped, ended } = this.pickIndex(src, requested, variable);
     const stepTime = src.runs.steps[index].time;
-    this.emit({
-      kind: 'loading',
+    const file = omFileUrl(src.domain, src.runs.steps[index].run, stepTime);
+    const domains = [src.domain, ...chosen.domains];
+    const shown: Partial<MapStatus> = {
       layer,
       model,
       chosen,
@@ -372,9 +484,20 @@ export class WeatherController {
       timeline: pick.timeline,
       timelineIndex: nearestStepIndex(pick.timeline, requested ? target : stepTime),
       horizonEnd: pick.horizonEnd,
-      clamped,
-      reason: undefined
-    });
+      clamped
+    };
+    const absent =
+      ended !== undefined
+        ? `La prévision téléchargée s’arrête le ${endFmt.format(ended)}`
+        : this.blind() && !this.storedFiles(variable).has(file)
+          ? this.notDownloadedReason(variable, domains)
+          : undefined;
+    if (absent) {
+      this.clearData();
+      this.emit({ ...shown, kind: 'unavailable', reason: absent });
+      return;
+    }
+    this.emit({ ...shown, kind: 'loading', reason: undefined });
     // The timeline may reach beyond the chosen model: resolve the fallbacks in the background
     if (!pick.switched) void this.extendTimelineLater(seq, chosen, variable, res.source, requested ? target : stepTime);
 
@@ -396,6 +519,14 @@ export class WeatherController {
     } catch (e) {
       if (seq !== this.seq) return;
       console.warn('[kornog] layer load failed', e);
+      if (this.offlineNow() && this.hasRegions() && !this.storedFiles(variable).has(file)) {
+        // Let the particles of this step settle before the map is emptied
+        await wind;
+        if (seq !== this.seq) return;
+        this.clearData();
+        this.emit({ kind: 'unavailable', reason: this.notDownloadedReason(variable, domains) });
+        return;
+      }
       this.emit({ kind: 'error', reason: 'Le téléchargement des données a échoué. Vérifiez la connexion puis réessayez.' });
       return 'error';
     } finally {
@@ -433,6 +564,7 @@ export class WeatherController {
    * playing, only what is ahead matters and a little further.
    */
   private planPrefetch(src: ResolvedSource, index: number, variable: string, directional: boolean) {
+    if (this.offlineNow()) return;
     const steps = src.runs.steps;
     const layer = getLayer(this.ctx.store.get().layer)!;
     const flow = directional ? null : this.flowSource;
@@ -539,8 +671,14 @@ export class WeatherController {
       this.flowSource = null;
       return;
     }
-    this.flowSource = res.source;
     const idx = nearestStepIndex(res.source.runs.steps, time);
+    const step = res.source.runs.steps[idx];
+    if (this.blind() && !this.storedFiles(windVar).has(omFileUrl(res.source.domain, step.run, step.time))) {
+      this.flow.clear();
+      this.flowSource = null;
+      return;
+    }
+    this.flowSource = res.source;
     try {
       await this.flow.show(this.buildUrl(res.source, idx, windVar));
     } catch {
@@ -647,7 +785,16 @@ export class WeatherController {
     if (!res.ok) {
       this.iso.clear();
       this.isoSource = null;
-      this.ctx.notices.show({ id: 'iso', kind: 'info', text: `${atmosphere.short} ne fournit pas ces isolignes.` });
+      // Offline, an unreachable source says nothing about what the model publishes
+      if (!(res.reason === 'network' && this.offlineNow())) this.ctx.notices.show({ id: 'iso', kind: 'info', text: `${atmosphere.short} ne fournit pas ces isolignes.` });
+      return;
+    }
+    const time = this.status.steps[this.status.stepIndex]?.time ?? (s.time ? new Date(s.time) : new Date());
+    const idx = nearestStepIndex(res.source.runs.steps, time);
+    const step = res.source.runs.steps[idx];
+    if (this.blind() && !this.storedFiles(spec.variable).has(omFileUrl(res.source.domain, step.run, step.time))) {
+      this.iso.clear();
+      this.isoSource = null;
       return;
     }
     this.isoSource = res.source;
@@ -658,8 +805,6 @@ export class WeatherController {
       classWidths: [0.9, 1.3, 1.8, 2.4],
       moduli: spec.moduli
     };
-    const time = this.status.steps[this.status.stepIndex]?.time ?? (s.time ? new Date(s.time) : new Date());
-    const idx = nearestStepIndex(res.source.runs.steps, time);
     const url = this.buildUrl(res.source, idx, spec.variable, `&contours=true&intervals=${spec.interval}`);
     if (force) this.iso.clear();
     this.iso.setContours(style);

@@ -36,7 +36,22 @@ export const REGION_LIMITS = {
   styleAssetBytes: 1.5 * MB,
   weatherBlockFactor: 1.5,
   weatherStepOverheadBytes: 512 * KB,
-  placeBytes: 120 * KB
+  placeBytes: 120 * KB,
+  /** Average Natural Earth raster tile (PNG), sampled on the live service. */
+  rasterTileBytes: 100 * KB
+} as const;
+
+/**
+ * What the basemap needs besides vector tiles. The sprite and glyph addresses, the TileJSON and the
+ * raster tile template are read from the styles themselves at download time, because OpenFreeMap
+ * versions some of those paths.
+ */
+export const BASEMAP_ASSETS = {
+  styleUrls: ['https://tiles.openfreemap.org/styles/positron', 'https://tiles.openfreemap.org/styles/dark'],
+  /** Appended to a style's `sprite` address: sheets at 1x and 2x. */
+  spriteSuffixes: ['.json', '.png', '@2x.json', '@2x.png'],
+  /** Font stacks of the two styles; the ranges are REGION_LIMITS.glyphRanges. */
+  fontStacks: ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic']
 } as const;
 
 /** [west, south, east, north] in degrees. */
@@ -128,6 +143,8 @@ export interface RegionManifest {
   persisted: boolean;
   /** Why the last download stopped early. */
   stopReason?: string;
+  /** Present while an update is unfinished: when it began and the weather bytes it has stored. */
+  update?: { startedAt: number; weatherBytes: number };
 }
 
 export const regionCacheName = (id: string): string => `${OFFLINE_CACHE_PREFIX}${id}`;
@@ -184,6 +201,27 @@ export function zoomCeiling(bbox: RegionBBox): number {
     ceiling = z;
   }
   return ceiling;
+}
+
+/*
+ * Natural Earth raster tiles count against the tile limit as well (the conservative reading of
+ * OpenFreeMap's offline limit) and are part of the size estimate. The functions above stay
+ * vector only; the three below add the raster tiles.
+ */
+
+export function rasterTiles(bbox: RegionBBox, maxZoom: number = basemapZoomCeiling(bbox)): Tile[] {
+  return regionTiles(bbox, Math.min(REGION_LIMITS.naturalEarthMaxZoom, maxZoom));
+}
+
+/** Highest vector zoom whose vector and raster tiles together stay within the limit. */
+export function basemapZoomCeiling(bbox: RegionBBox): number {
+  let ceiling = zoomCeiling(bbox);
+  while (ceiling > 0 && regionTiles(bbox, ceiling).length + regionTiles(bbox, Math.min(REGION_LIMITS.naturalEarthMaxZoom, ceiling)).length > REGION_LIMITS.maxTiles) ceiling--;
+  return ceiling;
+}
+
+export function estimateRasterBytes(bbox: RegionBBox, maxZoom: number = basemapZoomCeiling(bbox)): number {
+  return rasterTiles(bbox, maxZoom).length * REGION_LIMITS.rasterTileBytes;
 }
 
 export type BBoxRefusal = 'invalid' | 'antimeridian' | 'too-wide' | 'too-tall';

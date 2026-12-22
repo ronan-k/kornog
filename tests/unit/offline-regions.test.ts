@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   META_MODIFIED_HEADER,
+  REGION_LIMITS,
+  basemapZoomCeiling,
+  estimateRasterBytes,
+  rasterTiles,
   META_SIZE_HEADER,
   OFFLINE_CACHE_PREFIX,
   checkBudgets,
@@ -154,5 +158,17 @@ describe('contract with the service worker', () => {
     const sw = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
     expect(regionCacheName('abc')).toBe('kornog-offline-abc');
     for (const literal of [OFFLINE_CACHE_PREFIX, META_SIZE_HEADER, META_MODIFIED_HEADER]) expect(sw).toContain(literal);
+  });
+});
+
+describe('raster tiles', () => {
+  it('count against the tile limit and in the basemap estimate', () => {
+    for (const bbox of [[-5.5, 47.2, -2.5, 48.9], [-6, 46, -1, 49.5]] as RegionBBox[]) {
+      const ceiling = basemapZoomCeiling(bbox);
+      expect(ceiling).toBe(zoomCeiling(bbox));
+      expect(regionTiles(bbox, ceiling).length + rasterTiles(bbox).length).toBeLessThanOrEqual(REGION_LIMITS.maxTiles);
+      expect(Math.max(...rasterTiles(bbox).map((t) => t.z))).toBe(REGION_LIMITS.naturalEarthMaxZoom);
+      expect(estimateRasterBytes(bbox)).toBe(rasterTiles(bbox).length * REGION_LIMITS.rasterTileBytes);
+    }
   });
 });
