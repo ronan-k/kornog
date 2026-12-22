@@ -56,6 +56,7 @@ export class PointPanel {
   private routeToggle: HTMLButtonElement;
   private wide = false;
   private title: HTMLElement;
+  private region: HTMLElement;
   private coords: HTMLElement;
   private elevation: HTMLElement;
   private zone: HTMLElement;
@@ -77,6 +78,7 @@ export class PointPanel {
   constructor(private ctx: AppContext) {
     const titleId = uid('point-title');
     this.title = h('h2.point-panel__title', { id: titleId, tabindex: '-1' });
+    this.region = h('span.point-panel__region');
     this.coords = h('span.point-panel__coords');
     this.elevation = h('span.point-panel__elevation');
     this.zone = h('span.point-panel__zone');
@@ -120,7 +122,7 @@ export class PointPanel {
       h(
         'header.point-panel__header',
         null,
-        h('div.point-panel__heading', null, this.title, h('p.point-panel__meta', null, this.coords, this.elevation, this.zone)),
+        h('div.point-panel__heading', null, this.title, h('p.point-panel__meta', null, this.region, this.coords, this.elevation, this.zone)),
         h('div.point-panel__actions', null, this.routeToggle, this.headerActions, this.wideButton, close)
       ),
       this.routeActions,
@@ -260,6 +262,8 @@ export class PointPanel {
   private renderHeader(point: PointState): void {
     const coords = formatCoordinates(point.lat, point.lon);
     this.title.textContent = point.name ?? coords;
+    // « Saint-Malo » exists on several coasts: say which one was found
+    this.region.textContent = (point.name && point.region) || '';
     this.coords.textContent = point.name ? coords : '';
     this.coords.hidden = !point.name;
     this.renderElevation();

@@ -18,7 +18,8 @@ async function mock(page: Page): Promise<URL[]> {
   };
   await page.route(/api\.open-meteo\.com\/v1\/forecast/, (route) => {
     const url = new URL(route.request().url());
-    calls.push(url);
+    // The light request that names the models of the blend is not a forecast
+    if (url.searchParams.get('hourly') !== 'wind_speed_10m') calls.push(url);
     return route.fulfill({ contentType: 'application/json', body: answer(url, (n, i) => (/direction/.test(n) ? 240 : /code/.test(n) ? 3 : /pressure/.test(n) ? 1015 : /cloud|humidity/.test(n) ? 60 : /is_day/.test(n) ? Number(i % 24 > 7 && i % 24 < 19) : /precip|rain|snow/.test(n) ? 0 : 4 + (i % 6))) });
   });
   await page.route(/marine-api\.open-meteo\.com\/v1\/marine/, (route) => {
@@ -89,6 +90,8 @@ test.describe('desktop', () => {
     // The same pixel is another hour once the window has moved
     await preset(page, '48 h').click();
     const over = page.locator('[data-lead="wind"] .u-over');
+    // Charts are drawn as they come near the screen
+    await page.locator('[data-lead="wind"]').scrollIntoViewIfNeeded();
     await over.scrollIntoViewIfNeeded();
     const at = { position: { x: 200, y: 60 } };
     await over.hover(at);
@@ -143,6 +146,7 @@ test.describe('phone (390x844)', () => {
     await page.goto('./?pt=48.3,-4.75');
     await page.locator('.point-panel').evaluate((el) => (el.dataset.snap = 'full'));
     const over = page.locator('[data-lead="wind"] .u-over');
+    await page.locator('[data-lead="wind"]').evaluate((el) => el.scrollIntoView());
     await expect(over).toBeVisible();
     await over.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(400);

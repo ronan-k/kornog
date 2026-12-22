@@ -61,7 +61,7 @@ describe('today', () => {
     expect(tile).toContain('12nd');
     expect(tile).toContain('F4');
     expect(tile).toContain('rafales 19');
-    expect(tile).toContain('de O, 270°');
+    expect(tile).toContain('d’O, 270°');
   });
 
   it('says what is missing, and never a zero in its place', () => {
@@ -115,7 +115,8 @@ describe('hour table', () => {
     select.value = select.options[0].value;
     select.dispatchEvent(new Event('change'));
     await vi.waitFor(() => expect(t.el.querySelector('table')).toBeTruthy());
-    expect(get).toHaveBeenCalledTimes(1);
+    // One forecast; the run date is a free metadata file
+    expect(get.mock.calls.filter(([url]) => !String(url).includes('meta.json'))).toHaveLength(1);
     expect(text(t.el.querySelector('.forecast-table__note'))).toMatch(/s’arrête mer\. 3.*Rien n’est ajouté/);
     expect(text(rowOf(t.el, 'Pression'))).toContain('Non fourni par');
   });

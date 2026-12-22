@@ -4,7 +4,7 @@
  * apart from the charts.
  */
 import { dayKey, type DayZone } from '../data/day';
-import { beaufort } from '../data/units';
+import { beaufort, compass } from '../data/units';
 
 export interface TideExtreme {
   kind: 'high' | 'low';
@@ -132,6 +132,38 @@ export function bulletinVerdict(days: SeaDay[]): BulletinVerdict {
   if (unknown.length === days.length) return { kind: 'no-wind' };
   if (unknown.length) return { kind: 'partial', unknown };
   return { kind: 'calm' };
+}
+
+/** Mean wind from which a gust alone is worth force 7: 28 kt. */
+const STRONG_GUST = 14.4;
+
+export interface BulletinFormat {
+  speed: (ms: number) => string;
+  /** « mar. 22 » from YYYY-MM-DD. */
+  day: (day: string) => string;
+}
+
+/**
+ * The bulletin in words. The mean wind alone would reassure: the strongest gust is always told, or
+ * said to be unknown.
+ */
+export function bulletinText(days: SeaDay[], f: BulletinFormat): string {
+  const list = (ds: string[]) => `${ds.length === 1 ? 'le' : 'les'} ${ds.map(f.day).join(', ')}`;
+  const v = bulletinVerdict(days);
+  const windiest = days.reduce<SeaDay | null>((a, b) => (b.gustMax !== null && (a === null || b.gustMax > (a.gustMax as number)) ? b : a), null);
+  const gusts = windiest ? `rafales jusqu’à ${f.speed(windiest.gustMax as number)} (${f.day(windiest.day)})` : 'rafales inconnues';
+  const unknown = v.kind === 'strong' || v.kind === 'partial' ? v.unknown : [];
+  const unknownText = unknown.length ? ` Vent inconnu ${list(unknown)}.` : '';
+  if (v.kind === 'no-wind') return `Prévision de vent indisponible : impossible de dire si la force ${BMS_FORCE} sera atteinte.`;
+  if (v.kind === 'strong') return `Force ${BMS_FORCE} ou plus prévue ${list(v.days)} : seuil des bulletins météo spéciaux côtiers. R${gusts.slice(1)}.${unknownText}`;
+  if (windiest && (windiest.gustMax as number) >= STRONG_GUST) return `R${gusts.slice(1)}, alors que le vent moyen reste sous la force ${BMS_FORCE}.${unknownText}`;
+  return `Pas de force ${BMS_FORCE} prévue en vent moyen${v.kind === 'partial' ? ' les jours où le vent est connu' : ''} ; ${gusts}.${unknownText}`;
+}
+
+/** « d’O », « de NO » */
+export function fromCompass(degrees: number): string {
+  const c = compass(degrees);
+  return /^[OE]/.test(c) ? `d’${c}` : `de ${c}`;
 }
 
 /** Angle between the boat's heading and where the wind comes from, 0 (head to wind) to 180 (dead downwind). */

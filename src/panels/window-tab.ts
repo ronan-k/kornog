@@ -9,19 +9,26 @@
  */
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
+import { parseStoredObject, safeStorage } from '../state/storage';
 import { dayKey } from '../data/day';
 import { convert, formatNumber, formatValue, toBase, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import { h, uid } from '../ui/dom';
 import { formatDay, reportZone, TabLoader, type OpenMeteoHourly, type PlaceCallbacks, type TabView } from './charts';
+import { officialNote } from './official';
 import {
+  CAUTIOUS_LIMITS,
   classifyHour,
+  dayReason,
+  DEFAULT_WINDOW_LIMITS,
   findWindows,
   limitingFactorSummary,
+  nogoKind,
   samplesFromResponses,
   type Factor,
   type HourStatus,
   type HourVerdict,
   type HourSample,
+  type NogoKind,
   type Window,
   type WindowLimits
 } from './window';
@@ -49,7 +56,28 @@ export const FACTOR_LABEL: Record<Factor, string> = {
   missing: 'donnée manquante'
 };
 
-const STATUS_LABEL: Record<HourStatus, string> = { ok: 'Favorable', marginal: 'Limite', nogo: 'Impossible' };
+const STATUS_LABEL: Record<HourStatus, string> = { ok: 'Favorable', marginal: 'Limite', nogo: 'Hors limites' };
+
+/** Why an hour is out: too much and too little wind must not look the same. */
+const KIND_LABEL: Record<NogoKind, string> = {
+  danger: 'Trop fort : vent, rafales ou mer',
+  calm: 'Trop peu de vent',
+  rain: 'Pluie',
+  night: 'Nuit',
+  missing: 'Donnée manquante'
+};
+
+const cellClass = (v: Pick<HourVerdict, 'status' | 'blockers'>) => (v.status === 'nogo' ? `is-nogo is-${nogoKind(v.blockers)}` : `is-${v.status}`);
+
+/** The sailor's own limits, kept while a ready-made profile is tried. */
+const OWN_KEY = 'kornog.window-own.v1';
+const LIMIT_KEYS = Object.keys(DEFAULT_WINDOW_LIMITS) as (keyof WindowLimits)[];
+const sameLimits = (a: WindowLimits, b: WindowLimits) => LIMIT_KEYS.every((k) => (typeof a[k] === 'number' ? Math.abs((a[k] as number) - (b[k] as number)) < 0.005 : a[k] === b[k]));
+
+function storedOwn(): WindowLimits | null {
+  const v = parseStoredObject(safeStorage()?.getItem(OWN_KEY));
+  return LIMIT_KEYS.every((k) => typeof v[k] === typeof DEFAULT_WINDOW_LIMITS[k]) ? (v as unknown as WindowLimits) : null;
+}
 
 const clockFormats = new Map<string, Intl.DateTimeFormat>();
 function clock(t: number, tz: string): string {
@@ -191,12 +219,52 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
   const inputs = new Map<string, { input: HTMLInputElement; unit: HTMLElement; spec: FieldSpec }>();
   const note = h('p.small.muted.window-limits__note', { role: 'status' });
 
+  const limits = () => ctx.settings.get().window;
+  let own = storedOwn();
+  const isProfile = (l: WindowLimits) => sameLimits(l, CAUTIOUS_LIMITS) || sameLimits(l, DEFAULT_WINDOW_LIMITS);
+  const keepOwn = () => {
+    const l = limits();
+    if (isProfile(l)) return;
+    own = { ...l };
+    try {
+      safeStorage()?.setItem(OWN_KEY, JSON.stringify(own));
+    } catch {
+      // private mode: kept as long as the tab
+    }
+  };
   const save = (patch: Partial<WindowLimits>) => {
     ctx.settings.update({ window: { ...limits(), ...patch } });
+    keepOwn();
+    syncProfiles();
     checkRange();
     onChange();
   };
-  const limits = () => ctx.settings.get().window;
+  const profiles: { label: string; get: () => WindowLimits | null }[] = [
+    { label: 'Débutant, prudent', get: () => CAUTIOUS_LIMITS },
+    { label: 'Standard', get: () => DEFAULT_WINDOW_LIMITS },
+    { label: 'Les miennes', get: () => own }
+  ];
+  const chips = profiles.map((p) =>
+    h('button.chip', {
+      type: 'button',
+      onclick: () => {
+        const next = p.get();
+        if (!next) return;
+        keepOwn();
+        ctx.settings.update({ window: { ...next } });
+        sync();
+        onChange();
+      }
+    }, p.label)
+  );
+  const syncProfiles = () => {
+    const l = limits();
+    profiles.forEach((p, i) => {
+      const x = p.get();
+      chips[i].hidden = !x;
+      chips[i].setAttribute('aria-pressed', String(!!x && sameLimits(l, x) && (i < 2 || !isProfile(l))));
+    });
+  };
 
   const fields = FIELDS.map((spec) => {
     const id = uid(`win-${spec.key}`);
@@ -236,13 +304,17 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     }
     duration.value = String(l.durationH);
     day.checked = l.daylightOnly;
+    syncProfiles();
     checkRange();
   };
+  keepOwn();
   sync();
 
   const el = h(
     'form.window-limits',
     { 'aria-label': 'Limites de la sortie', onsubmit: (e: Event) => e.preventDefault() },
+    h('div.window-profiles', { role: 'group', 'aria-label': 'Limites toutes prêtes' }, chips),
+    h('p.window-limits__hint', null, 'Ces limites sont des repères à adapter au bateau, au plan d’eau et à l’équipage, pas une règle de sécurité.'),
     h('div.window-limits__grid', null, ...fields, h('div.field', null, h('label', { for: durationId }, 'Durée de sortie'), h('div.field__row', null, duration, h('span.field__unit', null, 'h')))),
     h('label.switch', null, day, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, 'Heures de jour uniquement')),
     note
@@ -301,17 +373,17 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
     );
   }
   if (seaMissing) body.append(h('p.small.muted', null, 'Pas de données de mer pour ce point : l’état de la mer ne peut pas être vérifié, ces heures sont donc écartées.'));
-  body.append(h('h3.window-heading', null, `Les ${DAYS} prochains jours, heure par heure`), strip.el, legend(), table(ctx, samples, status, tz));
+  body.append(h('h3.window-heading', null, `Les ${DAYS} prochains jours, heure par heure`), strip.el, legend(), officialNote('Un créneau « favorable » ne tient compte que de vos limites. Avant de sortir, lisez le'), table(ctx, samples, status, tz));
 }
 
 function legend(): HTMLElement {
   const item = (cls: string, text: string) => h('li', null, h('span', { class: `window-swatch ${cls}`, 'aria-hidden': 'true' }), text);
-  return h('ul.window-legend', { 'aria-label': 'Légende' }, item('is-ok', 'Favorable'), item('is-marginal', 'Limite (à moins de 10 % d’un seuil)'), item('is-nogo', 'Impossible'));
+  return h('ul.window-legend', { 'aria-label': 'Légende' }, item('is-ok', 'Favorable'), item('is-marginal', 'Limite (à moins de 10 % d’un seuil)'), ...(['danger', 'calm', 'rain', 'night', 'missing'] as NogoKind[]).map((k) => item(`is-nogo is-${k}`, KIND_LABEL[k])));
 }
 
-function summaryOfDay(cells: { status: HourStatus }[]): string {
+function summaryOfDay(cells: Pick<HourVerdict, 'status' | 'blockers'>[]): string {
   const n = (s: HourStatus) => cells.filter((c) => c.status === s).length;
-  return `${n('ok')} h favorables, ${n('marginal')} h limites, ${n('nogo')} h impossibles`;
+  return `${n('ok')} h favorables, ${n('marginal')} h limites, ${n('nogo')} h hors limites (${dayReason(cells)})`;
 }
 
 function createStrip(
@@ -338,10 +410,11 @@ function createStrip(
       h('span.window-strip__cells', { 'aria-hidden': 'true' }, lead > 0 ? h('span.window-strip__gap', { style: { flexGrow: String(lead) } }) : null, ...day.map((s) => {
         const v = status.get(s.t)!;
         const reason = v.status === 'ok' ? '' : ` (${v.status === 'nogo' ? v.blockers.map((f) => FACTOR_LABEL[f]).join(', ') : FACTOR_LABEL[v.limiting!]})`;
-        const cell = h('span', { class: `window-strip__cell is-${v.status}`, title: `${clock(s.t, tz)} : ${STATUS_LABEL[v.status]}${reason}${s.wind === null ? '' : ` · vent ${formatValue(s.wind, 'speed', prefs)}`}` });
+        const cell = h('span', { class: `window-strip__cell ${cellClass(v)}`, title: `${clock(s.t, tz)} : ${STATUS_LABEL[v.status]}${reason}${s.wind === null ? '' : ` · vent ${formatValue(s.wind, 'speed', prefs)}`}` });
         cells.set(s.t, cell);
         return cell;
-      }))
+      })),
+      h('span.window-strip__why', { 'aria-hidden': 'true' }, dayReason(verdicts))
     );
     return row;
   });
@@ -370,7 +443,7 @@ function table(ctx: AppContext, samples: HourSample[], status: Map<number, HourV
       const why = r.status === 'ok' ? '' : ` : ${(r.status === 'nogo' ? r.blockers : [r.limiting!]).map((f) => FACTOR_LABEL[f]).join(', ')}`;
       return h(
         'tr',
-        { class: `is-${r.status}` },
+        { class: cellClass(r) },
         h('th', { scope: 'row' }, `${capital(formatDay(s.t, tz))}, ${clock(s.t, tz)}`),
         h('td', null, v(s.wind, 'speed')),
         h('td', null, v(s.gust, 'speed')),

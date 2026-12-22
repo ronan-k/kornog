@@ -103,10 +103,15 @@ export function hasData(values: Values | undefined): values is Values {
 // uPlot loading and options
 
 let uplotPromise: Promise<typeof uPlot> | null = null;
+let loaded: typeof uPlot | null = null;
+
+/** Canvas pixels per point, as uPlot sees them: what the plugins draw must agree with it. */
+const chartRatio = (): number => loaded?.pxRatio || (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1;
+
 /** uPlot and its stylesheet, loaded the first time a chart is drawn. */
 export function loadUPlot(): Promise<typeof uPlot> {
-  uplotPromise ??= Promise.all([import('uplot'), import('uplot/dist/uPlot.min.css')])
-    .then(([m]) => m.default)
+  uplotPromise ??= import('./uplot-capped')
+    .then((m) => (loaded = m.default))
     .catch((e: unknown) => {
       uplotPromise = null; // a failed chunk load must not stick: the next call retries
       throw e;
@@ -119,7 +124,7 @@ const TICK_STEPS_H = [1, 3, 6, 12, 24, 48];
 /** Time ticks on local hour boundaries, spaced at least 56 px apart. */
 function timeSplits(offset: number) {
   return (u: uPlot, _axis: number, min: number, max: number): number[] => {
-    const plotWidth = Math.max(1, u.bbox.width / devicePixelRatioSafe());
+    const plotWidth = Math.max(1, u.bbox.width / chartRatio());
     const pxPerHour = plotWidth / Math.max(1, (max - min) / 3600);
     const stepH = TICK_STEPS_H.find((s) => s * pxPerHour >= 56) ?? 96;
     const step = stepH * 3600;
@@ -129,9 +134,16 @@ function timeSplits(offset: number) {
   };
 }
 
-function devicePixelRatioSafe(): number {
-  return typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
+/** The box the panel scrolls in, or null when the page itself scrolls. */
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  const box = el.closest<HTMLElement>('.point-panel__body');
+  return box && /auto|scroll/.test(getComputedStyle(box).overflowY) ? box : null;
 }
+
+/** A chart is built this far before it is seen, and freed as far after. */
+const CHART_AHEAD = '500px 0px';
+/** Room of uPlot's legend under the plot. */
+const LEGEND_PX = 44;
 
 export interface BaseOptionsInput {
   zone: TimeZoneInfo;
@@ -319,7 +331,7 @@ export function nowPlugin(): uPlot.Plugin {
         const { ctx, bbox } = u;
         ctx.save();
         ctx.strokeStyle = token('--color-chart-now');
-        ctx.lineWidth = 1.5 * devicePixelRatioSafe();
+        ctx.lineWidth = 1.5 * chartRatio();
         ctx.beginPath();
         ctx.moveTo(x, bbox.top);
         ctx.lineTo(x, bbox.top + bbox.height);
@@ -338,7 +350,7 @@ export function horizonPlugin(ends: { t: number; label: string; colour?: string 
         const max = u.scales.x.max;
         if (max === undefined) return;
         const { ctx, bbox } = u;
-        const dpr = devicePixelRatioSafe();
+        const dpr = chartRatio();
         ctx.save();
         ctx.font = `${11 * dpr}px ${token('--font-sans') || 'sans-serif'}`;
         ctx.textBaseline = 'top';
@@ -355,7 +367,7 @@ export function horizonPlugin(ends: { t: number; label: string; colour?: string 
           if (end.label) {
             ctx.fillStyle = token('--color-chart-axis');
             const w = ctx.measureText(end.label).width;
-            const tx = x + 4 * dpr + w < bbox.left + bbox.width ? x + 4 * dpr : x - 4 * dpr - w;
+            const tx = x + 4 * dpr + w < bbox.left + bbox.width ? x + 4 * dpr : Math.max(bbox.left + 2 * dpr, x - 4 * dpr - w);
             ctx.fillText(end.label, tx, bbox.top + (4 + i * 14) * dpr);
           }
         });
@@ -374,7 +386,7 @@ export function selectedPlugin(selected: () => number | null): uPlot.Plugin {
         const { min, max } = u.scales.x;
         if (t === null || min === undefined || max === undefined || t < min || t > max) return;
         const x = Math.round(u.valToPos(t, 'x', true));
-        const dpr = devicePixelRatioSafe();
+        const dpr = chartRatio();
         const { ctx, bbox } = u;
         ctx.save();
         ctx.strokeStyle = token('--color-accent');
@@ -403,7 +415,7 @@ export function arrowsPlugin(time: number[], directions: Values, convention: 'fr
     hooks: {
       draw: (u) => {
         const { ctx, bbox } = u;
-        const dpr = devicePixelRatioSafe();
+        const dpr = chartRatio();
         const spacing = 28 * dpr;
         const y = bbox.top - 12 * dpr;
         const len = 7 * dpr;
@@ -516,8 +528,10 @@ export interface ChartGroupOptions {
 export class ChartGroup {
   /** Zone of the place, for the window's day presets. */
   zone: DayZone = 0;
-  private plots: uPlot[] = [];
-  private observers: ResizeObserver[] = [];
+  private plots = new Set<uPlot>();
+  private watcher: IntersectionObserver | null = null;
+  /** What to do when a chart's place comes near the screen or leaves it. */
+  private places = new Map<Element, (near: boolean) => void>();
   private stops: (() => void)[] = [];
   private frame = 0;
   private disposed = false;
@@ -536,7 +550,7 @@ export class ChartGroup {
   private applyWindow(): void {
     this.frame = 0;
     const span = this.options.window?.span;
-    if (span && !this.disposed) for (const p of this.plots) p.setScale('x', span);
+    if (span && !this.disposed) for (const p of this.plots) p.setScale?.('x', span);
   }
 
   /** Redraw the canvases with the same data (the map's hour moved). */
@@ -544,23 +558,18 @@ export class ChartGroup {
     for (const p of this.plots) p.redraw?.(false);
   }
 
+  /**
+   * Add a chart. It is built when its place comes near the screen and freed when it goes away: a tab
+   * has up to six, and a phone closes a page that keeps them all.
+   */
   async add(host: HTMLElement, make: (width: number) => uPlot.Options, data: uPlot.AlignedData): Promise<void> {
     const U = await loadUPlot();
     if (this.disposed) return;
-    const width = Math.max(240, host.clientWidth || 360);
-    const opts = make(width);
     const win = this.options.window;
-    if (this.options.selected) opts.plugins = [...(opts.plugins ?? []), selectedPlugin(this.options.selected)];
-    opts.hooks = { ...opts.hooks, setCursor: [...(opts.hooks?.setCursor ?? []), restLegend] };
-    const plot = new U(opts, data, host);
-    this.plots.push(plot);
-    restLegend(plot);
     if (win && data[0].length > 1) {
       // Up to the last hour with a value: « Tout » must not end on an empty stretch
       const last = Math.max(1, ...data.slice(1).map((s) => lastIndex(s as Values)));
       win.include(data[0][0], data[0][last], this.zone);
-      if (win.span) plot.setScale?.('x', win.span);
-      if (plot.over) this.stops.push(attachGestures(plot.over, win));
       host.tabIndex = 0;
       host.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight + - 0');
       const onKey = (e: KeyboardEvent) => {
@@ -568,6 +577,44 @@ export class ChartGroup {
       };
       host.addEventListener('keydown', onKey);
       this.stops.push(() => host.removeEventListener('keydown', onKey));
+    }
+    let free: (() => void) | null = null;
+    const near = (on: boolean) => {
+      if (on && !free && !this.disposed) free = this.build(U, host, make, data);
+      else if (!on && free) {
+        host.style.minHeight = `${host.offsetHeight || parseInt(host.style.minHeight) || 0}px`;
+        free();
+        free = null;
+      }
+    };
+    this.stops.push(() => {
+      free?.();
+      free = null;
+    });
+    if (typeof IntersectionObserver !== 'function') return near(true);
+    const o = make(Math.max(240, host.clientWidth || 360));
+    host.style.minHeight = `${o.height + (o.legend?.show === false ? 0 : LEGEND_PX)}px`;
+    this.watcher ??= new IntersectionObserver((entries) => {
+      for (const e of entries) this.places.get(e.target)?.(e.isIntersecting);
+    }, { root: scrollerOf(host), rootMargin: CHART_AHEAD });
+    this.places.set(host, near);
+    this.watcher.observe(host);
+  }
+
+  /** Build one chart now; returns what frees it. */
+  private build(U: typeof uPlot, host: HTMLElement, make: (width: number) => uPlot.Options, data: uPlot.AlignedData): () => void {
+    const width = Math.max(240, host.clientWidth || 360);
+    const opts = make(width);
+    const win = this.options.window;
+    const stops: (() => void)[] = [];
+    if (this.options.selected) opts.plugins = [...(opts.plugins ?? []), selectedPlugin(this.options.selected)];
+    opts.hooks = { ...opts.hooks, setCursor: [...(opts.hooks?.setCursor ?? []), restLegend] };
+    const plot = new U(opts, data, host);
+    this.plots.add(plot);
+    restLegend(plot);
+    if (win && data[0].length > 1) {
+      if (win.span) plot.setScale?.('x', win.span);
+      if (plot.over) stops.push(attachGestures(plot.over, win));
     }
     if (typeof ResizeObserver === 'function') {
       let last = width;
@@ -578,8 +625,16 @@ export class ChartGroup {
         plot.setSize({ width: w, height: opts.height });
       });
       ro.observe(host);
-      this.observers.push(ro);
+      stops.push(() => ro.disconnect());
     }
+    return () => {
+      for (const s of stops) s();
+      this.plots.delete(plot);
+      // Safari keeps the memory of a removed canvas for a while, unless it has no size
+      const canvas = host.querySelector('canvas');
+      plot.destroy();
+      if (canvas) canvas.width = canvas.height = 0;
+    };
   }
 
   destroy(): void {
@@ -587,10 +642,9 @@ export class ChartGroup {
     if (this.frame) cancelAnimationFrame(this.frame);
     for (const s of this.stops) s();
     this.stops = [];
-    for (const o of this.observers) o.disconnect();
-    for (const p of this.plots) p.destroy();
-    this.observers = [];
-    this.plots = [];
+    this.watcher?.disconnect();
+    this.watcher = null;
+    this.places.clear();
   }
 }
 
@@ -818,6 +872,10 @@ export class TabLoader<T> {
 /** One data-table row per time step: first column is the local date and hour. */
 export function timeRows(time: number[], tz: string, columns: ((i: number) => string)[], step = 1): string[][] {
   const rows: string[][] = [];
-  for (let i = 0; i < time.length; i += step) rows.push([formatDayHour(time[i], tz), ...columns.map((c) => c(i))]);
+  // From the current hour: nobody scrolls through the night before to read the morning. A copy
+  // whose hours are all past is shown whole.
+  const now = Date.now() / 1000 - 3600;
+  const first = Math.max(0, time.findIndex((t) => t > now));
+  for (let i = first; i < time.length; i += step) rows.push([formatDayHour(time[i], tz), ...columns.map((c) => c(i))]);
   return rows;
 }

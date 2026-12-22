@@ -5,12 +5,15 @@
  * reads what the forecast tab has loaded, and a value that is missing says so.
  */
 import type { AppContext } from '../app';
-import { beaufort, compass, convert, formatNumber, formatValue, unitLabel, type UnitPrefs } from '../data/units';
+import { beaufort, convert, formatNumber, formatValue, unitLabel, type UnitPrefs } from '../data/units';
 import { clear, h, token } from '../ui/dom';
 import { cellColours } from './cell-colour';
 import { currentIndex, daySentence, nextTides, seaState, summaryScope, sunEvents, WET_MM, whenLabel } from './day-summary';
 import type { MarineResponse } from './marine';
 import { cleanSeries, localHour, tableSeries, type TableResponse, type TableSeries } from './table-model';
+import { officialLink } from './official';
+import { fromCompass } from './sailing';
+import { segmentAt, withRun, WAVE_MODEL, type Sources } from './sources';
 import { findWindows, limitingFactorSummary, samplesFromResponses } from './window';
 
 const HOUR = 3600;
@@ -27,6 +30,8 @@ export interface TodayData {
   /** Temperature, rain and clouds are still on their way, or could not be loaded. */
   rest: 'ready' | 'pending' | 'failed';
   wind: 'ready' | 'pending' | 'failed';
+  /** Models behind the numbers; undefined while they are looked for, null when unknown. */
+  sources?: Sources | null;
 }
 
 export interface TodayView {
@@ -106,7 +111,7 @@ function draw(el: HTMLElement, ctx: AppContext, place: { lat: number; lon: numbe
       h(
         'p.today__sentence',
         null,
-        h('strong', null, `${scope.label}. `),
+        h('strong', null, `${scope.label === 'Aujourd’hui' ? 'D’ici minuit' : scope.label}. `),
         glue(daySentence({ time: s.time, wind, gust: s.gust ?? none, dir: s.dir ?? none, rain: d.rest === 'pending' ? null : (s.rain ?? none) }, now, tz, {
           speed: (v) => formatValue(v, 'speed', prefs),
           rain: (v) => formatValue(v, 'precipitation', prefs)
@@ -117,6 +122,15 @@ function draw(el: HTMLElement, ctx: AppContext, place: { lat: number; lon: numbe
   const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz) : null;
   if (outing) el.append(outing);
   el.append(events(d, place, now, tz));
+  if (i >= 0) el.append(sourceLine(d, s.time[i]));
+}
+
+/** Which model gives the numbers of this hour, and its run. */
+function sourceLine(d: TodayData, t: number): HTMLElement {
+  const runs = d.sources?.runs ?? {};
+  const seg = d.sources ? segmentAt(d.sources.segments, t) : null;
+  const wind = seg ? withRun(seg.label, runs) : d.sources === undefined ? 'modèle en cours d’identification' : 'mélange automatique d’Open-Meteo, modèle non identifié';
+  return h('p.today__source', null, `Vent et temps : ${wind}.${d.sea ? ` Vagues : ${withRun(WAVE_MODEL.label, runs)}.` : ''} `, d.sea ? officialLink('Bulletin marine officiel') : null);
 }
 
 function windTile(ctx: AppContext, s: TableSeries, i: number, d: TodayData, tz: string): HTMLElement {
@@ -141,7 +155,7 @@ function windTile(ctx: AppContext, s: TableSeries, i: number, d: TodayData, tz: 
       h('p.today__when', null, `Maintenant, ${localHour(s.time[i], tz)} h`),
       h('p.today__speed', null, h('strong', null, inBft ? `F${force}` : formatNumber(speed, 'speed', prefs)), inBft ? null : h('span', null, `${unitLabel('speed', prefs)}`), inBft ? null : h('span.today__force', { title: `Force ${force} Beaufort` }, `F${force}`)),
       h('p.today__gust', null, `rafales ${gust === null ? 'inconnues' : inBft ? `F${beaufort(gust)}` : formatNumber(gust, 'speed', prefs)}`),
-      h('p.today__dir', null, dir === null ? 'direction inconnue' : `de ${compass(dir)}, ${Math.round(dir)}°`)
+      h('p.today__dir', null, dir === null ? 'direction inconnue' : `${fromCompass(dir)}, ${Math.round(dir)}°`)
     )
   );
 }
@@ -174,7 +188,7 @@ function seaNow(d: TodayData, prefs: UnitPrefs, now: number): (Node | string | n
   const v = height[i] as number;
   const period = get('wave_period')?.[i] ?? null;
   const dir = get('wave_direction')?.[i] ?? null;
-  const more = [period === null ? null : `${Math.round(period)} s`, dir === null ? null : `de ${compass(dir)}`].filter(Boolean).join(' ');
+  const more = [period === null ? null : `${Math.round(period)} s`, dir === null ? null : fromCompass(dir)].filter(Boolean).join(' ');
   return [h('strong', null, formatValue(v, 'waveHeight', prefs)), ` ${seaState(v)}`, more ? h('span.today__more', null, more) : null];
 }
 

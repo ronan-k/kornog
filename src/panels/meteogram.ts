@@ -39,7 +39,9 @@ import {
 } from './charts';
 import { createZoomBar } from './chart-zoom';
 import { createForecastTable } from './table-view';
+import { fetchSources, modelsBetween, sourceText, withRun, WAVE_MODEL, type Sources } from './sources';
 import { TimeWindow } from './time-window';
+import { fromCompass } from './sailing';
 import { createToday } from './today';
 
 export interface ForecastResponse extends OpenMeteoHourly {
@@ -326,11 +328,12 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const problem = h('div');
   const today = createToday(ctx, place);
   const strip = h('div.day-strip-host');
+  const sourceNote = h('p.forecast-source');
   const table = createForecastTable(ctx, place);
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
   const content = h('div.tab-content');
-  const main = h('div.forecast', null, today.el, table.el, strip, h('section.forecast-charts', { 'aria-label': 'Graphiques' }, bar.el, content));
+  const main = h('div.forecast', null, today.el, table.el, strip, h('section.forecast-charts', { 'aria-label': 'Graphiques' }, bar.el, sourceNote, content));
   el.append(banner, problem, main);
   /** Rewrites the wind card's « at the displayed hour » sentence. */
   let windSentence: (() => void) | null = null;
@@ -376,6 +379,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   let seaFetchedAt = 0;
   let seaRequested = false;
   let seaSettled = false;
+  /** Models behind the automatic forecast: undefined while looked for, null when unknown. */
+  let sources: Sources | null | undefined;
   /** Set when the sea request failed: asks again. */
   let retrySea: (() => void) | null = null;
 
@@ -397,10 +402,11 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
       return;
     }
     const status = (p: Phase) => (phases[p].result ? 'ready' : phases[p].error ? 'failed' : 'pending');
-    const shared = { forecast: merged as ForecastResponse | null, sea, seaSettled, retrySea, rest: status('rest') } as const;
+    const shared = { forecast: merged as ForecastResponse | null, sea, seaSettled, retrySea, sources, rest: status('rest') } as const;
     today.update({ ...shared, wind: status('wind') });
     table.update(shared);
     clear(strip);
+    clear(sourceNote);
     if (!merged) {
       content.append(skeleton(3));
       return;
@@ -425,7 +431,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
         table.scrollToDay(day);
       },
       onWindSentence: (fn) => (windSentence = fn)
-    }).catch((err) => {
+    }).then(paintSources).catch((err) => {
       console.error(err);
       clear(content);
       content.append(h('div.state.state--error', { role: 'alert' }, h('p', null, 'Ce graphique n’a pas pu être affiché.')));
@@ -436,9 +442,30 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     const merged = mergeForecast(phases.wind.result?.data ?? null, phases.rest.result?.data ?? null);
     if (disposed || suspended || !merged) return;
     const status = (p: Phase) => (phases[p].result ? 'ready' : phases[p].error ? 'failed' : 'pending');
-    const shared = { forecast: merged, sea, seaSettled, retrySea, rest: status('rest') } as const;
+    const shared = { forecast: merged, sea, seaSettled, retrySea, sources, rest: status('rest') } as const;
     today.update({ ...shared, wind: status('wind') });
     table.update(shared);
+    paintSources();
+  };
+
+  /** Names of the models on the day cards and above the charts. */
+  const paintSources = () => {
+    const tz = (phases.wind.result ?? phases.rest.result)?.data.timezone;
+    if (disposed || suspended || !tz) return;
+    for (const el of strip.querySelectorAll<HTMLElement>('.day-strip__model')) el.textContent = sources ? modelsBetween(sources.segments, Number(el.dataset.from), Number(el.dataset.from) + 24 * 3600) || 'modèle inconnu' : '';
+    const seaText = sea ? ` Vagues : ${withRun(WAVE_MODEL.label, sources?.runs ?? {})}.` : '';
+    sourceNote.textContent = sources ? `Courbes : ${sourceText(sources.segments, sources.runs, tz)}.${seaText}` : sources === null ? `Courbes : modèles mis bout à bout par Open-Meteo, sans dire lesquels.${seaText}` : '';
+  };
+
+  const loadSources = (r: Result<ForecastResponse>) => {
+    const hourly = r.data.hourly;
+    if (!hourly?.time?.length || !hourly.wind_speed_10m) return;
+    sources = undefined;
+    void fetchSources(ctx, place, { time: hourly.time.map(Number), wind: hourly.wind_speed_10m, fetchedAt: r.fetchedAt }).then((x) => {
+      if (disposed || phases.wind.result !== r) return;
+      sources = x;
+      refreshHead();
+    });
   };
 
   const loadSea = () => {
@@ -482,6 +509,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
             zoneReported = true;
             reportZone(cb, result.data);
           }
+          if (p === 'wind') loadSources(result);
           if (p === 'wind' && !seaRequested) {
             seaRequested = true;
             loadSea();
@@ -587,7 +615,7 @@ function atShown(m: ReturnType<typeof prepareMeteogram>, shown: string | null, s
   if (best < 0 || Math.abs(m.time[best] - target) > 3600 * 3) return '';
   const dir = m.windDirection[best];
   const gust = m.windGusts[best];
-  return `${shown ? 'À l’heure affichée' : 'Maintenant'} : ${speed(m.windSpeed[best])}${dir === null || dir === undefined ? '' : ` de ${compass(dir)}`}${gust === null || gust === undefined ? '' : `, rafales ${speed(gust)}`}. `;
+  return `${shown ? 'À l’heure affichée' : 'Maintenant'} : ${speed(m.windSpeed[best])}${dir === null || dir === undefined ? '' : ` ${fromCompass(dir)}`}${gust === null || gust === undefined ? '' : `, rafales ${speed(gust)}`}. `;
 }
 
 async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: HTMLElement, charts: ChartGroup, state: DrawState): Promise<void> {
@@ -607,15 +635,18 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
 
   // Daily summary row
   state.strip.append(
+    h('p.day-strip__caption', null, 'Jour par jour, de minuit à minuit : vent et rafales au plus fort.'),
     h(
       'ol.day-strip',
       { 'aria-label': 'Jour par jour : choisir un jour pour l’afficher dans le tableau et les graphiques' },
-      days.map((d) =>
+      days.map((d, di) =>
         h(
           'li',
           null,
           h('button.day-strip__day', { type: 'button', onclick: () => state.onDay(d.start, dayKey(d.start, zone.tz || zone.offset, zone.offset)) },
           h('span.day-strip__name', null, formatDay(d.start, tz)),
+          // The sentence above speaks of the hours left; this card of the whole day
+          h('span.day-strip__scope', null, di === 0 ? 'jour entier' : ''),
           // Wind first: mean wind with Beaufort and where it blows from, then gusts, then the weather
           h(
             'span.day-strip__wind',
@@ -625,13 +656,14 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
                   d.windDir !== null ? h('span.day-strip__arrow', { 'aria-hidden': 'true', style: `transform: rotate(${Math.round(d.windDir + 180)}deg)` }, '↑') : '',
                   h('strong', null, s(d.wind)),
                   h('span.day-strip__force', null, ` F${beaufort(toBase(d.wind, 'speed', prefs))}`),
-                  d.windDir !== null ? h('span.sr-only', null, ` de ${compass(d.windDir)}`) : ''
+                  d.windDir !== null ? h('span.sr-only', null, ` ${fromCompass(d.windDir)}`) : ''
                 ]
               : hole('wind')
           ),
           h('span.day-strip__gust', null, 'rafales ', haveWind ? s(d.gust) : hole('wind')),
           h('span.day-strip__temps', null, haveRest ? [h('span.day-strip__min', null, t(d.min)), h('span.day-strip__max', null, t(d.max))] : hole('rest')),
-          h('span.day-strip__rain', null, h('span.sr-only', null, 'Précipitations '), haveRest ? p(d.precipitation) : hole('rest')))
+          h('span.day-strip__rain', null, h('span.sr-only', null, 'Précipitations '), haveRest ? p(d.precipitation) : hole('rest')),
+          h('span.day-strip__model', { dataset: { from: String(d.start) } }))
         )
       )
     )
@@ -716,7 +748,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
     windExt ? `${atShown(m, ctx.store.get().time, s)}Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Flèches dans le sens où souffle le vent : un vent d’ouest (O) pointe vers l’est.` : 'Pas de données de vent.';
   const windCard = chartCard('Vent et rafales', windSummary(), {
       head: ['Heure', `Vent (${unitLabel('speed', prefs)})`, `Rafales (${unitLabel('speed', prefs)})`, 'Direction'],
-      rows: rows([(i) => s(m.windSpeed[i]), (i) => s(m.windGusts[i]), (i) => formatValue(m.windDirection[i], 'direction', prefs)], windLast)
+      rows: rows([(i) => s(m.windSpeed[i]), (i) => s(m.windGusts[i]), (i) => (m.windDirection[i] === null ? '—' : `${compass(m.windDirection[i] as number)} ${formatValue(m.windDirection[i], 'direction', prefs)}`)], windLast)
     }
   );
   // A sailor reads the wind first: shown right under the daily summary (order set in panels.css)

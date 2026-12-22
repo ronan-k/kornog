@@ -8,12 +8,16 @@ import type { AppContext } from '../app';
 import type { ModelInfo } from '../data/catalogue';
 import { estimateCost, type Result } from '../data/point-client';
 import { compass, formatNumber, unitLabel, type UnitKind } from '../data/units';
+import { POINT_MODELS } from '../data/catalogue';
 import { parseStoredObject, safeStorage } from '../state/storage';
 import { solarElevation } from '../timeline/sun';
 import { clear, h, token, uid } from '../ui/dom';
 import { cellColours } from './cell-colour';
 import { errorState, formatDay, formatDayHour, mapTime, skeleton, staleBanner } from './charts';
+import { fromCompass } from './sailing';
 import type { MarineResponse } from './marine';
+import { fetchRun, runText, sourceText, withRun, WAVE_MODEL, type Sources } from './sources';
+import { createWideTable, pad, type Range } from './wide-table';
 import {
   buildColumns,
   cleanSeries,
@@ -50,6 +54,8 @@ export interface TableData {
   seaSettled: boolean;
   retrySea?: (() => void) | null;
   rest: 'ready' | 'pending' | 'failed';
+  /** Models behind the automatic forecast; undefined while they are looked for. */
+  sources?: Sources | null;
 }
 
 export interface TableView {
@@ -100,9 +106,10 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
   let disposed = false;
   let suspended = false;
   let columns: Column[] = [];
-  let table: HTMLTableElement | null = null;
-  /** Where the reader left the table: a redraw (data, units, theme) must not move it. */
+  /** First column the reader left in sight: a redraw (data, units, theme) must not move it. */
   let keep: number | null = null;
+  /** Run of the chosen model, by its id. */
+  const runs = new Map<string, number | null>();
 
   // ------------------------------------------------------------------------------- controls
   const selectId = uid('table-model');
@@ -127,7 +134,8 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
   const setStep = (n: Step) => {
     if (choice.step === n) return;
     // Keep the same hour at the left edge
-    const first = columns[Math.round((scroller.scrollLeft || 0) / columnWidth())]?.t;
+    const first = columns[wide.first]?.t;
+    keep = null;
     choice.step = n;
     steps.forEach((b, k) => b.setAttribute('aria-pressed', String(k === (n === 1 ? 0 : 1))));
     save();
@@ -144,7 +152,15 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
   });
 
   const note = h('p.forecast-table__note');
-  const scroller = h('div.forecast-table__scroll', { tabindex: '0', role: 'region', 'aria-label': 'Prévision heure par heure, défilement horizontal' });
+  const wide = createWideTable({
+    label: 'Prévision heure par heure, défilement horizontal',
+    onPick: (k) => {
+      const c = columns[k];
+      if (c) ctx.store.update({ time: new Date(c.t * 1000).toISOString() });
+    },
+    onDraw: () => syncTime()
+  });
+  const scroller = wide.el;
   const footer = h('p.forecast-table__legend');
   const el = h(
     'section.forecast-table',
@@ -160,7 +176,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     scroller,
     footer
   );
-  scroller.addEventListener('scroll', () => (keep = scroller.scrollLeft), { passive: true });
+  scroller.addEventListener('scroll', () => (keep = wide.first), { passive: true });
 
   // ------------------------------------------------------------------------------- requests
   const loadModel = async () => {
@@ -174,6 +190,13 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     const key = m.id;
     own = { key, result: null, error: null };
     draw();
+    if (!runs.has(key)) {
+      const domain = POINT_MODELS.find((p) => p.api === m.pointApi)?.runDomain ?? m.domains[0];
+      void fetchRun(ctx, domain).then((init) => {
+        runs.set(key, init);
+        if (!disposed && own.key === key && own.result) draw();
+      });
+    }
     ctx.loading.begin('table');
     try {
       const result = await ctx.client.get<TableResponse>(tableUrl(m, place.lat, place.lon), { cost: estimateCost({ variables: TABLE_VARIABLES.length, days: tableDays(m) }), ttlMs: 30 * 60_000 });
@@ -205,14 +228,12 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
   };
 
   // ------------------------------------------------------------------------------- drawing
-  const columnWidth = () => table?.tHead?.rows[1]?.cells[1]?.getBoundingClientRect().width || 36;
-
   const draw = () => {
     if (disposed || suspended) return;
-    clear(scroller);
+    const at = keep;
+    wide.clear();
     clear(note);
     clear(footer);
-    table = null;
     columns = [];
     const auto = choice.model === AUTO;
     const response = auto ? (data?.forecast ?? null) : (own.result?.data ?? null);
@@ -235,23 +256,29 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     const end = formatDayHour(s.time[last], tz);
     if (model) {
       if (own.result?.stale) note.append(staleBanner(own.result.fetchedAt));
-      note.append(h('strong', null, model.short), ` s’arrête ${end}. Rien n’est ajouté au-delà.`);
-    } else note.append(h('strong', null, 'Automatique'), ` : Open-Meteo met bout à bout les meilleurs modèles du lieu, jusqu’à ${end}. Choisissez un modèle pour n’en lire qu’un.`);
+      const run = runText(runs.get(model.id));
+      note.append(h('strong', null, `${model.short}${run ? `, ${run}` : ''}`), ` : s’arrête ${end}. Rien n’est ajouté au-delà.`);
+    } else {
+      const src = data?.sources;
+      note.append(
+        h('strong', null, 'Automatique'),
+        src ? ` : ${sourceText(src.segments, src.runs, tz)}, jusqu’à ${end}.` : ` : Open-Meteo met bout à bout les meilleurs modèles du lieu, jusqu’à ${end}${src === null ? ', sans dire lesquels' : ''}.`,
+        ' Choisissez un modèle pour n’en lire qu’un.'
+      );
+    }
+    if (data?.sea) note.append(` Mer : ${withRun(WAVE_MODEL.label, data.sources?.runs ?? {})}, modèle de vagues.`);
 
     columns = buildColumns(s.time, choice.step, tz, last);
     if (!columns.length) return;
-    table = buildTable({ s, tz, model, restState: auto ? (data?.rest ?? 'ready') : 'ready' });
-    scroller.append(table);
+    const now = nearest(Date.now() / 1000);
+    // One column of the past stays visible, so « now » is not glued to the labels
+    const first = at ?? Math.max(0, now - 1);
+    wide.show(columns, (range) => buildTable({ s, tz, model, restState: auto ? (data?.rest ?? 'ready') : 'ready', range }), first);
+    keep = first;
     footer.append(
       choice.step === 3 ? 'Pas de 3 h : vent à l’heure dite, rafale la plus forte et pluie totale des 3 h précédentes. ' : 'Pluie et rafales : dans l’heure qui précède. ',
       'Touchez une colonne pour caler la carte sur cette heure.'
     );
-    syncTime();
-    if (keep !== null) scroller.scrollLeft = keep;
-    else {
-      const now = columns[nearest(Date.now() / 1000)];
-      if (now) scrollToTime(now.t);
-    }
   };
 
   const nearest = (t: number): number => {
@@ -262,7 +289,10 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     return best >= 0 && Math.abs(columns[best].t - t) <= choice.step * HOUR ? best : -1;
   };
 
-  const buildTable = ({ s, tz, model, restState }: { s: TableSeries; tz: string; model: ModelInfo | null; restState: TableData['rest'] }): HTMLTableElement => {
+  const buildTable = ({ s, tz, model, restState, range: { from, to } }: { s: TableSeries; tz: string; model: ModelInfo | null; restState: TableData['rest']; range: Range }): HTMLTableElement => {
+    /** Columns in the page, by their number in the whole table. */
+    const view = Array.from({ length: to - from }, (_, n) => from + n);
+    const line = (first: HTMLElement, cells: HTMLElement[]) => h('tr', null, first, pad(from), cells, pad(columns.length - to));
     const prefs = ctx.settings.get().units;
     const mode = ctx.store.get().palette ?? 'default';
     const surface = token('--color-surface-solid') || '#ffffff';
@@ -277,7 +307,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
 
     /** A row of values, or one line of text when there is no series behind it. */
     const row = (label: string, unit: string, series: Values | null, absent: string | (() => Node), cell: (k: number) => HTMLElement) =>
-      h('tr', null, head(label, unit), series ? columns.map((_, k) => cell(k)) : h('td.is-absent', { colSpan: columns.length }, h('span', null, typeof absent === 'string' ? absent : absent())));
+      line(head(label, unit), series ? view.map(cell) : [h('td.is-absent', { colSpan: view.length }, h('span', null, typeof absent === 'string' ? absent : absent()))]);
     const coloured = (palette: string, kind: UnitKind, value: (k: number) => number | null) => (k: number) => {
       const v = value(k);
       if (v === null) return h('td', { class: cls(k) }, missing());
@@ -287,7 +317,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     const arrow = (series: Values | null) => (k: number) => {
       const v = series?.[columns[k].i] ?? null;
       if (v === null) return h('td', { class: cls(k) }, missing());
-      return h('td', { class: cls(k, 'is-dir'), title: `de ${compass(v)}, ${Math.round(v)}°` }, h('span.table-arrow', { 'aria-hidden': 'true', style: `transform: rotate(${Math.round(v + 180)}deg)` }, '↑'), h('span', null, compass(v)));
+      return h('td', { class: cls(k, 'is-dir'), title: `${fromCompass(v)}, ${Math.round(v)}°` }, h('span.table-arrow', { 'aria-hidden': 'true', style: `transform: rotate(${Math.round(v + 180)}deg)` }, '↑'), h('span', null, compass(v)));
     };
 
     const notGiven = model ? `Non fourni par ${model.short}` : 'Non fourni';
@@ -344,39 +374,41 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
 
     // Day headers: the name stays in sight while its hours scroll by
     const days: { day: string; from: number; n: number }[] = [];
-    columns.forEach((c, k) => {
+    view.forEach((k) => {
+      const c = columns[k];
       const d = days[days.length - 1];
       if (d?.day === c.day) d.n++;
       else days.push({ day: c.day, from: k, n: 1 });
     });
-    const hourButtons = columns.map((c, k) =>
-      h('button', { type: 'button', tabindex: k === Math.max(0, nowCol) ? '0' : '-1', 'aria-label': `${formatDayHour(c.t, tz)} : caler la carte`, dataset: { k: String(k) } }, String(c.hour).padStart(2, '0'))
-    );
+    const stop = nowCol >= from && nowCol < to ? nowCol : from;
+    const hourButton = (c: Column, k: number) =>
+      h('button', { type: 'button', tabindex: k === stop ? '0' : '-1', 'aria-label': `${formatDayHour(c.t, tz)} : caler la carte`, dataset: { k: String(k) } }, String(c.hour).padStart(2, '0'));
     const thead = h(
       'thead',
       null,
-      h('tr', null, h('td'), days.map((d) => h('th', { scope: 'colgroup', colSpan: d.n, dataset: { day: d.day } }, h('span', null, formatDay(columns[d.from].t, tz))))),
-      h('tr', null, h('th', { scope: 'row' }, 'Heure'), columns.map((_, k) => h('th', { scope: 'col', class: cls(k) }, hourButtons[k])))
+      line(h('td'), days.map((d) => h('th', { scope: 'colgroup', colSpan: d.n, dataset: { day: d.day } }, h('span', null, formatDay(columns[d.from].t, tz))))),
+      line(h('th', { scope: 'row' }, 'Heure'), view.map((k) => h('th', { scope: 'col', class: cls(k) }, hourButton(columns[k], k))))
     );
-    const t = h('table.wg', { dataset: { step: String(choice.step) } }, h('caption.sr-only', null, `Prévision ${choice.step === 1 ? 'heure par heure' : 'toutes les 3 heures'}, ${model?.label ?? 'modèles bout à bout'}`), thead, body, choice.compare ? comparison(tz, cls, missing) : null);
+    const t = h('table.wg', { dataset: { step: String(choice.step) }, 'aria-colcount': String(columns.length + 1) }, h('caption.sr-only', null, `Prévision ${choice.step === 1 ? 'heure par heure' : 'toutes les 3 heures'}, ${model?.label ?? 'modèles bout à bout'}`), thead, body, choice.compare ? comparison(tz, cls, missing) : null);
     return t;
 
     function comparison(zone: string, c: typeof cls, none: typeof missing): HTMLElement {
-      const line = (content: Node | string) => h('tr', null, head('Modèles'), h('td.is-absent', { colSpan: columns.length }, h('span', null, content)));
-      if (compared.error) return h('tbody', null, line(h('span', null, 'La comparaison n’a pas pu être chargée. ', h('button.btn', { type: 'button', onclick: () => void loadCompare() }, 'Réessayer'))));
-      if (!compared.result) return h('tbody', null, line('Chargement de la comparaison…'));
+      const absent = (content: Node | string) => h('td.is-absent', { colSpan: view.length }, h('span', null, content));
+      const message = (content: Node | string) => line(head('Modèles'), [absent(content)]);
+      if (compared.error) return h('tbody', null, message(h('span', null, 'La comparaison n’a pas pu être chargée. ', h('button.btn', { type: 'button', onclick: () => void loadCompare() }, 'Réessayer'))));
+      if (!compared.result) return h('tbody', null, message('Chargement de la comparaison…'));
       const rows = compared.result.data;
-      const title = h('tr.wg__group', null, h('th', { scope: 'rowgroup', colSpan: columns.length + 1 }, h('span', null, `Vent (et rafales) par modèle, en ${speed}`)));
+      const title = h('tr.wg__group', null, h('th', { scope: 'rowgroup', colSpan: view.length + 3 }, h('span', null, `Vent (et rafales) par modèle, en ${speed}`)));
       return h(
         'tbody.wg__compare',
         null,
         title,
         rows.map((r) => {
           const name = h('th', { scope: 'row' }, h('span', null, r.model.short));
-          if (r.end === null) return h('tr', null, name, h('td.is-absent', { colSpan: columns.length }, h('span', null, 'Rien pour ce lieu')));
+          if (r.end === null) return line(name, [absent('Rien pour ce lieu')]);
           const cells: HTMLElement[] = [];
-          let k = 0;
-          for (; k < columns.length && columns[k].t <= r.end; k++) {
+          let k = from;
+          for (; k < to && columns[k].t <= r.end; k++) {
             const v = r.wind.get(columns[k].t);
             const gusts = columns[k].covers.map((_, n) => r.gust.get(columns[k].t - n * HOUR)).filter((x): x is number => x !== undefined);
             if (v === undefined) {
@@ -387,11 +419,11 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
             const g = gusts.length ? Math.max(...gusts) : null;
             cells.push(h('td', { class: c(k, 'is-coloured is-pair'), style: `background: ${col.background}; color: ${col.color}` }, h('b', null, formatNumber(v, 'speed', prefs)), h('small', null, g === null ? '–' : formatNumber(g, 'speed', prefs))));
           }
-          if (k < columns.length) {
+          if (k < to) {
             const why = r.limited ? `Comparaison limitée à ${COMPARE_DAYS} jours` : `Fin de ${r.model.short}, ${formatDayHour(r.end, zone)}`;
-            cells.push(h('td.is-absent', { colSpan: columns.length - k }, h('span', null, why)));
+            cells.push(h('td.is-absent', { colSpan: to - k }, h('span', null, why)));
           }
-          return h('tr', null, name, cells);
+          return line(name, cells);
         })
       );
     }
@@ -399,53 +431,22 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
 
   // ------------------------------------------------------------------------------- time
   const syncTime = () => {
+    const table = wide.table;
     if (!table) return;
     for (const c of table.querySelectorAll('.is-picked')) c.classList.remove('is-picked');
     const t = mapTime(ctx);
     const k = t === null ? -1 : nearest(t);
     if (k < 0) return;
     const rows = [table.tHead!.rows[1], ...[...table.tBodies].flatMap((b) => [...b.rows])];
-    for (const r of rows) if (r.cells.length > 2) r.cells[k + 1]?.classList.add('is-picked');
+    for (const r of rows) wide.cell(r, k)?.classList.add('is-picked');
   };
 
   const scrollToTime = (t: number) => {
     const k = columns.findIndex((c) => c.t >= t);
     if (k < 0) return;
-    // One column of the past stays visible, so « now » is not glued to the labels
-    scroller.scrollLeft = Math.max(0, (k - 1) * columnWidth());
-    keep = scroller.scrollLeft;
+    keep = Math.max(0, k - 1);
+    wide.scrollToColumn(keep);
   };
-
-  const pick = (k: number) => {
-    const c = columns[k];
-    if (!c) return;
-    ctx.store.update({ time: new Date(c.t * 1000).toISOString() });
-  };
-  scroller.addEventListener('click', (e) => {
-    const cell = (e.target as Element).closest<HTMLTableCellElement>('td, th');
-    const r = cell?.parentElement as HTMLTableRowElement | null;
-    if (!cell || !r || !table || cell.colSpan > 1 || cell.cellIndex < 1 || r.cells.length < 3 || r === table.tHead?.rows[0]) return;
-    pick(cell.cellIndex - 1);
-  });
-  // The hours are one stop for Tab; the arrows walk along them
-  scroller.addEventListener('keydown', (e) => {
-    const b = (e.target as Element).closest<HTMLButtonElement>('button[data-k]');
-    if (!b || !table) return;
-    const step = { ArrowRight: 1, ArrowLeft: -1, PageDown: 24 / choice.step, PageUp: -24 / choice.step }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    const k = Math.min(columns.length - 1, Math.max(0, Number(b.dataset.k) + step));
-    const next = table.querySelector<HTMLButtonElement>(`button[data-k="${k}"]`)!;
-    b.tabIndex = -1;
-    next.tabIndex = 0;
-    next.focus({ preventScroll: true });
-    // The sticky labels would hide a cell that the browser thinks visible
-    const w = columnWidth();
-    const label = table.tHead!.rows[1].cells[0].offsetWidth;
-    const x = k * w;
-    if (x < scroller.scrollLeft) scroller.scrollLeft = x;
-    else if (x + w > scroller.scrollLeft + scroller.clientWidth - label) scroller.scrollLeft = x + w - scroller.clientWidth + label;
-  });
 
   if (choice.model !== AUTO) void loadModel();
   return {
@@ -466,11 +467,11 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     },
     suspend: () => {
       suspended = true;
-      clear(scroller);
-      table = null;
+      wide.clear();
     },
     destroy: () => {
       disposed = true;
+      wide.clear();
     }
   };
 }

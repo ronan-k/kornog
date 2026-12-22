@@ -38,7 +38,8 @@ describe('ensemble thresholds', () => {
     const text = () => tab.el.textContent ?? '';
     await until(() => text().includes('Vent >'));
     expect(text()).toContain('Vent > 10 m/s');
-    const input = tab.el.querySelector<HTMLInputElement>('input[type="number"]')!;
+    const label = [...tab.el.querySelectorAll('label')].find((l) => l.textContent === 'Seuil de vent')!;
+    const input = tab.el.querySelector<HTMLInputElement>(`#${label.htmlFor}`)!;
     input.value = '17';
     input.dispatchEvent(new Event('change'));
     await until(() => text().includes('Vent > 17'));

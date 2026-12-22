@@ -1,6 +1,6 @@
 /**
- * Modèles tab: up to six point models on the same temperature, precipitation and wind charts,
- * from one multi-model forecast request. Each legend entry carries the model's run time.
+ * Modèles tab: up to six point models side by side, from one multi-model request. The wind comes
+ * first, hour by hour with gusts and direction, each model with its run; then the charts.
  */
 import type { AppContext } from '../app';
 import { bboxContains, DEFAULT_COMPARE, frenchFirst, METEO_FRANCE_FIRST_API, POINT_MODELS, type PointModel } from '../data/catalogue';
@@ -25,9 +25,13 @@ import {
   type Values
 } from './charts';
 import { fmtConverted, num, yFloor } from './meteogram';
+import { modelWindTable } from './model-wind';
+import { fetchRun, runText } from './sources';
 
 export const MAX_COMPARE = 6;
-const VARIABLES = ['temperature_2m', 'precipitation', 'wind_speed_10m'] as const;
+const VARIABLES = ['wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'precipitation', 'temperature_2m'] as const;
+/** Two weeks: beyond, the request weighs more and the models have little left to say. */
+const MAX_DAYS = 14;
 const SERIES_TOKENS = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5', '--series-6'];
 
 interface CompareResponse extends OpenMeteoHourly {
@@ -60,14 +64,24 @@ export function cumulative(values: Values): Values {
   });
 }
 
-/** « run 06 UTC » from the run initialisation time in UNIX seconds. */
-export function runLabel(init: number | null | undefined): string {
-  if (init === null || init === undefined || !Number.isFinite(init)) return '';
-  return `run ${String(new Date(init * 1000).getUTCHours()).padStart(2, '0')} UTC`;
-}
-
 function displayName(m: PointModel): string {
   return m.label.replace(/\s*\(IA\)\s*$/, '');
+}
+
+/** Name that holds in a table row. */
+function shortName(m: PointModel): string {
+  return displayName(m).replace(/\s*\(AROME\/ARPEGE\)$/, '').replace('UK Met Office', 'UKMO').replace('MeteoSwiss ', '');
+}
+
+/** Météo-France first, then the order of the choice. */
+const ordered = (apis: string[]) => frenchFirst(apis, (a) => a, METEO_FRANCE_FIRST_API);
+
+/** Where the joined Météo-France answer starts with AROME. */
+const AROME_ZONE: [number, number, number, number] = [-12, 37.5, 16, 55.4];
+
+/** Data set whose run is shown: the joined Météo-France answer starts with AROME near France. */
+function runDomain(m: PointModel, place: { lat: number; lon: number }): string | undefined {
+  return m.api === 'meteofrance_seamless' && bboxContains(AROME_ZONE, place.lon, place.lat) ? 'meteofrance_arome_france_hd' : m.runDomain;
 }
 
 function covers(m: PointModel, lat: number, lon: number): boolean {
@@ -82,6 +96,7 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
   const initial = ctx.settings.get().compareModels.length ? ctx.settings.get().compareModels : DEFAULT_COMPARE;
   let selected = initial.filter(available).slice(0, MAX_COMPARE);
   if (!selected.length) selected = DEFAULT_COMPARE.filter(available).slice(0, MAX_COMPARE);
+  selected = ordered(selected);
 
   const status = h('p.small.muted.compare__status', { 'aria-live': 'polite' });
   // Météo-France (AROME/ARPEGE) first, like the model picker
@@ -109,6 +124,8 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
     status
   );
 
+  /** Marks the map's hour in the wind table on screen. */
+  let syncTable: (() => void) | null = null;
   let debounce: ReturnType<typeof setTimeout> | undefined;
   const toggle = (api: string, chip: HTMLButtonElement) => {
     const on = selected.includes(api);
@@ -120,7 +137,7 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
       status.textContent = `${MAX_COMPARE} modèles au plus : retirez-en un d’abord.`;
       return;
     }
-    selected = on ? selected.filter((x) => x !== api) : [...selected, api];
+    selected = on ? selected.filter((x) => x !== api) : ordered([...selected, api]);
     chip.setAttribute('aria-pressed', String(!on));
     status.textContent = `${selected.length} modèle${selected.length > 1 ? 's' : ''} sélectionné${selected.length > 1 ? 's' : ''}.`;
     ctx.settings.update({ compareModels: [...selected] });
@@ -131,7 +148,7 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
 
   const fetchAll = async (): Promise<Result<CompareData>> => {
     const models = selected.map((api) => POINT_MODELS.find((m) => m.api === api)!).filter(Boolean);
-    const days = Math.min(16, Math.max(...models.map((m) => m.days)));
+    const days = Math.min(MAX_DAYS, Math.max(...models.map((m) => m.days)));
     const url = buildUrl(API.forecast, {
       latitude: place.lat.toFixed(4),
       longitude: place.lon.toFixed(4),
@@ -144,13 +161,8 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
     });
     const runsP = Promise.all(
       models.map(async (m): Promise<[string, number | null]> => {
-        if (!m.runDomain) return [m.api, null];
-        try {
-          const r = await ctx.client.get<{ last_run_initialisation_time?: number }>(API.runMeta(m.runDomain), { cost: 0, ttlMs: 10 * 60_000 });
-          return [m.api, r.data.last_run_initialisation_time ?? null];
-        } catch {
-          return [m.api, null];
-        }
+        const domain = runDomain(m, place);
+        return [m.api, domain ? await fetchRun(ctx, domain) : null];
       })
     );
     const forecast = await ctx.client.get<CompareResponse>(url, {
@@ -169,23 +181,28 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
       fetch: fetchAll,
       empty: (d) => (!d.forecast.hourly?.time?.length ? 'Pas de prévision disponible pour ce point.' : null),
       onLoaded: (d) => reportZone(cb, d.forecast),
-      draw: (d, body, charts) => drawCompare(ctx, d, body, charts)
+      draw: (d, body, charts) => drawCompare(ctx, d, body, charts, (sync) => (syncTable = sync))
     },
     controls
   );
   void loader.load();
+  const stopTime = ctx.store?.on(['time'], () => syncTable?.());
   return {
     el: loader.el,
     render: () => loader.render(),
-    suspend: () => loader.suspend(),
+    suspend: () => {
+      syncTable = null;
+      loader.suspend();
+    },
     destroy: () => {
+      stopTime?.();
       clearTimeout(debounce);
       loader.destroy();
     }
   };
 }
 
-async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, charts: ChartGroup): Promise<void> {
+async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, charts: ChartGroup, onTable: (sync: () => void) => void): Promise<void> {
   const prefs = ctx.settings.get().units;
   const { forecast, models, runs } = d;
   const time = forecast.hourly.time.map(Number);
@@ -194,22 +211,36 @@ async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, c
   const sync = `compare-${time[0]}-${models.map((m) => m.api).join()}`;
   const single = models.length === 1;
   const names = models.map((m) => {
-    const run = runLabel(runs[m.api]);
+    const run = runText(runs[m.api]);
     return `${displayName(m)}${m.ai ? ' (IA)' : ''}${run ? `, ${run}` : ''}`;
   });
   const colours = models.map((_, i) => token(SERIES_TOKENS[i % SERIES_TOKENS.length]));
 
-  const missing = models.filter((m) => !modelSeries(forecast.hourly, 'temperature_2m', m.api, single).some((v) => v !== null));
+  const missing = models.filter((m) => !modelSeries(forecast.hourly, 'wind_speed_10m', m.api, single).some((v) => v !== null));
   if (missing.length) body.append(h('p.small.muted', null, `Pas de données pour ce point : ${missing.map(displayName).join(', ')}.`));
+
+  // Wind, gusts and direction, hour by hour: what a sailor compares
+  const get = (variable: string, m: PointModel) => modelSeries(forecast.hourly, variable, m.api, single);
+  const table = modelWindTable(
+    ctx,
+    time,
+    zone.tz,
+    models.map((m) => ({ name: shortName(m), run: runText(runs[m.api]), wind: get('wind_speed_10m', m), gust: get('wind_gusts_10m', m), dir: get('wind_direction_10m', m) }))
+  );
+  // Above the zoom bar, which only moves the charts
+  (body.parentElement ?? body).prepend(table.el);
+  table.start();
+  onTable(table.syncTime);
 
   const chart = async (title: string, variable: string, kind: UnitKind, transform: (v: Values) => Values, describe: (series: Values[]) => string, rate = false) => {
     const series = models.map((m) => transform(modelSeries(forecast.hourly, variable, m.api, single).map((v) => (v === null ? null : convert(v, kind, prefs)))));
     const f = (v: number | null) => fmtConverted(v, kind, prefs, rate);
     const last = Math.max(...series.map(lastIndex));
     const ends = series
-      .map((s, i) => ({ t: time[lastIndex(s)], label: lastIndex(s) >= 0 && lastIndex(s) < time.length - 1 ? `fin des données : ${displayName(models[i])}` : '', colour: colours[i] }))
-      .filter((e) => e.label);
-    const card = chartCard(title, describe(series), {
+      .map((s, i) => ({ t: time[lastIndex(s)], label: '', colour: colours[i], ends: lastIndex(s) >= 0 && lastIndex(s) < time.length - 1 }))
+      .filter((e) => e.ends);
+    const none = series.flatMap((s, i) => (lastIndex(s) < 0 ? [shortName(models[i])] : []));
+    const card = chartCard(title, `${describe(series)}${none.length && none.length < models.length ? ` Non fourni par ${none.join(', ')}.` : ''}${ends.length ? ' Trait vertical pointillé : fin des données du modèle de cette couleur.' : ''}`, {
       head: ['Heure', ...names.map((n) => `${n} (${unitLabel(kind, prefs, rate)})`)],
       rows: () => timeRows(time.slice(0, last + 1), zone.tz, series.map((s) => (i: number) => f(s[i])), 3)
     });
@@ -218,7 +249,7 @@ async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, c
       card.plot,
       (width) => {
         const o = baseOptions({ zone, width, height: 210, minSpan: yFloor(kind, prefs), yLabel: unitLabel(kind, prefs, rate), yFormat: (v) => num(v, kind === 'precipitation' ? 1 : 0), sync, yRange: kind === 'temperature' ? [null, null] : [0, null] });
-        series.forEach((_, i) => o.series.push(lineSeries({ label: names[i], colour: colours[i], width: i === 0 ? 2.5 : 1.75, dash: models[i].ai ? [6, 3] : undefined, format: f })));
+        series.forEach((_, i) => o.series.push(lineSeries({ label: `${displayName(models[i])}${models[i].ai ? ' (IA)' : ''}`, colour: colours[i], width: i === 0 ? 2.5 : 1.75, dash: models[i].ai ? [6, 3] : undefined, format: f })));
         o.plugins = [nowPlugin(), horizonPlugin(ends)];
         return o;
       },
@@ -233,7 +264,8 @@ async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, c
     const hi = Math.max(...ext.map((e) => e[1]));
     return `${what} de ${fmt(lo)} à ${fmt(hi)} selon les modèles.`;
   };
-  await chart('Température', 'temperature_2m', 'temperature', (v) => v, (s) => spread(s, (v) => fmtConverted(v, 'temperature', prefs), 'Températures'));
+  await chart('Vent moyen', 'wind_speed_10m', 'speed', (v) => v, (s) => spread(s, (v) => fmtConverted(v, 'speed', prefs), 'Vent'));
+  await chart('Rafales', 'wind_gusts_10m', 'speed', (v) => v, (s) => spread(s, (v) => fmtConverted(v, 'speed', prefs), 'Rafales'));
   await chart('Cumul des précipitations', 'precipitation', 'precipitation', cumulative, (s) => {
     const totals = s.map((v, i) => [names[i], extent(v)?.[1] ?? null] as const).filter(([, v]) => v !== null) as [string, number][];
     if (!totals.length) return 'Pas de données.';
@@ -241,5 +273,5 @@ async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, c
     const dry = totals.reduce((a, b) => (b[1] < a[1] ? b : a));
     return `Cumul de ${fmtConverted(dry[1], 'precipitation', prefs)} (${dry[0]}) à ${fmtConverted(wet[1], 'precipitation', prefs)} (${wet[0]}) sur l’horizon de chaque modèle.`;
   });
-  await chart('Vent moyen', 'wind_speed_10m', 'speed', (v) => v, (s) => spread(s, (v) => fmtConverted(v, 'speed', prefs), 'Vent'));
+  await chart('Température', 'temperature_2m', 'temperature', (v) => v, (s) => spread(s, (v) => fmtConverted(v, 'temperature', prefs), 'Températures'));
 }

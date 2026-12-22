@@ -27,7 +27,8 @@ import {
   type Values
 } from './charts';
 import { fmtConverted, num, yFloor } from './meteogram';
-import { BMS_FORCE, bulletinVerdict, seaBulletin, tideExtremes } from './sailing';
+import { officialNote } from './official';
+import { BMS_FORCE, bulletinText, fromCompass, seaBulletin, tideExtremes } from './sailing';
 import { h, token } from '../ui/dom';
 
 const VARIABLES = [
@@ -223,7 +224,7 @@ async function drawMarine(ctx: AppContext, d: MarineResponse, body: HTMLElement,
     'Courants de surface',
     'speed',
     [{ key: 'ocean_current_velocity', label: 'Vitesse', colour: '--series-wind' }],
-    cur ? `Courant jusqu’à ${formatCurrent(cur[1], prefs)}. Flèches dans le sens où porte le courant : un courant portant à l’est (E) pointe vers l’est.` : 'Pas de données de courant.',
+    cur ? `Courant jusqu’à ${formatCurrent(cur[1], prefs)}. Flèches dans le sens où porte le courant : un courant portant à l’est (E) pointe vers l’est. La maille du modèle fait plusieurs kilomètres : elle ne voit pas les courants des goulets, des raz et des passes.` : 'Pas de données de courant.',
     { key: 'ocean_current_direction', convention: 'to', label: 'Direction du courant' },
     (v) => currentText(v, prefs)
   );
@@ -250,16 +251,7 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
   const speed = (v: number | null) => (v === null ? '—' : formatValue(v, 'speed', prefs));
   const metres = (v: number | null) => (v === null ? '—' : formatValue(v, 'waveHeight', prefs));
   const label = (day: string) => formatDay(Date.parse(`${day}T12:00:00Z`) / 1000, 'UTC');
-  const list = (ds: string[]) => `${ds.length === 1 ? 'le' : 'les'} ${ds.map(label).join(', ')}`;
-  const v = bulletinVerdict(days);
-  const summary =
-    v.kind === 'strong'
-      ? `Force ${BMS_FORCE} ou plus prévue ${list(v.days)} : seuil des bulletins météo spéciaux côtiers.${v.unknown.length ? ` Vent inconnu ${list(v.unknown)}.` : ''}`
-      : v.kind === 'no-wind'
-        ? `Prévision de vent indisponible : impossible de dire si la force ${BMS_FORCE} sera atteinte. Consultez le bulletin officiel.`
-        : v.kind === 'partial'
-          ? `Pas de force ${BMS_FORCE} prévue les jours où le vent est connu ; vent inconnu ${list(v.unknown)}.`
-          : `Pas de force ${BMS_FORCE} prévue sur la période.`;
+  const summary = bulletinText(days, { speed: (x) => formatValue(x, 'speed', prefs), day: label });
   const rows = days.map((x) =>
     h(
       'tr',
@@ -269,7 +261,7 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
       h('td', null, x.force === null ? '—' : `F${x.force}`),
       h('td', null, speed(x.gustMax)),
       h('td', null, metres(x.waveMax)),
-      h('td', null, x.swellMax === null ? '—' : `${metres(x.swellMax)}${x.swellPeriod ? `, ${num(x.swellPeriod, 0)} s` : ''}${x.swellFrom === null ? '' : ` de ${compass(x.swellFrom)}`}`)
+      h('td', null, x.swellMax === null ? '—' : `${metres(x.swellMax)}${x.swellPeriod ? `, ${num(x.swellPeriod, 0)} s` : ''}${x.swellFrom === null ? '' : ` ${fromCompass(x.swellFrom)}`}`)
     )
   );
   body.append(
@@ -278,6 +270,7 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
       { 'aria-labelledby': 'sea-bulletin-title' },
       h('div.chart__head', null, h('h3.chart__title#sea-bulletin-title', null, 'Bulletin pour la voile')),
       h('p.chart__summary', null, summary),
+      officialNote('Ce résumé est calculé, ce n’est pas un avis. Avant de sortir, lisez le'),
       h(
         'div.chart__table-scroll',
         null,

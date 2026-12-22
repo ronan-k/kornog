@@ -37,6 +37,17 @@ export const DEFAULT_WINDOW_LIMITS: WindowLimits = {
   daylightOnly: true
 };
 
+/** A careful start for a small boat or a new skipper: 5 to 12 kt, gusts 17 kt, 0.8 m, 3 h by day. */
+export const CAUTIOUS_LIMITS: WindowLimits = {
+  windMin: 5 / KN_PER_MS,
+  windMax: 12 / KN_PER_MS,
+  gustMax: 17 / KN_PER_MS,
+  waveMax: 0.8,
+  rainMax: 0.5,
+  durationH: 3,
+  daylightOnly: true
+};
+
 export interface HourSample {
   /** Start of the hour, unix seconds. */
   t: number;
@@ -113,6 +124,44 @@ export function classifyHour(s: HourSample, l: WindowLimits): HourVerdict {
     return { t: s.t, status: 'marginal', blockers: [], limiting: tight[0].factor };
   }
   return { t: s.t, status: 'ok', blockers: [], limiting: null };
+}
+
+/** What kind of « no » it is. Too little wind must never look like too much. */
+export type NogoKind = 'danger' | 'night' | 'missing' | 'rain' | 'calm';
+
+export function nogoKind(blockers: Factor[]): NogoKind {
+  if (blockers.some((f) => f === 'windMax' || f === 'gust' || f === 'wave')) return 'danger';
+  if (blockers.includes('night')) return 'night';
+  if (blockers.includes('missing')) return 'missing';
+  if (blockers.includes('rain')) return 'rain';
+  return 'calm';
+}
+
+const DANGER_WORD: Partial<Record<Factor, string>> = { windMax: 'vent', gust: 'rafales', wave: 'mer' };
+
+/** The day in a few words, from its daylight hours when it has any: « trop peu de vent ». */
+export function dayReason(day: Pick<HourVerdict, 'status' | 'blockers'>[]): string {
+  const light = day.filter((v) => !v.blockers.includes('night'));
+  if (!light.length) return day.some((v) => nogoKind(v.blockers) === 'danger') ? 'nuit, et trop fort' : 'nuit';
+  const good = light.filter((v) => v.status === 'ok').length;
+  const near = light.filter((v) => v.status === 'marginal').length;
+  const bad = light.filter((v) => v.status === 'nogo');
+  const count = (k: NogoKind) => bad.filter((v) => nogoKind(v.blockers) === k).length;
+  const kinds: NogoKind[] = ['danger', 'missing', 'rain', 'calm'];
+  // The most frequent reason; danger first when equal
+  const top = kinds.reduce((a, b) => (count(b) > count(a) ? b : a));
+  let why = '';
+  if (bad.length) {
+    if (top === 'danger') {
+      const words = (['windMax', 'gust', 'wave'] as const).filter((f) => bad.some((v) => v.blockers.includes(f))).map((f) => DANGER_WORD[f]);
+      why = `trop fort : ${words.join(', ')}`;
+    } else why = { missing: 'données manquantes', rain: 'pluie', calm: 'trop peu de vent' }[top as 'missing' | 'rain' | 'calm'];
+    // Danger is told even when it is not the main reason
+    if (top !== 'danger' && count('danger')) why += `, et trop fort ${count('danger')} h`;
+  }
+  const some = [good ? `${good} h favorable${good > 1 ? 's' : ''}` : '', near ? `${near} h limite${near > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+  if (!some) return why;
+  return `${some}${why ? `, sinon ${why}` : ''}`;
 }
 
 function sortFactors(f: Factor[]): Factor[] {

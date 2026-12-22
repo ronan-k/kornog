@@ -8,6 +8,7 @@
  * times, plan, departures, exports and navigation all use the path really followed, while the
  * user's own points stay where they were laid.
  */
+import { loadUPlot } from '../panels/charts';
 import type uPlotType from 'uplot';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, RateLimitedError, type PointClient } from '../data/point-client';
@@ -1246,7 +1247,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
     /* Chart (loaded on demand) */
     try {
-      const [{ default: uPlot }] = await Promise.all([import('uplot'), import('uplot/dist/uPlot.min.css')]);
+      const uPlot = await loadUPlot();
       if (!chartHost.isConnected) return;
       const speedU = unitLabel('speed', units);
       const precipU = unitLabel('precipitation', units, true);

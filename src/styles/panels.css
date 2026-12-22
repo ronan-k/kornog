@@ -467,8 +467,18 @@
 }
 .sea-bulletin__table th:last-child,
 .sea-bulletin__table td:last-child {
+  min-width: 4.75rem;
   white-space: normal;
-  overflow-wrap: break-word;
+}
+@container panel (max-width: 479px) {
+  /* Six columns on a phone, the swell on two lines, without a sideways scroll */
+  .sea-bulletin .sea-bulletin__table {
+    font-size: var(--font-size-xs);
+  }
+  .sea-bulletin .sea-bulletin__table th,
+  .sea-bulletin .sea-bulletin__table td {
+    padding-right: 2px;
+  }
 }
 .sea-bulletin__table thead th {
   color: var(--color-text-muted);
@@ -613,9 +623,72 @@
 .window-swatch.is-marginal {
   background: repeating-linear-gradient(135deg, var(--color-warning) 0 2px, var(--color-warning-soft) 2px 4px);
 }
-.window-strip__cell.is-nogo,
-.window-swatch.is-nogo {
-  background: var(--color-danger-soft);
+.window-strip__cell.is-danger,
+.window-swatch.is-danger {
+  background: var(--color-danger);
+}
+.window-strip__cell.is-calm,
+.window-swatch.is-calm {
+  background: var(--color-info-soft);
+  box-shadow: inset 0 0 0 1px var(--series-1);
+}
+.window-strip__cell.is-rain,
+.window-swatch.is-rain {
+  background: repeating-linear-gradient(90deg, var(--series-precip) 0 1px, var(--color-surface-sunken) 1px 4px);
+}
+.window-strip__cell.is-night,
+.window-swatch.is-night {
+  background: var(--color-surface-sunken);
+}
+.window-swatch.is-night {
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+.window-strip__cell.is-missing,
+.window-swatch.is-missing {
+  background: repeating-linear-gradient(135deg, var(--color-border-strong) 0 1px, transparent 1px 4px);
+}
+/* The reason in words, under the hours: colour alone would not tell « too strong » from « too light » */
+.window-strip__why {
+  flex: 0 0 100%;
+  padding-left: calc(3.75rem + var(--space-2));
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-muted);
+}
+.window-strip__row {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding-bottom: var(--space-1);
+}
+.window-profiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.window-profiles .chip[hidden] {
+  display: none;
+}
+.window-limits__hint {
+  max-width: 75ch;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.official-note {
+  max-width: 75ch;
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-sm);
+}
+.official-note a {
+  color: var(--color-accent);
+}
+.ensemble__nogust {
+  max-width: 75ch;
+  margin: 0 0 var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-soft);
+  font-size: var(--font-size-sm);
 }
 .window-strip__cell.is-picked {
   outline: 2px solid var(--color-accent-fill);
@@ -656,9 +729,10 @@
   cursor: pointer;
   padding: var(--space-2) 0;
 }
-.window-table tr.is-nogo td:last-child {
+.window-table tr.is-danger td:last-child {
   color: var(--color-danger);
 }
+/* The strip and the table share their class names: no pattern behind text */
 .window-table tr.is-marginal {
   background: var(--color-warning-soft);
 }

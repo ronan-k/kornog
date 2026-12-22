@@ -9,11 +9,17 @@
   gap: 0;
 }
 /* One line, cut short if it must be: the place name matters more */
+/* One line: what does not fit wraps out of sight instead of being cut in the middle */
 .point-panel__meta {
-  flex-wrap: nowrap;
+  max-height: 1lh;
   overflow: hidden;
   font-size: var(--font-size-xs);
   white-space: nowrap;
+}
+.point-panel__meta > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .point-panel__zone {
   overflow: hidden;
@@ -373,6 +379,7 @@ button.day-strip__day:hover {
   background: var(--color-accent-soft-solid);
 }
 .forecast-table__note,
+.forecast-source,
 .forecast-table__legend {
   max-width: 75ch;
   margin: 0 0 var(--space-2);
@@ -382,7 +389,8 @@ button.day-strip__day:hover {
 .forecast-table__legend {
   margin: var(--space-1) 0 0;
 }
-.forecast-table__note:empty {
+.forecast-table__note:empty,
+.forecast-source:empty {
   display: none;
 }
 .forecast-table__note strong {
@@ -656,4 +664,72 @@ button.day-strip__day:hover {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* Columns out of sight are one blank cell that keeps their width */
+.wg th.wg__pad,
+.wg td.wg__pad {
+  width: calc(var(--wg-cell) * var(--n));
+  min-width: calc(var(--wg-cell) * var(--n));
+  max-width: none;
+  border-right: 0;
+  cursor: default;
+}
+
+/* ---------- Which model says so ---------- */
+.today .today__source {
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-muted);
+}
+.today__source a {
+  color: var(--color-accent);
+}
+.day-strip__caption {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.day-strip__model {
+  /* As wide as the card, never the other way round */
+  width: 0;
+  min-width: 100%;
+}
+.day-strip__scope,
+.day-strip__model {
+  min-height: 1.2em;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-muted);
+}
+.point-panel__region {
+  flex: none;
+  color: var(--color-text);
+}
+
+/* ---------- Wind by model ---------- */
+.wg--models {
+  --wg-label: 6.25rem;
+}
+.wg--models tr > th:first-child small {
+  display: block;
+  margin: 1px 0 0;
+}
+.wg td.is-trio {
+  height: 3.375rem;
+}
+.wg td.is-trio b,
+.wg td.is-trio small {
+  display: block;
+}
+.wg td.is-trio small {
+  font-size: var(--font-size-2xs);
+}
+.wg td.is-trio small:last-child {
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+.wg td.is-trio .table-arrow {
+  display: inline-block;
+  font-size: 0.7rem;
 }
