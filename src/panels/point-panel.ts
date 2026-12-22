@@ -4,12 +4,14 @@
  * Seven tabs, each fetched only when first shown (the free quota is shared by every visitor's IP):
  * Prévision, Modèles, Ensembles, Sondage, Mer, Fenêtre, Air. Visible when `state.point` is set.
  */
+import '../styles/forecast.css';
 import type { AppContext } from '../app';
 import { API, buildUrl } from '../data/point-client';
 import { formatValue } from '../data/units';
 import type { PanelTab, PointState } from '../state/store';
 import { clear, debounced, h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import { safeStorage } from '../state/storage';
 import { createAirTab } from './air';
 import { errorState, skeleton, type PlaceCallbacks, type TabView } from './charts';
 import { createCompareTab } from './compare';
@@ -40,11 +42,19 @@ interface Place {
 
 const SOUNDING_DEBOUNCE_MS = 400;
 
+const WIDE_KEY = 'kornog.panel-wide.v1';
+/** Same width as the wide rules in forecast.css. */
+const WIDE_QUERY = '(min-width: 1100px)';
+const WIDEN_ICON = '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>';
+
 export class PointPanel {
   readonly el: HTMLElement;
   readonly headerActions: HTMLElement;
   /** Place-level shortcuts under the title (route to or from here). */
   readonly routeActions: HTMLElement;
+  private wideButton: HTMLButtonElement;
+  private routeToggle: HTMLButtonElement;
+  private wide = false;
   private title: HTMLElement;
   private coords: HTMLElement;
   private elevation: HTMLElement;
@@ -71,6 +81,13 @@ export class PointPanel {
     this.elevation = h('span.point-panel__elevation');
     this.zone = h('span.point-panel__zone');
     this.headerActions = h('div.point-panel__extra');
+    this.wideButton = h('button.btn.btn--icon.point-panel__wide', { type: 'button', onclick: () => this.setWide(!this.wide, true) }, icon(WIDEN_ICON));
+    // Phones: the two route buttons fold behind one, so the day itself fits in the half-height sheet
+    this.routeToggle = h(
+      'button.btn.btn--icon.point-panel__route-toggle',
+      { type: 'button', 'aria-label': 'Itinéraire', title: 'Itinéraire', 'aria-expanded': 'false', onclick: () => this.setRouteOpen(this.routeToggle.getAttribute('aria-expanded') !== 'true') },
+      icon(ICONS.route)
+    );
     this.routeActions = h('div.point-panel__route', { role: 'group', 'aria-label': 'Itinéraire' });
     const close = h(
       'button.btn.btn--icon.point-panel__close',
@@ -104,7 +121,7 @@ export class PointPanel {
         'header.point-panel__header',
         null,
         h('div.point-panel__heading', null, this.title, h('p.point-panel__meta', null, this.coords, this.elevation, this.zone)),
-        h('div.point-panel__actions', null, this.headerActions, close)
+        h('div.point-panel__actions', null, this.routeToggle, this.headerActions, this.wideButton, close)
       ),
       this.routeActions,
       tablist,
@@ -135,7 +152,49 @@ export class PointPanel {
       // Let the theme attribute settle before reading colour tokens again.
       requestAnimationFrame(() => this.rerender());
     });
+    let wide = false;
+    try {
+      wide = safeStorage()?.getItem(WIDE_KEY) === '1';
+    } catch {
+      // storage blocked: the panel opens at its usual width
+    }
+    this.setWide(wide, false);
     this.sync(ctx.store.get().point);
+  }
+
+  /**
+   * Wide panel (desktop): the shared --panel-width grows, so the toolbar beside the panel moves with
+   * it. The map keeps a strip on the left, eased so the chosen place stays in sight.
+   */
+  private setWide(wide: boolean, byUser: boolean): void {
+    this.wide = wide;
+    document.documentElement.toggleAttribute('data-panel-wide', wide);
+    const label = wide ? 'Réduire le panneau' : 'Élargir le panneau';
+    this.wideButton.setAttribute('aria-label', label);
+    this.wideButton.title = label;
+    this.wideButton.setAttribute('aria-pressed', String(wide));
+    if (!byUser) return;
+    try {
+      safeStorage()?.setItem(WIDE_KEY, wide ? '1' : '0');
+    } catch {
+      // not remembered
+    }
+    if (wide) requestAnimationFrame(() => this.keepPlaceInSight());
+  }
+
+  private keepPlaceInSight(): void {
+    const { map, settings } = this.ctx;
+    if (!map || !this.place || !matchMedia(WIDE_QUERY).matches) return;
+    const free = this.el.offsetLeft;
+    const at = map.project([this.place.lon, this.place.lat]);
+    if (at.x < free - 80) return;
+    const half = map.getContainer().clientWidth / 2;
+    map.easeTo({ center: [this.place.lon, this.place.lat], offset: [free / 2 - half, 0], duration: settings.reducedMotion() ? 0 : 400 });
+  }
+
+  private setRouteOpen(open: boolean): void {
+    this.routeToggle.setAttribute('aria-expanded', String(open));
+    this.routeActions.classList.toggle('is-open', open);
   }
 
   private close(): void {
@@ -186,6 +245,7 @@ export class PointPanel {
     this.el.hidden = false;
     if (!this.place || this.place.lat !== point.lat || this.place.lon !== point.lon) {
       this.reset();
+      this.setRouteOpen(false);
       this.place = { lat: point.lat, lon: point.lon };
       this.zone.textContent = '';
       this.elevationM = null;

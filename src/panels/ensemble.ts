@@ -27,7 +27,7 @@ import {
   type TabView,
   type Values
 } from './charts';
-import { fmtConverted, legendKey, num } from './meteogram';
+import { fmtConverted, legendKey, num, yFloor } from './meteogram';
 
 // ---------------------------------------------------------------------------------------------
 // Statistics (pure)
@@ -166,6 +166,7 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
     ctx,
     {
       skeletonCount: 3,
+      zoom: 'all',
       fetch: () =>
         ctx.client.get<EnsembleResponse>(ensembleUrl(model, place.lat, place.lon), {
           cost: estimateCost({ variables: VARIABLES.length, members: model.members, days: model.days }),
@@ -198,6 +199,7 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
   const prefs = settings.units;
   const time = d.hourly.time.map(Number);
   const zone = { tz: d.timezone, offset: d.utc_offset_seconds };
+  charts.zone = zone.tz || zone.offset;
   const sync = `ens-${model.api}-${time[0]}`;
   const raw = {
     temperature: membersFromHourly(d.hourly, 'temperature_2m'),
@@ -237,7 +239,7 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
     await charts.add(
       card.plot,
       (width) => {
-        const o = baseOptions({ zone, width, height: 170, yLabel: unitLabel(kind, prefs, rate), yFormat: (v) => num(v, kind === 'precipitation' ? 1 : 0), sync, legend: false, yRange: kind === 'temperature' ? [null, null] : [0, null] });
+        const o = baseOptions({ zone, width, height: 210, minSpan: yFloor(kind, prefs), yLabel: unitLabel(kind, prefs, rate), yFormat: (v) => num(v, kind === 'precipitation' ? 1 : 0), sync, legend: false, yRange: kind === 'temperature' ? [null, null] : [0, null] });
         for (let i = 0; i < conv.length; i++) o.series.push({ stroke: memberColour, width: 1, points: { show: false }, spanGaps: false });
         const qStart = o.series.length;
         o.series.push(
@@ -307,7 +309,7 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
   await charts.add(
     probCard.plot,
     (width) => {
-      const o = baseOptions({ zone, width, height: 140, yLabel: '%', yFormat: (v) => num(v, 0), sync, yRange: [0, 100] });
+      const o = baseOptions({ zone, width, height: 170, yLabel: '%', yFormat: (v) => num(v, 0), sync, yRange: [0, 100] });
       o.series.push(
         lineSeries({ label: windLabel, colour: token('--series-wind'), width: 2, format: (v) => pct(v) }),
         lineSeries({ label: rainLabel, colour: token('--series-precip'), width: 2, dash: [5, 4], format: (v) => pct(v) })

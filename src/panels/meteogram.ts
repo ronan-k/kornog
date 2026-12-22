@@ -29,6 +29,7 @@ import {
   reportZone,
   staleBanner,
   skeleton,
+  mapTime,
   timeRows,
   ChartGroup,
   type OpenMeteoHourly,
@@ -36,6 +37,10 @@ import {
   type TabView,
   type Values
 } from './charts';
+import { createZoomBar } from './chart-zoom';
+import { createForecastTable } from './table-view';
+import { TimeWindow } from './time-window';
+import { createToday } from './today';
 
 export interface ForecastResponse extends OpenMeteoHourly {
   elevation?: number;
@@ -236,6 +241,12 @@ export function fmtConverted(v: number | null | undefined, kind: UnitKind, prefs
   return unit ? `${n} ${unit}` : n;
 }
 
+/** Smallest height of a y axis: 15 kt of wind, 1 m of sea, 2 mm of rain, 6 °C, 10 hPa, whatever the unit. */
+export function yFloor(kind: UnitKind, prefs: UnitPrefs): number {
+  const base = { speed: 7.72, waveHeight: 1, precipitation: 2, temperature: 6, pressure: 10 }[kind as string];
+  return base === undefined ? 0 : convert(base, kind, prefs) - convert(0, kind, prefs);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Tab
 
@@ -294,6 +305,9 @@ function alignOnto(time: ForecastResponse['hourly']['time'], hourly: ForecastRes
 /** Scrubbing the timeline steps through many hours: redraw once it settles. */
 const TIME_REDRAW_MS = 300;
 
+/** Count of half hours: the « current hour » changes with it. */
+const halfHour = () => Math.floor(Date.now() / 1_800_000);
+
 type Phase = 'wind' | 'rest';
 interface PhaseState {
   result: Result<ForecastResponse> | null;
@@ -306,21 +320,51 @@ interface PhaseState {
  * height while they are pending. Both calls cost the floor of one call each (see estimateCost).
  */
 export function createForecastTab(ctx: AppContext, place: { lat: number; lon: number }, cb?: PlaceCallbacks): TabView {
-  const el = h('div.tab-body');
-  const content = h('div.tab-content', { 'aria-live': 'polite' });
-  el.append(content);
+  // No live region here: the table alone holds thousands of cells
+  const el = h('div.tab-body.tab-body--forecast');
+  const banner = h('div', { 'aria-live': 'polite' });
+  const problem = h('div');
+  const today = createToday(ctx, place);
+  const strip = h('div.day-strip-host');
+  const table = createForecastTable(ctx, place);
+  const win = new TimeWindow('48h');
+  const bar = createZoomBar(win);
+  const content = h('div.tab-content');
+  const main = h('div.forecast', null, today.el, table.el, strip, h('section.forecast-charts', { 'aria-label': 'Graphiques' }, bar.el, content));
+  el.append(banner, problem, main);
+  /** Rewrites the wind card's « at the displayed hour » sentence. */
+  let windSentence: (() => void) | null = null;
+  const newCharts = () => new ChartGroup({ window: win, selected: () => mapTime(ctx) });
   const phases: Record<Phase, PhaseState> = { wind: { result: null, error: null }, rest: { result: null, error: null } };
   const fetchers: Record<Phase, () => Promise<Result<ForecastResponse>>> = {
     wind: () => ctx.client.get<ForecastResponse>(forecastWindUrl(place.lat, place.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 60 * 60_000 }),
     rest: () => ctx.client.get<ForecastResponse>(forecastRestUrl(place.lat, place.lon), { cost: estimateCost({ variables: REST_VARIABLES.length, days: FORECAST_DAYS }), ttlMs: 30 * 60_000 })
   };
-  let charts = new ChartGroup();
+  let charts = newCharts();
   let disposed = false;
-  // The wind sentence names the displayed hour: follow the timeline from loaded data (no request)
-  const redrawSoon = debounced(() => {
-    if (!suspended && (phases.wind.result || phases.rest.result)) draw();
+  // The timeline moved: the wind sentence and the marks follow, nothing is rebuilt or requested
+  const followSoon = debounced(() => {
+    if (suspended) return;
+    windSentence?.();
+    table.syncTime();
+    charts.redraw();
   }, TIME_REDRAW_MS);
-  const stopTime = ctx.store.on(['time'], () => redrawSoon());
+  const stopTime = ctx.store.on(['time'], () => followSoon());
+  const stopPalette = ctx.store.on(['palette'], () => {
+    if (suspended) return;
+    today.refresh();
+    table.refresh();
+  });
+  // « Now » moves on, also when the phone wakes the app hours later
+  let clock = halfHour();
+  const onClock = () => {
+    if (suspended || document.hidden || clock === halfHour()) return;
+    clock = halfHour();
+    today.refresh();
+    table.refresh();
+  };
+  const ticker = setInterval(onClock, 60_000);
+  document.addEventListener('visibilitychange', onClock);
   /** Tab left: no chart is drawn (or kept) until it is shown again. */
   let suspended = false;
   let zoneReported = false;
@@ -331,28 +375,40 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   let seaStale = false;
   let seaFetchedAt = 0;
   let seaRequested = false;
+  let seaSettled = false;
+  /** Set when the sea request failed: asks again. */
+  let retrySea: (() => void) | null = null;
 
   const draw = () => {
     if (disposed || suspended) return;
     charts.destroy();
-    charts = new ChartGroup();
+    charts = newCharts();
+    windSentence = null;
     clear(content);
+    clear(banner);
+    clear(problem);
+    main.hidden = false;
     const merged = mergeForecast(phases.wind.result?.data ?? null, phases.rest.result?.data ?? null);
-    if (!merged) {
-      // Nothing yet: a failure of both is an error, otherwise the skeleton
-      const err = phases.wind.error ?? phases.rest.error;
-      if (phases.wind.error && phases.rest.error) content.append(errorState(ctx, err, () => load(['wind', 'rest'])));
-      else content.append(skeleton(3));
+    // Nothing came at all, or nothing exists here: say it once instead of in every block
+    const lost = !merged && phases.wind.error && phases.rest.error;
+    if (lost || (merged && !merged.hourly?.time?.length)) {
+      main.hidden = true;
+      problem.append(lost ? errorState(ctx, phases.wind.error ?? phases.rest.error, () => load(['wind', 'rest'])) : emptyState('Pas de prévision disponible pour ce point.'));
       return;
     }
-    if (!merged.hourly?.time?.length) {
-      content.append(emptyState('Pas de prévision disponible pour ce point.'));
+    const status = (p: Phase) => (phases[p].result ? 'ready' : phases[p].error ? 'failed' : 'pending');
+    const shared = { forecast: merged as ForecastResponse | null, sea, seaSettled, retrySea, rest: status('rest') } as const;
+    today.update({ ...shared, wind: status('wind') });
+    table.update(shared);
+    clear(strip);
+    if (!merged) {
+      content.append(skeleton(3));
       return;
     }
     const stale = [phases.wind.result, phases.rest.result].filter((r): r is Result<ForecastResponse> => !!r && r.stale);
     const staleAt = stale.map((r) => r.fetchedAt);
     if (sea && seaStale) staleAt.push(seaFetchedAt);
-    if (staleAt.length) content.append(staleBanner(Math.min(...staleAt)));
+    if (staleAt.length) banner.append(staleBanner(Math.min(...staleAt)));
     const body = h('div.tab-charts');
     content.append(body);
     const pending = (p: Phase) => phases[p].result === null && phases[p].error === null;
@@ -362,12 +418,53 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
       failed: { wind: failed('wind') !== null, rest: failed('rest') !== null },
       retry: (p) => load([p]),
       errorFor: (p) => phases[p].error,
-      sea
+      sea,
+      strip,
+      onDay: (t, day) => {
+        win.showDay(t);
+        table.scrollToDay(day);
+      },
+      onWindSentence: (fn) => (windSentence = fn)
     }).catch((err) => {
       console.error(err);
       clear(content);
       content.append(h('div.state.state--error', { role: 'alert' }, h('p', null, 'Ce graphique n’a pas pu être affiché.')));
     });
+  };
+
+  const refreshHead = () => {
+    const merged = mergeForecast(phases.wind.result?.data ?? null, phases.rest.result?.data ?? null);
+    if (disposed || suspended || !merged) return;
+    const status = (p: Phase) => (phases[p].result ? 'ready' : phases[p].error ? 'failed' : 'pending');
+    const shared = { forecast: merged, sea, seaSettled, retrySea, rest: status('rest') } as const;
+    today.update({ ...shared, wind: status('wind') });
+    table.update(shared);
+  };
+
+  const loadSea = () => {
+    seaSettled = false;
+    retrySea = null;
+    fetchSea(ctx, place).then(
+      (r) => {
+        if (disposed) return;
+        seaSettled = true;
+        // Inland: only the lines that were waiting for the sea change, the charts stay
+        if (!r) return refreshHead();
+        sea = r.data;
+        seaStale = r.stale;
+        seaFetchedAt = r.fetchedAt;
+        draw();
+      },
+      () => {
+        if (disposed) return;
+        seaSettled = true;
+        retrySea = () => {
+          loadSea();
+          refreshHead();
+        };
+        refreshHead();
+      }
+    );
   };
 
   const load = (which: Phase[]) => {
@@ -387,13 +484,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
           }
           if (p === 'wind' && !seaRequested) {
             seaRequested = true;
-            void fetchSea(ctx, place).then((r) => {
-              if (disposed || !r) return;
-              sea = r.data;
-              seaStale = r.stale;
-              seaFetchedAt = r.fetchedAt;
-              draw();
-            });
+            loadSea();
           }
         },
         (err: unknown) => {
@@ -416,19 +507,27 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     render: () => {
       const resumed = suspended;
       suspended = false;
+      if (resumed) table.refresh();
       if (resumed || phases.wind.result || phases.rest.result) draw();
     },
     suspend: () => {
       if (suspended || disposed) return;
       suspended = true;
       charts.destroy();
-      charts = new ChartGroup();
+      charts = newCharts();
+      windSentence = null;
+      table.suspend();
       clear(content);
     },
     destroy: () => {
       disposed = true;
       stopTime();
-      redrawSoon.cancel();
+      stopPalette();
+      clearInterval(ticker);
+      document.removeEventListener('visibilitychange', onClock);
+      followSoon.cancel();
+      bar.destroy();
+      table.destroy();
       charts.destroy();
     }
   };
@@ -441,10 +540,15 @@ interface DrawState {
   errorFor: (p: Phase) => unknown;
   /** Marine data when the place is at sea, else null (the card is then left out). */
   sea: MarineResponse | null;
+  /** Where the 16-day summary goes: above the table, outside the charts. */
+  strip: HTMLElement;
+  /** A day of the summary was chosen: its first hour and its key. */
+  onDay: (t: number, day: string) => void;
+  onWindSentence: (fn: () => void) => void;
 }
 
 /** Heights of the charts below, so a pending card holds exactly the room its chart will take. */
-const CARD_PLOT_HEIGHT = { temp: 180, precip: 130, wind: 160, cloud: 96, pressure: 120 } as const;
+const CARD_PLOT_HEIGHT = { temp: 200, precip: 160, wind: 230, cloud: 120, pressure: 170 } as const;
 
 /** Reading order of the cards below the wind: sea (own tab), rain, pressure, temperature, clouds. */
 function slotOf(title: string): string {
@@ -491,6 +595,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const m = prepareMeteogram(response, prefs);
   const zone = { tz: response.timezone, offset: response.utc_offset_seconds };
   const tz = zone.tz;
+  charts.zone = zone.tz || zone.offset;
   const sync = `meteogram-${response.timezone}-${m.time[0]}`;
   const days = dailySummary(m, zone.tz || zone.offset, zone.offset);
   const t = (v: number | null) => fmtConverted(v, 'temperature', prefs);
@@ -501,14 +606,15 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const hole = (phase: Phase) => h('span.skeleton.skeleton--text', { 'aria-hidden': 'true' }, state.failed[phase] ? '—' : '');
 
   // Daily summary row
-  body.append(
+  state.strip.append(
     h(
       'ol.day-strip',
-      { 'aria-label': 'Résumé par jour' },
+      { 'aria-label': 'Jour par jour : choisir un jour pour l’afficher dans le tableau et les graphiques' },
       days.map((d) =>
         h(
-          'li.day-strip__day',
+          'li',
           null,
+          h('button.day-strip__day', { type: 'button', onclick: () => state.onDay(d.start, dayKey(d.start, zone.tz || zone.offset, zone.offset)) },
           h('span.day-strip__name', null, formatDay(d.start, tz)),
           // Wind first: mean wind with Beaufort and where it blows from, then gusts, then the weather
           h(
@@ -525,7 +631,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
           ),
           h('span.day-strip__gust', null, 'rafales ', haveWind ? s(d.gust) : hole('wind')),
           h('span.day-strip__temps', null, haveRest ? [h('span.day-strip__min', null, t(d.min)), h('span.day-strip__max', null, t(d.max))] : hole('rest')),
-          h('span.day-strip__rain', null, h('span.sr-only', null, 'Précipitations '), haveRest ? p(d.precipitation) : hole('rest'))
+          h('span.day-strip__rain', null, h('span.sr-only', null, 'Précipitations '), haveRest ? p(d.precipitation) : hole('rest')))
         )
       )
     )
@@ -555,7 +661,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   await charts.add(
     tempCard.plot,
     (width) => {
-      const o = baseOptions({ zone, width, height: 180, yLabel: unitLabel('temperature', prefs), yFormat: (v) => num(v, 0), sync });
+      const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.temp, minSpan: yFloor('temperature', prefs), yLabel: unitLabel('temperature', prefs), yFormat: (v) => num(v, 0), sync });
       o.series.push(
         lineSeries({ label: 'Température', colour: token('--series-temp'), width: 2.5, format: fmtT }),
         lineSeries({ label: 'Point de rosée', colour: token('--series-dew'), width: 1.5, dash: [5, 4], format: fmtT })
@@ -592,7 +698,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   await charts.add(
     precipCard.plot,
     (width) => {
-      const o = baseOptions({ zone, width, height: 130, yLabel: unitLabel('precipitation', prefs, true), yFormat: (v) => num(v, prefs.precipitation === 'in' ? 2 : 1), sync, yRange: [0, null] });
+      const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.precip, minSpan: yFloor('precipitation', prefs), yLabel: unitLabel('precipitation', prefs, true), yFormat: (v) => num(v, prefs.precipitation === 'in' ? 2 : 1), sync, yRange: [0, null] });
       o.series.push({ ...snowBars, value: (_u, _v, _s, idx) => (idx === null || idx === undefined ? '—' : p(m.snow[idx], true)) }, rainBars);
       o.plugins = common;
       return o;
@@ -606,21 +712,24 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   if (!haveWind) body.append(pendingCard('Vent et rafales', CARD_PLOT_HEIGHT.wind, 'wind', state));
   else {
   const windExt = extent(m.windGusts) ?? extent(m.windSpeed);
-  const windCard = chartCard(
-    'Vent et rafales',
-    windExt ? `${atShown(m, ctx.store.get().time, s)}Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Flèches dans le sens où souffle le vent : un vent d’ouest (O) pointe vers l’est.` : 'Pas de données de vent.',
-    {
+  const windSummary = () =>
+    windExt ? `${atShown(m, ctx.store.get().time, s)}Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Flèches dans le sens où souffle le vent : un vent d’ouest (O) pointe vers l’est.` : 'Pas de données de vent.';
+  const windCard = chartCard('Vent et rafales', windSummary(), {
       head: ['Heure', `Vent (${unitLabel('speed', prefs)})`, `Rafales (${unitLabel('speed', prefs)})`, 'Direction'],
       rows: rows([(i) => s(m.windSpeed[i]), (i) => s(m.windGusts[i]), (i) => formatValue(m.windDirection[i], 'direction', prefs)], windLast)
     }
   );
   // A sailor reads the wind first: shown right under the daily summary (order set in panels.css)
   windCard.el.dataset.lead = 'wind';
+  state.onWindSentence(() => {
+    const p = windCard.el.querySelector('.chart__summary');
+    if (p) p.textContent = windSummary();
+  });
   body.append(windCard.el);
   await charts.add(
     windCard.plot,
     (width) => {
-      const o = baseOptions({ zone, width, height: 160, yLabel: unitLabel('speed', prefs), yFormat: (v) => num(v, 0), sync, yRange: [0, null] });
+      const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.wind, minSpan: yFloor('speed', prefs), yLabel: unitLabel('speed', prefs), yFormat: (v) => num(v, 0), sync, yRange: [0, null] });
       o.series.push(
         lineSeries({ label: 'Vent', colour: token('--series-wind'), width: 2, format: s }),
         lineSeries({ label: 'Rafales', colour: token('--series-gust'), width: 1.5, dash: [5, 4], format: s })
@@ -658,7 +767,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   await charts.add(
     cloudCard.plot,
     (width) => {
-      const o = baseOptions({ zone, width, height: 96, yFormat: (v) => (['Basse', 'Moyenne', 'Haute'][Math.round(v - 0.5)] ?? ''), sync, yRange: [0, 3] });
+      const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.cloud, yFormat: (v) => (['Basse', 'Moyenne', 'Haute'][Math.round(v - 0.5)] ?? ''), sync, yRange: [0, 3] });
       const axis = o.axes![1];
       axis.splits = () => [0.5, 1.5, 2.5];
       axis.grid = { show: false };
@@ -689,7 +798,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   await charts.add(
     pressureCard.plot,
     (width) => {
-      const o = baseOptions({ zone, width, height: 120, yLabel: unitLabel('pressure', prefs), yFormat: (v) => num(v, prefs.pressure === 'inHg' ? 2 : 0), sync });
+      const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.pressure, minSpan: yFloor('pressure', prefs), yLabel: unitLabel('pressure', prefs), yFormat: (v) => num(v, prefs.pressure === 'inHg' ? 2 : 0), sync });
       o.series.push(lineSeries({ label: 'Pression', colour: token('--series-pressure'), width: 2, format: pressFmt }));
       o.plugins = common;
       return o;

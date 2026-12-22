@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { RateLimitedError, UpstreamError } from '../../src/data/point-client';
 import { DEFAULT_UNITS } from '../../src/data/units';
 import { createForecastTab, mergeForecast, type ForecastResponse } from '../../src/panels/meteogram';
 
@@ -10,6 +11,7 @@ vi.mock('uplot', () => ({
     destroy() {}
     setSize() {}
     setData() {}
+    setScale() {}
     static paths = { bars: () => () => null, spline: () => () => null, linear: () => () => null, stepped: () => () => null };
   }
 }));
@@ -107,6 +109,34 @@ describe('wind card in the Prévision tab', () => {
     await until(() => summary().includes('12 m/s'));
     expect(summary()).toContain('À l’heure affichée : 12 m/s');
     expect(get.mock.calls.length).toBe(calls);
+    tab.destroy();
+  });
+});
+
+describe('sea that did not come', () => {
+  const mount = (fail: () => Error) => {
+    const { ctx } = harness(null, 'ok');
+    const real = (ctx.client.get as ReturnType<typeof vi.fn>).getMockImplementation() as (url: string) => Promise<unknown>;
+    let sea = 0;
+    (ctx.client.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => (url.includes('wave_height') ? (sea++, Promise.reject(fail())) : real(url)));
+    return { tab: createForecastTab(ctx as never, { lat: 48, lon: -4 }), asked: () => sea };
+  };
+  const facts = (tab: { el: HTMLElement }) => tab.el.querySelector('.today__facts')?.textContent ?? '';
+
+  it('is told from an inland point: a refused request is not « no sea here », and can be retried', async () => {
+    const { tab, asked } = mount(() => new RateLimitedError(60));
+    await until(() => facts(tab).includes('Mernon chargée'));
+    expect(facts(tab)).toContain('Mernon chargée');
+    tab.el.querySelector<HTMLButtonElement>('.forecast-table .is-absent button')!.click();
+    await until(() => asked() === 2);
+    expect(asked()).toBe(2);
+    tab.destroy();
+  });
+
+  it('says there is none when the service has no sea for the place', async () => {
+    const { tab } = mount(() => new UpstreamError(400, 'No data is available for this location'));
+    await until(() => facts(tab).includes('pas de données ici'));
+    expect(facts(tab)).toContain('pas de données ici');
     tab.destroy();
   });
 });

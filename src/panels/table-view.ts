@@ -1,0 +1,476 @@
+/**
+ * The hour-by-hour table, in the manner of Windguru: one column per hour, one row per parameter,
+ * wind, waves, rain and temperature on the map's own palettes. One model at a time, named, with the
+ * hour it ends; « Comparer » adds a wind row per model. Nothing is asked for until it is chosen:
+ * the automatic blend is the forecast already loaded.
+ */
+import type { AppContext } from '../app';
+import type { ModelInfo } from '../data/catalogue';
+import { estimateCost, type Result } from '../data/point-client';
+import { compass, formatNumber, unitLabel, type UnitKind } from '../data/units';
+import { parseStoredObject, safeStorage } from '../state/storage';
+import { solarElevation } from '../timeline/sun';
+import { clear, h, token, uid } from '../ui/dom';
+import { cellColours } from './cell-colour';
+import { errorState, formatDay, formatDayHour, mapTime, skeleton, staleBanner } from './charts';
+import type { MarineResponse } from './marine';
+import {
+  buildColumns,
+  cleanSeries,
+  COMPARE_DAYS,
+  COMPARE_VARIABLES,
+  compareModels,
+  compareRows,
+  compareUrl,
+  gustAt,
+  lastWithData,
+  rainAt,
+  TABLE_VARIABLES,
+  tableDays,
+  tableModels,
+  tableSeries,
+  tableUrl,
+  type Column,
+  type CompareRow,
+  type Step,
+  type TableResponse,
+  type TableSeries
+} from './table-model';
+
+type Values = (number | null)[];
+
+/** The blend Open-Meteo makes itself: already loaded for the charts, so it costs nothing. */
+export const AUTO = 'auto';
+const KEY = 'kornog.table.v1';
+const HOUR = 3600;
+
+export interface TableData {
+  forecast: TableResponse | null;
+  sea: MarineResponse | null;
+  seaSettled: boolean;
+  retrySea?: (() => void) | null;
+  rest: 'ready' | 'pending' | 'failed';
+}
+
+export interface TableView {
+  el: HTMLElement;
+  update(d: TableData): void;
+  refresh(): void;
+  /** Mark the hour shown on the map. */
+  syncTime(): void;
+  scrollToDay(day: string): void;
+  /** Drop the drawn table (the tab was left); refresh() brings it back. */
+  suspend(): void;
+  destroy(): void;
+}
+
+interface Choice {
+  model: string;
+  step: Step;
+  compare: boolean;
+}
+
+interface Loaded<T> {
+  key: string;
+  result: Result<T> | null;
+  error: unknown;
+}
+
+export function createForecastTable(ctx: AppContext, place: { lat: number; lon: number }): TableView {
+  const storage = safeStorage();
+  const models = tableModels(place.lat, place.lon);
+  const stored = parseStoredObject(storage?.getItem(KEY));
+  const choice: Choice = {
+    // A model kept from another coast may not cover this one
+    model: models.some((m) => m.id === stored.model) ? (stored.model as string) : AUTO,
+    step: stored.step === 3 ? 3 : 1,
+    compare: false
+  };
+  const save = () => {
+    try {
+      storage?.setItem(KEY, JSON.stringify({ model: choice.model, step: choice.step }));
+    } catch {
+      // private mode: the choice lasts as long as the panel
+    }
+  };
+
+  let data: TableData | null = null;
+  let own: Loaded<TableResponse> = { key: '', result: null, error: null };
+  let compared: Loaded<CompareRow[]> = { key: '', result: null, error: null };
+  let disposed = false;
+  let suspended = false;
+  let columns: Column[] = [];
+  let table: HTMLTableElement | null = null;
+  /** Where the reader left the table: a redraw (data, units, theme) must not move it. */
+  let keep: number | null = null;
+
+  // ------------------------------------------------------------------------------- controls
+  const selectId = uid('table-model');
+  const french = models.filter((m) => m.provider === 'Météo-France');
+  const others = models.filter((m) => m.provider !== 'Météo-France');
+  const option = (m: ModelInfo) => h('option', { value: m.id, selected: m.id === choice.model }, `${m.short}, ${m.resolution.replace(/^.* sur la carte, (.*) au point$/, '$1')}`);
+  const select = h(
+    'select.select',
+    { id: selectId, 'aria-label': 'Modèle du tableau' },
+    h('optgroup', { label: 'Météo-France' }, french.map(option)),
+    h('optgroup', { label: 'Autres modèles' }, others.map(option)),
+    h('optgroup', { label: 'Plusieurs modèles bout à bout' }, h('option', { value: AUTO, selected: choice.model === AUTO }, 'Automatique'))
+  );
+  select.addEventListener('change', () => {
+    choice.model = select.value;
+    save();
+    void loadModel();
+  });
+  const steps = ([1, 3] as Step[]).map((n) =>
+    h('button', { type: 'button', 'aria-pressed': String(choice.step === n), 'aria-label': `Une colonne toutes les ${n} h`, onclick: () => setStep(n) }, `${n} h`)
+  );
+  const setStep = (n: Step) => {
+    if (choice.step === n) return;
+    // Keep the same hour at the left edge
+    const first = columns[Math.round((scroller.scrollLeft || 0) / columnWidth())]?.t;
+    choice.step = n;
+    steps.forEach((b, k) => b.setAttribute('aria-pressed', String(k === (n === 1 ? 0 : 1))));
+    save();
+    draw();
+    if (first !== undefined) scrollToTime(first);
+  };
+  const compareButton = h('button.table-compare', { type: 'button', 'aria-pressed': 'false' }, 'Comparer');
+  compareButton.title = 'Vent et rafales de chaque modèle, l’un sous l’autre';
+  compareButton.addEventListener('click', () => {
+    choice.compare = !choice.compare;
+    compareButton.setAttribute('aria-pressed', String(choice.compare));
+    if (choice.compare) void loadCompare();
+    else draw();
+  });
+
+  const note = h('p.forecast-table__note');
+  const scroller = h('div.forecast-table__scroll', { tabindex: '0', role: 'region', 'aria-label': 'Prévision heure par heure, défilement horizontal' });
+  const footer = h('p.forecast-table__legend');
+  const el = h(
+    'section.forecast-table',
+    { 'aria-label': 'Tableau heure par heure' },
+    h(
+      'div.forecast-table__controls',
+      null,
+      h('label.forecast-table__model', { for: selectId }, h('span', null, 'Modèle'), select),
+      h('div.table-steps', { role: 'group', 'aria-label': 'Pas de temps' }, steps),
+      compareButton
+    ),
+    note,
+    scroller,
+    footer
+  );
+  scroller.addEventListener('scroll', () => (keep = scroller.scrollLeft), { passive: true });
+
+  // ------------------------------------------------------------------------------- requests
+  const loadModel = async () => {
+    keep = null;
+    const m = models.find((x) => x.id === choice.model);
+    if (!m) {
+      own = { key: '', result: null, error: null };
+      draw();
+      return;
+    }
+    const key = m.id;
+    own = { key, result: null, error: null };
+    draw();
+    ctx.loading.begin('table');
+    try {
+      const result = await ctx.client.get<TableResponse>(tableUrl(m, place.lat, place.lon), { cost: estimateCost({ variables: TABLE_VARIABLES.length, days: tableDays(m) }), ttlMs: 30 * 60_000 });
+      if (own.key === key) own = { key, result, error: null };
+      ctx.loading.end('table');
+    } catch (error) {
+      if (own.key === key) own = { key, result: null, error };
+      ctx.loading.fail('table');
+    }
+    if (!disposed && own.key === key) draw();
+  };
+
+  const loadCompare = async () => {
+    const list = compareModels(place.lat, place.lon);
+    if (compared.result) return draw();
+    const key = 'on';
+    compared = { key, result: null, error: null };
+    draw();
+    ctx.loading.begin('table-compare');
+    try {
+      const r = await ctx.client.get<TableResponse>(compareUrl(list, place.lat, place.lon), { cost: estimateCost({ variables: COMPARE_VARIABLES.length, models: list.length, days: COMPARE_DAYS }), ttlMs: 30 * 60_000 });
+      compared = { key, result: { ...r, data: compareRows(r.data, list) }, error: null };
+      ctx.loading.end('table-compare');
+    } catch (error) {
+      compared = { key, result: null, error };
+      ctx.loading.fail('table-compare');
+    }
+    if (!disposed) draw();
+  };
+
+  // ------------------------------------------------------------------------------- drawing
+  const columnWidth = () => table?.tHead?.rows[1]?.cells[1]?.getBoundingClientRect().width || 36;
+
+  const draw = () => {
+    if (disposed || suspended) return;
+    clear(scroller);
+    clear(note);
+    clear(footer);
+    table = null;
+    columns = [];
+    const auto = choice.model === AUTO;
+    const response = auto ? (data?.forecast ?? null) : (own.result?.data ?? null);
+    if (!auto && own.error) {
+      scroller.append(errorState(ctx, own.error, () => void loadModel()));
+      return;
+    }
+    if (!response?.hourly?.time?.length) {
+      scroller.append(skeleton(1));
+      return;
+    }
+    const s = tableSeries(response);
+    const tz = response.timezone;
+    const last = lastWithData(s);
+    const model = models.find((m) => m.id === choice.model) ?? null;
+    if (last < 0) {
+      note.append(`${model?.label ?? 'Ce modèle'} ne donne rien pour ce lieu. Choisissez-en un autre.`);
+      return;
+    }
+    const end = formatDayHour(s.time[last], tz);
+    if (model) {
+      if (own.result?.stale) note.append(staleBanner(own.result.fetchedAt));
+      note.append(h('strong', null, model.short), ` s’arrête ${end}. Rien n’est ajouté au-delà.`);
+    } else note.append(h('strong', null, 'Automatique'), ` : Open-Meteo met bout à bout les meilleurs modèles du lieu, jusqu’à ${end}. Choisissez un modèle pour n’en lire qu’un.`);
+
+    columns = buildColumns(s.time, choice.step, tz, last);
+    if (!columns.length) return;
+    table = buildTable({ s, tz, model, restState: auto ? (data?.rest ?? 'ready') : 'ready' });
+    scroller.append(table);
+    footer.append(
+      choice.step === 3 ? 'Pas de 3 h : vent à l’heure dite, rafale la plus forte et pluie totale des 3 h précédentes. ' : 'Pluie et rafales : dans l’heure qui précède. ',
+      'Touchez une colonne pour caler la carte sur cette heure.'
+    );
+    syncTime();
+    if (keep !== null) scroller.scrollLeft = keep;
+    else {
+      const now = columns[nearest(Date.now() / 1000)];
+      if (now) scrollToTime(now.t);
+    }
+  };
+
+  const nearest = (t: number): number => {
+    let best = -1;
+    columns.forEach((c, k) => {
+      if (best < 0 || Math.abs(c.t - t) < Math.abs(columns[best].t - t)) best = k;
+    });
+    return best >= 0 && Math.abs(columns[best].t - t) <= choice.step * HOUR ? best : -1;
+  };
+
+  const buildTable = ({ s, tz, model, restState }: { s: TableSeries; tz: string; model: ModelInfo | null; restState: TableData['rest'] }): HTMLTableElement => {
+    const prefs = ctx.settings.get().units;
+    const mode = ctx.store.get().palette ?? 'default';
+    const surface = token('--color-surface-solid') || '#ffffff';
+    const night = columns.map((c) => {
+      const day = s.isDay?.[c.i];
+      return day === 0 || day === 1 ? day === 0 : solarElevation(new Date(c.t * 1000), place.lat, place.lon) < -0.833;
+    });
+    const nowCol = nearest(Date.now() / 1000);
+    const cls = (k: number, more = '') => [night[k] ? 'is-night' : '', k === nowCol ? 'is-now' : '', columns[k].hour < choice.step ? 'is-daystart' : '', more].filter(Boolean).join(' ') || undefined;
+    const missing = () => [h('span', { 'aria-hidden': 'true' }, '–'), h('span.sr-only', null, 'donnée manquante')];
+    const head = (label: string, unit = '') => h('th', { scope: 'row' }, h('span', null, label), unit ? h('small', null, unit) : null);
+
+    /** A row of values, or one line of text when there is no series behind it. */
+    const row = (label: string, unit: string, series: Values | null, absent: string | (() => Node), cell: (k: number) => HTMLElement) =>
+      h('tr', null, head(label, unit), series ? columns.map((_, k) => cell(k)) : h('td.is-absent', { colSpan: columns.length }, h('span', null, typeof absent === 'string' ? absent : absent())));
+    const coloured = (palette: string, kind: UnitKind, value: (k: number) => number | null) => (k: number) => {
+      const v = value(k);
+      if (v === null) return h('td', { class: cls(k) }, missing());
+      const c = cellColours(palette, mode, v, surface);
+      return h('td', { class: cls(k, 'is-coloured'), style: `background: ${c.background}; color: ${c.color}` }, formatNumber(v, kind, prefs));
+    };
+    const arrow = (series: Values | null) => (k: number) => {
+      const v = series?.[columns[k].i] ?? null;
+      if (v === null) return h('td', { class: cls(k) }, missing());
+      return h('td', { class: cls(k, 'is-dir'), title: `de ${compass(v)}, ${Math.round(v)}°` }, h('span.table-arrow', { 'aria-hidden': 'true', style: `transform: rotate(${Math.round(v + 180)}deg)` }, '↑'), h('span', null, compass(v)));
+    };
+
+    const notGiven = model ? `Non fourni par ${model.short}` : 'Non fourni';
+    const restAbsent = restState === 'pending' ? 'Chargement…' : restState === 'failed' ? 'Non chargé : utilisez « Réessayer » plus bas' : notGiven;
+
+    // Sea, by hour: it comes from a wave model of its own
+    const seaTime = new Map((data?.sea?.hourly.time ?? []).map((t, k) => [Number(t), k]));
+    const seaRow = (key: string): Values | null => {
+      const v = cleanSeries(data?.sea?.hourly[key]);
+      if (!v) return null;
+      const out = s.time.map((t) => {
+        const k = seaTime.get(t);
+        return k === undefined ? null : v[k];
+      });
+      return out.some((x) => x !== null) ? out : null;
+    };
+    const wave = seaRow('wave_height');
+    const period = seaRow('wave_period');
+    const waveDir = seaRow('wave_direction');
+    const again = data?.retrySea;
+    const seaAbsent = !data?.seaSettled ? 'Chargement…' : again ? () => h('span', null, 'Mer non chargée. ', h('button.table-retry', { type: 'button', onclick: again }, 'Réessayer')) : 'Pas de données de mer ici';
+
+    const speed = unitLabel('speed', prefs);
+    const body = h(
+      'tbody',
+      null,
+      row('Vent', speed, s.wind, notGiven, coloured('wind', 'speed', (k) => s.wind![columns[k].i])),
+      row('Rafales', speed, s.gust, notGiven, coloured('wind', 'speed', (k) => gustAt(s.gust!, columns[k]))),
+      row('Direction', '', s.dir, notGiven, arrow(s.dir)),
+      row('Mer', unitLabel('waveHeight', prefs), wave, seaAbsent, coloured('waves', 'waveHeight', (k) => wave![columns[k].i])),
+      wave && period ? row('Période', 's', period, seaAbsent, (k) => {
+        const v = period[columns[k].i];
+        return h('td', { class: cls(k) }, v === null ? missing() : String(Math.round(v)));
+      }) : null,
+      wave && waveDir ? row('Dir. mer', '', waveDir, seaAbsent, arrow(waveDir)) : null,
+      row('Pluie', unitLabel('precipitation', prefs), s.rain, restAbsent, (k) => {
+        const v = rainAt(s.rain!, columns[k]);
+        if (v !== null && v < 0.05) return h('td', { class: cls(k, 'is-zero') }, '0');
+        return coloured('precipitation', 'precipitation', () => v)(k);
+      }),
+      row('Air', unitLabel('temperature', prefs), s.temp, restAbsent, coloured('temperature', 'temperature', (k) => s.temp![columns[k].i])),
+      row('Nuages', '%', s.cloudLow ?? s.cloudMid ?? s.cloudHigh, restAbsent, (k) => {
+        const at = (v: Values | null) => v?.[columns[k].i] ?? null;
+        const layers: [string, number | null][] = [['hauts', at(s.cloudHigh)], ['moyens', at(s.cloudMid)], ['bas', at(s.cloudLow)]];
+        if (layers.every(([, v]) => v === null)) return h('td', { class: cls(k) }, missing());
+        const text = layers.map(([n, v]) => `${n} ${v === null ? 'inconnus' : `${Math.round(v)} %`}`).join(', ');
+        return h('td', { class: cls(k, 'is-cloud'), title: `Nuages ${text}` }, h('span.table-cloud', { 'aria-hidden': 'true' }, layers.map(([, v]) => h('i', { style: `opacity: ${((v ?? 0) / 100).toFixed(2)}` }))), h('span.sr-only', null, text));
+      }),
+      row('Pression', unitLabel('pressure', prefs), s.pressure, restAbsent, (k) => {
+        const v = s.pressure![columns[k].i];
+        return h('td', { class: cls(k, 'is-small') }, v === null ? missing() : formatNumber(v, 'pressure', prefs));
+      })
+    );
+
+    // Day headers: the name stays in sight while its hours scroll by
+    const days: { day: string; from: number; n: number }[] = [];
+    columns.forEach((c, k) => {
+      const d = days[days.length - 1];
+      if (d?.day === c.day) d.n++;
+      else days.push({ day: c.day, from: k, n: 1 });
+    });
+    const hourButtons = columns.map((c, k) =>
+      h('button', { type: 'button', tabindex: k === Math.max(0, nowCol) ? '0' : '-1', 'aria-label': `${formatDayHour(c.t, tz)} : caler la carte`, dataset: { k: String(k) } }, String(c.hour).padStart(2, '0'))
+    );
+    const thead = h(
+      'thead',
+      null,
+      h('tr', null, h('td'), days.map((d) => h('th', { scope: 'colgroup', colSpan: d.n, dataset: { day: d.day } }, h('span', null, formatDay(columns[d.from].t, tz))))),
+      h('tr', null, h('th', { scope: 'row' }, 'Heure'), columns.map((_, k) => h('th', { scope: 'col', class: cls(k) }, hourButtons[k])))
+    );
+    const t = h('table.wg', { dataset: { step: String(choice.step) } }, h('caption.sr-only', null, `Prévision ${choice.step === 1 ? 'heure par heure' : 'toutes les 3 heures'}, ${model?.label ?? 'modèles bout à bout'}`), thead, body, choice.compare ? comparison(tz, cls, missing) : null);
+    return t;
+
+    function comparison(zone: string, c: typeof cls, none: typeof missing): HTMLElement {
+      const line = (content: Node | string) => h('tr', null, head('Modèles'), h('td.is-absent', { colSpan: columns.length }, h('span', null, content)));
+      if (compared.error) return h('tbody', null, line(h('span', null, 'La comparaison n’a pas pu être chargée. ', h('button.btn', { type: 'button', onclick: () => void loadCompare() }, 'Réessayer'))));
+      if (!compared.result) return h('tbody', null, line('Chargement de la comparaison…'));
+      const rows = compared.result.data;
+      const title = h('tr.wg__group', null, h('th', { scope: 'rowgroup', colSpan: columns.length + 1 }, h('span', null, `Vent (et rafales) par modèle, en ${speed}`)));
+      return h(
+        'tbody.wg__compare',
+        null,
+        title,
+        rows.map((r) => {
+          const name = h('th', { scope: 'row' }, h('span', null, r.model.short));
+          if (r.end === null) return h('tr', null, name, h('td.is-absent', { colSpan: columns.length }, h('span', null, 'Rien pour ce lieu')));
+          const cells: HTMLElement[] = [];
+          let k = 0;
+          for (; k < columns.length && columns[k].t <= r.end; k++) {
+            const v = r.wind.get(columns[k].t);
+            const gusts = columns[k].covers.map((_, n) => r.gust.get(columns[k].t - n * HOUR)).filter((x): x is number => x !== undefined);
+            if (v === undefined) {
+              cells.push(h('td', { class: c(k) }, none()));
+              continue;
+            }
+            const col = cellColours('wind', mode, v, surface);
+            const g = gusts.length ? Math.max(...gusts) : null;
+            cells.push(h('td', { class: c(k, 'is-coloured is-pair'), style: `background: ${col.background}; color: ${col.color}` }, h('b', null, formatNumber(v, 'speed', prefs)), h('small', null, g === null ? '–' : formatNumber(g, 'speed', prefs))));
+          }
+          if (k < columns.length) {
+            const why = r.limited ? `Comparaison limitée à ${COMPARE_DAYS} jours` : `Fin de ${r.model.short}, ${formatDayHour(r.end, zone)}`;
+            cells.push(h('td.is-absent', { colSpan: columns.length - k }, h('span', null, why)));
+          }
+          return h('tr', null, name, cells);
+        })
+      );
+    }
+  };
+
+  // ------------------------------------------------------------------------------- time
+  const syncTime = () => {
+    if (!table) return;
+    for (const c of table.querySelectorAll('.is-picked')) c.classList.remove('is-picked');
+    const t = mapTime(ctx);
+    const k = t === null ? -1 : nearest(t);
+    if (k < 0) return;
+    const rows = [table.tHead!.rows[1], ...[...table.tBodies].flatMap((b) => [...b.rows])];
+    for (const r of rows) if (r.cells.length > 2) r.cells[k + 1]?.classList.add('is-picked');
+  };
+
+  const scrollToTime = (t: number) => {
+    const k = columns.findIndex((c) => c.t >= t);
+    if (k < 0) return;
+    // One column of the past stays visible, so « now » is not glued to the labels
+    scroller.scrollLeft = Math.max(0, (k - 1) * columnWidth());
+    keep = scroller.scrollLeft;
+  };
+
+  const pick = (k: number) => {
+    const c = columns[k];
+    if (!c) return;
+    ctx.store.update({ time: new Date(c.t * 1000).toISOString() });
+  };
+  scroller.addEventListener('click', (e) => {
+    const cell = (e.target as Element).closest<HTMLTableCellElement>('td, th');
+    const r = cell?.parentElement as HTMLTableRowElement | null;
+    if (!cell || !r || !table || cell.colSpan > 1 || cell.cellIndex < 1 || r.cells.length < 3 || r === table.tHead?.rows[0]) return;
+    pick(cell.cellIndex - 1);
+  });
+  // The hours are one stop for Tab; the arrows walk along them
+  scroller.addEventListener('keydown', (e) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>('button[data-k]');
+    if (!b || !table) return;
+    const step = { ArrowRight: 1, ArrowLeft: -1, PageDown: 24 / choice.step, PageUp: -24 / choice.step }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const k = Math.min(columns.length - 1, Math.max(0, Number(b.dataset.k) + step));
+    const next = table.querySelector<HTMLButtonElement>(`button[data-k="${k}"]`)!;
+    b.tabIndex = -1;
+    next.tabIndex = 0;
+    next.focus({ preventScroll: true });
+    // The sticky labels would hide a cell that the browser thinks visible
+    const w = columnWidth();
+    const label = table.tHead!.rows[1].cells[0].offsetWidth;
+    const x = k * w;
+    if (x < scroller.scrollLeft) scroller.scrollLeft = x;
+    else if (x + w > scroller.scrollLeft + scroller.clientWidth - label) scroller.scrollLeft = x + w - scroller.clientWidth + label;
+  });
+
+  if (choice.model !== AUTO) void loadModel();
+  return {
+    el,
+    update: (d) => {
+      data = d;
+      // Another model's table only takes the sea from this
+      draw();
+    },
+    refresh: () => {
+      suspended = false;
+      draw();
+    },
+    syncTime,
+    scrollToDay: (day) => {
+      const c = columns.find((x) => x.day === day);
+      if (c) scrollToTime(c.t);
+    },
+    suspend: () => {
+      suspended = true;
+      clear(scroller);
+      table = null;
+    },
+    destroy: () => {
+      disposed = true;
+    }
+  };
+}

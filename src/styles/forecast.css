@@ -1,0 +1,659 @@
+/* Prévision tab: the day at a glance, the hour-by-hour table, zoomable charts, and the wide panel.
+   Colours from tokens.css; the coloured cells take theirs from the weather palettes (inline). */
+
+/* ---------- Panel shell ---------- */
+.point-panel__body {
+  container: panel / inline-size;
+}
+.point-panel__tabs {
+  gap: 0;
+}
+/* One line, cut short if it must be: the place name matters more */
+.point-panel__meta {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+.point-panel__zone {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Seven tabs, all in sight at the narrow width */
+.point-panel__tabs [role='tab'] {
+  padding: 0 var(--space-1);
+  font-size: var(--font-size-sm);
+}
+.point-panel__wide,
+.point-panel__route-toggle {
+  display: none;
+}
+@media (min-width: 1100px) {
+  .point-panel__wide {
+    display: inline-flex;
+  }
+  :root[data-panel-wide] .point-panel__route-btn {
+    flex: 0 1 auto;
+  }
+  :root[data-panel-wide]:not([data-nomap]) {
+    --panel-width: min(62vw, 1080px);
+  }
+}
+:root[data-nomap] .point-panel__wide {
+  display: none;
+}
+
+/* Phones: everything above the tabs gives its room to the day */
+@media (max-width: 767px) {
+  .point-panel .sheet__handle {
+    min-height: 1.75rem;
+  }
+  .point-panel__header {
+    align-items: center;
+    padding: 0 var(--space-2) 0 var(--space-3);
+  }
+  .point-panel__title {
+    font-size: var(--font-size-md);
+  }
+  .point-panel__meta {
+    margin: 0;
+  }
+  .point-panel__actions {
+    gap: 0;
+  }
+  .point-panel__route-toggle {
+    display: inline-flex;
+  }
+  .point-panel__route:not(.is-open) {
+    display: none;
+  }
+  .point-panel__route {
+    padding: var(--space-1) var(--space-3) var(--space-2);
+  }
+  .point-panel__tabs {
+    -webkit-mask-image: none;
+    mask-image: none;
+    padding: 0 var(--space-1);
+  }
+  .point-panel__tabs [role='tab'] {
+    min-height: 2.5rem;
+  }
+  .point-panel__tabpanel {
+    padding-top: var(--space-2);
+  }
+}
+/* No map: the panel is the page, there is room for both route buttons */
+:root[data-nomap] .point-panel__route-toggle {
+  display: none;
+}
+:root[data-nomap] .point-panel__route:not(:empty) {
+  display: flex;
+}
+
+/* ---------- Aujourd'hui ---------- */
+.today {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+.today p {
+  margin: 0;
+}
+.today__now {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: stretch;
+}
+/* The tile wears the colour the map has at this place */
+.today__tile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 5.75rem;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+}
+.today__tile--none {
+  background: var(--color-surface-sunken);
+  font-size: var(--font-size-sm);
+}
+.today__dial {
+  flex: none;
+  width: 4rem;
+  height: 4rem;
+}
+.today__dial-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.today__dial-tick {
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.today__dial-n {
+  fill: currentColor;
+  font-size: 9px;
+  font-weight: var(--font-weight-bold);
+  text-anchor: middle;
+}
+.today__dial-arrow {
+  fill: currentColor;
+}
+.today__wind {
+  min-width: 0;
+  line-height: var(--line-height-tight);
+  font-variant-numeric: tabular-nums;
+}
+.today__when,
+.today__dir {
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+.today__speed {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-weight: var(--font-weight-medium);
+}
+.today__speed strong {
+  font-size: var(--font-size-2xl);
+  line-height: 1;
+}
+.today__force {
+  margin-left: var(--space-1);
+}
+.today__gust {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+.today__facts {
+  display: grid;
+  align-content: space-between;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+}
+.today__facts > div {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+}
+.today__facts dt {
+  color: var(--color-text-muted);
+}
+.today__facts dd {
+  margin: 0;
+}
+.today__more {
+  display: block;
+  color: var(--color-text-muted);
+}
+.today__wait {
+  display: inline-block;
+  height: 0.9em;
+  max-width: 100%;
+}
+.today__sentence {
+  max-width: 75ch;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
+.ribbon {
+  display: grid;
+  gap: 1px;
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+}
+.ribbon__row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1px;
+}
+.ribbon__hour {
+  height: 1rem;
+  color: var(--color-text-muted);
+  overflow: visible;
+  white-space: nowrap;
+}
+.ribbon__hour.is-night {
+  background: var(--color-surface-sunken);
+}
+.ribbon__cell {
+  display: grid;
+  place-items: center;
+  height: 1.25rem;
+  min-width: 0;
+  letter-spacing: -0.02em;
+}
+.ribbon__row--wind .ribbon__cell {
+  height: 1.5rem;
+  font-weight: var(--font-weight-bold);
+}
+.ribbon__row--rain {
+  height: 0.5rem;
+  align-items: start;
+}
+.ribbon__rain {
+  height: var(--h, 0);
+  background: var(--series-precip);
+}
+
+.today__outing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+}
+.today__outing.is-ok strong {
+  color: var(--color-success);
+}
+.today__limits {
+  flex: none;
+  min-height: 2rem;
+  padding: 0 var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+.today__limits:hover {
+  text-decoration: underline;
+}
+.today__events {
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+  font-variant-numeric: tabular-nums;
+}
+.today__events li {
+  display: grid;
+}
+.today__events span {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* ---------- Day strip: now a way to jump to a day ---------- */
+.day-strip > li {
+  flex: none;
+}
+button.day-strip__day {
+  color: var(--color-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.day-strip__day:hover {
+  border-color: var(--color-border-strong);
+}
+
+/* ---------- Hour-by-hour table ---------- */
+.forecast-table {
+  margin-bottom: var(--space-5);
+}
+.forecast-table__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.forecast-table__model {
+  display: flex;
+  flex: 1 1 8rem;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.forecast-table__model .select {
+  flex: 1;
+  min-width: 0;
+  max-width: 24rem;
+  /* 16 px: iOS zooms the page when a smaller field takes the focus */
+  font-size: 1rem;
+}
+.table-steps,
+.zoombar__presets {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+}
+.table-steps button,
+.zoombar__preset {
+  min-height: 2.5rem;
+  min-width: var(--touch-target);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 1px);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.table-steps button[aria-pressed='true'],
+.zoombar__preset[aria-pressed='true'] {
+  background: var(--color-surface-solid);
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+  box-shadow: var(--shadow-sm);
+}
+.table-compare {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.table-compare[aria-pressed='true'] {
+  border-color: var(--color-accent-fill);
+  background: var(--color-accent-soft-solid);
+}
+.forecast-table__note,
+.forecast-table__legend {
+  max-width: 75ch;
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.forecast-table__legend {
+  margin: var(--space-1) 0 0;
+}
+.forecast-table__note:empty {
+  display: none;
+}
+.forecast-table__note strong {
+  color: var(--color-text);
+}
+.forecast-table__scroll {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.wg {
+  --wg-cell: 2.25rem;
+  --wg-label: 5.25rem;
+  width: max-content;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.wg th,
+.wg td {
+  width: var(--wg-cell);
+  min-width: var(--wg-cell);
+  max-width: var(--wg-cell);
+  height: 1.625rem;
+  padding: 0;
+  text-align: center;
+  font-weight: var(--font-weight-regular);
+  border-right: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+.wg tbody td {
+  cursor: pointer;
+}
+/* Row names stay put */
+.wg tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  width: var(--wg-label);
+  min-width: var(--wg-label);
+  max-width: var(--wg-label);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  text-align: left;
+  font-size: var(--font-size-xs);
+  background: var(--color-surface-solid);
+  border-right: 1px solid var(--color-border-strong);
+  overflow-wrap: normal;
+}
+.wg tr > th:first-child small {
+  margin-left: 0.3em;
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
+}
+.wg thead tr:first-child th {
+  max-width: none;
+  text-align: left;
+  border-right: 1px solid var(--color-border-strong);
+}
+.wg thead tr:first-child th span {
+  position: sticky;
+  left: calc(var(--wg-label) + var(--space-2));
+  padding: 0 var(--space-2);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+.wg thead button {
+  width: 100%;
+  min-height: 1.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.wg thead button:focus-visible {
+  outline-offset: -3px;
+}
+.wg .is-night {
+  background: var(--color-surface-sunken);
+}
+.wg .is-daystart {
+  border-left: 1px solid var(--color-border-strong);
+}
+.wg thead .is-now {
+  background: var(--color-accent-fill);
+  color: var(--color-accent-contrast);
+  font-weight: var(--font-weight-bold);
+}
+.wg tbody .is-now {
+  border-left: 2px solid var(--color-chart-now);
+}
+.wg .is-picked {
+  box-shadow: inset 2px 0 0 var(--color-text), inset -2px 0 0 var(--color-text);
+}
+.wg thead .is-picked {
+  box-shadow: inset 0 0 0 2px var(--color-text);
+}
+.wg .is-coloured {
+  font-weight: var(--font-weight-medium);
+}
+.wg .is-zero {
+  color: var(--color-text-subtle);
+}
+.wg .is-small {
+  font-size: var(--font-size-2xs);
+}
+.wg .is-dir {
+  height: 2.125rem;
+  font-size: var(--font-size-2xs);
+}
+.table-arrow {
+  display: block;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+.table-cloud {
+  display: grid;
+  gap: 1px;
+  height: 1.375rem;
+  padding: 1px 0;
+}
+.table-cloud i {
+  background: var(--series-7);
+}
+.wg td.is-absent {
+  max-width: none;
+  text-align: left;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  background: repeating-linear-gradient(135deg, var(--color-surface-solid) 0 6px, var(--color-surface-sunken) 6px 8px);
+  cursor: default;
+}
+.wg td.is-absent > span {
+  position: sticky;
+  left: calc(var(--wg-label) + var(--space-2));
+  display: inline-block;
+  margin: 0 var(--space-2);
+  padding: 2px var(--space-2);
+  background: var(--color-surface-solid);
+  white-space: nowrap;
+}
+.wg tr.wg__group > th:first-child {
+  position: static;
+  max-width: none;
+  background: var(--color-surface-sunken);
+}
+.wg tr.wg__group span {
+  position: sticky;
+  left: var(--space-2);
+  font-weight: var(--font-weight-bold);
+}
+.wg td.is-pair {
+  height: 2rem;
+}
+.wg td.is-pair b,
+.wg td.is-pair small {
+  display: block;
+}
+.wg td.is-pair small {
+  font-size: var(--font-size-2xs);
+}
+
+/* ---------- Zoom bar and charts ---------- */
+.zoombar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-1) 0;
+  background: var(--color-surface-solid);
+}
+.zoombar__steps {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+.zoombar__step {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-solid);
+  color: var(--color-text);
+  font-size: var(--font-size-lg);
+  cursor: pointer;
+}
+.zoombar__step[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+.zoombar__hint {
+  display: none;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .zoombar__hint {
+    display: block;
+  }
+}
+.u-over.is-zoomable {
+  cursor: grab;
+}
+.u-over.is-dragging {
+  cursor: grabbing;
+}
+.chart__plot:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+/* The plot is swiped and pinched: a long press must not start a text selection */
+.chart__plot {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Narrow: the controls hold on one row */
+@container panel (max-width: 479px) {
+  .forecast-table__model > span {
+    display: none;
+  }
+  .forecast-table__model .select {
+    padding: 0 var(--space-1);
+  }
+  .table-compare {
+    padding: 0 var(--space-2);
+  }
+}
+
+/* ---------- Wide panel, or the page without a map ---------- */
+@container panel (min-width: 680px) {
+  .today {
+    grid-template-columns: minmax(19rem, 2fr) 3fr;
+    column-gap: var(--space-5);
+    align-items: center;
+  }
+  .today__now {
+    grid-row: span 2;
+  }
+  .ribbon {
+    font-size: var(--font-size-xs);
+  }
+  .tab-body--forecast .tab-charts,
+  .forecast-charts .tab-charts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-5);
+    align-items: start;
+  }
+}
+
+.table-retry {
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

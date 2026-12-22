@@ -9,7 +9,7 @@ import { compass, convert, formatValue, unitLabel, type UnitPrefs } from '../dat
 import { arrowsPlugin, baseOptions, chartCard, extent, hasData, horizonPlugin, lastIndex, lineSeries, nowPlugin, timeRows, type ChartGroup, type Values } from './charts';
 import { token } from '../ui/dom';
 import { hasMarineData, marineUrl, type MarineResponse } from './marine';
-import { fmtConverted, num } from './meteogram';
+import { fmtConverted, num, yFloor } from './meteogram';
 
 const SEA_VARIABLES = 11;
 const DAYS = 16;
@@ -19,9 +19,12 @@ export async function fetchSea(ctx: AppContext, place: { lat: number; lon: numbe
   try {
     const r = await ctx.client.get<MarineResponse>(marineUrl(place.lat, place.lon), { cost: estimateCost({ variables: SEA_VARIABLES, days: DAYS }), ttlMs: 60 * 60_000 });
     return hasMarineData(r.data) ? r : null;
-  } catch {
-    // Inland points get a refusal or nulls: no card, not an error
-    return null;
+  } catch (e) {
+    // Inland points get a refusal or nulls: no card, not an error. A lost connection or a spent
+    // quota says nothing about the sea: the caller must not read it as « none here ».
+    const status = (e as { name?: string; status?: number })?.name === 'UpstreamError' ? (e as { status: number }).status : 0;
+    if (status >= 400 && status < 500) return null;
+    throw e;
   }
 }
 
@@ -58,7 +61,7 @@ export async function drawSeaCard(ctx: AppContext, d: MarineResponse, body: HTML
   await charts.add(
     card.plot,
     (width) => {
-      const o = baseOptions({ zone, width, height: 120, yLabel: unitLabel('waveHeight', prefs), yFormat: (v) => num(v, 1), sync: `meteogram-${zone.tz}-${time[0]}`, yRange: [0, null] });
+      const o = baseOptions({ zone, width, height: 170, minSpan: yFloor('waveHeight', prefs), yLabel: unitLabel('waveHeight', prefs), yFormat: (v) => num(v, 1), sync: `meteogram-${zone.tz}-${time[0]}`, yRange: [0, null] });
       lines.forEach((l, i) => o.series.push(lineSeries({ label: l.label, colour: token(l.colour), width: i === 0 ? 2.5 : 1.75, dash: l.dash, format: f })));
       o.plugins = [nowPlugin(), horizonPlugin(end), arrowsPlugin(time, dirs, 'from', token(lines[0].colour))];
       return o;

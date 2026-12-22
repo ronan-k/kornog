@@ -24,7 +24,7 @@ import {
   type TabView,
   type Values
 } from './charts';
-import { fmtConverted, num } from './meteogram';
+import { fmtConverted, num, yFloor } from './meteogram';
 
 export const MAX_COMPARE = 6;
 const VARIABLES = ['temperature_2m', 'precipitation', 'wind_speed_10m'] as const;
@@ -165,6 +165,7 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
     ctx,
     {
       skeletonCount: 3,
+      zoom: 'all',
       fetch: fetchAll,
       empty: (d) => (!d.forecast.hourly?.time?.length ? 'Pas de prévision disponible pour ce point.' : null),
       onLoaded: (d) => reportZone(cb, d.forecast),
@@ -189,6 +190,7 @@ async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, c
   const { forecast, models, runs } = d;
   const time = forecast.hourly.time.map(Number);
   const zone = { tz: forecast.timezone, offset: forecast.utc_offset_seconds };
+  charts.zone = zone.tz || zone.offset;
   const sync = `compare-${time[0]}-${models.map((m) => m.api).join()}`;
   const single = models.length === 1;
   const names = models.map((m) => {
@@ -215,7 +217,7 @@ async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, c
     await charts.add(
       card.plot,
       (width) => {
-        const o = baseOptions({ zone, width, height: 170, yLabel: unitLabel(kind, prefs, rate), yFormat: (v) => num(v, kind === 'precipitation' ? 1 : 0), sync, yRange: kind === 'temperature' ? [null, null] : [0, null] });
+        const o = baseOptions({ zone, width, height: 210, minSpan: yFloor(kind, prefs), yLabel: unitLabel(kind, prefs, rate), yFormat: (v) => num(v, kind === 'precipitation' ? 1 : 0), sync, yRange: kind === 'temperature' ? [null, null] : [0, null] });
         series.forEach((_, i) => o.series.push(lineSeries({ label: names[i], colour: colours[i], width: i === 0 ? 2.5 : 1.75, dash: models[i].ai ? [6, 3] : undefined, format: f })));
         o.plugins = [nowPlugin(), horizonPlugin(ends)];
         return o;

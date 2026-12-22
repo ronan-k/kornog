@@ -72,6 +72,7 @@ export function createAirTab(ctx: AppContext, place: { lat: number; lon: number 
   });
   const loader = new TabLoader<AirResponse>(ctx, {
     skeletonCount: 2,
+    zoom: '48h',
     fetch: () => ctx.client.get<AirResponse>(url, { cost: estimateCost({ variables: VARIABLES.length, days: DAYS }), ttlMs: 60 * 60_000 }),
     empty: (d) => (d.hourly?.time?.length && VARIABLES.some((v) => hasData(d.hourly[v])) ? null : NO_AIR_DATA),
     emptyOnError: (err) => (err instanceof UpstreamError && err.status >= 400 && err.status < 500 ? NO_AIR_DATA : null),
@@ -85,6 +86,7 @@ export function createAirTab(ctx: AppContext, place: { lat: number; lon: number 
 async function drawAir(d: AirResponse, body: HTMLElement, charts: ChartGroup): Promise<void> {
   const time = d.hourly.time.map(Number);
   const zone = { tz: d.timezone, offset: d.utc_offset_seconds };
+  charts.zone = zone.tz || zone.offset;
   const sync = `air-${time[0]}`;
   const get = (k: string): Values => (d.hourly[k] ?? []).map((v) => (typeof v === 'number' ? v : null));
 
@@ -131,7 +133,7 @@ async function drawAir(d: AirResponse, body: HTMLElement, charts: ChartGroup): P
     await charts.add(
       card.plot,
       (width) => {
-        const o = baseOptions({ zone, width, height: 140, yLabel: unit || undefined, yFormat: (v) => num(v, decimals), sync, yRange: [0, null] });
+        const o = baseOptions({ zone, width, height: 170, yLabel: unit || undefined, yFormat: (v) => num(v, decimals), sync, yRange: [0, null] });
         present.forEach((l, i) => o.series.push(lineSeries({ label: l.label, colour: token(l.colour), width: i === 0 ? 2.25 : 1.75, dash: l.dash, format: f })));
         o.plugins = [nowPlugin(), horizonPlugin(end)];
         return o;

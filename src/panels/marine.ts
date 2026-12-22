@@ -26,7 +26,7 @@ import {
   type TabView,
   type Values
 } from './charts';
-import { fmtConverted, num } from './meteogram';
+import { fmtConverted, num, yFloor } from './meteogram';
 import { BMS_FORCE, bulletinVerdict, seaBulletin, tideExtremes } from './sailing';
 import { h, token } from '../ui/dom';
 
@@ -79,6 +79,7 @@ export function createMarineTab(ctx: AppContext, place: { lat: number; lon: numb
   const windRequest = windUrl(place.lat, place.lon);
   const loader = new TabLoader<MarineResponse>(ctx, {
     skeletonCount: 3,
+    zoom: '48h',
     fetch: async () => {
       const [sea, wind] = await Promise.all([
         ctx.client.get<MarineResponse>(url, { cost: estimateCost({ variables: VARIABLES.length, days: DAYS }), ttlMs: 60 * 60_000 }),
@@ -145,6 +146,7 @@ async function drawMarine(ctx: AppContext, d: MarineResponse, body: HTMLElement,
   const prefs = ctx.settings.get().units;
   const time = d.hourly.time.map(Number);
   const zone = { tz: d.timezone, offset: d.utc_offset_seconds };
+  charts.zone = zone.tz || zone.offset;
   const sync = `marine-${time[0]}`;
   const get = (k: string): Values => (d.hourly[k] ?? []).map((v) => (typeof v === 'number' ? v : null));
   const conv = (k: string, kind: UnitKind) => get(k).map((v) => (v === null ? null : convert(v, kind, prefs)));
@@ -173,7 +175,7 @@ async function drawMarine(ctx: AppContext, d: MarineResponse, body: HTMLElement,
     await charts.add(
       card.plot,
       (width) => {
-        const o = baseOptions({ zone, width, height: 150, yLabel: unitLabel(kind, prefs), yFormat: (v) => num(v, kind === 'temperature' || kind === 'period' ? 0 : 1), sync, yRange: kind === 'temperature' ? [null, null] : [0, null] });
+        const o = baseOptions({ zone, width, height: 180, minSpan: kind === 'speed' ? convert(0.5, kind, prefs) : yFloor(kind, prefs), yLabel: unitLabel(kind, prefs), yFormat: (v) => num(v, kind === 'temperature' || kind === 'period' ? 0 : 1), sync, yRange: kind === 'temperature' ? [null, null] : [0, null] });
         present.forEach((l, i) => o.series.push(lineSeries({ label: l.label, colour: token(l.colour), width: i === 0 ? 2.5 : 1.75, dash: l.dash, format: f })));
         o.plugins = [nowPlugin(), horizonPlugin(end), ...(directions ? [arrowsPlugin(time, directions, arrows!.convention, token(present[0].colour))] : [])];
         return o;
@@ -329,7 +331,7 @@ async function drawTide(
   await charts.add(
     card.plot,
     (width) => {
-      const o = baseOptions({ zone, width, height: 130, yLabel: unitLabel('waveHeight', prefs), yFormat: (v) => num(v, 1), sync, yRange: [null, null] });
+      const o = baseOptions({ zone, width, height: 180, minSpan: yFloor('waveHeight', prefs), yLabel: unitLabel('waveHeight', prefs), yFormat: (v) => num(v, 1), sync, yRange: [null, null] });
       o.series.push(lineSeries({ label: 'Hauteur', colour: token('--series-3'), width: 2, format: (v) => fmtConverted(v, 'waveHeight', prefs) }));
       o.plugins = [nowPlugin()];
       return o;

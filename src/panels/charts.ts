@@ -9,6 +9,9 @@ import { RateLimitedError, UpstreamError, type Result } from '../data/point-clie
 import { clear, h, icon, token, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { formatWait } from '../ui/notices';
+import type { DayZone } from '../data/day';
+import { attachGestures, createZoomBar, type ZoomBar } from './chart-zoom';
+import { TimeWindow, type Preset } from './time-window';
 
 export type Values = (number | null)[];
 
@@ -141,6 +144,8 @@ export interface BaseOptionsInput {
   /** Cursor sync group (charts of one tab share their cursor). */
   sync?: string;
   yRange?: [number | null, number | null];
+  /** Smallest height of the y axis, in the unit drawn: a calm wind must not look like a storm. */
+  minSpan?: number;
   legend?: boolean;
 }
 
@@ -173,7 +178,9 @@ export function baseOptions(input: BaseOptionsInput): uPlot.Options {
     cursor: {
       ...(input.sync ? { sync: { key: input.sync } } : {}),
       points: { size: 6 },
-      drag: { x: false, y: false }
+      drag: { x: false, y: false },
+      // uPlot's double click resets its own scales behind the shared time window's back
+      bind: { dblclick: () => null }
     },
     scales: {
       x: { time: true },
@@ -186,7 +193,16 @@ export function baseOptions(input: BaseOptionsInput): uPlot.Options {
             hi = (hi ?? 0) + 1;
           }
           const pad = (hi - lo) * 0.08;
-          return [rMin ?? lo - pad, rMax ?? hi + pad];
+          let bottom = rMin ?? lo - pad;
+          let top = rMax ?? hi + pad;
+          const lacking = (input.minSpan ?? 0) - (top - bottom);
+          if (lacking > 0) {
+            // A free end takes the slack; two free ends share it, so the curve stays centred
+            if (rMin === null && rMax === null) bottom -= lacking / 2;
+            else if (rMin === null) bottom -= lacking;
+            if (rMax === null) top = bottom + (input.minSpan ?? 0);
+          }
+          return [bottom, top];
         }
       }
     },
@@ -257,7 +273,8 @@ export async function barSeries(s: LineSeriesInput): Promise<uPlot.Series> {
     ...lineSeries(s),
     fill: s.fill ?? s.colour,
     width: 0,
-    paths: U.paths.bars!({ size: [0.8, 18], align: 1 })
+    // An hourly total belongs to the hour before its time: the bar ends there
+    paths: U.paths.bars!({ size: [0.8, 40], align: -1 })
   };
 }
 
@@ -326,7 +343,7 @@ export function horizonPlugin(ends: { t: number; label: string; colour?: string 
         ctx.font = `${11 * dpr}px ${token('--font-sans') || 'sans-serif'}`;
         ctx.textBaseline = 'top';
         ends.forEach((end, i) => {
-          if (end.t >= max - 1) return;
+          if (end.t >= max - 1 || end.t < (u.scales.x.min ?? end.t)) return;
           const x = Math.round(u.valToPos(end.t, 'x', true));
           ctx.strokeStyle = end.colour ?? token('--color-chart-axis');
           ctx.setLineDash([4 * dpr, 4 * dpr]);
@@ -348,18 +365,47 @@ export function horizonPlugin(ends: { t: number; label: string; colour?: string 
   };
 }
 
+/** Dashed line at the hour shown on the map, when the user picked one. */
+export function selectedPlugin(selected: () => number | null): uPlot.Plugin {
+  return {
+    hooks: {
+      draw: (u) => {
+        const t = selected();
+        const { min, max } = u.scales.x;
+        if (t === null || min === undefined || max === undefined || t < min || t > max) return;
+        const x = Math.round(u.valToPos(t, 'x', true));
+        const dpr = devicePixelRatioSafe();
+        const { ctx, bbox } = u;
+        ctx.save();
+        ctx.strokeStyle = token('--color-accent');
+        ctx.setLineDash([3 * dpr, 3 * dpr]);
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(x, bbox.top);
+        ctx.lineTo(x, bbox.top + bbox.height);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  };
+}
+
 /**
- * Direction arrows along the top of the plot, thinned to one every ~28 px.
+ * Direction arrows in a band above the plot, thinned to one every ~28 px.
  * `from` directions (wind, waves) are drawn pointing where the flow goes.
  */
 export function arrowsPlugin(time: number[], directions: Values, convention: 'from' | 'to', colour: string): uPlot.Plugin {
   return {
+    // A band of their own above the plot, so they never lie on the curves
+    opts: (_u, opts) => {
+      opts.padding = [24, 8, 0, 0];
+    },
     hooks: {
       draw: (u) => {
         const { ctx, bbox } = u;
         const dpr = devicePixelRatioSafe();
         const spacing = 28 * dpr;
-        const y = bbox.top + 10 * dpr;
+        const y = bbox.top - 12 * dpr;
         const len = 7 * dpr;
         let lastX = -Infinity;
         ctx.save();
@@ -450,19 +496,79 @@ function dataTable(caption: string, spec: TableSpec): HTMLElement {
   );
 }
 
+/** The legend reads the current hour while nothing is pointed at, instead of a row of dashes. */
+function restLegend(u: uPlot): void {
+  if (!u.setLegend || (u.cursor.left ?? -1) >= 0) return;
+  const now = Date.now() / 1000;
+  const time = u.data[0];
+  if (!time.length || now < time[0] || now > time[time.length - 1]) return;
+  u.setLegend({ idx: u.valToIdx(now) }, false);
+}
+
+export interface ChartGroupOptions {
+  /** Time window shared by the charts of the tab: they zoom and pan together. */
+  window?: TimeWindow;
+  /** Hour shown on the map (UNIX seconds), or null for now. */
+  selected?: () => number | null;
+}
+
 /** Owns the uPlot instances of one tab render: sizes them with their host, destroys them together. */
 export class ChartGroup {
+  /** Zone of the place, for the window's day presets. */
+  zone: DayZone = 0;
   private plots: uPlot[] = [];
   private observers: ResizeObserver[] = [];
+  private stops: (() => void)[] = [];
+  private frame = 0;
   private disposed = false;
+
+  constructor(private options: ChartGroupOptions = {}) {
+    const win = options.window;
+    // Several finger moves can land in one frame: the charts are redrawn once
+    if (win)
+      this.stops.push(
+        win.subscribe(() => {
+          if (!this.frame) this.frame = requestAnimationFrame(() => this.applyWindow());
+        })
+      );
+  }
+
+  private applyWindow(): void {
+    this.frame = 0;
+    const span = this.options.window?.span;
+    if (span && !this.disposed) for (const p of this.plots) p.setScale('x', span);
+  }
+
+  /** Redraw the canvases with the same data (the map's hour moved). */
+  redraw(): void {
+    for (const p of this.plots) p.redraw?.(false);
+  }
 
   async add(host: HTMLElement, make: (width: number) => uPlot.Options, data: uPlot.AlignedData): Promise<void> {
     const U = await loadUPlot();
     if (this.disposed) return;
     const width = Math.max(240, host.clientWidth || 360);
     const opts = make(width);
+    const win = this.options.window;
+    if (this.options.selected) opts.plugins = [...(opts.plugins ?? []), selectedPlugin(this.options.selected)];
+    opts.hooks = { ...opts.hooks, setCursor: [...(opts.hooks?.setCursor ?? []), restLegend] };
     const plot = new U(opts, data, host);
     this.plots.push(plot);
+    restLegend(plot);
+    if (win && data[0].length > 1) {
+      // Up to the last hour with a value: « Tout » must not end on an empty stretch
+      const last = Math.max(1, ...data.slice(1).map((s) => lastIndex(s as Values)));
+      win.include(data[0][0], data[0][last], this.zone);
+      if (win.span) plot.setScale?.('x', win.span);
+      if (plot.over) this.stops.push(attachGestures(plot.over, win));
+      host.tabIndex = 0;
+      host.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight + - 0');
+      const onKey = (e: KeyboardEvent) => {
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && win.key(e.key)) e.preventDefault();
+      };
+      host.addEventListener('keydown', onKey);
+      this.stops.push(() => host.removeEventListener('keydown', onKey));
+    }
     if (typeof ResizeObserver === 'function') {
       let last = width;
       const ro = new ResizeObserver(() => {
@@ -478,6 +584,9 @@ export class ChartGroup {
 
   destroy(): void {
     this.disposed = true;
+    if (this.frame) cancelAnimationFrame(this.frame);
+    for (const s of this.stops) s();
+    this.stops = [];
     for (const o of this.observers) o.disconnect();
     for (const p of this.plots) p.destroy();
     this.observers = [];
@@ -535,6 +644,12 @@ export function errorState(ctx: AppContext, err: unknown, retry: () => void): HT
   return h('div.state.state--error', { role: 'alert' }, h('p', null, message), button);
 }
 
+/** Hour shown on the map in UNIX seconds, null while it follows the clock. */
+export function mapTime(ctx: AppContext): number | null {
+  const iso = ctx.store?.get().time;
+  return iso ? Date.parse(iso) / 1000 : null;
+}
+
 /** What a tab reports back to the panel. */
 export interface PlaceCallbacks {
   /** Called with the response's time zone (IANA name and abbreviation) once known. */
@@ -556,6 +671,8 @@ export interface LoaderOptions<T> {
   /** Treat this error as « no data here » instead of a failure. */
   emptyOnError?: (err: unknown) => string | null;
   skeletonCount?: number;
+  /** Time charts: zoomable together, opening on this preset. */
+  zoom?: Preset;
   /** Called once per successful load. */
   onLoaded?: (data: T) => void;
   /**
@@ -577,7 +694,10 @@ export class TabLoader<T> {
   readonly el: HTMLElement;
   private content: HTMLElement;
   private data: Result<T> | null = null;
-  private charts = new ChartGroup();
+  private window: TimeWindow | undefined;
+  private bar: ZoomBar | undefined;
+  private stopTime: (() => void) | undefined;
+  private charts: ChartGroup;
   private seq = 0;
   private disposed = false;
   /** Tab left: nothing is drawn until render() is called again. */
@@ -588,6 +708,16 @@ export class TabLoader<T> {
     if (top) this.el.append(top);
     this.content = h('div.tab-content', { 'aria-live': 'polite' });
     this.el.append(this.content);
+    if (opts.zoom) {
+      this.window = new TimeWindow(opts.zoom);
+      this.bar = createZoomBar(this.window);
+      this.stopTime = ctx.store?.on(['time'], () => this.charts.redraw());
+    }
+    this.charts = this.newCharts();
+  }
+
+  private newCharts(): ChartGroup {
+    return new ChartGroup({ window: this.window, selected: this.window ? () => mapTime(this.ctx) : undefined });
   }
 
   async load(): Promise<void> {
@@ -644,7 +774,7 @@ export class TabLoader<T> {
     if (this.suspended || this.disposed) return;
     this.suspended = true;
     this.charts.destroy();
-    this.charts = new ChartGroup();
+    this.charts = this.newCharts();
     clear(this.content);
   }
 
@@ -658,7 +788,7 @@ export class TabLoader<T> {
       return;
     }
     this.charts.destroy();
-    this.charts = new ChartGroup();
+    this.charts = this.newCharts();
     clear(this.content);
     const { data, stale, fetchedAt } = this.data;
     const emptyText = this.opts.empty?.(data);
@@ -668,6 +798,7 @@ export class TabLoader<T> {
     }
     if (stale) this.content.append(staleBanner(fetchedAt));
     const body = h('div.tab-charts');
+    if (this.bar) this.content.append(this.bar.el);
     this.content.append(body);
     void Promise.resolve(this.opts.draw(data, body, this.charts)).catch((err) => {
       console.error(err);
@@ -678,6 +809,8 @@ export class TabLoader<T> {
 
   destroy(): void {
     this.disposed = true;
+    this.stopTime?.();
+    this.bar?.destroy();
     this.charts.destroy();
   }
 }
