@@ -197,7 +197,8 @@ function tilesAlong(path: LatLon[], z: number, marginKm: number): TileId[] {
   const n = 2 ** z;
   const out = new Map<number, TileId>();
   const tileKm = (40030 * Math.cos((path[0].lat * Math.PI) / 180)) / n;
-  for (const p of samplePolyline(path, tileKm / 4)) {
+  // Finer than the margin, so that a tile whose corner the path clips is not stepped over
+  for (const p of samplePolyline(path, Math.min(tileKm / 4, marginKm / 2))) {
     const m = marginKm / ((40030 * Math.cos((p.lat * Math.PI) / 180)) / n);
     const x = mercX(p.lon, n);
     const y = mercY(p.lat, n);
