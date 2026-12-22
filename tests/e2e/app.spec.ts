@@ -115,6 +115,9 @@ test('the Fenêtre tab shows window cards or says which limit blocks', async ({ 
   if (await none.isVisible()) await expect(none).toContainText(/^Aucun créneau : /);
   else await expect(cards.first()).toContainText(/\d{2}:\d{2}–\d{2}:\d{2}|→/);
   await expect(page.locator('.window-strip__row')).not.toHaveCount(0);
+  // A card is named by all it shows: nothing serious for a screen reader or a voice command
+  const { violations } = await new AxeBuilder({ page }).include('.point-panel').analyze();
+  expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
   // Tab order: Mer comes right before Fenêtre
   const names = await page.getByRole('tab').allTextContents();
   expect(names.indexOf('Fenêtre')).toBe(names.indexOf('Mer') + 1);

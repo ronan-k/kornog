@@ -342,13 +342,16 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
   const strip = createStrip(ctx, samples, status, tz);
 
   if (windows.length) {
-    windows.slice(0, TOP).forEach((w, i) => {
+    windows.slice(0, TOP).forEach((w) => {
+      const meta = L(`${Math.round((w.end - w.start) / 3600)} h · qualité ${Math.round(w.score * 100)} %${w.hours.some((x) => x.status === 'marginal') ? ' · avec des heures limites' : ''}`, `${Math.round((w.end - w.start) / 3600)} h · quality ${Math.round(w.score * 100)}%${w.hours.some((x) => x.status === 'marginal') ? ' · with borderline hours' : ''}`);
       const card = h(
         'button.window-card',
-        { type: 'button', 'aria-pressed': 'false', 'aria-label': L(`${i + 1}. ${windowTitle(w, tz)}, ${windowFacts(w, prefs)}. Montrer sur la frise.`, `${i + 1}. ${windowTitle(w, tz)}, ${windowFacts(w, prefs)}. Show on the timeline.`) },
+        // Named by what it shows, so that a voice command can say what is on screen; the list numbers it
+        { type: 'button', 'aria-pressed': 'false' },
         h('span.window-card__title', null, windowTitle(w, tz)),
         h('span.window-card__facts', null, windowFacts(w, prefs)),
-        h('span.window-card__meta', null, L(`${Math.round((w.end - w.start) / 3600)} h · qualité ${Math.round(w.score * 100)} %${w.hours.some((x) => x.status === 'marginal') ? ' · avec des heures limites' : ''}`, `${Math.round((w.end - w.start) / 3600)} h · quality ${Math.round(w.score * 100)}%${w.hours.some((x) => x.status === 'marginal') ? ' · with borderline hours' : ''}`))
+        h('span.window-card__meta', null, meta),
+        h('span.sr-only', null, L('. Montrer sur la frise.', '. Show on the timeline.'))
       );
       card.addEventListener('click', () => {
         const on = card.getAttribute('aria-pressed') !== 'true';
