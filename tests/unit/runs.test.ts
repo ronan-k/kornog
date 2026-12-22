@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mergeRuns, nearestStepIndex, omFileUrl, parseRunMeta, previousMainRun, RunResolver, runSeams, stepHours } from '../../src/data/runs';
+import { describeRun, mergeRuns, nearestStepIndex, omFileUrl, parseRunMeta, previousMainRun, runFromDescription, RunResolver, runSeams, stepHours, storedRunsProvider } from '../../src/data/runs';
+import type { OfflineRunProvider, StoredRuns } from '../../src/data/runs';
 
 function hours(ref: string, list: number[]) {
   const t0 = Date.parse(ref);
@@ -150,5 +151,121 @@ describe('RunResolver', () => {
       await expect(p).resolves.toBeUndefined();
       expect(r.hasPending('d')).toBe(false);
     });
+  });
+});
+
+describe('RunResolver with a saved region', () => {
+  const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+  const offlineFetch = () => Promise.reject(new TypeError('Failed to fetch'));
+  const savedAt = Date.parse('2026-12-19T08:00Z');
+  const stored: StoredRuns = { latest: describeRun(parseRunMeta(ifs00)), savedAt };
+  const provider = (runs: StoredRuns = stored): OfflineRunProvider => ({ runsFor: (d) => (d === 'd' ? runs : undefined) });
+  const iso = (times: Date[]) => times.map((t) => t.toISOString());
+
+  it('converts a run to its stored description and back', () => {
+    const meta = parseRunMeta(ifs06);
+    expect(runFromDescription(describeRun(meta))).toEqual(meta);
+  });
+
+  it('answers a rejected fetch with the stored run, flagged with the download time', async () => {
+    const r = new RunResolver(offlineFetch, provider());
+    const runs = await r.resolve('d');
+    expect(iso(runs?.steps.map((s) => s.time) ?? [])).toEqual(stored.latest.validTimes);
+    expect(runs?.offline).toEqual({ savedAt });
+    expect([...(runs?.variables ?? [])]).toEqual(['temperature_2m']);
+    expect(r.get('d')).toBe(runs);
+    expect(r.transientFailure('d')).toBeUndefined();
+  });
+
+  it('also answers a 5xx and a timeout with the stored run', async () => {
+    expect((await new RunResolver(() => json({}, 503), provider()).resolve('d'))?.offline).toEqual({ savedAt });
+    const timeout = () => Promise.reject(new DOMException('Timeout', 'TimeoutError'));
+    expect((await new RunResolver(timeout, provider()).resolve('d'))?.offline).toEqual({ savedAt });
+  });
+
+  it('keeps the current behaviour for a domain with no stored run or an unreadable one', async () => {
+    const unreadable = provider({ latest: { ...stored.latest, validTimes: [] }, savedAt });
+    for (const [domain, offline] of [['other', provider()], ['d', unreadable]] as const) {
+      const r = new RunResolver(offlineFetch, offline);
+      expect(await r.resolve(domain)).toBeNull();
+      expect(r.state(domain)).toBeUndefined();
+      expect(r.transientFailure(domain)).toBe('Failed to fetch');
+    }
+  });
+
+  it('keeps a 404 and an invalid document as unavailable', async () => {
+    for (const fetcher of [() => json({}, 404), () => json({ nope: 1 })]) {
+      const r = new RunResolver(fetcher, provider());
+      expect(await r.resolve('d')).toBeNull();
+      expect(r.state('d')?.status).toBe('unavailable');
+    }
+  });
+
+  it('does not answer a caller abort with the stored run', async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const r = new RunResolver(offlineFetch, provider());
+    expect(await r.resolve('d', ctl.signal)).toBeNull();
+    expect(r.state('d')).toBeUndefined();
+  });
+
+  it('rebuilds the same merged steps as mergeRuns when an extension run is stored', async () => {
+    const latest = parseRunMeta(ifs06);
+    const extension = parseRunMeta(ifs00);
+    const r = new RunResolver(offlineFetch, provider({ latest: describeRun(latest), extension: describeRun(extension), savedAt }));
+    const runs = await r.resolve('d');
+    expect(runs?.steps).toEqual(mergeRuns(latest, extension));
+    expect(runs?.extension).toEqual(extension);
+  });
+
+  it('dropping flagged states makes only those domains go to the network again', async () => {
+    let online = false;
+    const calls: string[] = [];
+    const r = new RunResolver((url) => {
+      calls.push(url);
+      return online || url.includes('/live/') ? json(ifs00) : offlineFetch();
+    }, provider());
+    await r.resolve('d');
+    await r.resolve('live');
+    online = true;
+    calls.length = 0;
+    expect((await r.resolve('d'))?.offline).toBeDefined();
+    expect(r.dropOffline()).toEqual(['d']);
+    expect((await r.resolve('d'))?.offline).toBeUndefined();
+    await r.resolve('live');
+    expect(calls.length).toBe(1);
+    expect(calls[0]).toContain('/d/latest.json');
+  });
+
+  it('does not keep a flag from a request still failing when the states were dropped', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const r = new RunResolver(() => new Promise<Response>((_, reject) => (fail = reject)), provider());
+    const p = r.resolve('d');
+    r.dropOffline();
+    fail(new TypeError('Failed to fetch'));
+    expect((await p)?.offline).toEqual({ savedAt });
+    expect(r.state('d')).toBeUndefined();
+  });
+
+  it('poll on a flagged domain offers a newer run when one appears', async () => {
+    let online = false;
+    const newer = { ...ifs00, reference_time: '2026-12-19T12:00:00Z', valid_times: hours('2026-12-19T12:00Z', range(0, 144, 3)) };
+    const r = new RunResolver(() => (online ? json(newer) : offlineFetch()), provider());
+    await r.resolve('d');
+    await r.poll(['d']);
+    expect(r.hasPending('d')).toBe(false);
+    online = true;
+    await r.poll(['d']);
+    expect(r.hasPending('d')).toBe(true);
+    r.acceptPending(['d']);
+    expect(r.get('d')?.latest.reference.toISOString()).toBe('2026-12-19T12:00:00.000Z');
+    expect(r.get('d')?.offline).toBeUndefined();
+  });
+
+  it('takes the source of the domain and the download time from the region index', () => {
+    const source = { kind: 'atmosphere' as const, modelId: 'm', domain: 'd', latest: stored.latest, files: [] };
+    const p = storedRunsProvider({ regionForDomain: (d) => (d === 'd' ? { savedAt, sources: [{ ...source, domain: 'x' }, source] } : undefined) });
+    expect(p.runsFor('d')).toEqual({ latest: stored.latest, extension: undefined, savedAt });
+    expect(p.runsFor('other')).toBeUndefined();
   });
 });

@@ -4,6 +4,7 @@
  * readable over any colour, and labels get a halo strong enough for vivid backgrounds.
  */
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import type { BasemapRecord } from '../offline/regions';
 import { token } from '../ui/dom';
 
 export const BASEMAP_URLS = {
@@ -129,6 +130,38 @@ export function prepareStyle(style: StyleSpecification, _dark = false): StyleSpe
   };
 }
 
+type Source = StyleSpecification['sources'][string];
+
+/**
+ * A copy of the style that draws from the tiles stored for a region. The vector source takes the
+ * recorded tile template instead of its TileJSON `url`, so a newer tile version cannot point at tiles
+ * never stored; `maxzoom` makes MapLibre overzoom the deepest stored tile rather than request more.
+ */
+export function pinStyle(style: StyleSpecification, region: BasemapRecord): StyleSpecification {
+  const pinned = structuredClone(style);
+  for (const [id, source] of Object.entries(pinned.sources)) {
+    if (source.type === 'vector') {
+      const { url: _url, ...rest } = source;
+      pinned.sources[id] = { ...rest, tiles: [region.tileTemplate], maxzoom: region.maxZoom, attribution: region.attribution } satisfies Source;
+    } else if (source.type === 'raster') {
+      source.maxzoom = Math.min(source.maxzoom ?? region.rasterMaxZoom, region.rasterMaxZoom);
+    }
+  }
+  return pinned;
+}
+
+/** Answers with the region whose tiles the basemap must use now, or null to load it live. */
+export type BasemapRegionProvider = () => BasemapRecord | null;
+
+const noRegion: BasemapRegionProvider = () => null;
+let regionProvider = noRegion;
+
+/** Called without an argument, goes back to the default: no region. */
+export function setBasemapRegionProvider(provider: BasemapRegionProvider = noRegion): void {
+  regionProvider = provider;
+}
+
+/** Unpinned styles as fetched: pinning is decided again at every load. */
 const cache = new Map<string, StyleSpecification>();
 
 export async function loadBasemap(dark: boolean): Promise<StyleSpecification> {
@@ -140,7 +173,8 @@ export async function loadBasemap(dark: boolean): Promise<StyleSpecification> {
     style = (await r.json()) as StyleSpecification;
     cache.set(key, style);
   }
-  return prepareStyle(structuredClone(style), dark);
+  const region = regionProvider();
+  return prepareStyle(region ? pinStyle(style, region) : structuredClone(style), dark);
 }
 
 /** The polar blend belongs to the globe only: in Mercator the field simply ends at the map edge. */

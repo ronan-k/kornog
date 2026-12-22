@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StyleSpecification } from 'maplibre-gl';
-import { POLE_FADE, WEATHER_ANCHOR, prepareStyle, setPoleFade } from '../../src/map/basemap';
+import { COASTLINE, POLE_FADE, WEATHER_ANCHOR, loadBasemap, pinStyle, prepareStyle, setBasemapRegionProvider, setPoleFade } from '../../src/map/basemap';
+import type { BasemapRecord } from '../../src/offline/regions';
 
 const style = {
   version: 8,
@@ -62,5 +63,79 @@ describe('polar blend of the globe', () => {
     setPoleFade(map, true);
     setPoleFade(map, false);
     expect(calls).toEqual(['visible', 'none']);
+  });
+});
+
+describe('basemap pinned to an offline region', () => {
+  const region: BasemapRecord = {
+    tileTemplate: 'https://tiles.example/planet/20261220/{z}/{x}/{y}.pbf',
+    maxZoom: 11,
+    rasterMaxZoom: 6,
+    attribution: 'Recorded attribution'
+  };
+  const live = {
+    version: 8,
+    sources: {
+      openmaptiles: { type: 'vector', url: 'https://tiles.example/planet' },
+      shaded: { type: 'raster', tiles: ['https://tiles.example/ne/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 8 }
+    },
+    layers: style.layers
+  } as unknown as StyleSpecification;
+  const pinnedVector = { type: 'vector', tiles: [region.tileTemplate], maxzoom: 11, attribution: 'Recorded attribution' };
+  const stubFetch = () => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(live))));
+
+  afterEach(() => {
+    setBasemapRegionProvider();
+    vi.unstubAllGlobals();
+  });
+
+  it('gives the vector source the region template, zoom and attribution instead of its url', () => {
+    const out = pinStyle(live, region);
+    expect(out.sources.openmaptiles).toEqual(pinnedVector);
+    expect(out.sources.openmaptiles).not.toHaveProperty('url');
+  });
+
+  it('caps the raster source at its stored zoom without raising a lower one', () => {
+    expect(pinStyle(live, region).sources.shaded).toMatchObject({ maxzoom: 6 });
+    expect(pinStyle(live, { ...region, rasterMaxZoom: 10 }).sources.shaded).toMatchObject({ maxzoom: 8 });
+  });
+
+  it('does not mutate its input', () => {
+    const input = structuredClone(live);
+    pinStyle(input, region);
+    expect(input).toEqual(live);
+  });
+
+  it('keeps the coastline layers on the vector source once prepared', () => {
+    const out = prepareStyle(pinStyle(live, region));
+    for (const id of [COASTLINE, `${COASTLINE}-casing`]) {
+      expect(out.layers.find((l) => l.id === id)).toMatchObject({ source: 'openmaptiles' });
+    }
+    expect(out.sources.openmaptiles).toEqual(pinnedVector);
+  });
+
+  it('loads the style unchanged with the default provider, pinned with a region, and leaves the cache unpinned', async () => {
+    stubFetch();
+    const before = await loadBasemap(false);
+    expect(before.sources.openmaptiles).toEqual(live.sources.openmaptiles);
+    expect(before.sources.shaded).toEqual(live.sources.shaded);
+
+    setBasemapRegionProvider(() => region);
+    const pinned = await loadBasemap(false);
+    expect(pinned.sources.openmaptiles).toEqual(pinnedVector);
+    expect(pinned.sources.shaded).toMatchObject({ maxzoom: 6 });
+
+    setBasemapRegionProvider();
+    const after = await loadBasemap(false);
+    expect(after).toEqual(before);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the style unchanged when the provider has no region', async () => {
+    stubFetch();
+    setBasemapRegionProvider(() => null);
+    const out = await loadBasemap(true);
+    expect(out.sources.openmaptiles).toEqual(live.sources.openmaptiles);
+    expect(out.sources.shaded).toEqual(live.sources.shaded);
   });
 });

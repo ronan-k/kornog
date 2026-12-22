@@ -2,6 +2,8 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PointClient } from './data/point-client';
 import type { RunResolver } from './data/runs';
+import type { Connectivity } from './offline/connectivity';
+import type { RegionStore } from './offline/store';
 import type { SettingsStore } from './state/settings';
 import type { Store } from './state/store';
 import type { LoadingTracker } from './ui/loading-bar';
@@ -26,4 +28,8 @@ export interface AppContext {
   activeTool: string | null;
   /** The timeline is playing: the map prefetches ahead of the play head instead of around it. */
   playing?: boolean;
+  /** Online or offline, as the browser and the data clients see it. */
+  connectivity?: Connectivity;
+  /** Index of the saved offline regions. */
+  offline?: RegionStore;
 }

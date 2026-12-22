@@ -4,6 +4,7 @@
  * one (ECMWF 06Z/18Z stop at +144 h), the previous complete 00Z/12Z run extends the horizon.
  */
 
+import type { RegionManifest, RunDescription } from '../offline/regions';
 import { withTimeout } from './timeout';
 
 export const S3_BASE = 'https://openmeteo.s3.amazonaws.com/data_spatial';
@@ -30,6 +31,20 @@ export interface DomainRuns {
   variables: Set<string>;
   /** Earlier run that extends the horizon, when used. */
   extension?: RunMeta;
+  /** Set when the runs were rebuilt from a saved region; `savedAt` is its download time (epoch ms). */
+  offline?: { savedAt: number };
+}
+
+/** The run description a saved region holds for a domain. */
+export interface StoredRuns {
+  latest: RunDescription;
+  extension?: RunDescription;
+  /** Download time of the region, epoch milliseconds. */
+  savedAt: number;
+}
+
+export interface OfflineRunProvider {
+  runsFor(domain: string): StoredRuns | undefined;
 }
 
 export class RunMetaError extends Error {}
@@ -71,6 +86,32 @@ export function parseRunMeta(json: unknown): RunMeta {
     validTimes,
     variables: new Set(j.variables.filter((v): v is string => typeof v === 'string')),
     completed: j.completed !== false
+  };
+}
+
+/** The form in which a run is stored in a region manifest. */
+export function describeRun(meta: RunMeta): RunDescription {
+  return {
+    reference: meta.reference.toISOString(),
+    validTimes: meta.validTimes.map((t) => t.toISOString()),
+    variables: [...meta.variables],
+    completed: meta.completed
+  };
+}
+
+/** Reverse of describeRun; throws RunMetaError when the stored description is not usable. */
+export function runFromDescription(d: RunDescription): RunMeta {
+  return parseRunMeta({ reference_time: d.reference, valid_times: d.validTimes, variables: d.variables, completed: d.completed });
+}
+
+/** Run descriptions of the saved regions, as the resolver's offline provider. */
+export function storedRunsProvider(regions: { regionForDomain(domain: string): Pick<RegionManifest, 'savedAt' | 'sources'> | undefined }): OfflineRunProvider {
+  return {
+    runsFor(domain) {
+      const region = regions.regionForDomain(domain);
+      const source = region?.sources.find((s) => s.domain === domain);
+      return region && source ? { latest: source.latest, extension: source.extension, savedAt: region.savedAt } : undefined;
+    }
   };
 }
 
@@ -157,8 +198,13 @@ export class RunResolver {
   private pending = new Map<string, DomainRuns>();
   /** Last transient failure per domain (not cached as a state: the next resolve() retries). */
   private failures = new Map<string, string>();
+  /** Counts dropOffline() calls, to tell a request that started before one. */
+  private drops = 0;
 
-  constructor(private fetcher: Fetcher = (u, i) => fetch(u, i)) {}
+  constructor(
+    private fetcher: Fetcher = (u, i) => fetch(u, i),
+    private offline?: OfflineRunProvider
+  ) {}
 
   state(domain: string): DomainState | undefined {
     return this.states.get(domain);
@@ -180,6 +226,7 @@ export class RunResolver {
     if (s?.status === 'ready') return Promise.resolve(s.runs);
     if (s?.status === 'unavailable') return Promise.resolve(null);
     if (s?.status === 'loading') return s.promise;
+    const drops = this.drops;
     const promise = this.load(domain, signal).then(
       (runs) => {
         this.states.set(domain, { status: 'ready', runs });
@@ -195,6 +242,14 @@ export class RunResolver {
           this.states.set(domain, { status: 'unavailable', reason });
           this.failures.delete(domain);
         } else {
+          const stored = this.storedRuns(domain);
+          if (stored) {
+            // Connectivity came back while this request was failing: answer, but do not keep the flag
+            if (drops === this.drops) this.states.set(domain, { status: 'ready', runs: stored });
+            else this.states.delete(domain);
+            this.failures.delete(domain);
+            return stored;
+          }
           // Connection trouble (rejection, timeout, 5xx): not cached, the next resolve() retries
           this.states.delete(domain);
           this.failures.set(domain, reason);
@@ -209,6 +264,32 @@ export class RunResolver {
   /** Forget an unavailable domain so a later call retries it (used by "Réessayer"). */
   retry(domain: string): void {
     if (this.states.get(domain)?.status === 'unavailable') this.states.delete(domain);
+  }
+
+  /** Forget the runs rebuilt from a saved region, so the next resolve() goes to the network. */
+  dropOffline(): string[] {
+    this.drops++;
+    const dropped: string[] = [];
+    for (const [domain, s] of this.states) {
+      if (s.status !== 'ready' || !s.runs.offline) continue;
+      this.states.delete(domain);
+      this.pending.delete(domain);
+      dropped.push(domain);
+    }
+    return dropped;
+  }
+
+  private storedRuns(domain: string): DomainRuns | undefined {
+    try {
+      const stored = this.offline?.runsFor(domain);
+      if (!stored) return undefined;
+      const latest = runFromDescription(stored.latest);
+      const extension = stored.extension && runFromDescription(stored.extension);
+      return { domain, latest, extension, steps: mergeRuns(latest, extension), variables: latest.variables, offline: { savedAt: stored.savedAt } };
+    } catch {
+      // An unreadable description is the same as none
+      return undefined;
+    }
   }
 
   private async load(domain: string, signal?: AbortSignal): Promise<DomainRuns> {
