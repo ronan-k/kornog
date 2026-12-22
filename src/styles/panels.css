@@ -480,6 +480,31 @@
     padding-right: 2px;
   }
 }
+/* Large text: one block a day instead of a sideways scroll. rem follows the reader's text size. */
+@container panel (max-width: 19rem) {
+  .sea-bulletin__table thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .sea-bulletin .sea-bulletin__table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: var(--space-1) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .sea-bulletin .sea-bulletin__table :is(th, td) {
+    border: 0;
+    white-space: normal;
+  }
+  .sea-bulletin .sea-bulletin__table td::before {
+    content: attr(data-label) ' ';
+    color: var(--color-text-muted);
+  }
+  .sea-bulletin .sea-bulletin__table th:first-child,
+  .sea-bulletin .sea-bulletin__table td:last-child {
+    grid-column: 1 / -1;
+  }
+}
 .sea-bulletin__table thead th {
   color: var(--color-text-muted);
   font-weight: var(--font-weight-regular);
@@ -727,7 +752,8 @@
 }
 .window-table summary {
   cursor: pointer;
-  padding: var(--space-2) 0;
+  min-height: var(--touch-target);
+  padding: var(--space-3) 0;
 }
 .window-table tr.is-danger td:last-child {
   color: var(--color-danger);
@@ -735,4 +761,38 @@
 /* The strip and the table share their class names: no pattern behind text */
 .window-table tr.is-marginal {
   background: var(--color-warning-soft);
+}
+.tide-list__coef {
+  font-weight: var(--font-weight-regular);
+}
+.tide-source {
+  max-width: 75ch;
+  margin: 0 0 var(--space-2);
+}
+.tide-none {
+  margin-bottom: var(--space-4);
+}
+.land-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  background: var(--color-surface-sunken);
+  font-size: var(--font-size-sm);
+}
+.land-note[hidden] {
+  display: none;
+}
+.land-note__go {
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  text-decoration: underline;
+  cursor: pointer;
 }

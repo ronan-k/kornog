@@ -185,7 +185,8 @@ export function baseOptions(input: BaseOptionsInput): uPlot.Options {
   return {
     width: input.width,
     height: input.height,
-    padding: [8, 8, 0, 0],
+    // Room on the right for half of the last hour label
+    padding: [8, 20, 0, 0],
     legend: { show: input.legend ?? true, live: true },
     cursor: {
       ...(input.sync ? { sync: { key: input.sync } } : {}),
@@ -410,7 +411,7 @@ export function arrowsPlugin(time: number[], directions: Values, convention: 'fr
   return {
     // A band of their own above the plot, so they never lie on the curves
     opts: (_u, opts) => {
-      opts.padding = [24, 8, 0, 0];
+      opts.padding = [24, 20, 0, 0];
     },
     hooks: {
       draw: (u) => {

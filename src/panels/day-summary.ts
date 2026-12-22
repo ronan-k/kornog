@@ -4,9 +4,9 @@
  * UNIX seconds). A missing value is said to be missing: it never reads as calm or dry.
  */
 import { dayKey, type DayZone } from '../data/day';
+import type { TideExtreme } from '../data/turning-points';
 import { compass } from '../data/units';
 import { solarElevation } from '../timeline/sun';
-import { tideExtremes, type TideExtreme } from './sailing';
 import { localHour } from './table-model';
 import { nextDayStart } from './time-window';
 
@@ -238,8 +238,8 @@ export function sunEvents(from: number, spanH: number, lat: number, lon: number)
   return out;
 }
 
-export function nextTides(time: number[], level: Values, now: number): { high: TideExtreme | null; low: TideExtreme | null } {
-  const next = tideExtremes(time, level).filter((e) => e.t >= now);
+export function nextTides(extremes: TideExtreme[], now: number): { high: TideExtreme | null; low: TideExtreme | null } {
+  const next = extremes.filter((e) => e.t >= now);
   return { high: next.find((e) => e.kind === 'high') ?? null, low: next.find((e) => e.kind === 'low') ?? null };
 }
 

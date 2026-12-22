@@ -126,14 +126,13 @@ describe('sun', () => {
 
 describe('tides and sea state', () => {
   it('gives the next high and low water after now', () => {
-    const t = times(48);
-    const level = t.map((_, i) => 3 * Math.cos((2 * Math.PI * (i - 4)) / 12.4));
-    const { high, low } = nextTides(t, level, MIDNIGHT + 9 * H);
-    expect(Math.abs(low!.t - (MIDNIGHT + 10.2 * H))).toBeLessThan(15 * 60);
-    expect(Math.abs(high!.t - (MIDNIGHT + 16.4 * H))).toBeLessThan(15 * 60);
+    const e = (kind: 'high' | 'low', h: number) => ({ kind, t: MIDNIGHT + h * H, h: 0 });
+    const { high, low } = nextTides([e('high', 4), e('low', 10), e('high', 16), e('low', 22)], MIDNIGHT + 9 * H);
+    expect(low!.t).toBe(MIDNIGHT + 10 * H);
+    expect(high!.t).toBe(MIDNIGHT + 16 * H);
   });
   it('has none without data', () => {
-    expect(nextTides(times(3), [null, null, null], MIDNIGHT)).toEqual({ high: null, low: null });
+    expect(nextTides([], MIDNIGHT)).toEqual({ high: null, low: null });
   });
   it('uses the French sea-state scale', () => {
     expect(seaState(0.05)).toBe('calme');

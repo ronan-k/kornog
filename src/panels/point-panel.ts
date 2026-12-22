@@ -16,6 +16,7 @@ import { createAirTab } from './air';
 import { errorState, skeleton, type PlaceCallbacks, type TabView } from './charts';
 import { createCompareTab } from './compare';
 import { createEnsembleTab } from './ensemble';
+import { createLandNote, searchSea } from './land-note';
 import { createMarineTab } from './marine';
 import { createForecastTab, num } from './meteogram';
 import { createWindowTab } from './window-tab';
@@ -60,6 +61,8 @@ export class PointPanel {
   private coords: HTMLElement;
   private elevation: HTMLElement;
   private zone: HTMLElement;
+  private body: HTMLElement;
+  private landNote: HTMLElement | null = null;
   private tabs = new Map<PanelTab, HTMLButtonElement>();
   private panels = new Map<PanelTab, HTMLElement>();
   private views = new Map<PanelTab, TabView>();
@@ -98,7 +101,7 @@ export class PointPanel {
     );
 
     const tablist = h('div.tabs.point-panel__tabs', { role: 'tablist', 'aria-label': 'Vues de la prévision' });
-    const body = h('div.point-panel__body');
+    const body = (this.body = h('div.point-panel__body'));
     for (const t of PANEL_TABS) {
       const tabId = uid(`tab-${t.id}`);
       const panelId = uid(`tabpanel-${t.id}`);
@@ -253,10 +256,19 @@ export class PointPanel {
       this.elevationM = null;
       this.elevation.textContent = '';
       void this.loadElevation(this.place);
+      this.landNote = createLandNote(this.place, searchSea, (sea) => this.openAtSea(sea));
+      this.body.prepend(this.landNote);
     }
     this.renderHeader(point);
     this.show(point.tab);
     if (wasHidden) this.ctx.announce(`Prévision ouverte pour ${point.name ?? formatCoordinates(point.lat, point.lon)}`);
+  }
+
+  private openAtSea(sea: Place): void {
+    const point = this.ctx.store.get().point;
+    if (!point) return;
+    this.ctx.store.update({ point: { ...sea, tab: point.tab, ...(point.name ? { name: `Sur l’eau, près de ${point.name}`, region: point.region } : {}) } });
+    this.title.focus({ preventScroll: true });
   }
 
   private renderHeader(point: PointState): void {
@@ -373,6 +385,8 @@ export class PointPanel {
   }
 
   private reset(): void {
+    this.landNote?.remove();
+    this.landNote = null;
     for (const view of this.views.values()) view.destroy();
     this.views.clear();
     this.suspended.clear();

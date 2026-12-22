@@ -3,6 +3,7 @@ import { DEFAULT_UNITS } from '../../src/data/units';
 import { yFloor } from '../../src/panels/meteogram';
 import { createForecastTable } from '../../src/panels/table-view';
 import { createToday } from '../../src/panels/today';
+import { DEFAULT_WINDOW_LIMITS } from '../../src/panels/window';
 
 vi.mock('uplot', () => ({ default: class {} }));
 vi.mock('uplot/dist/uPlot.min.css', () => ({}));
@@ -33,7 +34,7 @@ function context(get = vi.fn()) {
   const ctx = {
     client: { get },
     loading: { begin: vi.fn(), end: vi.fn(), fail: vi.fn() },
-    settings: { get: () => ({ units: { ...DEFAULT_UNITS, speed: 'kt' } }), dark: () => false },
+    settings: { get: () => ({ units: { ...DEFAULT_UNITS, speed: 'kt' }, window: { ...DEFAULT_WINDOW_LIMITS, daylightOnly: false } }), dark: () => false },
     store: { get: () => ({ time: null, palette: 'default' }), on: () => () => {}, update }
   };
   return { ctx: ctx as never, get, update };
@@ -72,6 +73,35 @@ describe('today', () => {
 
   it('tells a failed request from a missing value', () => {
     expect(text(show({ rest: 'failed' }).querySelector('.today__facts'))).toContain('Pluienon chargée');
+  });
+
+  it('gives the tide of the port nearby, with its coefficient and the stream of the narrows', () => {
+    const el = show({});
+    const events = text(el.querySelector('.today__events'));
+    expect(events).toMatch(/Pleine mer~\d\d:\d[05]coef\. env\. \d+/);
+    expect(events).toMatch(/Basse mer~\d\d:\d[05]/);
+    expect(text(el.querySelector('.today__stream'))).toMatch(/Goulet de Brest : courant jusqu’à \d,\d nd/);
+  });
+
+  it('answers « can I go out » from the limits, says what was not checked, and never that it is safe', () => {
+    const el = show({});
+    const caveat = text(el.querySelector('.today__caveat'));
+    expect(text(el.querySelector('.today__outing'))).toMatch(/^Dans vos limites : /);
+    expect(caveat).toMatch(/courant.*brouillard.*orage.*équipage/);
+    expect(text(el.querySelector('.today__my-limits'))).toContain('vent 8 à 20 nd, rafales 25 nd, mer 2,0 m');
+    expect(el.querySelector('.today__caveat a')?.getAttribute('href')).toMatch(/meteofrance/);
+    expect(text(el)).not.toMatch(/sans danger|sûre?\b/);
+  });
+
+  it('says plainly when the day is out of the limits', () => {
+    const el = show({ forecast: forecast({ wind_gusts_10m: time.map(() => 20) }) });
+    expect(text(el.querySelector('.today__outing'))).toMatch(/^Hors de vos limites : les rafales dépassent 25 nd/);
+    expect(el.querySelector('.today__outing')!.classList.contains('is-ok')).toBe(false);
+  });
+
+  it('does not make a calm day sound dangerous', () => {
+    const calm = { wind_speed_10m: time.map(() => 2), wind_gusts_10m: time.map(() => 3) };
+    expect(text(show({ forecast: forecast(calm) }).querySelector('.today__outing'))).toMatch(/^Trop calme pour vous : le vent moyen reste sous 8 nd/);
   });
 
   it('gives no wind when the copy in memory is too old', () => {

@@ -94,6 +94,8 @@ export function createAboutDialog(): HTMLDialogElement {
       h('li', null, a('https://openfreemap.org/', 'OpenFreeMap'), ' et les contributeurs ', a('https://www.openstreetmap.org/copyright', 'OpenStreetMap'), ' pour le fond de carte.'),
       h('li', null, a('https://www.openseamap.org/', 'OpenSeaMap'), ' (© OpenSeaMap contributors) pour les balises, phares et marques de navigation.'),
       h('li', null, a('https://emodnet.ec.europa.eu/en/bathymetry', 'EMODnet Bathymetry Consortium'), ' (2024), EMODnet Digital Bathymetry, pour les profondeurs, sous licence CC BY 4.0 ; couleurs, lignes et arrondis par Kornog.'),
+      h('li', null, a('https://doi.org/10.17882/109129', 'TICON-4'), ' (Hart-Davis et al., 2025), constantes harmoniques de marée, sous licence CC BY 4.0, via openwatersio/tide-database.'),
+      h('li', null, 'Shom : ', a('https://doi.org/10.17183/MAREE_COURANTS_RAM', 'Références altimétriques maritimes'), ' et ', a('https://doi.org/10.17183/ATLASCOURANTS2D_NETCDF', 'Atlas de courants de marée 2D'), ' (2026), sous Licence Ouverte 2.0. Produits non certifiés pour la navigation.'),
       h('li', null, 'Zones hors ligne : les copies du fond de carte (OpenFreeMap, contributeurs OpenStreetMap) et des prévisions (Open-Meteo, CC BY 4.0) restent sur votre appareil, sous les mêmes attributions ; vous seul lancez leur téléchargement.'),
       h('li', null, 'Couleurs : combinaison n° 2 du Dictionary of Color Combinations de Sanzo Wada (via ', a('https://colors.elwyn.co/', 'colors.elwyn.co'), ').')
     ),

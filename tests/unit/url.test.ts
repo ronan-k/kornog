@@ -28,6 +28,12 @@ describe('URL codec', () => {
     expect(back).toEqual(s);
   });
 
+  it('keeps the name of the place in a shared link', () => {
+    const point = { lat: 47.58, lon: -3.02, tab: 'forecast' as const, name: 'La Trinité-sur-Mer' };
+    expect(decodeState(encodeState({ ...DEFAULT_STATE, point })).state.point).toEqual(point);
+    expect(decodeState('?pt=47.58,-3.02,forecast&lieu=%20').state.point).toEqual({ lat: 47.58, lon: -3.02, tab: 'forecast' });
+  });
+
   it('falls back per field and names what it fixed', () => {
     const { state, invalid } = decodeState('?couche=foo&c=200,0,99');
     expect(state.layer).toBe(DEFAULT_STATE.layer);

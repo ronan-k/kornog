@@ -48,6 +48,7 @@ export function encodeState(s: AppState): string {
   p.set('c', cam.join(','));
   if (s.projection === 'globe') p.set('globe', '1');
   if (s.point) p.set('pt', `${round(s.point.lat, 4)},${round(s.point.lon, 4)},${s.point.tab}`);
+  if (s.point?.name) p.set('lieu', s.point.name);
   if (!s.particles) p.set('particules', '0');
   if (s.arrows) p.set('fleches', '1');
   if (s.isolines !== 'none') p.set('iso', s.isolines);
@@ -124,7 +125,10 @@ export function decodeState(search: string, base: AppState = DEFAULT_STATE): Dec
     const lat = Number(parts[0]);
     const lon = Number(parts[1]);
     const tab = (parts[2] ?? 'forecast') as PanelTab;
-    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && TABS.includes(tab)) s.point = { lat, lon, tab };
+    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && TABS.includes(tab)) {
+      const name = p.get('lieu')?.trim().slice(0, 80);
+      s.point = name ? { lat, lon, tab, name } : { lat, lon, tab };
+    }
     else invalid.push('pt');
   }
 
