@@ -77,6 +77,16 @@ function chartLook(l: LayerSpecification): LayerSpecification {
   return l;
 }
 
+/** French names, else the local one in Latin letters. Road numbers and the like are left as they are. */
+const FRENCH_NAME = ['coalesce', ['get', 'name:fr'], ['get', 'name:latin'], ['get', 'name']];
+const MAP_CREDITS =
+  '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, données <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+
+function inFrench(l: LayerSpecification): LayerSpecification {
+  if (l.type !== 'symbol' || !/"name/.test(JSON.stringify(l.layout?.['text-field'] ?? ''))) return l;
+  return { ...l, layout: { ...l.layout, 'text-field': FRENCH_NAME } } as LayerSpecification;
+}
+
 export function prepareStyle(style: StyleSpecification, dark = false, view: BasemapView = {}): StyleSpecification {
   const chart = Boolean(view.chart);
   const coast = token(chart ? '--chart-coast' : '--map-coast');
@@ -85,10 +95,12 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
   const casing = token(chart ? '--chart-coast-casing' : '--map-coast-casing');
   const boundary = token('--map-boundary');
   const cap = token('--map-cap');
-  const layers = style.layers.filter((l) => !/^road_oneway/.test(l.id));
+  const layers = style.layers.filter((l) => !/^road_oneway/.test(l.id)).map(inFrench);
   let firstAbove = layers.findIndex((l) => ABOVE_WEATHER.test(l.id) || l.type === 'symbol');
   if (firstAbove < 0) firstAbove = layers.length;
   const vectorSource = Object.keys(style.sources).find((k) => style.sources[k].type === 'vector') ?? 'openmaptiles';
+
+  const sources = Object.fromEntries(Object.entries(style.sources).map(([id, s]) => [id, s.type === 'vector' ? { ...s, attribution: s.attribution ?? MAP_CREDITS } : s]));
 
   // An invisible anchor marks where weather layers go.
   const anchor: LayerSpecification = { id: WEATHER_ANCHOR, type: 'background', layout: { visibility: 'none' }, paint: {} };
@@ -217,7 +229,7 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
 
   return {
     ...style,
-    sources: { ...style.sources, ...chartSources, [POLE_FADE]: poleFadeSource as unknown as StyleSpecification['sources'][string] },
+    sources: { ...sources, ...chartSources, [POLE_FADE]: poleFadeSource as unknown as StyleSpecification['sources'][string] },
     layers: [...under, veil, anchor, coastCasing, coastline, poleFade, soundings, ...adjusted.slice(firstAbove), seamarksAnchor]
   };
 }

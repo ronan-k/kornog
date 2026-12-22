@@ -3,6 +3,7 @@
  * of wind, the Beaufort name, and the grid cell a moving position is snapped to for requests.
  */
 import type { Values } from '../panels/charts';
+import { segmentAt, withRun, type Sources } from '../panels/sources';
 
 const H = 3600;
 
@@ -12,6 +13,13 @@ export function indexAt(time: number[], at: number): number {
   let best = 0;
   for (let i = 1; i < time.length; i++) if (Math.abs(time[i] - at) < Math.abs(time[best] - at)) best = i;
   return best;
+}
+
+/** The model behind the hour `t` (UNIX seconds). `undefined`: not known yet; `null`: cannot be told. */
+export function modelText(sources: Sources | null | undefined, t: number): string {
+  if (sources === undefined) return 'en cours d’identification';
+  const seg = sources && segmentAt(sources.segments, t);
+  return seg ? withRun(seg.label, sources.runs) : 'mélange automatique d’Open-Meteo';
 }
 
 export interface Trend {

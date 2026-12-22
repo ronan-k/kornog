@@ -34,6 +34,12 @@ export function formatStepTime(time: Date, narrow: boolean): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** Hours to the next step (to the one before at the end): what « Pas suivant » moves by. */
+export function stepHours(steps: readonly Step[], i: number): number | null {
+  const [a, b] = steps[i + 1] ? [steps[i], steps[i + 1]] : [steps[i - 1], steps[i]];
+  return a && b ? Math.round((b.time.getTime() - a.time.getTime()) / 3_600_000) : null;
+}
+
 export function relativeLabel(time: Date, now = new Date()): string {
   const hours = Math.round((time.getTime() - now.getTime()) / 3_600_000);
   if (hours === 0) return 'maintenant';
@@ -68,9 +74,12 @@ export class Timeline {
   private playBtn: HTMLButtonElement;
   private timeLabel: HTMLElement;
   /** Narrow screens get a shorter date so the readout is never truncated. */
-  private narrow = matchMedia('(max-width: 767px)');
+  private narrow = matchMedia('(max-width: 767px), (pointer: coarse) and (max-height: 500px)');
+  /** Called with the hour on screen, at once while the thumb moves. */
+  onTime: ((time: Date | null) => void) | null = null;
   private relLabel: HTMLElement;
   private runLabel: HTMLElement;
+  private stepLabel = h('span.timeline__step');
   private steps: Step[] = [];
   /** End of the chosen model's forecast when the ruler goes beyond it (UTC ms), with its label. */
   private horizon: { end: number; label: string } | null = null;
@@ -124,7 +133,7 @@ export class Timeline {
       'section.timeline.surface',
       { 'aria-label': 'Frise temporelle' },
       h('div.timeline__controls', null, this.playBtn, prev, next),
-      h('div.timeline__readout', null, this.timeLabel, h('span.timeline__sub', null, this.relLabel, this.runLabel)),
+      h('div.timeline__readout', null, this.timeLabel, h('span.timeline__sub', null, this.relLabel, this.stepLabel, this.runLabel)),
       this.ruler
     );
 
@@ -165,11 +174,13 @@ export class Timeline {
 
   private updateReadout() {
     const step = this.steps[this.index];
+    this.onTime?.(step?.time ?? null);
     this.ruler.setAttribute('aria-valuemax', String(Math.max(0, this.steps.length - 1)));
     this.ruler.setAttribute('aria-valuenow', String(Math.max(0, this.index)));
     if (!step) {
       this.timeLabel.textContent = '—';
       this.relLabel.textContent = '';
+      this.stepLabel.textContent = '';
       this.runLabel.textContent = '';
       this.ruler.setAttribute('aria-valuetext', 'Aucune donnée');
       return;
@@ -177,6 +188,9 @@ export class Timeline {
     const text = longFmt.format(step.time);
     this.timeLabel.textContent = formatStepTime(step.time, this.narrow.matches);
     this.relLabel.textContent = relativeLabel(step.time);
+    // The step comes from the model: said when it is not the hour one expects
+    const hours = stepHours(this.steps, this.index);
+    this.stepLabel.textContent = hours !== null && hours > 1 ? `pas de ${hours} h` : '';
     // The download time only belongs to a step that is actually in the saved region
     const offline = this.status?.offline;
     const saved = offline?.steps.includes(step.time.getTime()) ? ` · téléchargée le ${savedFmt.format(offline.savedAt)}` : '';
@@ -196,7 +210,8 @@ export class Timeline {
     while (svgEl.firstChild) svgEl.firstChild.remove();
     const width = this.ruler.clientWidth;
     const height = this.ruler.clientHeight;
-    if (!width || this.steps.length < 2) return;
+    // Folded away, or too low to hold the day labels
+    if (!width || height < 20 || this.steps.length < 2) return;
     svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svgEl.setAttribute('width', String(width));
     svgEl.setAttribute('height', String(height));

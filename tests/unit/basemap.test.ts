@@ -117,7 +117,7 @@ describe('basemap pinned to an offline region', () => {
   it('loads the style unchanged with the default provider, pinned with a region, and leaves the cache unpinned', async () => {
     stubFetch();
     const before = await loadBasemap(false);
-    expect(before.sources.openmaptiles).toEqual(live.sources.openmaptiles);
+    expect(before.sources.openmaptiles).toMatchObject(live.sources.openmaptiles);
     expect(before.sources.shaded).toEqual(live.sources.shaded);
 
     setBasemapRegionProvider(() => region);
@@ -135,7 +135,23 @@ describe('basemap pinned to an offline region', () => {
     stubFetch();
     setBasemapRegionProvider(() => null);
     const out = await loadBasemap(true);
-    expect(out.sources.openmaptiles).toEqual(live.sources.openmaptiles);
+    expect(out.sources.openmaptiles).toMatchObject(live.sources.openmaptiles);
     expect(out.sources.shaded).toEqual(live.sources.shaded);
+  });
+});
+
+describe('the basemap speaks French', () => {
+  const symbols = { ...style, layers: [...style.layers, { id: 'label_road', type: 'symbol', source: 'openmaptiles', layout: { 'text-field': ['to-string', ['get', 'ref']] } }, { id: 'label_country', type: 'symbol', source: 'openmaptiles', layout: { 'text-field': ['coalesce', ['get', 'name_en'], ['get', 'name']] } }] } as unknown as StyleSpecification;
+  const field = (id: string) => JSON.stringify((prepareStyle(structuredClone(symbols)).layers.find((l) => l.id === id)!.layout as Record<string, unknown>)['text-field']);
+  it('asks for French place names first, and leaves road numbers alone', () => {
+    expect(field('label_country')).toMatch(/^\["coalesce",\["get","name:fr"\]/);
+    expect(field('label_road')).toContain('"ref"');
+  });
+  it('credits the map data in French, but keeps the credits of a saved region', () => {
+    const credits = (s: StyleSpecification) => (prepareStyle(s).sources.openmaptiles as { attribution?: string }).attribution!;
+    expect(credits(structuredClone(style))).toMatch(/OpenFreeMap.*OpenMapTiles.*données.*OpenStreetMap/);
+    const saved = structuredClone(style);
+    (saved.sources.openmaptiles as { attribution?: string }).attribution = 'X';
+    expect(credits(saved)).toBe('X');
   });
 });

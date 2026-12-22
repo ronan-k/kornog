@@ -14,7 +14,8 @@ import { formatDayHour, formatHour } from '../panels/charts';
 import { formatCog, formatSog, type LivePosition, type LiveState } from '../tools/position';
 import { h, icon } from './dom';
 import { ICONS } from './icons';
-import { beaufortName, indexAt, pressureTrend, quantisePlace, windStrip } from './cockpit-data';
+import { fetchSources, type Sources } from '../panels/sources';
+import { beaufortName, indexAt, modelText, pressureTrend, quantisePlace, windStrip } from './cockpit-data';
 
 const NIGHT_KEY = 'kornog.cockpit.night';
 const REFRESH_MS = 10 * 60_000;
@@ -53,6 +54,7 @@ export class Cockpit {
   private wind: PhaseState<ForecastResponse> = { result: null, error: false };
   private rest: PhaseState<ForecastResponse> = { result: null, error: false };
   private sea: PhaseState<SeaResponse> = { result: null, error: false };
+  private sources: Sources | null | undefined;
   private seq: Record<Phase, number> = { wind: 0, rest: 0, sea: 0 };
   private body: HTMLElement;
   private nightBtn: HTMLButtonElement;
@@ -178,6 +180,7 @@ export class Cockpit {
   private load(): void {
     const p = this.place;
     if (!p) return;
+    this.sources = undefined;
     this.wind = { result: null, error: false };
     this.rest = { result: null, error: false };
     this.sea = { result: null, error: false };
@@ -202,9 +205,21 @@ export class Cockpit {
         });
     };
     // Wind first: it is what the cockpit is for. The rest and the sea follow.
-    run('wind', () => this.ctx.client.get<ForecastResponse>(forecastWindUrl(p.lat, p.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000 }), (s) => (this.wind = s));
+    run('wind', () => this.ctx.client.get<ForecastResponse>(forecastWindUrl(p.lat, p.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000 }), (s) => {
+      this.wind = s;
+      if (s.result) void this.nameModel(p, s.result);
+    });
     run('rest', () => this.ctx.client.get<ForecastResponse>(forecastRestUrl(p.lat, p.lon), { cost: estimateCost({ variables: REST_VARIABLES.length, days: 16 }), ttlMs: 30 * 60_000 }), (s) => (this.rest = s));
     run('sea', () => this.ctx.client.get<SeaResponse>(marineUrl(p.lat, p.lon), { cost: estimateCost({ variables: 11, days: 16 }), ttlMs: 60 * 60_000 }), (s) => (this.sea = s));
+    this.render();
+  }
+
+  /** The panel's own comparison (and cache entry): which model gives each hour. */
+  private async nameModel(p: { lat: number; lon: number }, r: Result<ForecastResponse>): Promise<void> {
+    const { time, wind_speed_10m: wind } = r.data.hourly;
+    const sources = await fetchSources(this.ctx, p, { time: time.map(Number), wind: wind ?? [], fetchedAt: r.fetchedAt });
+    if (this.wind.result !== r) return;
+    this.sources = sources;
     this.render();
   }
 
@@ -251,7 +266,7 @@ export class Cockpit {
         null,
         h('strong', null, place?.label ?? '…'),
         m && i >= 0 ? ` · prévision ${formatDayHour(m.time[i], tz)}` : '',
-        ' · modèle : meilleur modèle Open-Meteo',
+        m && i >= 0 ? ` · modèle : ${modelText(this.sources, m.time[i])}` : '',
         stale ? ' · données hors ligne' : ''
       )
     );

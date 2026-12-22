@@ -15,10 +15,18 @@
     <meta property="og:url" content="https://ronan-k.github.io/kornog/" />
     <meta name="twitter:card" content="summary" />
     <link rel="manifest" href="./manifest.webmanifest" />
+    <style>
+      /* On screen until the app starts. Colours repeat tokens.css, not loaded yet. */
+      .boot { position: fixed; inset: 0; padding: calc(12px + env(safe-area-inset-top)) 12px; background: #c3d6e4; color: #0c2234; font: 15px/1.5 system-ui, sans-serif; }
+      .boot p { display: flex; align-items: center; gap: 12px; width: fit-content; margin: 0; padding: 7px 16px 7px 8px; border-radius: 8px; background: #fff; }
+      .boot img { width: 30px; height: 30px; }
+      @media (prefers-color-scheme: dark) { .boot { background: #12303f; color: #e8f0f6; } .boot p { background: #0d2434; } }
+    </style>
   </head>
   <body>
     <div id="app">
-      <noscript>Kornog a besoin de JavaScript pour afficher la carte météo.</noscript>
+      <div class="boot"><p><img src="./favicon.svg" alt="" />Chargement de Kornog…</p></div>
+      <noscript><style>.boot { display: none; }</style>Kornog a besoin de JavaScript pour afficher la carte météo.</noscript>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

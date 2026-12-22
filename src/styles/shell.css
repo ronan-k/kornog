@@ -1193,3 +1193,266 @@ input[type='file']::file-selector-button {
   font-weight: var(--font-weight-medium);
   cursor: pointer;
 }
+
+
+/* ---------- Phones: a place is open ---------- */
+
+.place-hour {
+  display: none;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  white-space: nowrap;
+}
+/* The timeline stays under the forecast, cut down to the hour, its steps and the ruler. Everything
+   else of the bottom block folds until the place is closed. */
+:root[data-compact] .has-point-panel .bottom > :not(.bottom__row),
+:root[data-compact] .chrome.has-point-panel .bottom .bottom__row > :not(.timeline),
+:root[data-compact] .has-point-panel .bottom .timeline__play,
+:root[data-compact] .has-point-panel .bottom .timeline:not(.is-offline) .timeline__sub {
+  display: none;
+}
+:root[data-compact] .has-point-panel .bottom {
+  z-index: calc(var(--z-overlay) + 1);
+}
+:root[data-compact] .has-point-panel .timeline {
+  grid-template: 'prev readout next' var(--touch-target) 'ruler ruler ruler' 1fr / var(--touch-target) minmax(0, 1fr) var(--touch-target);
+  gap: 0 var(--space-1);
+  height: var(--hour-bar-height);
+  min-height: 0;
+  padding: 0 var(--space-3) var(--space-1);
+}
+:root[data-compact] .has-point-panel .timeline__controls {
+  display: contents;
+}
+:root[data-compact] .has-point-panel .timeline__controls > :nth-child(2) {
+  grid-area: prev;
+}
+:root[data-compact] .has-point-panel .timeline__controls > :nth-child(3) {
+  grid-area: next;
+}
+:root[data-compact] .has-point-panel .timeline__readout {
+  grid-area: readout;
+  align-items: center;
+  line-height: var(--line-height-tight);
+}
+:root[data-compact] .has-point-panel .timeline__ruler {
+  grid-area: ruler;
+  height: 100%;
+}
+:root[data-compact] .has-point-panel .place-hour:not([hidden]) {
+  display: block;
+}
+
+/* Portrait: one block with the sheet above it. At full height the map is out of sight, so is the bar. */
+@media (max-width: 767px) {
+  :root[data-compact] .has-point-panel .bottom {
+    inset: auto 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--color-surface-solid);
+    border-top: 1px solid var(--color-border);
+  }
+  :root[data-compact] .has-point-panel:has(.point-panel[data-snap='full']) .bottom,
+  :root[data-compact][data-chart]:not([data-chart-wind]) .has-point-panel .bottom {
+    display: none;
+  }
+  :root[data-compact] .has-point-panel .timeline {
+    flex: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  :root[data-compact]:not([data-chart]) .point-panel:not([data-snap='full']),
+  :root[data-compact][data-chart-wind] .point-panel:not([data-snap='full']) {
+    padding-bottom: calc(var(--hour-bar-height) + env(safe-area-inset-bottom));
+  }
+  /* The lowest height is for the map: the wind of the place is all that stays of the forecast */
+  :root[data-compact]:not([data-chart]) .point-panel[data-snap='peek']:not([style*='--sheet-h']) {
+    height: max(var(--sheet-peek), calc(11.75rem + var(--hour-bar-height) + env(safe-area-inset-bottom)));
+  }
+  :root[data-compact] .point-panel[data-snap='peek']:not([data-dragging]) .point-panel__tabs {
+    display: none;
+  }
+}
+
+/* ---------- Phones turned sideways ---------- */
+@media (orientation: landscape) and (max-height: 500px) {
+  /* The credits are in the « À propos » dialog, as on an upright phone */
+  :root[data-compact] #app .maplibregl-ctrl-bottom-left {
+    display: none;
+  }
+  :root[data-compact] .timeline {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+  :root[data-compact] .bottom:not(.is-expanded) .legend {
+    width: 13rem;
+  }
+  :root[data-compact] .bottom:not(.is-expanded) .legend__source {
+    display: none;
+  }
+  /* Opened, the model and the legend take a row of their own above the timeline */
+  :root[data-compact] .bottom.is-expanded .bottom__row {
+    flex-wrap: wrap-reverse;
+  }
+  :root[data-compact] .bottom.is-expanded .timeline {
+    flex: 1 0 100%;
+  }
+  :root[data-compact] .bottom.is-expanded .bottom__row > :not(.timeline) {
+    flex: 1;
+  }
+}
+
+/* ---------- First visit and help ---------- */
+.welcome {
+  position: absolute;
+  top: calc(var(--space-3) + var(--touch-target) + var(--space-3));
+  left: calc(var(--space-3) + var(--rail-width) + var(--space-2));
+  width: min(21rem, calc(100% - 2 * var(--space-3)));
+  max-height: calc(100% - var(--timeline-height) - 9rem);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-surface-solid);
+}
+.welcome p {
+  margin: 0;
+}
+.welcome__title {
+  margin: 0;
+  padding-right: var(--touch-target);
+  font-size: var(--font-size-lg);
+}
+.welcome__close {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}
+.welcome__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.welcome__actions > * {
+  flex: 1;
+}
+:root[data-compact] .welcome {
+  top: calc(var(--space-2) + var(--touch-target) + var(--space-2) + env(safe-area-inset-top));
+  left: calc(var(--space-3) + env(safe-area-inset-left));
+}
+
+.help__safety {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-soft);
+}
+.dialog .help__safety h3 {
+  margin: 0 0 var(--space-2);
+}
+.help__section {
+  border-bottom: 1px solid var(--color-border);
+}
+.help__section > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--touch-target);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  list-style: none;
+}
+.help__section > summary::-webkit-details-marker {
+  display: none;
+}
+.help__section > summary::after {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin: 0 var(--space-2);
+  border: solid var(--color-text-muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.help__section[open] > summary::after {
+  transform: rotate(-135deg);
+}
+.help__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+}
+.help__beaufort th .muted {
+  font-weight: var(--font-weight-regular);
+}
+.help__about {
+  align-self: flex-start;
+}
+
+/* ---------- Start on a slow network ---------- */
+.start-note {
+  position: absolute;
+  top: 36%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(20rem, calc(100% - 2 * var(--space-3)));
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  text-align: center;
+}
+.start-note[hidden] {
+  display: none;
+}
+/* Under the card, not over it, when large text makes both tall */
+.welcome {
+  z-index: 1;
+}
+.welcome ~ .start-note {
+  top: 52%;
+}
+
+/* Phones: the folded timeline says its step only, « pas de 3 h », and only when it is not the hour */
+:root[data-compact] .chrome:not(.has-point-panel) .bottom:not(.is-expanded) .timeline__sub {
+  display: flex;
+}
+:root[data-compact] .bottom:not(.is-expanded) .timeline:not(.is-offline) .timeline__rel,
+:root[data-compact] .bottom:not(.is-expanded) .timeline:not(.is-offline) .timeline__run {
+  display: none;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  :root[data-compact] .welcome {
+    width: min(34rem, calc(100% - 2 * var(--space-3)));
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: end;
+    gap: var(--space-1) var(--space-3);
+  }
+  :root[data-compact] .welcome > :is(h2, p) {
+    grid-column: 1 / -1;
+  }
+  :root[data-compact] .welcome > .small {
+    display: none;
+  }
+}
+
+/* ---------- Text at 200 %: rows wrap instead of running off the screen ---------- */
+:root[data-compact] .bottom__actions {
+  flex-wrap: wrap;
+}
+:root[data-compact] .timeline__readout {
+  overflow-wrap: break-word;
+}
+:root[data-compact] .timeline__readout > :first-child {
+  white-space: normal;
+}
+:root[data-compact] .has-point-panel .timeline {
+  grid-template-rows: minmax(var(--touch-target), auto) minmax(2rem, 1fr);
+}
+/* The ruler is 35 px high in the bar of a place: its touch area is not */
+:root[data-compact] .has-point-panel .timeline__ruler::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}

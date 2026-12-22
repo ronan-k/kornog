@@ -15,23 +15,13 @@ import './styles/mobile.css';
 import './styles/offline.css';
 import './styles/race.css';
 import './styles/chart.css';
-import { defaultOmProtocolSettings, getProtocolInstance } from '@openmeteo/weather-map-layer';
 import type { AppContext } from './app';
-import { resolveSource } from './data/availability';
 import { createCache } from './data/cache';
 import { PointClient } from './data/point-client';
 import { RunResolver, storedRunsProvider } from './data/runs';
-import { omBlockCache } from './layers/block-cache';
-import { WeatherController } from './layers/controller';
-import { Observations } from './layers/observations';
-import { ChartOverlays } from './layers/chart-overlays';
 import { WEATHER_ANCHOR, loadBasemap, setBasemapRegionProvider, setPoleFade } from './map/basemap';
 import { basemapView, offerChartAtSea } from './map/chart-view';
-import { createMap, webgl2Available } from './map/map';
-import { SplitView } from './map/split';
-import { bindPointMarker } from './map/point-marker';
 import { Connectivity, reportingFetch } from './offline/connectivity';
-import { Downloader } from './offline/downloader';
 import { PinnedBlockCache, setPinnedFileStore } from './offline/pinned-blocks';
 import { PinnedResponseCache, pin } from './offline/pinned-responses';
 import { RegionStore } from './offline/store';
@@ -41,35 +31,23 @@ import { PointPanel } from './panels/point-panel';
 import { SettingsStore } from './state/settings';
 import { DEFAULT_STATE, Store } from './state/store';
 import { bindUrl, decodeState, encodeState } from './state/url';
-import { Timeline } from './timeline/timeline';
 import { Favourites, createFavouriteToggle, createFavouritesMenu } from './tools/favourites';
-import { startMeasure } from './tools/measure';
-import { startRoute } from './tools/route';
 import { lastRouteStart, placeRoutePoints, setStartFirst, toRouteHandoff } from './tools/waypoint-ops';
-import { mountRace } from './race';
-import { LivePosition, createLiveControls } from './tools/position';
-import { createAnchorLogControls } from './tools/anchor-log-ui';
-import { Navigator, lastNavRoute, requestNavigation, setNavigator } from './tools/nav';
-import { Cockpit } from './ui/cockpit';
 import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
 import { debounced, h, icon } from './ui/dom';
 import { BackGuard, type Closable } from './ui/back-guard';
-import { ChartKey } from './ui/chart-key';
-import { LayerDrawer } from './ui/drawer';
+import { createHelpDialog } from './ui/help';
 import { createNoMapBanner } from './ui/nomap';
 import { attachSheet } from './ui/sheet';
 import { ICONS, brandMarkElement } from './ui/icons';
-import { Legend } from './ui/legend';
 import { LoadingBar, LoadingTracker } from './ui/loading-bar';
-import { ModelPicker } from './ui/model-picker';
 import { Notices } from './ui/notices';
+import { PlaceHour } from './ui/place-hour';
 import { createOfflineBadge, createOfflineNotice, isOffline } from './ui/offline-badge';
-import { createOfflineDialog } from './ui/offline-dialog';
-import { attachProbe } from './ui/probe';
-import { SeaGapNote } from './ui/sea-gap';
+import { StartNote } from './ui/start-note';
+import { createWelcome } from './ui/welcome';
 import { leaveLightMode, startBootGuard } from './boot-guard';
-import { recoverContext } from './map/context-recovery';
 import { registerServiceWorker, watchStaleVersion } from './pwa';
 
 function applyTheme(settings: SettingsStore) {
@@ -114,6 +92,8 @@ async function boot() {
   } catch {
     storage = undefined;
   }
+  // Before anything else is stored: what is there tells a first visit from a return
+  const welcome = createWelcome({ store, settings }, storage, () => helpDialog.showModal());
   const boot = startBootGuard(storage);
   watchStaleVersion(notices);
   if (boot.light) {
@@ -171,9 +151,10 @@ async function boot() {
 
   const app = document.getElementById('app')!;
   const mapHost = h('main.map', { id: 'map', 'aria-label': 'Carte météo' });
-  const chrome = h('div.chrome');
+  const chrome = h('div.chrome', { role: 'region', 'aria-label': 'Commandes de la carte' });
   const loadingBar = new LoadingBar(ctx.loading, mapHost);
-  app.replaceChildren(mapHost, ...loadingBar.nodes, chrome, notices.el, live);
+  // Chrome first: the keyboard meets the search before the map and its credits (z-index does the stacking)
+  app.replaceChildren(chrome, mapHost, ...loadingBar.nodes, notices.el, live);
 
   // Offline and looking at a saved region, the basemap draws from the region's tiles
   const viewCentre = () => {
@@ -193,20 +174,6 @@ async function boot() {
     loadedRegion = JSON.stringify(region);
     return region;
   });
-
-  const noMap = !webgl2Available();
-  if (noMap) {
-    document.documentElement.dataset.nomap = '';
-    mapHost.hidden = true;
-    chrome.hidden = true;
-  } else {
-    try {
-      ctx.map = await createMap(mapHost, store, settings.dark());
-    } catch (e) {
-      console.error(e);
-      notices.show({ id: 'basemap', kind: 'error', text: 'Le fond de carte n’a pas pu être chargé. Vérifiez la connexion puis rechargez la page.', actions: [{ label: 'Recharger', run: () => location.reload() }] });
-    }
-  }
 
   // Point panel and tools work without the map
   const favourites = new Favourites();
@@ -230,6 +197,8 @@ async function boot() {
 
   const settingsDialog = createSettingsDialog(ctx);
   const aboutDialog = createAboutDialog();
+  const helpDialog = createHelpDialog(() => aboutDialog.showModal());
+  const helpButton = () => h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Aide', title: 'Aide', onclick: () => helpDialog.showModal() }, icon(ICONS.help));
   const favMenu = createFavouritesMenu(ctx, favourites);
   // What browser Back closes, from the top one down (see ui/back-guard.ts)
   const closables: Closable[] = [
@@ -239,64 +208,19 @@ async function boot() {
   ];
   const favPopover = h('div.popover.surface', { hidden: true, id: 'favourites-menu' }, favMenu);
 
-  // Saving a region needs storage for its index and the Cache API for its files
-  const blocks = omBlockCache();
-  const protocol = { ...defaultOmProtocolSettings, fileReaderConfig: { ...defaultOmProtocolSettings.fileReaderConfig, cache: blocks } };
-  const downloader =
-    cacheApi && regions.available && blocks instanceof PinnedBlockCache
-      ? new Downloader({
-          fetch: (u, i) => fetch(u, i),
-          caches: cacheApi,
-          store: regions,
-          warm: (url, variable, signal) => getProtocolInstance(protocol).omFileReader.prefetchVariable(url, variable, null, signal),
-          blocks,
-          client,
-          pin,
-          resolveSource: (model, variable, signal) => {
-            // Runs rebuilt from a saved region are not a forecast to download
-            if (!connectivity.browserOffline) runs.dropOffline();
-            return resolveSource(runs, model, variable, signal);
-          },
-          storage: navigator.storage,
-          now: Date.now,
-          visibility: document,
-          wakeLock: new ScreenWakeLock(navigator.wakeLock, document)
-        })
-      : null;
-  const offlineDialog = createOfflineDialog({
-    downloader,
-    store: regions,
-    connectivity,
-    notices,
-    announce: ctx.announce,
-    area: () => {
-      const bounds = ctx.map?.getBounds();
-      if (!bounds) return null;
-      // A map panned around the world reports longitudes past 180 degrees
-      const turn = Math.floor((bounds.getWest() + 180) / 360) * 360;
-      return [bounds.getWest() - turn, bounds.getSouth(), bounds.getEast() - turn, bounds.getNorth()];
-    },
-    models: () => store.get().models,
-    places: () => ({ waypoints: lastNavRoute().map((p, i) => ({ name: `Étape ${i + 1}`, lat: p.lat, lon: p.lon })), favourites: favourites.list() }),
-    refreshRuns: async (domains) => {
-      for (const d of domains) runs.retry(d);
-      await Promise.all(domains.map((d) => runs.resolve(d)));
-      await runs.poll(domains);
-      runs.acceptPending(domains);
-    },
-    freeBytes: async () => {
-      const { quota, usage } = (await navigator.storage?.estimate?.()) ?? {};
-      return quota === undefined || usage === undefined ? undefined : Math.max(0, quota - usage);
-    },
-    persisted: async () => (await navigator.storage?.persisted?.()) ?? false,
-    standalone: () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
-  });
-  const offlineBadge = createOfflineBadge({ connectivity, regions, centre: viewCentre, onOpen: offlineDialog.open, announce: ctx.announce });
+  // Built with the map part; asked for earlier, it opens as soon as it can
+  let offlineDialog: { el: HTMLElement; open: () => void } | null = null;
+  let offlineAsked = false;
+  const openOffline = () => {
+    if (offlineDialog) offlineDialog.open();
+    else offlineAsked = true;
+  };
+  const offlineBadge = createOfflineBadge({ connectivity, regions, centre: viewCentre, onOpen: openOffline, announce: ctx.announce });
   store.on(['lat', 'lon'], offlineBadge.refresh);
   const offlineButton = () =>
-    h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Zones hors ligne', title: 'Zones hors ligne', onclick: offlineDialog.open }, icon(ICONS.offline));
+    h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Zones hors ligne', title: 'Zones hors ligne', onclick: openOffline }, icon(ICONS.offline));
 
-  const toolButton = (name: 'measure' | 'route', label: string, ic: keyof typeof ICONS, start: typeof startMeasure) => {
+  const toolButton = (name: 'measure' | 'route', label: string, ic: keyof typeof ICONS, start: (ctx: AppContext, host: HTMLElement) => () => void) => {
     const b = h('button.btn.btn--icon.surface', {
       type: 'button',
       'aria-label': label,
@@ -351,6 +275,138 @@ async function boot() {
   const search = createSearch(ctx);
   const brand = h('a.brand', { href: './', 'aria-label': 'Kornog, revenir à la vue par défaut' }, brandMarkElement(), h('span.brand__name', null, 'Kornog'));
 
+  const topLeft = h('div.top-left', null, brand, offlineBadge.el, search);
+  const startNote = new StartNote();
+
+  // The search and the forecast of a place work at once, before the map is there
+  chrome.append(topLeft, ...(welcome ? [welcome] : []), startNote.el, panel.el, settingsDialog, helpDialog, aboutDialog);
+
+  // Before the map too: Back closes the place, and the address keeps it for a reload
+  const back = new BackGuard(window, closables, () => `${location.pathname}?${encodeState(store.get())}`);
+  back.watch(document.body);
+  document.addEventListener('click', () => setTimeout(() => back.check()));
+  store.on(['point'], () => back.check());
+
+  const writeUrl = bindUrl(() => store.get(), 400);
+  store.subscribe(() => writeUrl());
+
+  const part = await import('./map-part').catch((e: unknown) => {
+    console.error(e);
+    return null;
+  });
+  if (!part) {
+    startNote.done();
+    // Said once, here: a new version online looks the same from this side
+    notices.dismiss('sw-update');
+    // A reload rather than a second import: browsers may remember that a module failed
+    notices.show({ id: 'map-part', kind: 'error', timeout: 0, text: 'La carte n’a pas pu être chargée. La recherche et les prévisions d’un lieu fonctionnent.', actions: [{ label: 'Réessayer', run: () => location.reload() }] });
+    registerServiceWorker(notices);
+    return;
+  }
+  const {
+    defaultOmProtocolSettings,
+    getProtocolInstance,
+    resolveSource,
+    omBlockCache,
+    ChartOverlays,
+    WeatherController,
+    Observations,
+    recoverContext,
+    createMap,
+    webgl2Available,
+    bindPointMarker,
+    SplitView,
+    Downloader,
+    createOfflineDialog,
+    mountRace,
+    Timeline,
+    createAnchorLogControls,
+    startMeasure,
+    Navigator,
+    lastNavRoute,
+    requestNavigation,
+    setNavigator,
+    LivePosition,
+    createLiveControls,
+    startRoute,
+    ChartKey,
+    Cockpit,
+    LayerDrawer,
+    Legend,
+    ModelPicker,
+    attachProbe,
+    SeaGapNote
+  } = part;
+
+  // Saving a region needs storage for its index and the Cache API for its files
+  const blocks = omBlockCache();
+  const protocol = { ...defaultOmProtocolSettings, fileReaderConfig: { ...defaultOmProtocolSettings.fileReaderConfig, cache: blocks } };
+  const downloader =
+    cacheApi && regions.available && blocks instanceof PinnedBlockCache
+      ? new Downloader({
+          fetch: (u, i) => fetch(u, i),
+          caches: cacheApi,
+          store: regions,
+          warm: (url, variable, signal) => getProtocolInstance(protocol).omFileReader.prefetchVariable(url, variable, null, signal),
+          blocks,
+          client,
+          pin,
+          resolveSource: (model, variable, signal) => {
+            // Runs rebuilt from a saved region are not a forecast to download
+            if (!connectivity.browserOffline) runs.dropOffline();
+            return resolveSource(runs, model, variable, signal);
+          },
+          storage: navigator.storage,
+          now: Date.now,
+          visibility: document,
+          wakeLock: new ScreenWakeLock(navigator.wakeLock, document)
+        })
+      : null;
+  offlineDialog = createOfflineDialog({
+    downloader,
+    store: regions,
+    connectivity,
+    notices,
+    announce: ctx.announce,
+    area: () => {
+      const bounds = ctx.map?.getBounds();
+      if (!bounds) return null;
+      // A map panned around the world reports longitudes past 180 degrees
+      const turn = Math.floor((bounds.getWest() + 180) / 360) * 360;
+      return [bounds.getWest() - turn, bounds.getSouth(), bounds.getEast() - turn, bounds.getNorth()];
+    },
+    models: () => store.get().models,
+    places: () => ({ waypoints: lastNavRoute().map((p, i) => ({ name: `Étape ${i + 1}`, lat: p.lat, lon: p.lon })), favourites: favourites.list() }),
+    refreshRuns: async (domains) => {
+      for (const d of domains) runs.retry(d);
+      await Promise.all(domains.map((d) => runs.resolve(d)));
+      await runs.poll(domains);
+      runs.acceptPending(domains);
+    },
+    freeBytes: async () => {
+      const { quota, usage } = (await navigator.storage?.estimate?.()) ?? {};
+      return quota === undefined || usage === undefined ? undefined : Math.max(0, quota - usage);
+    },
+    persisted: async () => (await navigator.storage?.persisted?.()) ?? false,
+    standalone: () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+  });
+  chrome.append(offlineDialog.el);
+  if (offlineAsked) offlineDialog.open();
+
+  const noMap = !webgl2Available();
+  if (noMap) {
+    document.documentElement.dataset.nomap = '';
+    mapHost.hidden = true;
+    chrome.hidden = true;
+  } else {
+    try {
+      ctx.map = await createMap(mapHost, store, settings.dark());
+    } catch (e) {
+      console.error(e);
+      notices.show({ id: 'basemap', kind: 'error', text: 'Le fond de carte n’a pas pu être chargé. Vérifiez la connexion puis rechargez la page.', actions: [{ label: 'Recharger', run: () => location.reload() }] });
+    }
+  }
+
   if (ctx.map) {
     const map = ctx.map;
     const controller = new WeatherController(ctx, map, WEATHER_ANCHOR);
@@ -358,6 +414,10 @@ async function boot() {
     const chart = new ChartOverlays(ctx, map);
     const chartKey = new ChartKey(ctx, chart);
     const timeline = new Timeline(ctx, controller);
+    // Phones: with a place open the timeline stays in sight, with the wind of that place
+    const placeHour = new PlaceHour(ctx, () => compactMq.matches);
+    timeline.onTime = (t) => placeHour.setTime(t);
+    timeline.el.querySelector('.timeline__readout')!.append(placeHour.el);
     const legend = new Legend(ctx, controller);
     const drawer = new LayerDrawer(ctx);
     const picker = new ModelPicker(ctx, controller);
@@ -370,9 +430,11 @@ async function boot() {
     dimForObs(store.get().obs);
     store.on(['obs'], (s) => dimForObs(s.obs));
 
+    startNote.say('Chargement de la couche météo…');
     const offlineNotice = createOfflineNotice(notices, connectivity);
     controller.subscribe((s) => {
       offlineNotice(s);
+      if (s.kind !== 'loading' && s.kind !== 'resolving') startNote.done();
       if (s.kind === 'error') notices.show({ id: 'layer-error', kind: 'error', text: s.reason ?? 'Erreur de chargement.', actions: [{ label: 'Réessayer', run: () => controller.retry() }] });
       else notices.dismiss('layer-error');
       if (s.clamped) notices.show({ id: 'clamped', kind: 'info', text: `L’heure demandée dépasse la prévision de ${s.model.short} : la plus proche est affichée.` });
@@ -446,7 +508,7 @@ async function boot() {
       offlineButton(),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
-      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Kornog', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
+      helpButton()
     );
     // Phones: the toolbar folds into one "Outils" bottom sheet; every button keeps its name as a visible label
     toolbar.querySelectorAll<HTMLElement>('button').forEach((b) => (b.dataset.label = b.getAttribute('aria-label') ?? ''));
@@ -512,19 +574,9 @@ async function boot() {
     syncToolbar();
 
     toolsTop.append(h('div.tools-sheet__head', null, h('h2.tools-sheet__title', null, 'Outils'), toolsClose), toolbar, favPopover);
-    chrome.append(
-      h('div.top-left', null, brand, offlineBadge.el, search),
-      toolsTop,
-      drawer.rail,
-      drawer.drawer,
-      bottom,
-      toolSheet,
-      panel.el,
-      picker.dialog,
-      settingsDialog,
-      aboutDialog,
-      offlineDialog.el
-    );
+    // The panel stays where it is: moving it would drop the focus of someone already reading it
+    panel.el.before(toolsTop, drawer.rail, drawer.drawer, bottom, toolSheet);
+    chrome.append(picker.dialog);
 
     // `shown` is the theme of the basemap on screen, `requested` the latest one asked for. Swaps are
     // last-wins: a slow older style never lands over a newer one.
@@ -606,6 +658,7 @@ async function boot() {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTheme);
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => applyTheme(settings));
   } else {
+    startNote.done();
     // No map: the forecast is the main page (see ui/nomap.ts). Nothing below may touch ctx.map.
     document.documentElement.dataset.nomap = '';
     mapHost.hidden = true;
@@ -644,10 +697,10 @@ async function boot() {
       offlineButton(),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
-      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'À propos de Kornog', title: 'À propos', onclick: () => aboutDialog.showModal() }, icon(ICONS.info))
+      helpButton()
     );
     tools.querySelectorAll<HTMLElement>('button').forEach((b) => (b.dataset.label = b.getAttribute('aria-label') ?? ''));
-    page.append(bar, createNoMapBanner(), h('div.nomap__toolwrap', null, tools, favPopover), liveControls.readout, home, panel.el, settingsDialog, aboutDialog, offlineDialog.el);
+    page.append(bar, createNoMapBanner(), h('div.nomap__toolwrap', null, tools, favPopover), liveControls.readout, home, panel.el, settingsDialog, helpDialog, aboutDialog, offlineDialog.el);
     app.append(page);
   }
 
@@ -685,13 +738,6 @@ async function boot() {
   regions.subscribe(keepChartCode);
   void navigator.serviceWorker?.ready.then(keepChartCode);
 
-  const back = new BackGuard(window, closables, () => `${location.pathname}?${encodeState(store.get())}`);
-  back.watch(document.body);
-  document.addEventListener('click', () => setTimeout(() => back.check()));
-  store.on(['point'], () => back.check());
-
-  const writeUrl = bindUrl(() => store.get(), 400);
-  store.subscribe(() => writeUrl());
   registerServiceWorker(notices);
 }
 

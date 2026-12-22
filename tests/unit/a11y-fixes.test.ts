@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { markScrollRegions } from '../../src/panels/point-panel';
-import { formatStepTime } from '../../src/timeline/timeline';
+import { formatStepTime, stepHours } from '../../src/timeline/timeline';
 
 describe('timeline readout', () => {
   const t = new Date('2026-12-19T18:00:00Z');
@@ -24,5 +24,14 @@ describe('scrollable table regions', () => {
     expect(box.getAttribute('role')).toBe('region');
     expect(box.getAttribute('aria-label')).toBe('Bulletin pour la voile, défilement horizontal');
     expect(box.tabIndex).toBe(0);
+  });
+});
+
+describe('timeline step', () => {
+  const steps = [0, 1, 2, 5, 8].map((h) => ({ time: new Date(Date.UTC(2026, 11, 22, h)), run: new Date(0) }));
+  it('is the gap to the next hour that can be shown, or to the one before at the end', () => {
+    expect([0, 1, 2, 3, 4].map((i) => stepHours(steps, i))).toEqual([1, 1, 3, 3, 3]);
+    expect(stepHours([], -1)).toBeNull();
+    expect(stepHours(steps.slice(0, 1), 0)).toBeNull();
   });
 });

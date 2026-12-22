@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beaufortName, indexAt, pressureTrend, quantisePlace, windStrip } from '../../src/ui/cockpit-data';
+import { beaufortName, indexAt, pressureTrend, quantisePlace, windStrip, modelText } from '../../src/ui/cockpit-data';
 
 const H = 3600;
 const T0 = 1_766_000_000; // any hour boundary
@@ -79,5 +79,18 @@ describe('quantisePlace', () => {
     expect(quantisePlace(48.3801, -4.4912)).toEqual({ lat: 48.4, lon: -4.5 });
     expect(quantisePlace(48.3799, -4.4799)).toEqual({ lat: 48.4, lon: -4.5 });
     expect(quantisePlace(48.3801, -4.4912)).toEqual(quantisePlace(48.3999, -4.4801));
+  });
+});
+
+describe('modelText', () => {
+  const sources = { segments: [{ label: 'AROME', from: 0, to: 7200 }, { label: 'ARPEGE Europe', from: 10800, to: 36000 }], runs: { AROME: Date.UTC(2026, 11, 22, 6) / 1000 } };
+  it('names the model of the hour shown, with its run when known', () => {
+    expect(modelText(sources, 3600)).toBe('AROME (run\u00a022/12, 06\u00a0UTC)');
+    expect(modelText(sources, 20000)).toBe('ARPEGE Europe');
+  });
+  it('says it when the model is not known, or not yet', () => {
+    expect(modelText(undefined, 0)).toBe('en cours d’identification');
+    expect(modelText(null, 0)).toBe('mélange automatique d’Open-Meteo');
+    expect(modelText(sources, 99999)).toBe('mélange automatique d’Open-Meteo');
   });
 });

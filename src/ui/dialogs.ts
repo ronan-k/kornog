@@ -8,7 +8,7 @@ import type { MotionPref, ThemePref } from '../state/settings';
 import { h, icon, uid } from './dom';
 import { ICONS, brandMarkElement } from './icons';
 
-function dialogShell(title: string, ...content: (Node | null)[]): HTMLDialogElement {
+export function dialogShell(title: string, ...content: (Node | null)[]): HTMLDialogElement {
   const id = uid('dlg');
   const dialog: HTMLDialogElement = h(
     'dialog.dialog',
@@ -22,7 +22,7 @@ function dialogShell(title: string, ...content: (Node | null)[]): HTMLDialogElem
   return dialog;
 }
 
-function radioRow<T extends string>(name: string, label: string, options: [T, string][], get: () => T, set: (v: T) => void): HTMLElement {
+export function radioRow<T extends string>(name: string, label: string, options: [T, string][], get: () => T, set: (v: T) => void): HTMLElement {
   const group = uid(name);
   return h(
     'fieldset.settings__row',

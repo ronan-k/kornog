@@ -56,6 +56,8 @@
   --drawer-width: 320px;
   --panel-width: 440px;
   --timeline-height: 76px;
+  /* Phones: the short timeline kept under an open place */
+  --hour-bar-height: 5.5rem;
   --attribution-clearance: 3.75rem;
   --focus-ring-width: 3px;
   --loadbar-height: 3px;

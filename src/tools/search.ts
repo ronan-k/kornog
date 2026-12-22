@@ -9,7 +9,7 @@ import { flyTo } from '../map/map';
 import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { formatLatLon, haversine, type LatLon } from './geo';
-import { LOCATION_HELP } from './position';
+import { LOCATION_HELP } from './location-help';
 
 interface GeoResult {
   id?: number;

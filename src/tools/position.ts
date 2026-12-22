@@ -4,6 +4,7 @@
  * follow mode. Everything stays in the browser: the position is never sent anywhere and never put
  * in the shared link.
  */
+import { LOCATION_HELP } from './location-help';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
@@ -12,9 +13,6 @@ import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { bearing, haversine, rad } from './geo';
 
-/** iOS asks twice, for Safari then for the site: one refusal blocks everything, silently, from then on. */
-export const LOCATION_HELP =
-  'Sur iPhone, il faut deux accords. 1. Réglages → Confidentialité et sécurité → Service de localisation → Sites web Safari → « Lorsque l’app est active ». 2. Dans Safari, menu à gauche de l’adresse → Réglages du site web → Position → Autoriser. Puis relancez « Ma position ». Ailleurs : autorisez la localisation dans les réglages du navigateur.';
 
 /** Below this speed (about 1 kn) a course is GPS jitter, not a heading. */
 export const MOVING_MS = 0.5;
