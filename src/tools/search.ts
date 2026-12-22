@@ -9,6 +9,7 @@ import { flyTo } from '../map/map';
 import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { formatLatLon, haversine, type LatLon } from './geo';
+import { LOCATION_HELP } from './position';
 
 interface GeoResult {
   id?: number;
@@ -270,7 +271,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
         locate.removeAttribute('aria-busy');
         const text =
           err.code === err.PERMISSION_DENIED
-            ? 'Localisation refusée. Sur iPhone : Réglages → Confidentialité et sécurité → Service de localisation → Sites web Safari → « Lorsque l’app est active », puis autorisez Kornog. Sinon, recherchez un lieu.'
+            ? `Localisation refusée. ${LOCATION_HELP}`
             : err.code === err.TIMEOUT
               ? 'La localisation a pris trop de temps. Réessayez ou recherchez un lieu.'
               : 'Votre position n’a pas pu être déterminée. Recherchez un lieu à la place.';
