@@ -103,6 +103,61 @@ describe('charted dangers', () => {
   });
 });
 
+describe('the coast asked about twice', () => {
+  // Away from the other tests, whose files of marks must stay unread
+  const gulf = [{ lat: 43.2, lon: 3.6 }, { lat: 43.1, lon: 3.7 }];
+  /** Answers of the tile server's index, given when the test wants. */
+  const indexes: (() => void)[] = [];
+  beforeEach(() => {
+    indexes.length = 0;
+    vi.stubGlobal('fetch', vi.fn((u: string | URL, init?: RequestInit) => {
+      if (String(u).includes('/seamarks/')) return Promise.resolve(new Response(JSON.stringify({ marks: [] })));
+      if (String(u).endsWith('/planet')) return new Promise((r) => indexes.push(() => r(new Response(JSON.stringify({ tiles: ['https://tiles.test/{z}/{x}/{y}'] })))));
+      // A slow tile that cannot be read
+      return new Promise((r, reject) => {
+        setTimeout(() => r(new Response('', { status: 404 })), 60);
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('an older request answered late does not stop the newer one', async () => {
+    const t = open(gulf);
+    await until(() => indexes.length === 1);
+    const margin = [...t.host.querySelectorAll('select')].find((x) => x.value === '0.25')!;
+    margin.value = '0.5';
+    margin.dispatchEvent(new Event('change'));
+    await until(() => indexes.length === 2);
+    indexes[1]();
+    await new Promise((r) => setTimeout(r, 20));
+    indexes[0]();
+    await until(() => /Côte non vérifiée/.test(t.text('.route__coast')), 3000);
+    t.close();
+  });
+
+  it('says nothing of the coast once the route is no longer by boat', async () => {
+    const t = open(gulf);
+    await until(() => indexes.length === 1);
+    t.press('Voiture');
+    indexes[0]();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(t.host.querySelector<HTMLElement>('.route__coast')!.hidden).toBe(true);
+    t.close();
+  });
+
+  it('nor when the tiles fail after the change', async () => {
+    const t = open(gulf);
+    await until(() => indexes.length === 1);
+    indexes[0]();
+    await new Promise((r) => setTimeout(r, 20));
+    t.press('Voiture');
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(t.host.querySelector<HTMLElement>('.route__coast')!.hidden).toBe(true);
+    t.close();
+  });
+});
+
 describe('best departure', () => {
   it('stays inside the sailor’s limits, gives wind, gusts and waves, and says the limits are the default ones', async () => {
     const t = open();
@@ -124,6 +179,29 @@ describe('best departure', () => {
     expect(t.host.querySelector('.departures')!.textContent).not.toContain('Recommandé');
     expect(asked).toHaveLength(n);
     t.close();
+  });
+
+  it('is judged on the limits as they are once the dangers of the track are read', async () => {
+    // The files of marks fail at first, then answer late, once the forecast is there
+    let release = () => {};
+    let waiting = false;
+    const late = new Promise<Response>((r) => (release = () => r(new Response(JSON.stringify({ marks: [] })))));
+    vi.stubGlobal('fetch', vi.fn(async (u: string | URL) => {
+      if (!String(u).includes('/seamarks/')) throw new TypeError('no network');
+      if (!asked.some((a) => a.includes('wave_height'))) return new Response('', { status: 503 });
+      waiting = true;
+      return (await late).clone();
+    }));
+    const t = open();
+    t.press('Meilleure heure de départ (5 jours)');
+    await until(() => waiting);
+    t.settings.update({ window: { ...t.settings.get().window, gustMax: 12 / KN_PER_MS } });
+    release();
+    await until(() => t.host.querySelector('.departures'));
+    expect(t.text('.departures__lead')).toContain('Aucun départ conseillé');
+    expect(t.host.querySelector('.departures')!.textContent).not.toContain('Recommandé');
+    t.close();
+    vi.unstubAllGlobals();
   });
 
   it('recommends nothing when the waves are unknown', async () => {

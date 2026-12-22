@@ -77,6 +77,12 @@ describe('cardinals', () => {
     expect(routeHazards([off(-3000, -200), off(3000, -200)], [put('north', 0, 0), put('south', 0, -350)])).toHaveLength(2);
   });
 
+  it('is not excused by a second mark of the same kind further on: each is passed on its own side', () => {
+    // As Roc’h Zu and Rannic in the Chenal de l’Île de Batz: between them is south of the first
+    const found = routeHazards([off(-3000, -250), off(3000, -250)], [put('north', 0, 0, 'Première'), put('north', 0, -487, 'Seconde')]);
+    expect(found.map((h) => [h.mark.name, h.why])).toEqual([['Première', 'wrong-side']]);
+  });
+
   it('is told when passed too close, even on its safe side', () => {
     expect(routeHazards([off(-2000, 30), off(2000, 30)], [put('north', 0, 0)])[0].why).toBe('mark-close');
   });

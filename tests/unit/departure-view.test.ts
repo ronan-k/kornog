@@ -47,6 +47,13 @@ describe('renderDepartures', () => {
     for (const t of [trackNote({ hazards: [1], unread: false, outside: false }, true), trackNote(null, false)]) expect(t).not.toMatch(/\b0 danger|sûr/);
   });
 
+  it('a danger found does not hide what else is wrong with the track', () => {
+    const all = trackNote({ hazards: [1], unread: true, outside: false }, false)!;
+    expect(all).toMatch(/1 danger connu à proximité/);
+    expect(all).toMatch(/n’ont pas pu être contrôlés partout/);
+    expect(all).toMatch(/trait de côte/);
+  });
+
   it('puts the recommended departure first, even when a faster one is outside the limits', () => {
     const { node } = view([ok(0, 3, { maxGustKn: 31 }), ok(1, 5), ok(2, 6)]);
     const first = node.querySelector('table tbody tr')!;

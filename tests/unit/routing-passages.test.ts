@@ -57,6 +57,12 @@ describe('crossings of the known passages', () => {
     expect(east(4).across).toBe(true);
     expect(east(8).across).toBe(true);
     expect(east(20).across).toBe(false);
+    // A slow boat is swept by less than two knots, as the rule on screen says
+    const slow = Array.from({ length: 96 }, (_, i) => paris('2026-12-17T00:00') + i * (H / 4))
+      .map((t) => crossings([{ lat: 48.041, lon: -4.765, tMs: t }, { lat: 48.041, lon: -4.755, tMs: t + (haversine({ lat: 48.041, lon: -4.765 }, { lat: 48.041, lon: -4.755 }) / KM_PER_NM / 3) * H }], calm)[0])
+      .filter((c) => c.stream!.way === 'across' && c.stream!.kn > 1.6 && c.stream!.kn < 2);
+    expect(slow.length).toBeGreaterThan(0);
+    expect(slow.every((c) => c.across)).toBe(true);
     // Oblique, about 3.4 knots on the beam: much for 6 knots, little for 10
     expect([6, 10].map((kn) => crossings(south(WITH, kn), calm)[0].across)).toEqual([true, false]);
   });

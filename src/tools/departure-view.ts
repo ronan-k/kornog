@@ -38,10 +38,11 @@ export interface DepartureViewInput extends DepartureVerdict {
  */
 export function trackNote(report: { hazards: readonly unknown[]; unread: boolean; outside: boolean } | null, coastAvoided: boolean): string | null {
   const n = report?.hazards.length ?? 0;
-  if (n > 0) return `Tracé à vérifier avant de partir : ${n} danger${n > 1 ? 's' : ''} connu${n > 1 ? 's' : ''} à proximité, détaillé${n > 1 ? 's' : ''} sous l’itinéraire.`;
-  if (!report || report.unread || report.outside) return 'Tracé à vérifier avant de partir : les dangers connus n’ont pas pu être contrôlés partout.';
-  if (!coastAvoided) return 'Tracé à vérifier avant de partir : le trait de côte n’a pas pu être contourné ou contrôlé partout.';
-  return null;
+  const why: string[] = [];
+  if (n > 0) why.push(`${n} danger${n > 1 ? 's' : ''} connu${n > 1 ? 's' : ''} à proximité, détaillé${n > 1 ? 's' : ''} sous l’itinéraire`);
+  if (!report || report.unread || report.outside) why.push('les dangers connus n’ont pas pu être contrôlés partout');
+  if (!coastAvoided) why.push('le trait de côte n’a pas pu être contourné ou contrôlé partout');
+  return why.length ? `Tracé à vérifier avant de partir : ${why.join(' ; ')}.` : null;
 }
 
 const PERIOD = '5 prochains jours';

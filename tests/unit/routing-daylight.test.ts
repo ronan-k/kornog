@@ -35,6 +35,12 @@ describe('passageLight', () => {
     expect(l.darkMs).toBeGreaterThan(15 * 3_600_000);
     expect(nightNote(l, utc)).toMatch(/^en partie de nuit, coucher du soleil 16:[12]\d, lever 07:[45]\d$/);
   });
+  it('a passage across the 180th meridian is lit by the sun of that place', () => {
+    // Fiji: noon is at 0:00 UTC, midnight at 12:00 UTC
+    const cross = (from: number, to: number) => passageLight([{ lat: -17, lon: 179.5, tMs: from }, { lat: -17, lon: -179.5, tMs: to }]);
+    expect(cross(at(0), at(4)).darkMs).toBe(0);
+    expect(cross(at(11), at(13)).darkMs).toBe(2 * 3_600_000);
+  });
   it('polar night: says that the sun does not rise', () => {
     const p = { lat: 78, lon: 15 };
     expect(nightNote(passageLight([{ ...p, tMs: at(10) }, { ...p, tMs: at(13) }]), utc)).toBe('tout le trajet de nuit, le soleil ne se lève pas');

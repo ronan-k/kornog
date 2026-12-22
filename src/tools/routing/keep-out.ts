@@ -63,7 +63,8 @@ export function keepOuts(marks: readonly PlacedMark[]): KeepOut[] {
     const side = DANGER_BEARING[kind];
     const beyond = cardinals.flatMap((o) => {
       // A first sort on latitude and longitude spares the trigonometry among thousands of marks
-      if (o === m || Math.abs(o.lat - lat) > 0.01 || Math.abs(((((o.lon - lon + 540) % 360) + 360) % 360) - 180) > 0.03) return [];
+      // Another mark of the same kind is no far side: between the two is the wrong side of this one
+      if (o.kind === kind || Math.abs(o.lat - lat) > 0.01 || Math.abs(((((o.lon - lon + 540) % 360) + 360) % 360) - 180) > 0.03) return [];
       const at = flat(m, o);
       return Math.hypot(at.x, at.y) <= CARDINAL_REACH_M && towards(at, side) ? [{ mark: { lat: o.lat, lon: o.lon }, safe: (DANGER_BEARING[o.kind as Cardinal] + 180) % 360 }] : [];
     });

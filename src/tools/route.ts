@@ -598,14 +598,20 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         late = true;
         router.destroy();
       }, COAST_TIMEOUT_MS);
-      const solved = await router.solve(points, await findTileSource(ctx.map), clearance * KM_PER_NM, known.marks);
+      const margin = clearance * KM_PER_NM;
+      const source = await findTileSource(ctx.map);
+      // Nor while the server was asked where the tiles are
+      if (turn !== coastTurn) throw new DOMException('Overtaken', 'AbortError');
+      const solved = await router.solve(points, source, margin, known.marks);
+      // The points, the distance or the way to travel changed meanwhile
+      if (turn !== coastTurn) throw new DOMException('Overtaken', 'AbortError');
       const answer: WaterAnswer = solved.ok && known.unread ? { ...solved, marksUnread: true } : solved;
       // Incomplete answers are asked again next time: the missing tiles or marks may be there by then
       if (!answer.ok || !(answer.unknown || answer.straightUnknown || answer.marksUnread)) answers.set(key, answer);
       maskKey = key;
       return answer;
     } catch (e) {
-      if ((e as { name?: string })?.name === 'AbortError' && !late) throw e;
+      if (turn !== coastTurn || ((e as { name?: string })?.name === 'AbortError' && !late)) throw e;
       return null;
     } finally {
       clearTimeout(timer);
@@ -1146,13 +1152,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         }
       );
       if (!evals || ctrl.signal.aborted) return;
-      const verdict = judgeDepartures(evals, limits());
       clear(results);
       const source = { stale: hourly.stale || (waves?.stale ?? false), fetchedAt: waves?.stale ? Math.min(hourly.fetchedAt, waves.fetchedAt) : hourly.fetchedAt };
       staleNote(source);
       // « Conseillé » speaks of the weather only: what is known against the track goes with it
       const track = mode.id === 'boat' ? trackNote(await askHazards(points).catch(() => null), route.status === 'avoided') : null;
       if (ctrl.signal.aborted) return;
+      // Judged only now: the limits may have changed while the dangers were read
+      const verdict = judgeDepartures(evals, limits());
       const node = departuresNode(verdict, waves !== null, period, track);
       results.append(node, cautionNode(prefs.profile === 'custom', route.status, false, true));
       shownSweep = { evals, node, wavesKnown: waves !== null, period, track };

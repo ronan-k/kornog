@@ -125,7 +125,7 @@ function crossing(n: Narrows, inside: Sample[], wind: PassageWind): PassageCross
     if (!top || met.kn > top.kn) top = { ...met, at: x };
     if (s.along < 0 && (!contrary || -s.along > contrary.kn)) contrary = { kn: -s.along, way: 'against', at: x };
     if (s.along < 0 && (-s.along > STREAM_AGAINST_KN || -s.along > x.boatKn * STREAM_SHARE)) against = true;
-    if (across > ROUGH_STREAM_KN && across > x.boatKn * STREAM_SHARE) swept = true;
+    if (across > SLACK_KN && across > x.boatKn * STREAM_SHARE) swept = true;
     const w = wind(x.p, x.tMs, x.distKm);
     // The wind is named from where it blows, the stream to where it runs: opposed when they agree
     if (w && w.twsKn >= ROUGH_WIND_KN && s.kn >= ROUGH_STREAM_KN && Math.cos(rad(w.twd - s.to)) > 0.5) windAgainst = true;

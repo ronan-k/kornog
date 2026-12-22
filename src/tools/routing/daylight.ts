@@ -52,10 +52,12 @@ export function passageLight(nodes: LightNode[]): PassageLight {
   for (let i = 1; i < nodes.length; i++) {
     const a = nodes[i - 1];
     const b = nodes[i];
+    // The short way round, across the 180th meridian too
+    const dLon = ((((b.lon - a.lon + 180) % 360) + 360) % 360) - 180;
     const n = Math.max(1, Math.ceil((b.tMs - a.tMs) / STEP_MS));
     for (let k = 0; k < n; k++) {
       const f = (k + 0.5) / n;
-      if (isDark({ lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f }, a.tMs + (b.tMs - a.tMs) * f)) darkMs += (b.tMs - a.tMs) / n;
+      if (isDark({ lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + dLon * f }, a.tMs + (b.tMs - a.tMs) * f)) darkMs += (b.tMs - a.tMs) / n;
     }
   }
   const seen = { departureDark: isDark(first, first.tMs), arrivalDark: isDark(last, last.tMs), darkMs, durationMs: last.tMs - first.tMs };
