@@ -183,9 +183,16 @@ interface MarineBlockLike {
 /** One location's marine block as a series; undefined when it carries no current at all (land). */
 export function currentSeriesFromBlock(block: MarineBlockLike | undefined): CurrentSeries | undefined {
   if (!block?.time?.length || !block.ocean_current_velocity || !block.ocean_current_direction) return undefined;
-  const speedKn = block.ocean_current_velocity.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : null));
-  if (!speedKn.some((v) => v !== null)) return undefined;
-  return { timesMs: block.time.map((t) => t * 1000), speedKn, to: block.ocean_current_direction.map((d) => (typeof d === 'number' && Number.isFinite(d) ? d : null)) };
+  const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  const speed = block.ocean_current_velocity;
+  const dir = block.ocean_current_direction;
+  // The ocean model stops days before the 16-day timeline: the trailing nulls are dropped, so the
+  // series ends with the last hour that has a value (the end of the current forecast)
+  let last = Math.min(block.time.length, speed.length, dir.length) - 1;
+  while (last >= 0 && !(ok(speed[last]) && ok(dir[last]))) last--;
+  if (last < 0) return undefined;
+  const n = last + 1;
+  return { timesMs: block.time.slice(0, n).map((t) => t * 1000), speedKn: speed.slice(0, n).map((v) => (ok(v) ? v : null)), to: dir.slice(0, n).map((d) => (ok(d) ? d : null)) };
 }
 
 /**

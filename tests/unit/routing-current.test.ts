@@ -72,6 +72,13 @@ describe('currentSeriesFromBlock and the request', () => {
     expect(s).toEqual({ timesMs: [DEP], speedKn: [1.5], to: [45] });
     expect(currentSeriesFromBlock({ time: [DEP / 1000], ocean_current_velocity: [null], ocean_current_direction: [null] })).toBeUndefined();
   });
+  it('ends the series at the last hour with a value: the ocean model stops before the timeline', () => {
+    const s = currentSeriesFromBlock({ time: [DEP / 1000, DEP / 1000 + 3600, DEP / 1000 + 7200], ocean_current_velocity: [1, 1.2, null], ocean_current_direction: [10, 20, null] });
+    expect(s?.timesMs).toEqual([DEP, DEP + H]);
+    const g = new CurrentGrid({ lats: [47, 48], lons: [-4, -3], series: [s, s, s, s] });
+    expect(g.endMs).toBe(DEP + H);
+    expect(g.at({ lat: 47.5, lon: -3.5 }, DEP + 2 * H)).toBeNull();
+  });
   it('asks the marine API for current in knots on every grid node', () => {
     const { url, cost } = currentGridRequest({ lats: [47, 48], lons: [-4, -3] }, DEP, DEP + 2 * 86_400_000, DEP);
     expect(url).toContain('marine-api.open-meteo.com');
@@ -133,6 +140,29 @@ describe('isochrone routing with current', () => {
   });
 });
 
+describe('final approach with a cross current', () => {
+  it('reaching across: steers up into the set and the last heading differs from the ground track', () => {
+    const end = destination(START, 90, 3 * KM_PER_NM); // within one step
+    const r = isochroneRoute({ start: START, end, departureMs: DEP, polar: FLAT, efficiency: 1, wind, current: flow(2, 0) });
+    if (!r.ok) throw new Error('route failed');
+    const last = r.path[r.path.length - 1];
+    // Current sets north: the boat heads south of east to stay on the line
+    expect(last.heading).toBeGreaterThan(90);
+    expect((r.etaMs - DEP) / H).toBeCloseTo(3 / Math.sqrt(36 - 4), 1);
+  });
+  it('beating: the two boards drawn end where the drift takes them, at the mark', () => {
+    const end = destination(START, 0, 2 * KM_PER_NM); // dead upwind, within one step
+    const r = isochroneRoute({ start: START, end, departureMs: DEP, polar: FLAT, efficiency: 1, wind, current: flow(1.5, 90) });
+    if (!r.ok) throw new Error('route failed');
+    const via = r.path[r.path.length - 2];
+    const last = r.path[r.path.length - 1];
+    // Re-sail the second board through the water from the via point, then let the current carry it
+    const dur = last.tMs - via.tMs;
+    const p = driftDestination(destination(via, last.heading!, (last.boatKn! * KM_PER_NM * dur) / H), { kn: 1.5, to: 90 }, dur);
+    expect(haversine(p, end)).toBeLessThan(0.15);
+  });
+});
+
 describe('time-step routing with current', () => {
   const end = destination(START, 90, 12 * KM_PER_NM);
   it('uses the speed over the ground along the leg', () => {
@@ -147,7 +177,7 @@ describe('time-step routing with current', () => {
     const r = timeStepRoute({ points: [START, end], departureMs: DEP, polar: FLAT, efficiency: 1, wind, current: flow(7, 270) });
     expect(r.ok).toBe(false);
     if (r.ok) return;
-    expect(r.error.message).toMatch(/Courant contraire/);
+    expect(r.error.message).toMatch(/courant empêche/);
   });
 });
 

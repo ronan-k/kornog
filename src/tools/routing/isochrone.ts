@@ -221,21 +221,36 @@ function approach(node: Node, end: LatLon, twd: number, twsKn: number, polar: Po
   // Over the ground: the current helps or hinders along the line, its cross set is steered out
   const sog = groundAlongKn(ls.alongKn, toEnd, cur);
   if (sog < MIN_SPEED_KN) return null;
-  const durMs = (remainKm / (sog * KM_PER_NM)) * HOUR;
+  let durMs = (remainKm / (sog * KM_PER_NM)) * HOUR;
+  // With a current, sail through the water towards where the end will have drifted from: the
+  // water-frame aim point, found by a few fixed-point passes (heading, speed and duration agree)
+  let aimHd = toEnd;
+  let water = ls;
+  if (cur && cur.kn > 0) {
+    const back: CurrentAt = { kn: cur.kn, to: norm360(cur.to + 180) };
+    for (let k = 0; k < 4 && durMs <= 2 * dtMs; k++) {
+      const aim = driftDestination(end, back, durMs);
+      aimHd = bearing(node, aim);
+      water = sailSpeed(polar, trueWindAngle(aimHd, twd), twsKn, sail);
+      if (water.alongKn < MIN_SPEED_KN) return null;
+      durMs = (haversine(node, aim) / (water.alongKn * KM_PER_NM)) * HOUR;
+    }
+  }
   if (durMs > dtMs) return null;
+  const sogKn = remainKm / KM_PER_NM / (durMs / HOUR);
   const side = (hd: number): 1 | -1 => (norm180(twd - hd) >= 0 ? 1 : -1);
-  if (ls.mode === 'direct') return { last: { ...end, tMs: node.tMs + durMs, parent: node, heading: toEnd, twa, twsKn, boatKn: ls.boatKn, side: side(toEnd), motor: ls.motor, sogKn: sog, cur } };
+  if (water.mode === 'direct') return { last: { ...end, tMs: node.tMs + durMs, parent: node, heading: aimHd, twa: trueWindAngle(aimHd, twd), twsKn, boatKn: water.boatKn, side: side(aimHd), motor: water.motor, sogKn, cur } };
   const { upwind, downwind } = bestVmg(polar, twsKn);
-  const angle = ls.mode === 'tack' ? upwind.twa : downwind.twa;
+  const angle = water.mode === 'tack' ? upwind.twa : downwind.twa;
   const heads = [norm360(twd + angle), norm360(twd - angle)];
-  const gap = (hd: number) => Math.abs(norm180(hd - toEnd));
+  const gap = (hd: number) => Math.abs(norm180(hd - aimHd));
   const [near, far] = gap(heads[0]) <= gap(heads[1]) ? heads : [heads[1], heads[0]];
   const a1 = gap(near);
   const a2 = gap(far);
   const share = sinDeg(a2) / (sinDeg(a1) + sinDeg(a2) || 1);
-  const viaKm = ls.boatKn * KM_PER_NM * (durMs / HOUR) * share;
-  const via: Node = { ...driftDestination(destination(node, near, viaKm), cur, durMs * share), tMs: node.tMs + durMs * share, parent: node, heading: near, twa: angle, twsKn, boatKn: ls.boatKn, side: side(near), sogKn: sog, cur };
-  return { last: { ...end, tMs: node.tMs + durMs, parent: via, heading: far, twa: angle, twsKn, boatKn: ls.boatKn, side: side(far), sogKn: sog, cur } };
+  const viaKm = water.boatKn * KM_PER_NM * (durMs / HOUR) * share;
+  const via: Node = { ...driftDestination(destination(node, near, viaKm), cur, durMs * share), tMs: node.tMs + durMs * share, parent: node, heading: near, twa: angle, twsKn, boatKn: water.boatKn, side: side(near), sogKn, cur };
+  return { last: { ...end, tMs: node.tMs + durMs, parent: via, heading: far, twa: angle, twsKn, boatKn: water.boatKn, side: side(far), sogKn, cur } };
 }
 
 function finish(last: Node, isochrones: LatLon[][], start: LatLon, sail: SailSettings): IsochroneResult {
