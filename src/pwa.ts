@@ -15,6 +15,12 @@ function reloadDone(): boolean {
   }
 }
 
+/**
+ * Safari does not know the "credentialless" policy the worker sets, so a reload can never isolate
+ * the page there: it would only make the first visit blink.
+ */
+const canIsolate = () => !('GestureEvent' in window);
+
 /** True once the flag is stored; false when storage is unavailable (then no reload happens). */
 function markReloadDone(): boolean {
   try {
@@ -25,6 +31,23 @@ function markReloadDone(): boolean {
   }
 }
 
+/**
+ * A page left open while a new version is published still asks for the old version's lazy files,
+ * which no longer exist: charts and soundings would silently stop opening. Say so, once.
+ */
+export function watchStaleVersion(notices: Notices): void {
+  window.addEventListener('vite:preloadError', () => {
+    if (!navigator.onLine) return;
+    notices.show({
+      id: 'sw-update',
+      kind: 'warning',
+      timeout: 0,
+      text: 'Kornog a été mis à jour pendant que cette page était ouverte. Rechargez pour que tout fonctionne.',
+      actions: [{ label: 'Recharger', run: () => location.reload() }]
+    });
+  });
+}
+
 export function registerServiceWorker(notices: Notices): void {
   if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
   const register = async () => {
@@ -32,7 +55,7 @@ export function registerServiceWorker(notices: Notices): void {
       const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
       // First visit: reload once so the page itself is served cross-origin isolated. One-off per
       // installation: a browser that never becomes isolated must not reload at every session.
-      if (!crossOriginIsolated && !reloadDone()) {
+      if (!crossOriginIsolated && canIsolate() && !reloadDone()) {
         const reload = () => {
           const marked = markReloadDone();
           if (marked) location.reload();

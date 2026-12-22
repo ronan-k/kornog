@@ -17,6 +17,7 @@ import { omBlockCache } from './block-cache';
 import { LOAD_PRIORITY, LoadGate } from './load-priority';
 import { prefetchAllowed, StepPrefetcher, type PrefetchTarget } from './prefetch';
 import { colorScalesFor } from './palettes';
+import { lightMode } from '../boot-guard';
 import { getLayer, layerVariable, type LayerDef } from './registry';
 import { WeatherLayer } from './weather-layer';
 
@@ -122,7 +123,7 @@ export class WeatherController {
   /** Reads the neighbouring steps into the block cache once the current one is shown. */
   private prefetcher = new StepPrefetcher({
     gate: this.gate,
-    allowed: () => !this.offlineNow() && prefetchAllowed(navigator as { connection?: { saveData?: boolean; effectiveType?: string } }, document),
+    allowed: () => !lightMode() && !this.offlineNow() && prefetchAllowed(navigator as { connection?: { saveData?: boolean; effectiveType?: string } }, document),
     settle: (signal) => this.settleMap(signal),
     warm: (file, signal) => getProtocolInstance(this.protocol).omFileReader.prefetchVariable(file.url, file.variable, null, signal),
     warn: (m, e) => console.warn(m, e)
@@ -717,7 +718,7 @@ export class WeatherController {
 
   private particleConfig(): GpuParticleConfig | undefined {
     const s = this.ctx.store.get();
-    if (!s.particles || this.ctx.settings.reducedMotion()) return undefined;
+    if (!s.particles || lightMode() || this.ctx.settings.reducedMotion()) return undefined;
     const canvas = this.map.getCanvas();
     const area = (canvas.clientWidth * canvas.clientHeight) / (1280 * 800);
     // Fewer particles on phones and low-core devices (the GPU shares the frame with the page)

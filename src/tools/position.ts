@@ -108,6 +108,11 @@ export class LivePosition {
   private arrow: SVGElement | null = null;
   private lock: WakeLockSentinel | null = null;
   private prev: Fix | null = null;
+  /** The open watch asks for a network position, not the GPS. */
+  private coarse = false;
+  /** The GPS has answered since start: later gaps are waited out, not replaced by a rough position. */
+  private gpsSeen = false;
+  private preciseTimer: ReturnType<typeof setTimeout> | undefined;
   /** Map bearing to apply when following (set by the navigation mode for "cap en haut"); null keeps the map's own. */
   mapBearing: number | null = null;
   private cog: number | null = null;
@@ -143,14 +148,42 @@ export class LivePosition {
   }
 
   start(): void {
-    if (!this.supported || this.watchId !== null) return;
+    if (!this.supported) return;
+    // A watch that only ever failed is still open: asking again must really ask again
+    if (this.watchId !== null) {
+      if (this.state.status !== 'error') return;
+      this.teardown();
+    }
     this.set({ status: 'locating', error: null });
-    this.watchId = navigator.geolocation.watchPosition((p) => this.onFix(p), (e) => this.onError(e), { enableHighAccuracy: true, maximumAge: 1000, timeout: 20_000 });
+    this.gpsSeen = false;
+    this.watch(true);
     this.map?.on('movestart', this.onMoveStart);
     this.map?.on('zoom', this.onZoom);
     this.map?.on('rotate', this.onRotate);
     document.addEventListener('visibilitychange', this.onVisible);
     this.ctx.announce('Position en cours de recherche.');
+  }
+
+  /**
+   * Open the watch. Without the GPS chip (`precise` false) the position comes from Wi-Fi and mobile
+   * networks: hundreds of metres off, but it exists indoors and on computers, where a precise
+   * request often ends in "unavailable".
+   */
+  private watch(precise: boolean): void {
+    if (this.watchId !== null) navigator.geolocation.clearWatch(this.watchId);
+    clearTimeout(this.preciseTimer);
+    this.preciseTimer = undefined;
+    this.coarse = !precise;
+    this.watchId = navigator.geolocation.watchPosition(
+      (p) => {
+        if (precise) this.gpsSeen = true;
+        // A network position is a stopgap: give the GPS another chance soon
+        else this.preciseTimer ??= setTimeout(() => this.watch(true), 45_000);
+        this.onFix(p);
+      },
+      (e) => this.onError(e),
+      precise ? { enableHighAccuracy: true, maximumAge: 1000, timeout: 20_000 } : { enableHighAccuracy: false, maximumAge: 60_000, timeout: 20_000 }
+    );
   }
 
   stop(): void {
@@ -162,6 +195,8 @@ export class LivePosition {
   private teardown() {
     if (this.watchId !== null) navigator.geolocation.clearWatch(this.watchId);
     this.watchId = null;
+    clearTimeout(this.preciseTimer);
+    this.preciseTimer = undefined;
     this.map?.off('movestart', this.onMoveStart);
     this.map?.off('zoom', this.onZoom);
     this.map?.off('rotate', this.onRotate);
@@ -234,6 +269,10 @@ export class LivePosition {
 
   private onError(e: GeolocationPositionError) {
     const message = errorMessage(e.code);
+    if (e.code !== 1 && !this.coarse && !this.gpsSeen) {
+      this.watch(false);
+      return;
+    }
     if (e.code === 1) {
       // A refusal ends the watch; "unavailable" and "timeout" keep it running and recover on their own
       this.teardown();

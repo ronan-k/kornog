@@ -120,6 +120,8 @@ export class WeatherLayer {
     this.loading = null;
     this.abort?.abort();
     this.stopNudge();
+    // While the graphics context is lost there is no style: the layers are built again afterwards
+    if (this.map.style === null) return;
     if (this.gpu) {
       this.map.removeLayer(this.id);
       this.gpu = new WeatherGpuLayer({ id: this.id, settings: this.opts.settings, drawRaster: this.opts.drawRaster, fadeMs: 300, opacity: this.opacity, onFatalError: (e) => this.toFallback(e) });

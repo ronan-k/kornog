@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { KN_PER_MS } from '../../src/data/units';
 import { bearing as initialBearing, haversine } from '../../src/tools/geo';
-import { errorMessage, motionFromFix, type Fix } from '../../src/tools/position';
+import { errorMessage, LivePosition, motionFromFix, type Fix } from '../../src/tools/position';
 
 const fix = (lat: number, lon: number, t: number, extra: Partial<Fix> = {}): Fix => ({ lat, lon, t, accuracy: 8, speed: null, heading: null, ...extra });
 
@@ -69,5 +69,54 @@ describe('errorMessage', () => {
     expect(errorMessage(2)).toMatch(/indisponible/);
     expect(errorMessage(3)).toMatch(/trop long|délai/i);
     expect(errorMessage(99)).toMatch(/position/);
+  });
+});
+
+describe('LivePosition recovery', () => {
+  type Ok = (p: unknown) => void;
+  type Ko = (e: unknown) => void;
+  function setup() {
+    const watches: { ok: Ok; ko: Ko; opts: PositionOptions }[] = [];
+    const clearWatch = vi.fn();
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { watchPosition: vi.fn((ok: Ok, ko: Ko, opts: PositionOptions) => watches.push({ ok, ko, opts })), clearWatch }
+    });
+    const live = new LivePosition({ announce: vi.fn(), settings: { reducedMotion: () => true } } as never, null);
+    return { live, watches, clearWatch };
+  }
+  const coords = { latitude: 48.38, longitude: -4.49, accuracy: 900, speed: null, heading: null };
+
+  it('« Ma position » pressed again after a timeout really asks again', () => {
+    const { live, watches, clearWatch } = setup();
+    live.start();
+    watches[0].ko({ code: 3 });
+    watches[1].ko({ code: 3 });
+    expect(live.state.status).toBe('error');
+    live.start();
+    expect(watches).toHaveLength(3);
+    expect(clearWatch).toHaveBeenCalled();
+    expect(live.state.status).toBe('locating');
+  });
+
+  it('falls back to the network position when the GPS gives nothing', () => {
+    const { live, watches } = setup();
+    live.start();
+    expect(watches[0].opts.enableHighAccuracy).toBe(true);
+    watches[0].ko({ code: 2 });
+    expect(watches).toHaveLength(2);
+    expect(watches[1].opts.enableHighAccuracy).toBe(false);
+    expect(live.state.status).toBe('locating');
+    watches[1].ok({ coords, timestamp: 1 });
+    expect(live.state.status).toBe('active');
+    expect(live.state.fix?.lat).toBe(48.38);
+  });
+
+  it('a refusal is not retried behind the user’s back', () => {
+    const { live, watches } = setup();
+    live.start();
+    watches[0].ko({ code: 1 });
+    expect(watches).toHaveLength(1);
+    expect(live.state.status).toBe('error');
   });
 });

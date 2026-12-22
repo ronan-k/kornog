@@ -61,7 +61,9 @@ import { Notices } from './ui/notices';
 import { createOfflineBadge, createOfflineNotice, isOffline } from './ui/offline-badge';
 import { createOfflineDialog } from './ui/offline-dialog';
 import { attachProbe } from './ui/probe';
-import { registerServiceWorker } from './pwa';
+import { leaveLightMode, startBootGuard } from './boot-guard';
+import { recoverContext } from './map/context-recovery';
+import { registerServiceWorker, watchStaleVersion } from './pwa';
 
 function applyTheme(settings: SettingsStore) {
   document.documentElement.dataset.theme = settings.dark() ? 'dark' : 'light';
@@ -104,6 +106,27 @@ async function boot() {
     storage = window.localStorage;
   } catch {
     storage = undefined;
+  }
+  const boot = startBootGuard(storage);
+  watchStaleVersion(notices);
+  if (boot.light) {
+    notices.show({
+      id: 'light-mode',
+      kind: 'info',
+      timeout: 12_000,
+      text: boot.crashed
+        ? 'La page s’est fermée toute seule, sans doute par manque de mémoire. Kornog passe en mode allégé : carte moins fine, sans particules.'
+        : 'Mode allégé actif : carte moins fine, sans particules.',
+      actions: [
+        {
+          label: 'Mode complet',
+          run: () => {
+            leaveLightMode(storage);
+            location.reload();
+          }
+        }
+      ]
+    });
   }
   // Offline regions. The connection state and the index are on the context before any map
   // controller exists: it reads them from its first render.
@@ -481,6 +504,27 @@ async function boot() {
     let shown = settings.dark();
     let requested = shown;
     let swapSeq = 0;
+    /** Put back everything the app draws on the basemap, after its style was replaced or restored. */
+    const rebuildOverlays = () => {
+      controller.rebuild();
+      // Seamarks went with the old style: add them back above the rebuilt weather layers
+      seamarks.rebuild();
+      // Observation layers were dropped with the old style: re-add them
+      const obs = store.get().obs;
+      if (obs !== 'none') {
+        store.update({ obs: 'none' });
+        queueMicrotask(() => store.update({ obs }));
+      }
+    };
+    recoverContext(
+      map,
+      () => {
+        setPoleFade(map, store.get().projection === 'globe');
+        notices.dismiss('map-stopped');
+        rebuildOverlays();
+      },
+      () => notices.show({ id: 'map-stopped', kind: 'error', text: 'La carte s’est arrêtée (mémoire graphique reprise par le téléphone).', actions: [{ label: 'Recharger', run: () => location.reload() }] })
+    );
     const swapTheme = async (target: boolean) => {
       const mine = ++swapSeq;
       let failed = false;
@@ -496,15 +540,7 @@ async function boot() {
         shown = target;
         setPoleFade(map, store.get().projection === 'globe');
         notices.dismiss('basemap-swap');
-        controller.rebuild();
-        // Seamarks went with the old style: add them back above the rebuilt weather layers
-        seamarks.rebuild();
-        // Observation layers were dropped with the old style: re-add them
-        const obs = store.get().obs;
-        if (obs !== 'none') {
-          store.update({ obs: 'none' });
-          queueMicrotask(() => store.update({ obs }));
-        }
+        rebuildOverlays();
       } catch (e) {
         if (mine !== swapSeq) return;
         console.warn('[kornog] basemap swap failed', e);

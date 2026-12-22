@@ -11,6 +11,7 @@ import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { omProtocol } from '@openmeteo/weather-map-layer';
 import { detectGpuSupport } from '@openmeteo/weather-map-layer/gpu';
 import type { AppContext } from '../app';
+import { lightMode, mapPixelRatio, smoothEdges } from '../boot-guard';
 import type { Store } from '../state/store';
 import { loadBasemap, setPoleFade } from './basemap';
 
@@ -47,8 +48,9 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
     dragRotate: true,
     renderWorldCopies: true,
     // High-DPR phones (3x) shade 2.25x more pixels than 2x for no visible gain on a weather field
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-    canvasContextAttributes: { antialias: true }
+    pixelRatio: mapPixelRatio(),
+    canvasContextAttributes: { antialias: smoothEdges() },
+    ...(lightMode() ? { maxTileCacheSize: 20 } : {})
   });
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Données météo <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>' }), 'bottom-left');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');

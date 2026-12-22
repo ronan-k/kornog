@@ -5,6 +5,8 @@
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
+import { mapPixelRatio, smoothEdges } from '../boot-guard';
+import { recoverContext } from './context-recovery';
 import { MODELS } from '../data/catalogue';
 import { WeatherController } from '../layers/controller';
 import { getLayer } from '../layers/registry';
@@ -133,7 +135,9 @@ export class SplitView {
       bearing: mapA.getBearing(),
       pitch: mapA.getPitch(),
       attributionControl: false,
-      interactive: true
+      interactive: true,
+      pixelRatio: mapPixelRatio(),
+      canvasContextAttributes: { antialias: smoothEdges() }
     });
     try {
       await new Promise<void>((r) => {
@@ -164,6 +168,12 @@ export class SplitView {
     this.unsub.push(() => mapA.off('move', a2b));
     this.controllerB = new WeatherController(this.ctx, mapB, WEATHER_ANCHOR, 'b');
     this.pickerB.setController(this.controllerB);
+    this.unsub.push(
+      recoverContext(mapB, () => {
+        setPoleFade(mapB, this.ctx.store.get().projection === 'globe');
+        this.controllerB?.rebuild();
+      })
+    );
     this.controllerB.subscribe((s) => {
       const failed = s.kind === 'unavailable' || s.kind === 'error';
       this.label.textContent = failed ? (s.reason ?? 'Données indisponibles') : s.kind === 'ready' ? `${s.model.resolution}` : 'chargement…';

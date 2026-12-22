@@ -29,6 +29,13 @@ afterEach(() => {
 });
 
 describe('isolation reload', () => {
+  it('never reloads in Safari, which cannot become isolated this way', async () => {
+    vi.stubGlobal('GestureEvent', class {});
+    const { reload } = setup({ controller: true });
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('reloads once when a worker controls a non-isolated page, and records it', async () => {
     const { reload } = setup({ controller: true });
     await settle();
