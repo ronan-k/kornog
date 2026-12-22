@@ -3,10 +3,12 @@
  * time-step engine, on one shared wind function, then scored. Pure functions; the sweep yields
  * between batches so the page stays responsive and can be cancelled.
  */
-import type { LatLon } from '../geo';
+import { parseStoredObject, safeStorage, type KeyValueStorage } from '../../state/storage';
+import { KM_PER_NM, type LatLon } from '../geo';
 import { timeStepRoute, timeAtDistance, type TimeStepInput } from './timestep';
 
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 /** Days covered by the sweep. */
 export const SWEEP_DAYS = 5;
 /** A gust above the accepted wind by more than this factor puts the departure beyond the limit. */
@@ -19,8 +21,13 @@ export const MIN_MAX_WIND_KN = 10;
 export const MAX_MAX_WIND_KN = 60;
 export const DEPARTURE_STORAGE_KEY = 'kornog.departures.v1';
 
-/** Strongest gust (knots) near a distance along the route and a time; null when unknown. */
-export type GustFn = (distKm: number, tMs: number) => number | null;
+/** Gust (knots) at one of the route's sample points and a time; null when unknown. */
+export type GustFn = (sampleIndex: number, tMs: number) => number | null;
+
+/** How long after the departure the forecast must reach: at least a day, the distance at 2 kn, at most 10 days. */
+export function passageHorizonMs(totalKm: number): number {
+  return Math.min(10 * DAY, Math.max(DAY, (totalKm / (2 * KM_PER_NM)) * HOUR));
+}
 
 export interface DepartureOk {
   ok: true;
@@ -31,6 +38,8 @@ export interface DepartureOk {
   maxWindKn: number;
   /** Strongest gust met at the route's sample points, knots; null when no gust is known. */
   maxGustKn: number | null;
+  /** Sample points passed with no known gust: the strongest gust may then be understated. */
+  gustGaps: number;
   /** Share of the passage time spent tacking (0-1). */
   beatingShare: number;
   motorH: number;
@@ -75,17 +84,19 @@ export function evaluateDeparture(input: SweepInput, departureMs: number, gustAt
     if (w && w.twsKn > maxWindKn) maxWindKn = w.twsKn;
   }
   let maxGustKn: number | null = null;
-  for (const km of sampleKm) {
-    const g = gustAt(km, timeAtDistance(res.track, km));
-    if (g !== null && Number.isFinite(g) && (maxGustKn === null || g > maxGustKn)) maxGustKn = g;
-  }
+  let gustGaps = 0;
+  sampleKm.forEach((km, i) => {
+    const g = gustAt(i, timeAtDistance(res.track, km));
+    if (g === null || !Number.isFinite(g)) gustGaps++;
+    else if (maxGustKn === null || g > maxGustKn) maxGustKn = g;
+  });
   const durationH = (res.etaMs - departureMs) / HOUR;
   const beatingH = res.legs.reduce((s, l) => s + l.tackH, 0);
   const motorH = res.legs.reduce((s, l) => s + l.motorH, 0);
-  return { ok: true, departureMs, etaMs: res.etaMs, durationH, maxWindKn, maxGustKn, beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0, motorH };
+  return { ok: true, departureMs, etaMs: res.etaMs, durationH, maxWindKn, maxGustKn, gustGaps, beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0, motorH };
 }
 
-/** True when the wind or the gusts exceed what the sailor accepts. */
+/** True when the wind or the known gusts exceed what the sailor accepts (unknown gusts are flagged, not assumed). */
 export function beyondLimit(d: Pick<DepartureOk, 'maxWindKn' | 'maxGustKn'>, maxWindKn: number): boolean {
   return d.maxWindKn > maxWindKn || (d.maxGustKn !== null && d.maxGustKn > maxWindKn * GUST_FACTOR);
 }
@@ -130,17 +141,16 @@ export async function sweepDepartures(input: SweepInput, candidates: number[], g
 }
 
 /** The accepted wind kept between visits (10-60 kn, 25 by default). */
-export function loadMaxWind(storage: Pick<Storage, 'getItem'> | undefined = safeStorage()): number {
+export function loadMaxWind(storage: Pick<KeyValueStorage, 'getItem'> | undefined = safeStorage()): number {
   try {
-    const raw = storage?.getItem(DEPARTURE_STORAGE_KEY);
-    const v = raw ? (JSON.parse(raw) as { maxWindKn?: unknown }).maxWindKn : undefined;
+    const v = parseStoredObject(storage?.getItem(DEPARTURE_STORAGE_KEY)).maxWindKn;
     return typeof v === 'number' && Number.isFinite(v) ? clampMaxWind(v) : DEFAULT_MAX_WIND_KN;
   } catch {
     return DEFAULT_MAX_WIND_KN;
   }
 }
 
-export function saveMaxWind(kn: number, storage: Pick<Storage, 'setItem'> | undefined = safeStorage()): void {
+export function saveMaxWind(kn: number, storage: Pick<KeyValueStorage, 'setItem'> | undefined = safeStorage()): void {
   try {
     storage?.setItem(DEPARTURE_STORAGE_KEY, JSON.stringify({ maxWindKn: clampMaxWind(kn) }));
   } catch {
@@ -149,11 +159,3 @@ export function saveMaxWind(kn: number, storage: Pick<Storage, 'setItem'> | unde
 }
 
 export const clampMaxWind = (kn: number) => Math.min(MAX_MAX_WIND_KN, Math.max(MIN_MAX_WIND_KN, Math.round(kn)));
-
-function safeStorage(): Storage | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
-}

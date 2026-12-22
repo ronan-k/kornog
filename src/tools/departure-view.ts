@@ -11,9 +11,10 @@ export interface DepartureViewInput extends DepartureScores {
   /** Accepted wind, knots. */
   maxWindKn: number;
   onChoose: (departureMs: number) => void;
-  /** Rows of the best-first table. */
-  top?: number;
 }
+
+/** Rows of the best-first table. */
+const TOP = 10;
 
 const dayHm = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -30,7 +31,8 @@ export function departureLead(s: DepartureScores, maxWindKn: number): string {
   if (!ok.length) return 'Aucun départ n’est calculable sur les 5 prochains jours : voir la raison de chaque départ ci-dessous.';
   if (!s.recommended) return `Aucun départ ne reste sous votre limite de ${int0.format(maxWindKn)} nœuds de vent (rafales jusqu’à ${int0.format(maxWindKn * GUST_FACTOR)} nœuds) sur les 5 prochains jours.`;
   const r = s.recommended;
-  return `Départ conseillé ${dayHm.format(r.departureMs)} : arrivée ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} de mer, vent jusqu’à ${int0.format(r.maxWindKn)} nœuds (note ${r.score}/100).`;
+  const gusts = r.gustGaps > 0 ? ' Rafales inconnues sur une partie du trajet : vérifiez-les avant de partir.' : '';
+  return `Départ conseillé ${dayHm.format(r.departureMs)} : arrivée ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} de mer, vent jusqu’à ${int0.format(r.maxWindKn)} nœuds (note ${r.score}/100).${gusts}`;
 }
 
 const wind = (r: Ok) => `${int0.format(r.maxWindKn)} / ${r.maxGustKn === null ? '—' : int0.format(r.maxGustKn)} nd`;
@@ -47,7 +49,7 @@ function row(r: ScoredDeparture, recommendedMs: number | null, onChoose: (ms: nu
     { class: `departures__row${best ? ' departures__row--best' : ''}${r.overLimit ? ' departures__row--over' : ''}` },
     h('th', { scope: 'row' }, when, ...badges, h('button.btn.departures__choose', { type: 'button', 'aria-label': `Choisir le départ ${when}`, onclick: () => onChoose(r.departureMs) }, 'Choisir')),
     h('td', null, formatDurationH(r.durationH), h('span.departures__sub', null, `arr. ${arrival(r)}`)),
-    h('td', null, wind(r)),
+    h('td', null, wind(r), r.gustGaps > 0 && r.maxGustKn !== null ? h('span.departures__sub', null, 'rafales en partie inconnues') : null),
     h('td', null, `${int0.format(r.beatingShare * 100)} %`, r.motorH > 0.05 ? h('span.departures__sub', null, `moteur ${formatDurationH(r.motorH)}`) : null),
     h('td.departures__score', null, String(r.score), h('span.departures__meter', { 'aria-hidden': 'true' }, h('span', { style: { width: `${r.score}%` } })))
   );
@@ -85,7 +87,7 @@ export function renderDepartures(input: DepartureViewInput): HTMLElement {
   const ok = results.filter((r): r is Ok => r.ok);
   // Best first; the recommended row leads even when a faster one is beyond the limit
   const ranked = ok.slice().sort((a, b) => (a.departureMs === recMs ? -1 : b.departureMs === recMs ? 1 : b.score - a.score || a.departureMs - b.departureMs));
-  const top = ranked.slice(0, input.top ?? 10);
+  const top = ranked.slice(0, TOP);
   const allId = uid('departures-all');
   return h(
     'section.plan.departures',

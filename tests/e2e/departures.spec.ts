@@ -48,6 +48,21 @@ test('departure planner: recommends a departure after the calm and plans it on �
   await expect(section.locator('details tbody tr')).toHaveCount(120);
   const best = section.locator('table').first().locator('tbody tr').first();
   await expect(best).toContainText('Recommandé');
+  // gusts are fetched in m/s and shown in knots: 8 m/s reads 16 kn
+  await expect(best).toContainText('12 / 16 nd');
+
+  // A lower accepted wind re-scores the table on the spot, with no new request: the 12 kn
+  // departures go beyond the limit and only the slow ones in the calm remain advisable
+  const lead = await section.locator('.departures__lead').textContent();
+  const limit = page.getByLabel('Vent maxi accepté (nœuds)');
+  await limit.fill('10');
+  await limit.press('Tab');
+  await expect(section.locator('.departures__lead')).not.toHaveText(lead ?? '');
+  await expect(section.locator('.departures__lead')).toContainText('Départ conseillé');
+  await expect(section.locator('details')).toContainText('au-delà de votre limite');
+  await limit.fill('25');
+  await limit.press('Tab');
+  await expect(section.locator('.departures__lead')).toContainText('Départ conseillé');
 
   await best.getByRole('button', { name: /^Choisir le départ/ }).click();
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();

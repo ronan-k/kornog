@@ -40,14 +40,35 @@ describe('departureCandidates', () => {
 
 describe('evaluateDeparture', () => {
   it('on a beam reach: no beating, strongest wind read along the track, gusts from the samples', () => {
-    const e = evaluateDeparture(input(constant(12, 90)), NOW, (km) => 15 + km / 100, [0, 10, 22]);
+    const e = evaluateDeparture(input(constant(12, 90)), NOW, (i) => [15, 15.1, 15.22][i], [0, 10, 22]);
     expect(e.ok).toBe(true);
     if (!e.ok) return;
     expect(e.durationH).toBeCloseTo(2, 2);
     expect(e.beatingShare).toBe(0);
     expect(e.maxWindKn).toBeCloseTo(12, 6);
     expect(e.maxGustKn).toBeCloseTo(15.22, 6);
+    expect(e.gustGaps).toBe(0);
     expect(e.motorH).toBe(0);
+  });
+  it('reads the strongest wind when it comes late in the passage, not only at the start', () => {
+    const freshening: WindFn = (_p, t) => ({ twsKn: t < NOW + H ? 12 : 30, twd: 90 });
+    const e = evaluateDeparture(input(freshening), NOW, () => null, [0]);
+    expect(e.ok && e.maxWindKn).toBeCloseTo(30, 6);
+  });
+  it('asks each sample point for its gust at the time the boat passes it', () => {
+    // gusts grow by 10 kn an hour: the last sample, reached near arrival, has the strongest
+    const asked: [number, number][] = [];
+    const e = evaluateDeparture(input(constant(12, 90)), NOW, (i, t) => (asked.push([i, t]), ((t - NOW) / H) * 10), [0, 11, 22]);
+    expect(asked.map(([i]) => i)).toEqual([0, 1, 2]);
+    expect(asked[0][1]).toBe(NOW);
+    // the last sample is passed near the arrival, about 2 h after the departure
+    expect(asked[2][1] - NOW).toBeGreaterThan(1.9 * H);
+    expect(e.ok && e.maxGustKn).toBeCloseTo(((asked[2][1] - NOW) / H) * 10, 6);
+  });
+  it('counts the sample points with no known gust', () => {
+    const e = evaluateDeparture(input(constant(12, 90)), NOW, (i) => (i === 1 ? null : 18), [0, 11, 22]);
+    expect(e.ok && e.maxGustKn).toBe(18);
+    expect(e.ok && e.gustGaps).toBe(1);
   });
   it('head to wind: the whole passage is beating', () => {
     const e = evaluateDeparture(input(constant(12, 0)), NOW, noGust, [0]);
@@ -75,7 +96,7 @@ describe('evaluateDeparture', () => {
 });
 
 describe('scoreDepartures', () => {
-  const ok = (departureMs: number, durationH: number, beatingShare: number, maxWindKn = 12, maxGustKn: number | null = 16): DepartureEval => ({ ok: true, departureMs, etaMs: departureMs + durationH * H, durationH, maxWindKn, maxGustKn, beatingShare, motorH: 0 });
+  const ok = (departureMs: number, durationH: number, beatingShare: number, maxWindKn = 12, maxGustKn: number | null = 16): DepartureEval => ({ ok: true, departureMs, etaMs: departureMs + durationH * H, durationH, maxWindKn, maxGustKn, gustGaps: 0, beatingShare, motorH: 0 });
 
   it('scores speed against the fastest and time not spent beating', () => {
     const { results, recommended } = scoreDepartures([ok(0, 4, 0), ok(H, 8, 0), ok(2 * H, 4, 1)], 25);

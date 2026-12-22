@@ -25,7 +25,7 @@ import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/ti
 import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
 import { CurrentGrid, currentGridRequest, fetchCurrentGrid } from './routing/current';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
-import { clampMaxWind, departureCandidates, loadMaxWind, MAX_MAX_WIND_KN, MIN_MAX_WIND_KN, saveMaxWind, scoreDepartures, sweepDepartures, type GustFn } from './routing/departures';
+import { clampMaxWind, departureCandidates, loadMaxWind, MAX_MAX_WIND_KN, MIN_MAX_WIND_KN, passageHorizonMs, saveMaxWind, scoreDepartures, sweepDepartures, type DepartureEval, type GustFn } from './routing/departures';
 import { departureLead, renderDepartures } from './departure-view';
 
 /** Most forecast locations sampled along one route. */
@@ -373,15 +373,25 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /* Departure planner: the route sailed at every whole hour of the next 5 days */
   let maxWind = loadMaxWind();
+  /** The last comparison on screen, re-scored in place when the accepted wind changes. */
+  let shownSweep: { evals: DepartureEval[]; node: HTMLElement } | null = null;
   const maxWindId = uid('route-maxwind');
   const maxWindInput = h('input.input.route__speed', { id: maxWindId, type: 'number', inputmode: 'numeric', min: String(MIN_MAX_WIND_KN), max: String(MAX_MAX_WIND_KN), step: '1', value: String(maxWind) });
   maxWindInput.addEventListener('change', () => {
     const v = Number(maxWindInput.value.replace(',', '.'));
+    const before = maxWind;
     if (Number.isFinite(v) && v > 0) {
       maxWind = clampMaxWind(v);
       saveMaxWind(maxWind);
     }
     maxWindInput.value = String(maxWind);
+    if (maxWind !== before && shownSweep?.node.isConnected) {
+      const scores = scoreDepartures(shownSweep.evals, maxWind);
+      const node = departuresNode(scores);
+      shownSweep.node.replaceWith(node);
+      shownSweep = { evals: shownSweep.evals, node };
+      ctx.announce(`Limite de vent passée à ${maxWind} nœuds. ${departureLead(scores, maxWind)}`);
+    }
   });
   const plannerBtn = h('button.btn', { type: 'button', 'data-testid': 'route-departures', onclick: () => void computeDepartures() }, icon(ICONS.route), 'Meilleure heure de départ (5 jours)');
   const plannerBox = h(
@@ -623,6 +633,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     wp.setHover(null);
     overlay.clear();
     clear(results);
+    shownSweep = null;
     planExport = null;
     renderSummaryLine();
     refreshExport();
@@ -698,7 +709,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const sail = sailSettings(prefs);
     const total = pathLength(wp.points);
     // Fetch far enough for a slow passage; running past the data stops the calculation, it never assumes a wind
-    const horizonMs = Math.min(10 * DAY, Math.max(DAY, (total / (2 * KM_PER_NM)) * HOUR));
+    const horizonMs = passageHorizonMs(total);
     const samples = planRoute(wp.points, departure, 4 * KM_PER_NM);
     const ctrl = new AbortController();
     abort = ctrl;
@@ -748,7 +759,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const first = candidates[0];
     const last = candidates[candidates.length - 1];
     // Same horizon rule as the polar calculation: enough for a slow passage from the last departure
-    const horizonMs = Math.min(10 * DAY, Math.max(DAY, (total / (2 * KM_PER_NM)) * HOUR));
+    const horizonMs = passageHorizonMs(total);
     const samples = planRoute(points, first, 4 * KM_PER_NM);
     const ctrl = new AbortController();
     abort = ctrl;
@@ -767,11 +778,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       if (ctrl.signal.aborted) return;
       const series = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
       const sampleKm = samples.map((sm) => sm.distKm);
-      // Gust of the sample nearest that distance, at the hour nearest that time (never assumed)
-      const gustAt: GustFn = (km, t) => {
-        let best = 0;
-        for (let i = 1; i < sampleKm.length; i++) if (Math.abs(sampleKm[i] - km) < Math.abs(sampleKm[best] - km)) best = i;
-        const g = pickHour(hourly.blocks[best], t).gusts;
+      // Gust at that sample point, at the hour nearest that time (never assumed)
+      const gustAt: GustFn = (i, t) => {
+        const g = pickHour(hourly.blocks[i], t).gusts;
         return g === null ? null : g * KN_PER_MS;
       };
       barText.textContent = `Calcul de ${candidates.length} départs…`;
@@ -792,19 +801,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const scores = scoreDepartures(evals, maxWind);
       clear(results);
       staleNote(hourly);
-      results.append(
-        renderDepartures({
-          ...scores,
-          maxWindKn: maxWind,
-          onChoose: (ms) => {
-            departure = ms;
-            depInput.value = localInputValue(ms);
-            ctx.announce(`Départ fixé ${dayTimeFmt.format(ms)}. Calcul du plan de passage.`);
-            void compute();
-          }
-        }),
-        cautionNode(prefs.profile === 'custom')
-      );
+      const node = departuresNode(scores);
+      results.append(node, cautionNode(prefs.profile === 'custom'));
+      shownSweep = { evals, node };
       results.scrollIntoView?.({ block: 'nearest' });
       ctx.announce(`Comparaison des départs terminée. ${departureLead(scores, maxWind)}${hourly.stale ? ` Prévision hors ligne du ${staleFmt.format(hourly.fetchedAt)}.` : ''}`);
     } catch (e) {
@@ -812,6 +811,20 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     } finally {
       ctx.loading.end('route-departures');
     }
+  }
+
+  /** The score table; « Choisir » sets that departure and plans it. */
+  function departuresNode(scores: ReturnType<typeof scoreDepartures>): HTMLElement {
+    return renderDepartures({
+      ...scores,
+      maxWindKn: maxWind,
+      onChoose: (ms) => {
+        departure = ms;
+        depInput.value = localInputValue(ms);
+        ctx.announce(`Départ fixé ${dayTimeFmt.format(ms)}. Calcul du plan de passage.`);
+        void compute();
+      }
+    });
   }
 
   function polarExtra(res: Extract<TimeStepResult, { ok: true }>, polar: Polar, eff: number, totalKm: number, plan: HTMLElement): RenderExtra {

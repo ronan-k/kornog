@@ -4,7 +4,8 @@ import { scoreDepartures, type DepartureEval } from '../../src/tools/routing/dep
 
 const H = 3_600_000;
 const T0 = Date.UTC(2026, 11, 22, 7, 0);
-const ok = (i: number, durationH: number, maxWindKn = 12, maxGustKn: number | null = 16, beatingShare = 0): DepartureEval => ({ ok: true, departureMs: T0 + i * H, etaMs: T0 + i * H + durationH * H, durationH, maxWindKn, maxGustKn, beatingShare, motorH: 0 });
+const ok = (i: number, durationH: number, maxWindKn = 12, maxGustKn: number | null = 16, beatingShare = 0, gustGaps = 0): DepartureEval => ({ ok: true, departureMs: T0 + i * H, etaMs: T0 + i * H + durationH * H, durationH, maxWindKn, maxGustKn, gustGaps, beatingShare, motorH: 0 });
+const dayHm = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 function view(evals: DepartureEval[], onChoose = vi.fn(), maxWindKn = 25) {
   const s = scoreDepartures(evals, maxWindKn);
@@ -27,8 +28,8 @@ describe('renderDepartures', () => {
     expect(top.querySelectorAll('tbody tr')).toHaveLength(10);
     expect(all.querySelectorAll('tbody tr')).toHaveLength(120);
     expect(node.querySelector('details summary')!.textContent).toContain('Tous les départs (120)');
-    const times = [...all.querySelectorAll('tbody th')].map((th) => th.textContent);
-    expect(times[0]).not.toBe(times[1]);
+    const times = [...all.querySelectorAll('tbody th')].map((th) => th.textContent ?? '');
+    times.forEach((t, i) => expect(t.startsWith(dayHm.format(T0 + i * H))).toBe(true));
   });
 
   it('a non-calculable departure says why and cannot be chosen', () => {
@@ -45,6 +46,12 @@ describe('renderDepartures', () => {
     expect(btn.getAttribute('aria-label')).toMatch(/^Choisir le départ /);
     btn.click();
     expect(onChoose).toHaveBeenCalledWith(T0);
+  });
+
+  it('says when gusts are known only on part of the route', () => {
+    const { node } = view([ok(0, 4, 12, 16, 0, 2)]);
+    expect(node.querySelector('table tbody')!.textContent).toContain('rafales en partie inconnues');
+    expect(node.querySelector('.departures__lead')!.textContent).toContain('Rafales inconnues sur une partie du trajet');
   });
 
   it('an unknown gust reads as a dash, never zero', () => {
