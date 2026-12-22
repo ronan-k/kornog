@@ -3,11 +3,19 @@
  * 1. Cross-origin isolation: GitHub Pages cannot send COOP/COEP headers, so same-origin responses
  *    get them here (COEP "credentialless" keeps keyless cross-origin data and tiles loading).
  * 2. Offline start: the app shell (pages, scripts, styles, fonts) is cached as it is fetched;
- *    pages are network-first, hashed assets cache-first. Basemap style, glyphs and sprites are
- *    served stale-while-revalidate. Weather data is not cached here: the app keeps its own cache.
+ *    pages are network-first, hashed assets cache-first. Basemap style, TileJSON, glyphs and sprites
+ *    are served stale-while-revalidate.
+ * 3. Offline regions (kornog-offline-* caches, filled only by a download the user starts): when the
+ *    network fails, basemap assets are looked up in any cache. Tiles are read from any cache before
+ *    the network and are never written here. The size request (HEAD) on a weather file is answered
+ *    from a region's metadata entry when there is one. Weather data is not cached by this worker.
  */
 const SHELL = 'kornog-shell-v2';
 const BASEMAP = 'kornog-basemap-v1';
+/** Shared with the page code, which writes the region caches. */
+const OFFLINE_PREFIX = 'kornog-offline-';
+const FILE_SIZE_HEADER = 'X-Kornog-File-Size';
+const LAST_MODIFIED_HEADER = 'X-Kornog-Last-Modified';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './favicon.svg', './icons/icon-192.png'])).then(() => self.skipWaiting()));
@@ -62,29 +70,71 @@ async function cacheFirst(request) {
   return isolate(response);
 }
 
+/** Basemap URLs identify their content, so a Vary header must not hide a stored response. */
+const ANY_CACHE_MATCH = { ignoreVary: true };
+
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(BASEMAP);
   const cached = await cache.match(request);
-  const network = fetch(request)
-    .then((response) => {
-      if (response.ok) cache.put(request, response.clone());
-      return response;
-    })
-    .catch(() => cached);
-  return cached || network;
+  const network = fetch(request).then((response) => {
+    if (response.ok) cache.put(request, response.clone());
+    return response;
+  });
+  // A copy held by an offline region answers at once too: at sea a phone often has a signal that
+  // never answers, and waiting for that request to fail would leave the map without its style
+  const held = cached || (await caches.match(request, ANY_CACHE_MATCH));
+  if (!held) return network;
+  network.catch(() => {});
+  return held;
+}
+
+/** Tiles: any cache first, then the network, never written (only a user download stores tiles). */
+async function tileFromAnyCache(request) {
+  return (await caches.match(request, ANY_CACHE_MATCH)) || fetch(request);
+}
+
+/** The metadata entry a region keeps for a weather file, stored by a GET under the file's URL. */
+async function regionFileEntry(url) {
+  const names = (await caches.keys()).filter((name) => name.startsWith(OFFLINE_PREFIX));
+  for (const name of names) {
+    // Matched by URL string: a HEAD request would never match an entry stored for a GET
+    const entry = await (await caches.open(name)).match(url, ANY_CACHE_MATCH);
+    if (entry && entry.headers.get(FILE_SIZE_HEADER)) return entry;
+  }
+  return undefined;
+}
+
+/**
+ * The weather reader asks for the file size before it reads any block. A published run file never
+ * changes, so a held answer is used at once, without waiting on a network that may never answer.
+ */
+async function fileSizeAnswer(request) {
+  const entry = await regionFileEntry(request.url).catch(() => undefined);
+  if (!entry) return fetch(request);
+  const headers = new Headers({ 'Content-Length': entry.headers.get(FILE_SIZE_HEADER) });
+  const lastModified = entry.headers.get(LAST_MODIFIED_HEADER);
+  if (lastModified) headers.set('Last-Modified', lastModified);
+  return new Response(null, { status: 200, headers });
 }
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  if (request.method === 'HEAD' && url.hostname === 'openmeteo.s3.amazonaws.com' && url.pathname.endsWith('.om')) {
+    event.respondWith(fileSizeAnswer(request));
+    return;
+  }
+  if (request.method !== 'GET') return;
   if (url.origin === self.location.origin) {
     if (request.mode === 'navigate') event.respondWith(networkFirst(request));
     else if (url.pathname.includes('/assets/')) event.respondWith(cacheFirst(request));
     else event.respondWith(networkFirst(request));
     return;
   }
-  if (url.hostname === 'tiles.openfreemap.org' && /\/(styles|fonts|sprites)\//.test(url.pathname)) {
+  if (url.hostname !== 'tiles.openfreemap.org') return;
+  if (/^\/planet\/[^/]+\/\d+\/\d+\/\d+\.pbf$/.test(url.pathname) || url.pathname.startsWith('/natural_earth/')) {
+    event.respondWith(tileFromAnyCache(request));
+  } else if (url.pathname === '/planet' || /\/(styles|fonts|sprites)\//.test(url.pathname)) {
     event.respondWith(staleWhileRevalidate(request));
   }
 });

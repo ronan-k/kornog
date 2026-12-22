@@ -11,8 +11,10 @@ const norm = (x: string | Request) => new URL(typeof x === 'string' ? x : x.url,
 
 class FakeCache {
   store = new Map<string, Response>();
-  async match(req: string | Request) {
-    return this.store.get(norm(req));
+  async match(req: string | Request, _options?: CacheQueryOptions) {
+    // As in browsers, a non-GET request matches nothing
+    if (typeof req !== 'string' && req.method !== 'GET') return undefined;
+    return this.store.get(norm(req))?.clone();
   }
   async put(req: string | Request, res: Response) {
     this.store.set(norm(req), res);
@@ -31,6 +33,17 @@ class FakeCaches {
   async keys() {
     return [...this.all.keys()];
   }
+  async match(req: string | Request, options?: CacheQueryOptions) {
+    for (const cache of this.all.values()) {
+      const hit = await cache.match(req, options);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+  /** Every stored URL, to check that nothing was written. */
+  entries() {
+    return [...this.all.values()].flatMap((c) => [...c.store.keys()]);
+  }
   async delete(name: string) {
     return this.all.delete(name);
   }
@@ -47,8 +60,8 @@ function load(fetchImpl: (req: Request, init?: RequestInit) => Promise<Response>
   };
   const fetchMock = vi.fn(fetchImpl);
   new Function('self', 'caches', 'fetch', SOURCE)(self, caches, fetchMock);
-  const dispatch = async (url: string, init: { method?: string; mode?: string } = {}) => {
-    const request = new Request(url, { method: init.method ?? 'GET' });
+  const dispatch = async (url: string, init: { method?: string; mode?: string; headers?: Record<string, string> } = {}) => {
+    const request = new Request(url, { method: init.method ?? 'GET', headers: init.headers });
     if (init.mode) Object.defineProperty(request, 'mode', { value: init.mode });
     let promise: Promise<Response> | undefined;
     handlers.fetch({ request, respondWith: (p: Promise<Response>) => (promise = p) });
@@ -177,7 +190,7 @@ describe('service worker: routing', () => {
 
   it('leaves other cross-origin hosts and other openfreemap paths alone', async () => {
     const sw = load(async () => ok('x'));
-    expect((await sw.dispatch('https://tiles.openfreemap.org/planet/20260101/0/0/0.pbf')).handled).toBe(false);
+    expect((await sw.dispatch('https://tiles.openfreemap.org/other/0.pbf')).handled).toBe(false);
     expect((await sw.dispatch('https://api.open-meteo.com/v1/forecast')).handled).toBe(false);
     expect((await sw.dispatch('https://other.test/styles/liberty')).handled).toBe(false);
     expect(sw.fetchMock).not.toHaveBeenCalled();
@@ -213,5 +226,118 @@ describe('service worker: offline fallback (current behaviour)', () => {
     await cache.put('./index.html', new Response('<html>'));
     const { response } = await sw.dispatch(BASE + 'data.json');
     expect(await response!.text()).toBe('<html>');
+  });
+});
+
+const offline = async (): Promise<Response> => {
+  throw new TypeError('offline');
+};
+
+describe('service worker: basemap offline', () => {
+  const tile = 'https://tiles.openfreemap.org/planet/20260101_001001_pt/8/125/88.pbf';
+  const relief = 'https://tiles.openfreemap.org/natural_earth/ne2sr/3/3/2.png';
+  const tileJson = 'https://tiles.openfreemap.org/planet';
+
+  it('returns a tile held by a region without a network call', async () => {
+    const sw = load(async () => ok('net'));
+    const region = await sw.caches.open('kornog-offline-x');
+    await region.put(tile, new Response('held tile'));
+    await region.put(relief, new Response('held relief'));
+    expect(await (await sw.dispatch(tile)).response!.text()).toBe('held tile');
+    expect(await (await sw.dispatch(relief)).response!.text()).toBe('held relief');
+    expect(sw.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('fetches a tile held nowhere and writes it to no cache', async () => {
+    const sw = load(async () => ok('net tile'));
+    await sw.caches.open('kornog-offline-x');
+    await sw.caches.open('kornog-basemap-v1');
+    expect(await (await sw.dispatch(tile)).response!.text()).toBe('net tile');
+    expect(await (await sw.dispatch(relief)).response!.text()).toBe('net tile');
+    expect(sw.fetchMock).toHaveBeenCalledTimes(2);
+    expect(sw.caches.entries()).toEqual([]);
+  });
+
+  it('serves the TileJSON from the basemap cache when the network fails', async () => {
+    const sw = load(offline);
+    await (await sw.caches.open('kornog-offline-x')).put(tileJson, new Response('region json'));
+    await (await sw.caches.open('kornog-basemap-v1')).put(tileJson, new Response('basemap json'));
+    expect(await (await sw.dispatch(tileJson)).response!.text()).toBe('basemap json');
+  });
+
+  it('serves the TileJSON from a region cache when the basemap cache has no entry', async () => {
+    const sw = load(offline);
+    await (await sw.caches.open('kornog-offline-x')).put(tileJson, new Response('region json'));
+    expect(await (await sw.dispatch(tileJson)).response!.text()).toBe('region json');
+  });
+
+  it('serves a region copy at once when the network never answers', async () => {
+    const sw = load(() => new Promise<Response>(() => {}));
+    await (await sw.caches.open('kornog-offline-x')).put(tileJson, new Response('region json'));
+    expect(await (await sw.dispatch(tileJson)).response!.text()).toBe('region json');
+  });
+
+  it('rejects when the network fails and no cache holds the asset', async () => {
+    const sw = load(offline);
+    await expect(sw.dispatch(tileJson)).rejects.toThrow('offline');
+  });
+});
+
+describe('service worker: weather file size', () => {
+  const file = 'https://openmeteo.s3.amazonaws.com/data_spatial/ecmwf_ifs025/2026/12/22/0000Z/2026-12-22T0300.om';
+  const modified = 'Tue, 22 Dec 2026 06:00:00 GMT';
+  const metadata = () => new Response(null, { headers: { 'X-Kornog-File-Size': '123456', 'X-Kornog-Last-Modified': modified } });
+
+  it('returns the network response untouched when no region holds the file', async () => {
+    const answer = ok('', { 'Content-Length': '99' });
+    const sw = load(async () => answer);
+    await sw.caches.open('kornog-offline-x');
+    const { response } = await sw.dispatch(file, { method: 'HEAD' });
+    expect(response).toBe(answer);
+    expect(sw.fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['up', async () => ok('net', { 'Content-Length': '1' })],
+    ['down', offline],
+    ['never answering', () => new Promise<Response>(() => {})]
+  ])('answers from the region without a network call, network %s', async (_state, network) => {
+    const sw = load(network);
+    await sw.caches.open('kornog-offline-empty');
+    await (await sw.caches.open('kornog-offline-x')).put(file, metadata());
+    const { response } = await sw.dispatch(file, { method: 'HEAD' });
+    expect(response!.status).toBe(200);
+    expect(response!.headers.get('Content-Length')).toBe('123456');
+    expect(response!.headers.get('Last-Modified')).toBe(modified);
+    expect(await response!.text()).toBe('');
+    expect(sw.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores an entry held outside the region caches', async () => {
+    const sw = load(offline);
+    await (await sw.caches.open('kornog-om-256k')).put(file, metadata());
+    await expect(sw.dispatch(file, { method: 'HEAD' })).rejects.toThrow('offline');
+  });
+
+  it('rejects when the network is down and no region holds the file', async () => {
+    const sw = load(offline);
+    await expect(sw.dispatch(file, { method: 'HEAD' })).rejects.toThrow('offline');
+  });
+
+  it('does not handle a range request on a weather file', async () => {
+    const sw = load(async () => ok());
+    await (await sw.caches.open('kornog-offline-x')).put(file, metadata());
+    const r = await sw.dispatch(file, { headers: { Range: 'bytes=0-99' } });
+    expect(r.handled).toBe(false);
+    expect(sw.fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('service worker: region caches', () => {
+  it('keeps region and weather block caches on activation', async () => {
+    const sw = load(async () => ok());
+    for (const name of ['kornog-offline-x', 'kornog-om-256k', 'kornog-shell-v1']) await sw.caches.open(name);
+    await sw.lifecycle('activate');
+    expect(await sw.caches.keys()).toEqual(['kornog-offline-x', 'kornog-om-256k']);
   });
 });
