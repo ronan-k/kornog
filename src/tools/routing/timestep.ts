@@ -57,6 +57,8 @@ export interface TimeStepLeg {
   motor: boolean;
   /** Hours under engine. */
   motorH: number;
+  /** Hours sailed tacking up the leg (inside the no-go zone). */
+  tackH: number;
   /** Tacks and gybes counted in this leg, including the one at its start. */
   maneuvers: { tacks: number; gybes: number };
   /** Time lost to those manoeuvres, seconds (included in the duration). */
@@ -183,6 +185,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       side,
       motor: acc.motor > 0,
       motorH: acc.motor,
+      tackH: acc.tack,
       maneuvers,
       lostS
     });
