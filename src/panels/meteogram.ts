@@ -350,6 +350,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const followSoon = debounced(() => {
     if (suspended) return;
     windSentence?.();
+    // The tile of « Aujourd’hui » shows the hour of the timeline
+    today.refresh();
     table.syncTime();
     charts.redraw();
   }, TIME_REDRAW_MS);

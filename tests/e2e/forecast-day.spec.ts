@@ -126,6 +126,29 @@ test.describe('desktop', () => {
   });
 });
 
+test('the tile of today shows the hour picked in the table, and its day', async ({ page }) => {
+  await mock(page);
+  const at = new Date();
+  at.setHours(10, 20, 0, 0);
+  await page.clock.setFixedTime(at);
+  await page.goto('./?pt=48.3,-4.75');
+  const when = page.locator('.today__when');
+  await expect(when).toHaveText(/^Maintenant, 10 h$/);
+  const speed = page.locator('.today__speed strong');
+  const now = await speed.textContent();
+  // Later in the table: another wind (the mock steps it every hour). The table is drawn again as data arrives.
+  const here = page.locator('table.wg thead .is-now');
+  await expect(async () => {
+    const col = await here.evaluate((c) => (c as HTMLTableCellElement).cellIndex, undefined, { timeout: 2000 });
+    await page.locator('table.wg tbody tr').first().locator('td').nth(col + 2).click({ timeout: 2000 });
+    await expect(page.locator('table.wg thead .is-picked')).toHaveCount(1, { timeout: 2000 });
+  }).toPass();
+  await expect(when).toHaveText(/^Aujourd’hui, \d+ h$/);
+  await expect(when).not.toHaveText(/, 10 h$/);
+  await expect(speed).not.toHaveText(now!);
+  await expect(page.locator('.ribbon__hour.is-picked')).toHaveCount(1);
+});
+
 test.describe('phone (390x844)', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

@@ -8,7 +8,9 @@ import type { AppContext } from '../app';
 import { placeTides } from '../data/tides';
 import { beaufort, convert, formatNumber, formatValue, unitLabel, type UnitPrefs } from '../data/units';
 import { clear, h, token } from '../ui/dom';
+import { dayKey } from '../data/day';
 import { cellColours } from './cell-colour';
+import { formatDay } from './charts';
 import { currentIndex, daySentence, nextTides, seaState, summaryScope, sunEvents, WET_MM, whenLabel } from './day-summary';
 import type { MarineResponse } from './marine';
 import { cleanSeries, localHour, tableSeries, type TableResponse, type TableSeries } from './table-model';
@@ -106,9 +108,13 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
   const s = tableSeries(forecast);
   const none: (number | null)[] = s.time.map(() => null);
   const wind = s.wind ?? none;
-  const i = currentIndex(s.time, wind, now);
+  // The hours ahead start from the present; the tile and the facts beside it follow the timeline
+  const present = currentIndex(s.time, wind, now);
+  const picked = pickedTime(ctx, s.time, wind, present);
+  const at = picked ?? now;
+  const i = picked === null ? present : currentIndex(s.time, wind, picked);
 
-  el.append(h('div.today__now', null, windTile(ctx, s, i, d, tz), facts(s, i, d, prefs, now)));
+  el.append(h('div.today__now', null, windTile(ctx, s, i, d, tz, picked === null ? null : dayWord(picked, now, tz)), facts(s, i, d, prefs, at)));
 
   // The day in one sentence
   const scope = summaryScope(now, tz);
@@ -124,7 +130,7 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
         }))
       )
     );
-  if (i >= 0) el.append(ribbon(ctx, s, i, tz));
+  if (present >= 0) el.append(ribbon(ctx, s, present, tz, picked === null ? -1 : i));
   const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz) : null;
   if (outing) el.append(outing);
   el.append(events(d, place, now, tz));
@@ -143,11 +149,33 @@ function sourceLine(d: TodayData, t: number): HTMLElement {
   return h('p.today__source', null, `Vent et temps : ${wind}.${d.sea ? ` Vagues : ${withRun(WAVE_MODEL.label, runs)}.` : ''}`);
 }
 
-function windTile(ctx: AppContext, s: TableSeries, i: number, d: TodayData, tz: string): HTMLElement {
+/**
+ * The hour chosen on the timeline, in seconds, when it is not the present one: the tile then shows
+ * that hour, as the map does. null while the timeline is on « now » or on the step nearest to it.
+ */
+function pickedTime(ctx: AppContext, time: number[], wind: (number | null)[], present: number): number | null {
+  const iso = ctx.store.get().time;
+  const t = iso ? Date.parse(iso) / 1000 : NaN;
+  if (!Number.isFinite(t)) return null;
+  return currentIndex(time, wind, t) === present ? null : t;
+}
+
+/** « Aujourd’hui », « Demain », else the day itself (« jeu. 24 »). */
+function dayWord(t: number, now: number, tz: string): string {
+  const day = dayKey(t, tz);
+  if (day === dayKey(now, tz)) return 'Aujourd’hui';
+  if (day === dayKey(now + 24 * HOUR, tz)) return 'Demain';
+  const label = formatDay(t, tz);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/** `pickedDay`: the day of the hour chosen on the timeline, null for the present hour. */
+function windTile(ctx: AppContext, s: TableSeries, i: number, d: TodayData, tz: string, pickedDay: string | null): HTMLElement {
   const prefs = ctx.settings.get().units;
   if (i < 0) {
     if (d.wind === 'pending') return h('div.skeleton.today__tile');
-    return h('div.today__tile.today__tile--none', null, h('p', null, d.wind === 'failed' ? 'Le vent n’a pas pu être chargé.' : 'Pas de vent prévu pour cette heure : la prévision en mémoire est trop ancienne.'));
+    const none = pickedDay !== null ? 'Pas de vent prévu pour l’heure choisie sur la frise.' : 'Pas de vent prévu pour cette heure : la prévision en mémoire est trop ancienne.';
+    return h('div.today__tile.today__tile--none', null, h('p', null, d.wind === 'failed' ? 'Le vent n’a pas pu être chargé.' : none));
   }
   const speed = s.wind![i] as number;
   const gust = s.gust?.[i] ?? null;
@@ -162,7 +190,7 @@ function windTile(ctx: AppContext, s: TableSeries, i: number, d: TodayData, tz: 
     h(
       'div.today__wind',
       null,
-      h('p.today__when', null, `Maintenant, ${localHour(s.time[i], tz)} h`),
+      h('p.today__when', pickedDay === null ? null : { class: 'is-picked', title: 'Heure choisie sur la frise' }, `${pickedDay ?? 'Maintenant'}, ${localHour(s.time[i], tz)} h`),
       h('p.today__speed', null, h('strong', null, inBft ? `F${force}` : formatNumber(speed, 'speed', prefs)), inBft ? null : h('span', null, `${unitLabel('speed', prefs)}`), inBft ? null : h('span.today__force', { title: `Force ${force} Beaufort` }, `F${force}`)),
       h('p.today__gust', null, `rafales ${gust === null ? 'inconnues' : inBft ? `F${beaufort(gust)}` : formatNumber(gust, 'speed', prefs)}`),
       h('p.today__dir', null, dir === null ? 'direction inconnue' : `${fromCompass(dir)}, ${Math.round(dir)}°`)
@@ -203,7 +231,7 @@ function seaNow(d: TodayData, prefs: UnitPrefs, now: number): (Node | string | n
 }
 
 /** Next 24 hours: hour marks, wind and gusts on the wind palette, rain. The table below has the detail. */
-function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string): HTMLElement {
+function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picked = -1): HTMLElement {
   const prefs = ctx.settings.get().units;
   const mode = ctx.store.get().palette ?? 'default';
   const surface = token('--color-surface-solid') || '#ffffff';
@@ -223,7 +251,7 @@ function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string): HTML
       'hours',
       idx.map((k) => {
         const hour = localHour(s.time[k], tz);
-        return h('span.ribbon__hour', { class: s.isDay?.[k] === 0 ? 'is-night' : undefined }, hour % 3 === 0 ? h('span', null, String(hour)) : null);
+        return h('span.ribbon__hour', { class: [s.isDay?.[k] === 0 ? 'is-night' : '', k === picked ? 'is-picked' : ''].filter(Boolean).join(' ') || undefined }, hour % 3 === 0 ? h('span', null, String(hour)) : null);
       })
     ),
     row('wind', idx.map((k) => cell(s.wind?.[k]))),

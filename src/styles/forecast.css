@@ -235,6 +235,15 @@
 .ribbon__hour.is-night {
   background: var(--color-surface-sunken);
 }
+/* The hour of the timeline, when it is not the present one */
+.ribbon__hour.is-picked {
+  box-shadow: inset 0 0 0 2px var(--color-text);
+}
+.today__when.is-picked {
+  font-weight: var(--font-weight-medium);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
 .ribbon__cell {
   display: grid;
   place-items: center;

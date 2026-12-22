@@ -30,19 +30,22 @@ const forecast = (over: Record<string, unknown> = {}, n = 72) => ({
 const sea = { ...base, hourly: { time, wave_height: time.map(() => 1.4), wave_period: time.map(() => 9), wave_direction: time.map(() => 270) } };
 
 let chosen = true;
+/** Hour of the timeline, ISO; null for « now ». */
+let timeline: string | null = null;
 function context(get = vi.fn()) {
   const update = vi.fn();
   const ctx = {
     client: { get },
     loading: { begin: vi.fn(), end: vi.fn(), fail: vi.fn() },
     settings: { get: () => ({ units: { ...DEFAULT_UNITS, speed: 'kt' }, window: { ...DEFAULT_WINDOW_LIMITS, daylightOnly: false }, windowChosen: chosen }), dark: () => false },
-    store: { get: () => ({ time: null, palette: 'default' }), on: () => () => {}, update }
+    store: { get: () => ({ time: timeline, palette: 'default' }), on: () => () => {}, update }
   };
   return { ctx: ctx as never, get, update };
 }
 const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ');
 
 beforeEach(() => {
+  timeline = null;
   localStorage.clear();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW * 1000);
@@ -196,3 +199,54 @@ describe('smallest height of a y axis', () => {
     expect(yFloor('temperature', { ...DEFAULT_UNITS, temperature: 'F' })).toBeCloseTo(10.8, 1);
   });
 });
+
+describe('today follows the timeline', () => {
+  const tileAt = (iso: string | null, over: Record<string, unknown> = {}) => {
+    timeline = iso;
+    const t = createToday(context().ctx, place);
+    t.update({ forecast: forecast(over) as never, sea: sea as never, seaSettled: true, rest: 'ready', wind: 'ready', sources: null });
+    return t.el;
+  };
+
+  it('keeps « Maintenant » on the step of the timeline nearest to the present', () => {
+    expect(text(tileAt('2026-06-01T09:00:00Z').querySelector('.today__when'))).toBe('Maintenant, 9 h');
+    expect(tileAt('2026-06-01T09:00:00Z').querySelector('.is-picked')).toBeNull();
+  });
+
+  it('shows the wind, the sea, the rain and the air of the hour chosen, and names its day', () => {
+    const wave = time.map((_, i) => (i === 39 ? 2.6 : 1.4));
+    timeline = '2026-06-02T15:00:00Z';
+    const t = createToday(context().ctx, place);
+    t.update({
+      forecast: forecast({ wind_speed_10m: time.map((_, i) => (i === 39 ? 10 : 5)), temperature_2m: time.map((_, i) => (i === 39 ? 21 : 15)), precipitation: time.map((_, i) => (i === 40 ? 3 : 0)) }) as never,
+      sea: { ...sea, hourly: { ...sea.hourly, wave_height: wave } } as never,
+      seaSettled: true,
+      rest: 'ready',
+      wind: 'ready',
+      sources: null
+    });
+    const when = t.el.querySelector('.today__when')!;
+    expect(text(when)).toBe('Demain, 15 h');
+    expect(when.classList.contains('is-picked')).toBe(true);
+    // 10 m/s
+    expect(text(t.el.querySelector('.today__speed'))).toContain('19');
+    const facts = text(t.el.querySelector('.today__facts'));
+    expect(facts).toContain('2,6 m');
+    expect(facts).toContain('21');
+    expect(facts).toMatch(/Pluie3/);
+    // The hours ahead still start from the present, with the chosen one marked when it is among them
+    expect(t.el.querySelectorAll('.ribbon__hour.is-picked')).toHaveLength(0);
+    expect(text(t.el.querySelector('.today__sentence'))).toMatch(/^D’ici minuit/);
+  });
+
+  it('marks the chosen hour on the ribbon when it is within the next 24 hours, and names a later day', () => {
+    expect(tileAt('2026-06-01T14:00:00Z').querySelectorAll('.ribbon__hour.is-picked')).toHaveLength(1);
+    expect(text(tileAt('2026-06-01T14:00:00Z').querySelector('.today__when'))).toBe('Aujourd’hui, 14 h');
+    expect(text(tileAt('2026-06-03T06:00:00Z').querySelector('.today__when'))).toBe('Mer. 3, 6 h');
+  });
+
+  it('says so when the forecast has nothing for the hour chosen', () => {
+    expect(text(tileAt('2026-06-09T06:00:00Z').querySelector('.today__tile'))).toContain('l’heure choisie sur la frise');
+  });
+});
+
