@@ -1,0 +1,144 @@
+/**
+ * The way round, computed off the main thread: a worker keeps the land mask of the current route,
+ * reads the tiles and answers with plain data. Asking again drops the request before it. Where
+ * Workers do not exist, the same service runs inline.
+ */
+import type { LatLon } from '../geo';
+import type { LandInput } from './isochrone';
+import { LAND, cellsWhere, segmentClear } from './land-grid';
+import { LandUnavailableError, routeByWater, type ReadTile, type TileSource, type WaterRoute, type WaterRouteOk } from './land-tiles';
+import type { Snap, WaterPathFail, WaterPoint } from './water-path';
+
+export interface WaterAnswerOk {
+  ok: true;
+  path: WaterPoint[];
+  snaps: Snap[];
+  /** Part of the path could not be checked (a tile is missing). */
+  unknown: boolean;
+  /** The user's legs, by index, whose straight line touches land. */
+  crossed: number[];
+  cellKm: number;
+  fineZoom: number;
+}
+export type WaterAnswer = WaterAnswerOk | WaterPathFail;
+
+export type WaterCall =
+  | { op: 'solve'; points: LatLon[]; source: TileSource }
+  /** Path recomputed after `check` found new land. */
+  | { op: 'again' }
+  /** Fine tiles read along another path: did they show new land, were they all read? */
+  | { op: 'check'; path: LatLon[] }
+  | { op: 'mask' };
+
+export interface CheckAnswer {
+  changed: boolean;
+  checked: boolean;
+}
+
+export interface WaterService {
+  handle(call: WaterCall): Promise<unknown>;
+  /** Stop the solve under way. */
+  abort(): void;
+}
+
+export function createWaterService(readTile?: ReadTile): WaterService {
+  let route: WaterRouteOk | null = null;
+  let ctl = new AbortController();
+  const plain = (r: WaterRoute): WaterAnswer => {
+    route = r.ok ? r : null;
+    if (!r.ok) return r;
+    const water = cellsWhere(r.grid, (s) => s !== LAND);
+    const users = r.path.filter((p) => p.user !== undefined);
+    const crossed = users.slice(1).flatMap((p, i) => (segmentClear(r.grid, water, users[i], p) ? [] : [i]));
+    return { ok: true, path: r.path, snaps: r.snaps, unknown: r.unknown, crossed, cellKm: r.cellKm, fineZoom: r.fineZoom };
+  };
+  return {
+    abort: () => ctl.abort(),
+    async handle(call) {
+      if (call.op === 'solve') {
+        ctl.abort();
+        const own = (ctl = new AbortController());
+        route = null;
+        const r = await routeByWater(call.points, call.source, { signal: own.signal, readTile });
+        own.signal.throwIfAborted();
+        return plain(r);
+      }
+      if (!route) return null;
+      if (call.op === 'again') return plain(await route.again());
+      if (call.op === 'mask') return { grid: route.grid, passable: route.passable } satisfies LandInput;
+      const held = route;
+      const changed = await held.check(call.path);
+      return { changed, checked: held.checked(call.path) } satisfies CheckAnswer;
+    }
+  };
+}
+
+export interface WorkerReply {
+  id: number;
+  value?: unknown;
+  error?: { name: string; message: string };
+}
+
+const rebuilt = (e: { name: string; message: string }) => (e.name === 'LandUnavailableError' ? new LandUnavailableError() : Object.assign(new Error(e.message), { name: e.name }));
+
+export class WaterRouter {
+  private worker: Worker | null = null;
+  private inline: WaterService | null = null;
+  private waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private nextId = 1;
+
+  constructor(private opts: { readTile?: ReadTile } = {}) {}
+
+  private call(call: WaterCall): Promise<unknown> {
+    if (typeof Worker === 'undefined' || this.opts.readTile) {
+      this.inline ??= createWaterService(this.opts.readTile);
+      return this.inline.handle(call);
+    }
+    if (!this.worker) {
+      this.worker = new Worker(new URL('./water.worker.ts', import.meta.url), { type: 'module' });
+      this.worker.onmessage = (e: MessageEvent<WorkerReply>) => {
+        const w = this.waiting.get(e.data.id);
+        this.waiting.delete(e.data.id);
+        if (e.data.error) w?.reject(rebuilt(e.data.error));
+        else w?.resolve(e.data.value);
+      };
+      // A worker that fails to load leaves the coast unchecked, which the caller says
+      this.worker.onerror = () => {
+        const lost = [...this.waiting.values()];
+        this.waiting.clear();
+        for (const w of lost) w.reject(new LandUnavailableError());
+        this.destroy();
+      };
+    }
+    const id = this.nextId++;
+    const worker = this.worker;
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject });
+      worker.postMessage({ id, call });
+    });
+  }
+
+  /** The points joined by water; an earlier request still running is rejected with an AbortError. */
+  solve(points: LatLon[], source: TileSource): Promise<WaterAnswer> {
+    return this.call({ op: 'solve', points: points.map((p) => ({ lat: p.lat, lon: p.lon })), source }) as Promise<WaterAnswer>;
+  }
+  again(): Promise<WaterAnswer | null> {
+    return this.call({ op: 'again' }) as Promise<WaterAnswer | null>;
+  }
+  check(path: LatLon[]): Promise<CheckAnswer | null> {
+    return this.call({ op: 'check', path: path.map((p) => ({ lat: p.lat, lon: p.lon })) }) as Promise<CheckAnswer | null>;
+  }
+  /** The mask of the last route found, for the isochrone search. */
+  mask(): Promise<LandInput | null> {
+    return this.call({ op: 'mask' }) as Promise<LandInput | null>;
+  }
+  destroy(): void {
+    this.inline?.abort();
+    this.worker?.terminate();
+    this.worker = null;
+    this.inline = null;
+    const left = [...this.waiting.values()];
+    this.waiting.clear();
+    for (const w of left) w.reject(rebuilt({ name: 'AbortError', message: 'Calcul annulé.' }));
+  }
+}

@@ -4,7 +4,7 @@
  */
 import type { LatLon } from '../geo';
 import type { Polar, SailSettings } from '../polars';
-import { isochroneRoute, type IsochroneProgress, type IsochroneResult } from './isochrone';
+import { isochroneRoute, type IsochroneProgress, type IsochroneResult, type LandInput } from './isochrone';
 import { CurrentGrid, type CurrentGridData } from './current';
 import { WindGrid, type WindGridData } from './wind';
 
@@ -23,6 +23,8 @@ export interface RunRequest {
   grid: WindGridData;
   /** Surface current on the same area; absent = routing without current. */
   current?: CurrentGridData | null;
+  /** Land mask; absent = routing without a check of the coast. */
+  land?: LandInput | null;
 }
 
 export interface RunOptions {
@@ -47,6 +49,7 @@ export function runIsochroneInline(req: RunRequest, onProgress?: (p: IsochronePr
     maxMs: req.maxMs,
     wind: (p, t) => grid.at(p, t),
     current: current ? (p, t) => current.at(p, t) : undefined,
+    land: req.land ?? undefined,
     onProgress,
     isCancelled
   });

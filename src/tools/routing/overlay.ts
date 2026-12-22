@@ -1,6 +1,7 @@
 /**
- * Map layers for the optimised route: the isochrones (thin, muted) and the route itself (dashed,
- * accent token over a light casing). Re-added after a basemap swap, like the waypoint layers.
+ * Map layers for the computed routes: the way round the coast (solid, with a dot on each waypoint
+ * added; the user's straight dashed line then fades), the isochrones (thin, muted) and the optimised
+ * route (dashed, accent token over a light casing). Re-added after a basemap swap, like the waypoint layers.
  */
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import { bearing, densify, type LatLon } from '../geo';
@@ -10,6 +11,10 @@ const ISO = 'tool-route-iso';
 const OPT = 'tool-route-opt';
 const CASING = 'tool-route-opt-casing';
 const HL = 'tool-route-hl';
+const WAY = 'tool-route-way';
+const WAY_DOTS = 'tool-route-way-dots';
+/** The user's own straight legs, drawn by the waypoints. */
+const DIRECT = 'tool-route-line';
 const empty = (): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: [] });
 
 export class RoutingOverlay {
@@ -17,11 +22,16 @@ export class RoutingOverlay {
   private fronts: LatLon[][] = [];
   private origin: LatLon | null = null;
   private hl: [LatLon, LatLon] | null = null;
+  private way: { points: LatLon[]; added: LatLon[] } | null = null;
   private off: (() => void) | null = null;
 
   constructor(private map: MapLibreMap | null) {
     if (!map) return;
-    const onStyle = () => this.addLayers();
+    const onStyle = () => {
+      this.addLayers();
+      // The waypoints put their own line back after this: fade it again then
+      setTimeout(() => this.fadeDirect(), 0);
+    };
     map.on('style.load', onStyle);
     this.off = () => map.off('style.load', onStyle);
     this.addLayers();
@@ -30,9 +40,13 @@ export class RoutingOverlay {
   private addLayers() {
     const map = this.map;
     if (!map) return;
-    for (const id of [ISO, OPT, HL]) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty() });
+    for (const id of [WAY, ISO, OPT, HL]) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty() });
     // Under the waypoint dots, over everything else
     const before = map.getLayer('tool-route-points') ? 'tool-route-points' : undefined;
+    if (!map.getLayer(WAY))
+      map.addLayer({ id: WAY, type: 'line', source: WAY, filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': token('--color-accent', '--color-text'), 'line-width': 3 } }, before);
+    if (!map.getLayer(WAY_DOTS))
+      map.addLayer({ id: WAY_DOTS, type: 'circle', source: WAY, filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 3.5, 'circle-color': token('--color-surface-solid', '--color-bg'), 'circle-stroke-color': token('--color-accent', '--color-text'), 'circle-stroke-width': 2 } }, before);
     if (!map.getLayer(ISO))
       map.addLayer({ id: ISO, type: 'line', source: ISO, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': token('--color-text-muted', '--color-text'), 'line-width': 0.8, 'line-opacity': 0.7 } }, before);
     if (!map.getLayer(CASING))
@@ -42,6 +56,16 @@ export class RoutingOverlay {
     if (!map.getLayer(HL))
       map.addLayer({ id: HL, type: 'line', source: HL, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': token('--color-chart-now', '--color-accent'), 'line-width': 7, 'line-opacity': 0.9 } }, before);
     this.render();
+  }
+
+  /** Draw the way round the coast, or nothing when the straight legs are followed. */
+  setWay(way: { points: LatLon[]; added: LatLon[] } | null) {
+    this.way = way;
+    this.render();
+  }
+
+  private fadeDirect() {
+    if (this.map?.getLayer(DIRECT)) this.map.setPaintProperty(DIRECT, 'line-opacity', this.way ? 0.3 : 1);
   }
 
   /** Emphasise one leg (chosen in the plan table), or none. */
@@ -69,6 +93,10 @@ export class RoutingOverlay {
   private render() {
     const map = this.map;
     if (!map) return;
+    const line = (points: LatLon[], per: number): GeoJSON.Feature => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: densify(points, per).map((p) => [p.lon, p.lat]) } });
+    const way = map.getSource(WAY) as GeoJSONSource | undefined;
+    way?.setData(this.way ? { type: 'FeatureCollection', features: [line(this.way.points, 16), ...this.way.added.map((p): GeoJSON.Feature => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))] } : empty());
+    this.fadeDirect();
     const hl = map.getSource(HL) as GeoJSONSource | undefined;
     hl?.setData(this.hl ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: densify(this.hl, 16).map((p) => [p.lon, p.lat]) } }] } : empty());
     const opt = map.getSource(OPT) as GeoJSONSource | undefined;
@@ -102,7 +130,7 @@ export class RoutingOverlay {
     this.off = null;
     const map = this.map;
     if (!map) return;
-    for (const id of [HL, OPT, CASING, ISO]) if (map.getLayer(id)) map.removeLayer(id);
-    for (const id of [HL, OPT, ISO]) if (map.getSource(id)) map.removeSource(id);
+    for (const id of [HL, OPT, CASING, ISO, WAY_DOTS, WAY]) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of [HL, OPT, ISO, WAY]) if (map.getSource(id)) map.removeSource(id);
   }
 }

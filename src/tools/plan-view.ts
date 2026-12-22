@@ -103,7 +103,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   const bodies = legs.map((l) => {
     const flags = legFlags(l);
     const detailId = uid('plan-detail');
-    const goBtn = h('button.plan__go', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Tronçon ${l.index + 1}, arrivée au point ${l.index + 2} : afficher sur la carte et à l’heure de passage`, title: 'Afficher ce tronçon sur la carte et à son heure de passage' }, `→${l.index + 2}`);
+    const goBtn = h('button.plan__go', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Tronçon ${l.index + 1}, arrivée au point ${l.toName ?? l.index + 2} : afficher sur la carte et à l’heure de passage`, title: 'Afficher ce tronçon sur la carte et à son heure de passage' }, `→${l.toName ?? l.index + 2}`);
     const more = h('button.plan__more', { type: 'button', 'aria-expanded': 'false', 'aria-controls': detailId, 'aria-label': `Détails du tronçon ${l.index + 1}` }, '+');
     const row = h(
       'tr.plan__row',

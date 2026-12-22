@@ -7,6 +7,7 @@ import { POINT_OF_SAIL_LABEL, pointOfSail, type PointOfSail } from '../../panels
 import { bearing, haversine, KM_PER_NM, type LatLon } from '../geo';
 import { withMargin, type CalcMode, type SailSettings } from '../polars';
 import type { RoutePoint } from './isochrone';
+import type { CoastStatus } from '../route-coast';
 import type { TimeStepLeg } from './timestep';
 
 const HOUR = 3_600_000;
@@ -16,6 +17,8 @@ export const SIDE_LABEL: Record<'babord' | 'tribord', string> = { babord: 'bâbo
 
 export interface PlanLeg {
   index: number;
+  /** Name of the point the leg ends on when it is not simply its number: « 1a » for a waypoint added to clear the coast. */
+  toName?: string;
   from: LatLon;
   to: LatLon;
   distKm: number;
@@ -43,12 +46,13 @@ export interface PlanLeg {
   lostS: number;
 }
 
-export function legsFromTimeStep(points: LatLon[], legs: TimeStepLeg[]): PlanLeg[] {
+export function legsFromTimeStep(points: LatLon[], legs: TimeStepLeg[], names?: string[]): PlanLeg[] {
   let cum = 0;
   return legs.map((l) => {
     cum += l.distKm;
     return {
       index: l.index,
+      ...(names?.[l.index + 1] ? { toName: names[l.index + 1] } : {}),
       from: points[l.index],
       to: points[l.index + 1],
       distKm: l.distKm,
@@ -103,7 +107,7 @@ export function legsFromIsochrone(path: RoutePoint[], sail: Pick<SailSettings, '
       pointOfSail: pointOfSail(twa),
       boatKn: b.boatKn ?? 0,
       alongKn: durationH > 0 ? dist / KM_PER_NM / durationH : 0,
-      mode: 'direct',
+      mode: b.mode ?? 'direct',
       motor: b.motor === true,
       motorH: b.motor === true ? durationH : 0,
       maneuvers: { tacks: tack ? 1 : 0, gybes: gybe ? 1 : 0 },
@@ -227,9 +231,9 @@ export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi' }
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** A GPX 1.1 file: the points as waypoints and as one route, with the passage time of each in <time> when known. */
-export function buildGpx(plan: { name: string; points: LatLon[]; etasMs?: number[] }): string {
+export function buildGpx(plan: { name: string; points: LatLon[]; etasMs?: number[]; names?: string[] }): string {
   const pt = (tag: 'wpt' | 'rtept', p: LatLon, i: number, indent: string) =>
-    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${indent}  <name>${i === 0 ? 'Départ' : `Point ${i + 1}`}</name>\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}</${tag}>`;
+    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${indent}  <name>${i === 0 ? 'Départ' : `Point ${plan.names?.[i] ?? i + 1}`}</name>\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}</${tag}>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Kornog" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata><name>${xml(plan.name)}</name></metadata>
@@ -312,6 +316,8 @@ export interface AssumptionInput {
    * be loaded, else the strongest current met and the end of the current forecast.
    */
   current?: { maxKn: number; endMs: number | null } | null;
+  /** What was done about the coast; absent = it was not checked. `cellKm` is the detail of the land mask. */
+  coast?: { status: CoastStatus; cellKm?: number };
 }
 
 const pctFmt = (v: number) => `${Math.round(v * 100)} %`;
@@ -342,6 +348,16 @@ export function assumptions(a: AssumptionInput): { label: string; value: string 
     const end = a.current.endMs !== null ? `, prévu jusqu’au ${stamp.format(a.current.endMs)} (nul au-delà)` : '';
     rows.push({ label: 'Courant', value: `courant de surface Open-Meteo Marine (modèle océanique, maille de quelques km), ajouté à la marche du bateau, nul à terre et hors modèle ; jusqu’à ${numFr(a.current.maxKn)} nd sur la route${end}. Ce n’est pas un atlas de courants de marée : vérifiez les passages et estuaires` });
   }
-  rows.push({ label: 'Non modélisé', value: `${a.current ? '' : 'courant, '}vagues, côtes et obstacles, évolution des polaires avec l’état de la mer${a.current ? ', vent ressenti sur l’eau en mouvement' : ''}` });
+  const coast = a.coast ?? { status: 'unchecked' as const };
+  const detail = coast.cellKm ? `, au détail de ${coast.cellKm < 1 ? `${Math.max(10, Math.round(coast.cellKm * 100) * 10)} m` : `${numFr(coast.cellKm)} km`}` : '';
+  const COAST: Record<CoastStatus, string> = {
+    avoided: `trait de côte du fond de carte (OpenStreetMap)${detail} : le tracé ne le touche pas et s’en écarte d’environ 200 m quand la place le permet. Ponts, écluses et barrages ne sont pas connus`,
+    partial: `trait de côte du fond de carte (OpenStreetMap)${detail}, incomplet : une partie du tracé n’a pas pu être vérifiée`,
+    crossing: 'contournement désactivé : le tracé direct traverse la terre ou part d’un point à terre',
+    unchecked: 'non vérifié : le tracé peut traverser la terre',
+    'no-way': 'aucun passage par l’eau trouvé : le tracé direct peut traverser la terre'
+  };
+  rows.push({ label: 'Côte', value: COAST[coast.status] });
+  rows.push({ label: 'Non modélisé', value: `${a.current ? '' : 'courant, '}profondeurs, roches et bancs, balisage, rails de trafic, hauteurs de marée, zones réglementées, vagues, bords tirés dans un tronçon face au vent (non vérifiés contre la côte), évolution des polaires avec l’état de la mer${a.current ? ', vent ressenti sur l’eau en mouvement' : ''}` });
   return rows;
 }

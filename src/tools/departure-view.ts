@@ -11,6 +11,8 @@ export interface DepartureViewInput extends DepartureScores {
   /** Accepted wind, knots. */
   maxWindKn: number;
   onChoose: (departureMs: number) => void;
+  /** True when the route compared goes round the coast rather than straight between the user's points. */
+  goesRound?: boolean;
 }
 
 /** Rows of the best-first table. */
@@ -97,7 +99,7 @@ export function renderDepartures(input: DepartureViewInput): HTMLElement {
     h(
       'p.muted.small',
       null,
-      `Votre trajet est calculé aux polaires pour un départ à chaque heure pleine des 5 prochains jours (route directe par vos étapes). La note sur 100 compte pour ${SPEED_WEIGHT} points la rapidité (par rapport au départ le plus rapide) et pour ${COMFORT_WEIGHT} points le temps passé hors louvoyage. Un départ dont le vent dépasse ${int0.format(maxWindKn)} nœuds ou les rafales ${int0.format(maxWindKn * GUST_FACTOR)} nœuds n’est jamais conseillé.`
+      `Votre trajet est calculé aux polaires pour un départ à chaque heure pleine des 5 prochains jours (${input.goesRound ? 'route par vos étapes, déviée pour contourner la côte' : 'route directe par vos étapes'}). La note sur 100 compte pour ${SPEED_WEIGHT} points la rapidité (par rapport au départ le plus rapide) et pour ${COMFORT_WEIGHT} points le temps passé hors louvoyage. Un départ dont le vent dépasse ${int0.format(maxWindKn)} nœuds ou les rafales ${int0.format(maxWindKn * GUST_FACTOR)} nœuds n’est jamais conseillé.`
     ),
     top.length ? table('Les meilleurs départs, du mieux noté au moins bien noté', top, recMs, onChoose) : null,
     h('details.departures__all', null, h('summary', null, `Tous les départs (${results.length}), dans l’ordre`), table('Tous les départs dans l’ordre chronologique', results, recMs, onChoose))

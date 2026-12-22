@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from 'vitest';
+import { coastSentences, followedRoute, type CoastStatus } from '../../src/tools/route-coast';
+import { routingCaution } from '../../src/tools/route';
+import { DEFAULT_SAIL } from '../../src/tools/polars';
+import { assumptions, buildGpx, legsFromIsochrone, type AssumptionInput } from '../../src/tools/routing/plan';
+import { WaterRouter, type WaterAnswer } from '../../src/tools/routing/water-router';
+import type { WaterShapes } from '../../src/tools/routing/land-tiles';
+
+const A = { lat: 46.5, lon: -4.6 };
+const B = { lat: 46.5, lon: -4.2 };
+const answer = (over: Partial<Extract<WaterAnswer, { ok: true }>> = {}): WaterAnswer => ({
+  ok: true, path: [{ ...A, user: 0 }, { lat: 46.4, lon: -4.5 }, { lat: 46.4, lon: -4.3 }, { ...B, user: 1 }], snaps: [], unknown: false, crossed: [0], cellKm: 0.05, fineZoom: 13, ...over
+});
+
+describe('followedRoute', () => {
+  it('follows the way round and names the added waypoints after the user’s', () => {
+    const f = followedRoute([A, B], answer(), true);
+    expect(f.points).toHaveLength(4);
+    expect(f.names).toEqual(['1', '1a', '1b', '2']);
+    expect(f.status).toBe('avoided');
+    expect(f.added).toBe(2);
+  });
+  it('keeps the straight legs when the way round is switched off, and knows they cross land', () => {
+    const f = followedRoute([A, B], answer(), false);
+    expect(f.points).toEqual([A, B]);
+    expect(f.status).toBe('crossing');
+    expect(followedRoute([A, B], answer({ crossed: [], path: [{ ...A, user: 0 }, { ...B, user: 1 }] }), false).status).toBe('avoided');
+  });
+  it('is partial when a tile was missing', () => {
+    expect(followedRoute([A, B], answer({ unknown: true }), true).status).toBe('partial');
+  });
+  it('without an answer, the straight legs are unchecked, never clear', () => {
+    expect(followedRoute([A, B], null, true)).toMatchObject({ points: [A, B], names: ['1', '2'], status: 'unchecked' });
+  });
+  it('a failure keeps the straight legs and says why', () => {
+    const f = followedRoute([A, B], { ok: false, reason: 'inland', index: 1 }, true);
+    expect(f.status).toBe('no-way');
+    expect(coastSentences(f).join(' ')).toMatch(/point 2/);
+  });
+});
+
+describe('honest wording', () => {
+  const all: CoastStatus[] = ['avoided', 'partial', 'crossing', 'unchecked', 'no-way'];
+  it('never claims more than the drawn coastline', () => {
+    for (const s of all) {
+      expect(routingCaution(false, false, s)).toMatch(/Ne remplace pas la préparation/);
+      expect(routingCaution(false, false, s)).not.toMatch(/côtes non prises en compte/);
+    }
+    expect(routingCaution(false, false, 'avoided')).toMatch(/fonds.*roches.*balisage/);
+    expect(routingCaution(false, false, 'unchecked')).toMatch(/côte non vérifiée/i);
+    expect(routingCaution(false)).toMatch(/côte non vérifiée/i);
+    expect(routingCaution(false, false, 'crossing')).toMatch(/traverse la terre/);
+  });
+  it('says which point was moved off the land, and how far', () => {
+    const f = followedRoute([A, B], answer({ snaps: [{ index: 0, to: A, km: 0.35 }] }), true);
+    expect(coastSentences(f).join(' ')).toMatch(/Départ.*350 m/);
+  });
+  it('lists the coast in the assumptions', () => {
+    const base: AssumptionInput = { calc: 'polar', profileLabel: 'x', imported: false, edited: false, settings: DEFAULT_SAIL, marginPct: 0, stepMin: 60, fetchedAt: 0, stale: false };
+    const get = (a: AssumptionInput, l: string) => assumptions(a).find((r) => r.label === l)?.value ?? '';
+    expect(get({ ...base, coast: { status: 'avoided', cellKm: 0.1 } }, 'Côte')).toMatch(/fond de carte.*100 m/);
+    expect(get({ ...base, coast: { status: 'unchecked' } }, 'Côte')).toMatch(/non vérifié/);
+    expect(get(base, 'Côte')).toMatch(/non vérifié/);
+    expect(get({ ...base, coast: { status: 'avoided', cellKm: 0.1 } }, 'Non modélisé')).toMatch(/profondeurs.*roches.*balisage.*trafic.*marée.*réglementées/);
+  });
+});
+
+describe('plan', () => {
+  it('marks a passage made good by tacking', () => {
+    const legs = legsFromIsochrone([{ ...A, tMs: 0 }, { ...B, tMs: 3_600_000, twa: 20, mode: 'tack' }], DEFAULT_SAIL);
+    expect(legs[0].mode).toBe('tack');
+  });
+  it('names the GPX points as on the plan', () => {
+    const gpx = buildGpx({ name: 'x', points: [A, B, A], names: ['1', '1a', '2'] });
+    expect(gpx).toContain('<name>Départ</name>');
+    expect(gpx).toContain('<name>Point 1a</name>');
+    expect(gpx).toContain('<name>Point 2</name>');
+  });
+});
+
+describe('WaterRouter (no Worker here: runs inline)', () => {
+  const FULL = Float32Array.from([-0.1, -0.1, 1.1, -0.1, 1.1, 1.1, -0.1, 1.1]);
+  const readTile = async (): Promise<WaterShapes> => [[FULL]];
+  it('answers with plain data and hands over the mask', async () => {
+    const r = new WaterRouter({ readTile });
+    const a = await r.solve([A, B], { template: '', maxZoom: 14 });
+    expect(a).toMatchObject({ ok: true, crossed: [], unknown: false });
+    const land = await r.mask();
+    expect(land!.passable.length).toBe(land!.grid.w * land!.grid.h);
+    expect(structuredClone(land)!.grid.w).toBe(land!.grid.w);
+    expect(await r.check([A, B])).toEqual({ changed: false, checked: true });
+  });
+  it('drops the earlier request when a new one comes', async () => {
+    const slow = vi.fn((_z: number, _x: number, _y: number, signal?: AbortSignal) => new Promise<WaterShapes>((ok, no) => {
+      const t = setTimeout(() => ok([[FULL]]), 30);
+      signal?.addEventListener('abort', () => { clearTimeout(t); no(signal.reason); });
+    }));
+    const r = new WaterRouter({ readTile: slow });
+    const first = r.solve([A, B], { template: '', maxZoom: 6 });
+    const second = r.solve([A, { lat: 46.5, lon: -4.3 }], { template: '', maxZoom: 6 });
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(second).resolves.toMatchObject({ ok: true });
+  });
+});
