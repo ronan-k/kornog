@@ -49,7 +49,8 @@ test.describe('desktop', () => {
     const scroller = page.locator('.forecast-table__scroll');
     await scroller.evaluate((el) => (el.scrollLeft = 2000));
     const label = table.locator('tbody th').first();
-    expect((await label.boundingBox())!.x).toBeCloseTo((await scroller.boundingBox())!.x, -1);
+    // The table is drawn again as the rest of the data follows the wind
+    await expect(async () => expect((await label.boundingBox())!.x).toBeCloseTo((await scroller.boundingBox())!.x, -1)).toPass();
 
     await page.getByRole('button', { name: 'Une colonne toutes les 3 h' }).click();
     await expect(table).toHaveAttribute('data-step', '3');
