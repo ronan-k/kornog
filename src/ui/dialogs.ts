@@ -90,6 +90,7 @@ export function createAboutDialog(): HTMLDialogElement {
       h('li', null, a('https://www.rainviewer.com/', 'RainViewer'), ', DWD, NOAA et EUMETSAT pour le radar ; NASA GIBS et EUMETSAT pour le satellite.'),
       h('li', null, a('https://openfreemap.org/', 'OpenFreeMap'), ' et les contributeurs ', a('https://www.openstreetmap.org/copyright', 'OpenStreetMap'), ' pour le fond de carte.'),
       h('li', null, a('https://www.openseamap.org/', 'OpenSeaMap'), ' (© OpenSeaMap contributors) pour les balises, phares et marques de navigation.'),
+      h('li', null, 'Zones hors ligne : les copies du fond de carte (OpenFreeMap, contributeurs OpenStreetMap) et des prévisions (Open-Meteo, CC BY 4.0) restent sur votre appareil, sous les mêmes attributions ; vous seul lancez leur téléchargement.'),
       h('li', null, 'Couleurs : combinaison n° 2 du Dictionary of Color Combinations de Sanzo Wada (via ', a('https://colors.elwyn.co/', 'colors.elwyn.co'), ').')
     ),
     h('h3', null, 'Ce que Kornog ne propose pas'),

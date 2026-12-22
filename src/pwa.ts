@@ -27,15 +27,20 @@ function markReloadDone(): boolean {
 
 export function registerServiceWorker(notices: Notices): void {
   if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
-  window.addEventListener('load', async () => {
+  const register = async () => {
     try {
       const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
       // First visit: reload once so the page itself is served cross-origin isolated. One-off per
       // installation: a browser that never becomes isolated must not reload at every session.
       if (!crossOriginIsolated && !reloadDone()) {
+        const reload = () => {
+          if (markReloadDone()) location.reload();
+        };
         await navigator.serviceWorker.ready;
-        if (navigator.serviceWorker.controller && markReloadDone()) {
-          location.reload();
+        // `ready` can resolve before the new worker has claimed this page
+        if (!navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
+        else {
+          reload();
           return;
         }
       }
@@ -56,5 +61,8 @@ export function registerServiceWorker(notices: Notices): void {
     } catch (e) {
       console.warn('[kornog] service worker registration failed', e);
     }
-  });
+  };
+  // The app boots asynchronously (the basemap is awaited first): `load` has often fired already
+  if (document.readyState === 'complete') void register();
+  else window.addEventListener('load', () => void register());
 }

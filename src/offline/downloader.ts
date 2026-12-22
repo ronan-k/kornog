@@ -60,7 +60,7 @@ export const OFFLINE_REASONS: Readonly<Record<RefusalReason | StopReason, string
   'too-wide': 'Zone trop large : zoomez davantage.',
   'too-tall': 'Zone trop haute : zoomez davantage.',
   'basemap-budget': 'La carte de cette zone dépasse la limite par région : zoomez davantage.',
-  'weather-budget': 'La météo dépasse la limite par région : réduisez la zone, la durée ou les couches.',
+  'weather-budget': 'La météo dépasse la limite par région : réduisez la durée ou les couches, ou changez de modèle.',
   'places-budget': 'Trop de lieux pour une seule région.',
   'regions-budget': 'La limite de stockage des zones hors ligne est atteinte : supprimez une région.',
   'storage-quota': 'Pas assez d’espace libre sur cet appareil.',

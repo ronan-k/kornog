@@ -9,13 +9,14 @@ function setup(opts: { controller: boolean; isolated?: boolean }) {
   const reload = vi.fn();
   vi.stubGlobal('location', { reload });
   const reg = { addEventListener: vi.fn() };
+  const claim = new EventTarget();
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
-    value: { register: vi.fn(async () => reg), ready: Promise.resolve(reg), controller: opts.controller ? {} : null }
+    value: { register: vi.fn(async () => reg), ready: Promise.resolve(reg), controller: opts.controller ? {} : null, addEventListener: claim.addEventListener.bind(claim) }
   });
   registerServiceWorker({ show: vi.fn() } as never);
   window.dispatchEvent(new Event('load'));
-  return { reload };
+  return { reload, claim: () => claim.dispatchEvent(new Event('controllerchange')) };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -49,6 +50,14 @@ describe('isolation reload', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('reloads when the worker claims the page after it became ready', async () => {
+    const { reload, claim } = setup({ controller: false });
+    await settle();
+    claim();
+    claim();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('never reloads when storage is unavailable', async () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
@@ -56,5 +65,29 @@ describe('isolation reload', () => {
     const { reload } = setup({ controller: true });
     await settle();
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('registration time', () => {
+  const ready = (value: DocumentReadyState) => vi.spyOn(document, 'readyState', 'get').mockReturnValue(value);
+
+  it('registers at once when the page had already loaded', async () => {
+    ready('complete');
+    vi.stubEnv('DEV', false);
+    const register = vi.fn(async () => ({ addEventListener: vi.fn() }));
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register, ready: Promise.resolve(), controller: null, addEventListener: vi.fn() } });
+    registerServiceWorker({ show: vi.fn() } as never);
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for load while the page is still loading', () => {
+    ready('loading');
+    vi.stubEnv('DEV', false);
+    const register = vi.fn(async () => ({ addEventListener: vi.fn() }));
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register, ready: Promise.resolve(), controller: null, addEventListener: vi.fn() } });
+    registerServiceWorker({ show: vi.fn() } as never);
+    expect(register).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('load'));
+    expect(register).toHaveBeenCalledTimes(1);
   });
 });

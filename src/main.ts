@@ -33,6 +33,7 @@ import { PinnedBlockCache, setPinnedFileStore } from './offline/pinned-blocks';
 import { PinnedResponseCache, pin } from './offline/pinned-responses';
 import { RegionStore } from './offline/store';
 import { ScreenWakeLock } from './offline/wake-lock';
+import { loadUPlot } from './panels/charts';
 import { PointPanel } from './panels/point-panel';
 import { SettingsStore } from './state/settings';
 import { DEFAULT_STATE, Store } from './state/store';
@@ -113,7 +114,7 @@ async function boot() {
   const network = reportingFetch(connectivity, (u, i) => fetch(u, i));
   const runs = new RunResolver(network, storedRunsProvider(regions));
   const responses = createCache();
-  const client = new PointClient({ cache: cacheApi ? new PinnedResponseCache(responses, regions, cacheApi) : responses, storage, fetcher: network });
+  const client = new PointClient({ cache: cacheApi ? new PinnedResponseCache(responses, regions, cacheApi) : responses, storage, fetcher: network, offline: () => isOffline(connectivity) });
   const ctx: AppContext = {
     store,
     settings,
@@ -527,6 +528,14 @@ async function boot() {
         if (JSON.stringify(basemapRegion()) !== loadedRegion) void swapTheme(requested);
       }, BASEMAP_HOLD_MS)
     );
+    // Offline, a view moved into a saved region takes its tiles. Leaving keeps them: nothing else loads
+    store.on(
+      ['lat', 'lon'],
+      debounced(() => {
+        const region = basemapRegion();
+        if (region && JSON.stringify(region) !== loadedRegion) void swapTheme(requested);
+      }, 1000)
+    );
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTheme);
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => applyTheme(settings));
   } else {
@@ -597,6 +606,14 @@ async function boot() {
       favButton.setAttribute('aria-expanded', 'false');
     }
   });
+
+  // The chart code is a lazy chunk: with a saved region, have the service worker hold it even if
+  // no forecast panel was opened while there was a network
+  const keepChartCode = () => {
+    if (regions.list().length && !isOffline(connectivity)) void loadUPlot().catch(() => {});
+  };
+  regions.subscribe(keepChartCode);
+  void navigator.serviceWorker?.ready.then(keepChartCode);
 
   const writeUrl = bindUrl(() => store.get(), 400);
   store.subscribe(() => writeUrl());

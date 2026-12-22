@@ -189,6 +189,8 @@ export class PointClient {
       storage?: Storage;
       now?: () => number;
       sleep?: (ms: number) => Promise<void>;
+      /** With no network, a cached answer is an offline copy however recent, and says so. */
+      offline?: () => boolean;
     }
   ) {
     this.budget = new Budget(opts.storage, opts.now);
@@ -208,7 +210,7 @@ export class PointClient {
     const now = (this.opts.now ?? Date.now)();
     const cached = await this.opts.cache.get<T>(url);
     if (cached && now - cached.savedAt < (options.ttlMs ?? 30 * 60_000)) {
-      return { data: cached.data, stale: false, fetchedAt: cached.savedAt };
+      return { data: cached.data, stale: this.opts.offline?.() ?? false, fetchedAt: cached.savedAt };
     }
     const existing = this.inflight.get(url);
     if (existing) return existing as Promise<Result<T>>;

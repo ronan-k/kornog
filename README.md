@@ -56,9 +56,41 @@ Kornog est pensé d'abord pour les navigateurs :
   - animations réduites ;
   - tableau de valeurs pour chaque graphique ;
   - police Atkinson Hyperlegible.
-- **Mode hors ligne** : l'application démarre sans réseau et affiche les dernières prévisions consultées.
+- **Mode hors ligne** : l'application démarre sans réseau, affiche les dernières prévisions consultées et lit les zones enregistrées (voir [Zones hors ligne](#zones-hors-ligne)).
 
 Ce que Kornog ne propose pas, faute de source ouverte utilisable depuis un navigateur : webcams, foudre en direct, suivi des avions, cartes du modèle ICON. ICON reste disponible en prévision d'un point et en comparaison.
+
+## Zones hors ligne
+
+Pour naviguer au-delà de la couverture mobile, « Zones hors ligne » enregistre la zone que montre la carte.
+
+**Ce qui est enregistré :**
+
+- le fond de carte de la zone, jusqu'au zoom que permettent les limites ;
+- le vent et, au choix, les rafales et les vagues, sur 48 h ou 24 h ;
+- la prévision des favoris et des étapes d'itinéraire situés dans la zone.
+
+**Les limites :**
+
+- fond de carte : 3 000 tuiles et 50 Mo par région ;
+- météo : 150 Mo par région ;
+- 12 lieux par région ;
+- 500 Mo pour l'ensemble des régions ;
+- prévision de 48 h ou 24 h.
+
+Les champs météo sont téléchargés entiers : réduire la zone ne réduit pas leur poids. Avec le modèle ECMWF, les rafales viennent d'une grille de 9 km très lourde et dépassent la limite : décochez « Rafales » ou choisissez AROME.
+
+Un téléchargement est toujours lancé par vous : rien n'est rafraîchi en arrière-plan. Une région dont la prévision est passée est gardée, signalée « Périmée » : elle n'est jamais présentée comme la prévision du moment. Hors ligne, chaque valeur porte sa date de téléchargement, et ce qui n'a pas été enregistré est annoncé comme tel.
+
+### Vérifier sur iPhone
+
+Avec iOS 18.4 ou plus récent, dans Safari et dans l'app de l'écran d'accueil :
+
+1. Au port, en Wi-Fi, dans l'app où la zone servira (une zone enregistrée dans Safari n'est pas dans l'app de l'écran d'accueil) : ouvrir « Zones hors ligne », enregistrer la zone visible, vérifier la taille annoncée, laisser finir ; l'écran reste allumé.
+2. Changer d'app pendant le téléchargement puis revenir : il reprend et le compteur ne repart pas de zéro.
+3. Passer en mode avion, fermer puis rouvrir l'app : le badge « Hors ligne » apparaît, le fond de carte et le vent s'affichent, la bande sur la frise correspond à la fin annoncée dans la liste, la prévision d'un favori porte sa date hors ligne.
+4. Avancer au-delà de la zone téléchargée : le message « non téléchargé » apparaît et aucun champ n'est dessiné.
+5. Supprimer la région : l'espace disponible affiché dans la fenêtre remonte.
 
 ## Lancer en local
 
@@ -99,7 +131,7 @@ npm run e2e
 - `npm run test` lance les tests unitaires (Vitest).
 - `npm run licenses` vérifie que toutes les dépendances livrées sont compatibles avec la GPL-2.0.
 - `npm run build` vérifie les types et produit le site statique dans `dist/`.
-- `npm run e2e` construit le site puis lance les tests de bout en bout (Playwright) dessus, y compris le bulletin pour la voile d'un point côtier. Ils interrogent les vrais services : il faut du réseau et une carte graphique (les options de lancement visent macOS : `--use-angle=metal`).
+- `npm run e2e` construit le site puis lance les tests de bout en bout (Playwright) dessus, y compris le bulletin pour la voile d'un point côtier et une zone hors ligne près de Brest (environ 26 Mo téléchargés). Ils interrogent les vrais services : il faut du réseau et une carte graphique (les options de lancement visent macOS : `--use-angle=metal`).
 
 La première fois, Playwright demande d'installer son navigateur :
 

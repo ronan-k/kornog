@@ -84,6 +84,17 @@ const formatFree = (bytes: number): string => (bytes >= 1e9 ? `${oneDecimal.form
 const modelName = (id: string): string => getModel(id)?.short ?? id;
 const zone = (name: string): string => `Zone «\u00a0${name}\u00a0»`;
 
+/** One line per model: a model can read two grids, and the forecast ends with the shorter one. */
+function byModel(coverage: DownloadPlan['coverage']): DownloadPlan['coverage'] {
+  const lines = new Map<string, DownloadPlan['coverage'][number]>();
+  for (const c of coverage) {
+    const key = `${c.kind}:${c.modelId}`;
+    const held = lines.get(key);
+    if (!held || c.end < held.end) lines.set(key, c);
+  }
+  return [...lines.values()];
+}
+
 type Estimate = { status: 'idle' } | { status: 'pending' } | { status: 'ready'; plan: DownloadPlan } | { status: 'failed'; message: string };
 
 interface Active {
@@ -107,7 +118,7 @@ interface Row {
 function describe(r: RegionManifest, now: Date, downloading: boolean): Row {
   const state = regionState(r, now);
   const end = forecastEnd(r);
-  const lines = r.sources.map((s) => `${modelName(s.modelId)}\u00a0: calcul du ${runTime.format(new Date(s.latest.reference))} UTC`);
+  const lines = [...new Set(r.sources.map((s) => `${modelName(s.modelId)}\u00a0: calcul du ${runTime.format(new Date(s.latest.reference))} UTC`))];
   if (state !== 'erased') {
     lines.push(`${r.complete ? 'Téléchargée le' : 'Commencée le'} ${dateTime.format(r.savedAt)}`);
     if (end !== null) lines.push(`${state === 'expired' ? 'Prévision terminée le' : 'Prévision jusqu’au'} ${dateTime.format(end)}`);
@@ -156,12 +167,14 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
   };
   const windowField = h('fieldset.settings__row', null, h('legend', null, 'Durée de prévision'), h('div.segmented', null, windowRadio(24), windowRadio(48)));
   const modelSelect = h('select.select', { onchange: () => void refreshEstimate() });
-  const check = (label: string) => {
-    const input = h('input', { type: 'checkbox', checked: true, onchange: () => void refreshEstimate() });
+  const check = (label: string, checked: boolean) => {
+    const input = h('input', { type: 'checkbox', checked, onchange: () => void refreshEstimate() });
     return { input, el: h('label.offline-dialog__check', null, input, h('span', null, label)) };
   };
-  const gusts = check('Rafales');
-  const waves = check('Vagues');
+  // Gusts start unticked: several models publish them only on their finest hourly grid (ECMWF:
+  // about 117 MB a step), which alone exceeds the weather budget of a region
+  const gusts = check('Rafales', false);
+  const waves = check('Vagues', true);
 
   const estimateBox = h('div.offline-dialog__estimate', { role: 'status' });
   const download = h('button.btn.btn--primary', { type: 'button', disabled: true, onclick: () => startDownload() }, icon(ICONS.download), 'Télécharger');
@@ -307,7 +320,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
         h('p.offline-dialog__total', null, `Total estimé\u00a0: ${formatMo(plan.estimate.total)}`)
       );
     }
-    for (const c of plan.coverage) {
+    for (const c of byModel(plan.coverage)) {
       const short = c.shortened ? ' (le modèle ne va pas plus loin)' : '';
       parts.push(h('p.small', null, `${c.kind === 'waves' ? 'Vagues' : 'Météo'}, ${modelName(c.modelId)}\u00a0: prévision jusqu’au ${dateTime.format(new Date(c.end))}${short}`));
     }

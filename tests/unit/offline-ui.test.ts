@@ -223,6 +223,18 @@ describe('offline dialog: estimate', () => {
     expect(t.downloader.plan).toHaveBeenCalledTimes(2);
   });
 
+  it('gives one line per model, ending with the shorter of its two grids', async () => {
+    const line = { kind: 'atmosphere' as const, modelId: 'ecmwf_ifs', shortened: false };
+    const coverage = [
+      { ...line, domain: 'a', end: new Date(NOW + 46 * HOUR).toISOString() },
+      { ...line, domain: 'b', end: new Date(NOW + 48 * HOUR).toISOString() }
+    ];
+    const t = mount({ plan: async () => plan({ coverage }) });
+    await t.open();
+    const lines = [...t.el.querySelectorAll('.offline-dialog__estimate p')].filter((p) => p.textContent!.startsWith('Météo,'));
+    expect(lines).toHaveLength(1);
+  });
+
   it('formats sizes with one decimal under 10 Mo', () => {
     expect(formatMo(1_500_000)).toBe('1,5\u00a0Mo');
     expect(formatMo(27_400_000)).toBe('27\u00a0Mo');

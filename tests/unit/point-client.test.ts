@@ -268,3 +268,17 @@ describe('estimateCost billing floor', () => {
     expect(estimateCost({ locations: 4, variables: 20, days: 3 })).toBe(8);
   });
 });
+
+describe('PointClient offline', () => {
+  it('marks even a fresh cached answer as an offline copy while there is no network', async () => {
+    let offline = false;
+    const cache = new MemoryCache();
+    await cache.set('https://x/offline', { v: 1 });
+    const c = new PointClient({ cache, fetcher: async () => new Response('{}'), offline: () => offline });
+    expect((await c.get('https://x/offline', { cost: 1 })).stale).toBe(false);
+    offline = true;
+    const held = await c.get('https://x/offline', { cost: 1 });
+    expect(held.stale).toBe(true);
+    expect(held.fetchedAt).toBeGreaterThan(0);
+  });
+});
