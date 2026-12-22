@@ -1,4 +1,5 @@
 /** Unit kinds and conversions. Values always travel in SI-ish base units and are converted only for display. */
+import { L, LOCALE } from '../i18n';
 
 export type UnitKind =
   | 'temperature' // °C
@@ -112,7 +113,7 @@ export function unitLabel(kind: UnitKind, prefs: UnitPrefs, rate = false): strin
     case 'temperature':
       return prefs.temperature === 'F' ? '°F' : '°C';
     case 'speed':
-      return { kmh: 'km/h', ms: 'm/s', kt: 'nd', bft: 'Bft', mph: 'mph' }[prefs.speed];
+      return { kmh: 'km/h', ms: 'm/s', kt: L('nd', 'kn'), bft: 'Bft', mph: 'mph' }[prefs.speed];
     case 'pressure':
       return prefs.pressure;
     case 'precipitation':
@@ -169,17 +170,20 @@ function decimalsFor(kind: UnitKind, prefs: UnitPrefs, value: number): number {
   }
 }
 
+/** English writes 1013 hPa, not 1,013: groups only from five digits. */
+export const GROUPING: Intl.NumberFormatOptions = L({}, { useGrouping: 'min2' } as Intl.NumberFormatOptions);
+
 const nf = new Map<number, Intl.NumberFormat>();
 function numberFormat(decimals: number): Intl.NumberFormat {
   let f = nf.get(decimals);
   if (!f) {
-    f = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    f = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: decimals, maximumFractionDigits: decimals, ...GROUPING });
     nf.set(decimals, f);
   }
   return f;
 }
 
-/** Number only, converted and rounded for the user's units, French formatting. */
+/** Number only, converted and rounded for the user's units, in the language's formatting. */
 export function formatNumber(value: number, kind: UnitKind, prefs: UnitPrefs): string {
   const v = convert(value, kind, prefs);
   const s = numberFormat(decimalsFor(kind, prefs, v)).format(v);
@@ -196,9 +200,12 @@ export function formatValue(value: number | null | undefined, kind: UnitKind, pr
   return unit ? `${n} ${unit}` : n;
 }
 
-const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+const COMPASS = L(
+  ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'],
+  ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']
+);
 
-/** French 16-point compass label for a direction in degrees ("from" direction for wind). */
+/** 16-point compass label for a direction in degrees ("from" direction for wind). */
 export function compass(degrees: number): string {
   const i = Math.round((((degrees % 360) + 360) % 360) / 22.5) % 16;
   return COMPASS[i];

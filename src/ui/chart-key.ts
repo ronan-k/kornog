@@ -2,6 +2,7 @@
  * Key of the chart view: the depth colours, what the depths are worth at this scale, the safety
  * wording, and the switch for the wind arrows. It takes the place of the weather legend.
  */
+import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
 import type { ChartOverlays, DepthState } from '../layers/chart-overlays';
 import { DEPTH_TOKENS } from '../layers/chart-tiles';
@@ -9,43 +10,45 @@ import { markStore } from '../layers/marks/store';
 import { isChart } from '../layers/registry';
 import { h } from './dom';
 
-export const CHART_WARNING = 'Aide, pas une carte marine officielle. Peut indiquer de l’eau là où ça découvre. Marée non comprise.';
-const BANDS = ['découvre', '0-2', '2-5', '5-10', '10-20', '+ de 20'];
-const km = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+export const CHART_WARNING = L('Aide, pas une carte marine officielle. Peut indiquer de l’eau là où ça découvre. Marée non comprise.', 'An aid, not an official nautical chart. May show water where it dries. Tide not included.');
+const BANDS = [L('découvre', 'dries'), '0-2', '2-5', '5-10', '10-20', L('+ de 20', 'over 20')];
+const km = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+
+const spacingNote = (every: string) => L(`Un point tous les ${every} : une roche peut manquer, et les chenaux étroits n’ont pas de chiffre. Zéro : plus basse mer astronomique (LAT).`, `One point every ${every}: a rock may be missing, and narrow channels have no figure. Zero: lowest astronomical tide (LAT).`);
 
 /** What to know about the depths on screen, in one or two sentences. */
 export function depthNote(s: DepthState): string {
   switch (s.kind) {
     case 'ok':
-      return `Un point tous les ${s.spacingM < 1000 ? `${s.spacingM} m` : `${km.format(s.spacingM / 1000)} km`} : une roche peut manquer, et les chenaux étroits n’ont pas de chiffre. Zéro : plus basse mer astronomique (LAT).`;
+      return spacingNote(s.spacingM < 1000 ? `${s.spacingM} m` : `${km.format(s.spacingM / 1000)} km`);
     case 'far':
-      return 'Rapprochez-vous pour voir les profondeurs.';
+      return L('Rapprochez-vous pour voir les profondeurs.', 'Zoom in to see the depths.');
     case 'close':
-      return `Profondeurs masquées à cette échelle : un point tous les ${s.spacingM} m ne suffit pas pour un port ou une passe.`;
+      return L(`Profondeurs masquées à cette échelle : un point tous les ${s.spacingM} m ne suffit pas pour un port ou une passe.`, `Depths are hidden at this scale: one point every ${s.spacingM} m is not enough for a harbour or a narrow entrance.`);
     case 'none':
-      return 'Pas de profondeurs ici : la source couvre les mers d’Europe et une partie des Antilles.';
+      return L('Pas de profondeurs ici : la source couvre les mers d’Europe et une partie des Antilles.', 'No depths here: the source covers the seas of Europe and part of the Caribbean.');
     case 'error':
-      return 'Profondeurs indisponibles pour le moment. Elles demandent une connexion.';
+      return L('Profondeurs indisponibles pour le moment. Elles demandent une connexion.', 'Depths unavailable at the moment. They need a connection.');
     case 'loading':
-      return 'Chargement des profondeurs…';
+      return L('Chargement des profondeurs…', 'Loading the depths…');
     case 'off':
-      return 'Profondeurs masquées (menu Couches).';
+      return L('Profondeurs masquées (menu Couches).', 'Depths hidden (Layers menu).');
   }
 }
 
-const day = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' });
+const day = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'long', timeZone: 'UTC' });
 
 /** What to know about the sea marks on screen; empty when they are the live ones. */
 export function marksNote({ marks }: DepthState): string {
-  if (marks === 'saved') return `Balises enregistrées sur l’appareil : © OpenStreetMap, ${day.format(new Date(markStore.date))}. Il peut en manquer.`;
-  if (marks === 'missing') return 'Balises, phares et dangers manquants ici : pas de connexion, et rien d’enregistré.';
+  if (marks === 'saved') return L(`Balises enregistrées sur l’appareil : © OpenStreetMap, ${day.format(new Date(markStore.date))}. Il peut en manquer.`, `Marks saved on the device: © OpenStreetMap, ${day.format(new Date(markStore.date))}. Some may be missing.`);
+  if (marks === 'missing') return L('Balises, phares et dangers manquants ici : pas de connexion, et rien d’enregistré.', 'Marks, lights and dangers missing here: no connection, and nothing saved.');
   return '';
 }
 
 /** What to know about the coastline on screen; empty when it is drawn at the detail the scale asks for. */
 export function coastNote({ coast }: DepthState): string {
-  if (coast === 'none') return 'Zone grise : pas de carte ici (ni connexion, ni zone enregistrée). Ce gris n’est ni la terre ni la mer.';
-  if (coast === 'coarse') return 'Carte peu détaillée ici : cet endroit n’est pas enregistré à cette échelle. Trait de côte approximatif, des îles et des roches peuvent manquer.';
+  if (coast === 'none') return L('Zone grise : pas de carte ici (ni connexion, ni zone enregistrée). Ce gris n’est ni la terre ni la mer.', 'Grey area: no chart here (no connection, and no saved area). This grey is neither land nor sea.');
+  if (coast === 'coarse') return L('Carte peu détaillée ici : cet endroit n’est pas enregistré à cette échelle. Trait de côte approximatif, des îles et des roches peuvent manquer.', 'Chart with little detail here: this place is not saved at this scale. The coastline is approximate; islands and rocks may be missing.');
   return '';
 }
 
@@ -58,22 +61,22 @@ export class ChartKey {
       role: 'switch',
       onchange: () => {
         ctx.store.update({ arrows: wind.checked });
-        ctx.announce(wind.checked ? 'Flèches de vent affichées.' : 'Flèches de vent masquées.');
+        ctx.announce(wind.checked ? L('Flèches de vent affichées.', 'Wind arrows shown.') : L('Flèches de vent masquées.', 'Wind arrows hidden.'));
       }
     });
     const scale = h(
       'ol.chart-key__scale',
-      { 'aria-label': 'Profondeurs en mètres, par couleur' },
+      { 'aria-label': L('Profondeurs en mètres, par couleur', 'Depths in metres, by colour') },
       BANDS.map((label, i) => h('li', null, h('span.chart-key__swatch', { 'aria-hidden': 'true', style: { background: `var(${DEPTH_TOKENS[i]})` } }), h('span', null, label)))
     );
     const note = h('p.chart-key__note', { role: 'status' });
     const marks = h('p.chart-key__marks', { role: 'status', hidden: true });
     const coast = h('p.chart-key__coast', { role: 'status', hidden: true });
-    const windSwitch = h('label.switch.chart-key__wind', null, wind, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, 'Vent'));
+    const windSwitch = h('label.switch.chart-key__wind', null, wind, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, L('Vent', 'Wind')));
     this.el = h(
       'section.chart-key.surface',
-      { 'aria-label': 'Légende de la carte' },
-      h('div.chart-key__head', null, h('h2.chart-key__title', null, 'Profondeurs (m)'), windSwitch),
+      { 'aria-label': L('Légende de la carte', 'Chart key') },
+      h('div.chart-key__head', null, h('h2.chart-key__title', null, L('Profondeurs (m)', 'Depths (m)')), windSwitch),
       scale,
       coast,
       note,

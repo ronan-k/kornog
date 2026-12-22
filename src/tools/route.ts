@@ -8,6 +8,7 @@
  * times, plan, departures, exports and navigation all use the path really followed, while the
  * user's own points stay where they were laid.
  */
+import { L, LOCALE } from '../i18n';
 import { loadUPlot } from '../panels/charts';
 import type uPlotType from 'uplot';
 import type { AppContext } from '../app';
@@ -75,11 +76,11 @@ export interface TravelMode {
 }
 
 export const MODES: TravelMode[] = [
-  { id: 'walk', label: 'Marche', speed: 5 },
-  { id: 'bike', label: 'Vélo', speed: 18 },
-  { id: 'car', label: 'Voiture', speed: 80 },
-  { id: 'boat', label: 'Bateau', speed: 6 * KM_PER_NM }, // 6 nœuds
-  { id: 'plane', label: 'Avion', speed: 750 }
+  { id: 'walk', label: L('Marche', 'Walk'), speed: 5 },
+  { id: 'bike', label: L('Vélo', 'Bike'), speed: 18 },
+  { id: 'car', label: L('Voiture', 'Car'), speed: 80 },
+  { id: 'boat', label: L('Bateau', 'Boat'), speed: 6 * KM_PER_NM }, // 6 nœuds
+  { id: 'plane', label: L('Avion', 'Plane'), speed: 750 }
 ];
 
 export interface RouteSample extends PathSample {
@@ -99,14 +100,14 @@ export interface RouteRow extends RouteSample {
 
 /** Rain sentence: the detailed one from 0.1 mm/h, otherwise a calm « nothing notable ». */
 export function rainSentence(maxMmPerHour: number | null, strongest: string): string {
-  return (maxMmPerHour ?? 0) >= 0.1 ? strongest : 'Pas de précipitations notables.';
+  return (maxMmPerHour ?? 0) >= 0.1 ? strongest : L('Pas de précipitations notables.', 'No significant precipitation.');
 }
 
 /** « Température autour de 11 °C » when the extremes read the same, else the range. */
 export function temperatureSentence(min: number, max: number, fmt: (v: number) => string): string {
   const lo = fmt(min);
   const hi = fmt(max);
-  return lo === hi ? `Température autour de ${lo}.` : `Températures de ${lo} à ${hi}.`;
+  return lo === hi ? L(`Température autour de ${lo}.`, `Temperature around ${lo}.`) : L(`Températures de ${lo} à ${hi}.`, `Temperatures from ${lo} to ${hi}.`);
 }
 
 /** Sampling step (km): a round 1-2-5 value, at least 1 km, keeping at most MAX_SAMPLES points. */
@@ -228,10 +229,10 @@ export async function fetchRouteForecast(client: PointClient, samples: RouteSamp
 
 /* ------------------------------------------------------------------ UI */
 
-const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-const dayTimeFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const numFmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
-const staleFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
+const dayTimeFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const numFmt = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
+const staleFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 function localInputValue(ms: number): string {
   const d = new Date(ms);
@@ -244,32 +245,32 @@ function formatDuration(hours: number): string {
   const d = Math.floor(totalMin / 1440);
   const hh = Math.floor((totalMin % 1440) / 60);
   const mm = totalMin % 60;
-  if (d > 0) return `${d} j ${hh} h`;
-  if (hh > 0) return `${hh} h ${String(mm).padStart(2, '0')}`;
+  if (d > 0) return L(`${d} j ${hh} h`, `${d} d ${hh} h`);
+  if (hh > 0) return L(`${hh} h ${String(mm).padStart(2, '0')}`, mm ? `${hh} h ${mm} min` : `${hh} h`);
   return `${mm} min`;
 }
 
 /** Mandatory caution shown with every polar or optimised result; `seaJudged`: the waves were compared to a limit. */
 export function routingCaution(customPolar: boolean, withCurrent = false, coast: CoastStatus = 'unchecked', seaJudged = false): string {
-  const sea = seaJudged ? 'pas de courant, vagues sans effet sur la durée' : withCurrent ? 'courant modèle (pas un atlas de marée), pas de vagues' : 'pas de courant ni de vagues';
-  return `Routage indicatif : ${customPolar ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, ${sea} ; ${COAST_CAUTION[coast]}. Ne remplace pas la préparation de navigation.`;
+  const sea = seaJudged ? L('pas de courant, vagues sans effet sur la durée', 'no current, waves with no effect on the duration') : withCurrent ? L('courant modèle (pas un atlas de marée), pas de vagues', 'model current (not a tidal stream atlas), no waves') : L('pas de courant ni de vagues', 'no current and no waves');
+  return L(`Routage indicatif : ${customPolar ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, ${sea} ; ${COAST_CAUTION[coast]}. Ne remplace pas la préparation de navigation.`, `Routing for guidance only: ${customPolar ? 'imported polar, not verified' : 'generic polars'}, model wind, ${sea}; ${COAST_CAUTION[coast]}. It does not replace passage planning.`);
 }
 
 /** MarineTraffic's map centred where the user is looking (no account, no key: a plain link). */
 export function marineTrafficUrl(lat: number, lon: number, zoom: number): string {
   const z = Math.min(18, Math.max(3, Math.round(zoom)));
   const lo = ((lon + 540) % 360) - 180;
-  return `https://www.marinetraffic.com/fr/ais/home/centerx:${lo.toFixed(4)}/centery:${lat.toFixed(4)}/zoom:${z}`;
+  return L(`https://www.marinetraffic.com/fr/ais/home/centerx:${lo.toFixed(4)}/centery:${lat.toFixed(4)}/zoom:${z}`, `https://www.marinetraffic.com/en/ais/home/centerx:${lo.toFixed(4)}/centery:${lat.toFixed(4)}/zoom:${z}`);
 }
 
-const knFmt = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const knFmt = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** What the optimised result says about the current it used. */
 export function currentSentence(current: { maxKn: number; endMs: number | null } | null, etaMs: number): string {
-  if (!current) return 'Courant non pris en compte : pas de prévision de courant pour cette zone et ces dates (ou quota gratuit insuffisant).';
-  const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
-  const base = current.maxKn < 0.1 ? 'Courant pris en compte, négligeable sur la route.' : `Courant pris en compte (route et ETA sur le fond), jusqu’à ${nf.format(current.maxKn)} nd sur la route.`;
-  return current.endMs !== null && current.endMs < etaMs ? `${base} La prévision de courant s’arrête le ${dayTimeFmt.format(current.endMs)} : courant nul ensuite.` : base;
+  if (!current) return L('Courant non pris en compte : pas de prévision de courant pour cette zone et ces dates (ou quota gratuit insuffisant).', 'Current not taken into account: no current forecast for this area and these dates (or not enough free quota left).');
+  const nf = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+  const base = current.maxKn < 0.1 ? L('Courant pris en compte, négligeable sur la route.', 'Current taken into account, negligible along the route.') : L(`Courant pris en compte (route et ETA sur le fond), jusqu’à ${nf.format(current.maxKn)} nd sur la route.`, `Current taken into account (course and ETA over the ground), up to ${nf.format(current.maxKn)} kn along the route.`);
+  return current.endMs !== null && current.endMs < etaMs ? L(`${base} La prévision de courant s’arrête le ${dayTimeFmt.format(current.endMs)} : courant nul ensuite.`, `${base} The current forecast ends on ${dayTimeFmt.format(current.endMs)}: no current after that.`) : base;
 }
 
 function cautionNode(custom: boolean, coast: CoastStatus, withCurrent = false, seaJudged = false): HTMLElement {
@@ -292,7 +293,7 @@ interface RenderExtra {
 
 function profileOptions(prefs: PolarPrefs): { value: string; label: string }[] {
   const list = BUILTIN_POLARS.map((p) => ({ value: p.id, label: p.label }));
-  if (prefs.custom) list.push({ value: 'custom', label: `Importée : ${prefs.custom.label}` });
+  if (prefs.custom) list.push({ value: 'custom', label: L(`Importée : ${prefs.custom.label}`, `Imported: ${prefs.custom.label}`) });
   return list;
 }
 
@@ -362,13 +363,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     unsubscribeSettings();
     for (const url of blobUrls.values()) URL.revokeObjectURL(url);
     blobUrls.clear();
-    ctx.announce('Météo du trajet terminée.');
+    ctx.announce(L('Météo du trajet terminée.', 'Weather along the route finished.'));
   });
 
   /** « Terminer », Escape or browser Back closed the route: a few seconds to take it back. */
   function offerReopen() {
     closedRoute = { points: wp.points.slice(), departure, mode, speed };
-    ctx.notices.show({ id: CLOSED_NOTICE, kind: 'info', text: 'Itinéraire fermé.', timeout: 10_000, actions: [{ label: 'Annuler', run: reopenInTool }] });
+    ctx.notices.show({ id: CLOSED_NOTICE, kind: 'info', text: L('Itinéraire fermé.', 'Route closed.'), timeout: 10_000, actions: [{ label: L('Annuler', 'Undo'), run: reopenInTool }] });
   }
   function reopenInTool() {
     if (!closedRoute) return;
@@ -376,7 +377,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (!convertTo('route', closedRoute.points)) reopening = false;
   }
 
-  const panel = toolPanel('Météo sur un trajet', 'Touchez la carte ou cherchez un lieu pour poser les étapes, faites-les glisser pour les déplacer.', stop);
+  const panel = toolPanel(L('Météo sur un trajet', 'Weather along a route'), L('Touchez la carte ou cherchez un lieu pour poser les étapes, faites-les glisser pour les déplacer.', 'Tap the map or search for a place to set the waypoints, drag them to move them.'), stop);
   const listHost = h('div');
   const lastBtn = h('button.btn', { type: 'button', hidden: true, onclick: () => {
     if (!closedRoute) return;
@@ -387,13 +388,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     speedInput.value = shownSpeed();
     showKnots();
     wp.replace(closedRoute.points);
-    ctx.announce('Dernier itinéraire repris.');
-  } }, icon(ICONS.refresh), 'Reprendre le dernier itinéraire');
+    ctx.announce(L('Dernier itinéraire repris.', 'Last route restored.'));
+  } }, icon(ICONS.refresh), L('Reprendre le dernier itinéraire', 'Restore the last route'));
   const totalLine = h('p.tool__total', { 'aria-live': 'polite' });
   const results = h('div.route__results', { 'aria-live': 'polite' });
 
   /* Look at the boats around (an external map, opened in a new tab) */
-  const aisLink = h('a.btn.route__ais', { href: marineTrafficUrl(47, -3, 8), target: '_blank', rel: 'noopener noreferrer', title: 'Ouvre MarineTraffic dans un nouvel onglet, centré sur la carte' }, 'Voir les bateaux autour (MarineTraffic)');
+  const aisLink = h('a.btn.route__ais', { href: marineTrafficUrl(47, -3, 8), target: '_blank', rel: 'noopener noreferrer', title: L('Ouvre MarineTraffic dans un nouvel onglet, centré sur la carte', 'Opens MarineTraffic in a new tab, centred on the map') }, L('Voir les bateaux autour (MarineTraffic)', 'See the boats around (MarineTraffic)'));
   aisLink.addEventListener('click', () => {
     const c = ctx.map?.getCenter();
     if (c && ctx.map) aisLink.href = marineTrafficUrl(c.lat, c.lng, ctx.map.getZoom());
@@ -427,9 +428,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /* Mode: radio group with roving focus */
   const modeButtons = MODES.map((m) =>
-    h('button', { type: 'button', role: 'radio', 'aria-checked': String(m === mode), tabindex: m === mode ? '0' : '-1', title: m.id === 'boat' ? '6 nœuds' : `${m.speed} km/h`, onclick: () => selectMode(m, false) }, m.label)
+    h('button', { type: 'button', role: 'radio', 'aria-checked': String(m === mode), tabindex: m === mode ? '0' : '-1', title: m.id === 'boat' ? L('6 nœuds', '6 knots') : `${m.speed} km/h`, onclick: () => selectMode(m, false) }, m.label)
   );
-  const modeGroup = h('div.segmented.route__modes', { role: 'radiogroup', 'aria-label': 'Mode de déplacement' }, ...modeButtons);
+  const modeGroup = h('div.segmented.route__modes', { role: 'radiogroup', 'aria-label': L('Mode de déplacement', 'Means of travel') }, ...modeButtons);
   modeGroup.addEventListener('keydown', (e) => {
     const i = MODES.indexOf(mode);
     const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
@@ -454,10 +455,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   const knots = h('span.muted.small');
   const showKnots = () => {
-    speedLabel.textContent = inKnots() ? 'Vitesse moyenne (nœuds)' : 'Vitesse (km/h)';
-    knots.textContent = inKnots() ? `soit ${numFmt.format(speed)} km/h` : '';
+    speedLabel.textContent = inKnots() ? L('Vitesse moyenne (nœuds)', 'Average speed (knots)') : L('Vitesse (km/h)', 'Speed (km/h)');
+    knots.textContent = inKnots() ? L(`soit ${numFmt.format(speed)} km/h`, `or ${numFmt.format(speed)} km/h`) : '';
   };
-  const computeBtn = h('button.btn.btn--primary', { type: 'button', onclick: () => void compute() }, icon(ICONS.route), 'Afficher la météo du trajet');
+  const computeBtn = h('button.btn.btn--primary', { type: 'button', onclick: () => void compute() }, icon(ICONS.route), L('Afficher la météo du trajet', 'Show the weather along the route'));
   const capNote = h('p.muted.small.route__cap');
 
   /* Departure planner: the route sailed at every whole hour of the next 5 days, judged on the sailor's limits */
@@ -474,18 +475,18 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const node = departuresNode(verdict, wavesKnown, period, track);
     shownSweep.node.replaceWith(node);
     shownSweep = { evals, node, wavesKnown, period, track };
-    ctx.announce(`Limites changées. ${departureLead(verdict, limits(), units(), period, track)}`);
+    ctx.announce(L(`Limites changées. ${departureLead(verdict, limits(), units(), period, track)}`, `Limits changed. ${departureLead(verdict, limits(), units(), period, track)}`));
   }
-  const plannerBtn = h('button.btn', { type: 'button', 'data-testid': 'route-departures', onclick: () => void computeDepartures() }, icon(ICONS.route), 'Meilleure heure de départ (5 jours)');
+  const plannerBtn = h('button.btn', { type: 'button', 'data-testid': 'route-departures', onclick: () => void computeDepartures() }, icon(ICONS.route), L('Meilleure heure de départ (5 jours)', 'Best time to leave (5 days)'));
   const plannerBox = h(
     'div.field.route__planner',
     null,
     limitFields.root,
-    h('span.muted.small', null, 'Compare les départs à chaque heure pleine pendant 5 jours, à partir du départ choisi plus haut, et ne conseille que ceux qui respectent ces limites.'),
+    h('span.muted.small', null, L('Compare les départs à chaque heure pleine pendant 5 jours, à partir du départ choisi plus haut, et ne conseille que ceux qui respectent ces limites.', 'Compares departures at every full hour over 5 days, from the departure chosen above, and recommends only those that stay within these limits.')),
     plannerBtn
   );
   // Hands the route over to the navigation mode (GPS, HUD, alerts); the route tool then closes
-  const navBtn = h('button.btn.btn--primary.route__navigate', { type: 'button', 'data-testid': 'route-navigate', disabled: true, onclick: () => void navigate() }, icon(ICONS.navigate), 'Naviguer');
+  const navBtn = h('button.btn.btn--primary.route__navigate', { type: 'button', 'data-testid': 'route-navigate', disabled: true, onclick: () => void navigate() }, icon(ICONS.navigate), L('Naviguer', 'Navigate'));
 
   /** Navigate on the path really followed: the optimised route on screen, else the way round the coast. */
   async function navigate() {
@@ -493,7 +494,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     let coast = planExport?.coast;
     if (!points) {
       navBtn.disabled = true;
-      if (mode.id === 'boat' && !followed) ctx.announce('Vérification du trait de côte avant de naviguer…');
+      if (mode.id === 'boat' && !followed) ctx.announce(L('Vérification du trait de côte avant de naviguer…', 'Checking the coastline before navigating…'));
       try {
         const route = await followedNow();
         points = markTurns(route.points, route.names);
@@ -513,7 +514,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     // A copy: the reported list itself would come back here
     if (!requestNavigation(points.slice())) return false;
     handedOn = true;
-    if (boat && coast !== 'avoided') ctx.notices.show({ id: 'nav-coast', kind: 'warning', text: `Navigation sur un tracé à vérifier : ${COAST_CAUTION[coast ?? 'unchecked']}.` });
+    if (boat && coast !== 'avoided') ctx.notices.show({ id: 'nav-coast', kind: 'warning', text: L(`Navigation sur un tracé à vérifier : ${COAST_CAUTION[coast ?? 'unchecked']}.`, `Navigating on a track that needs checking: ${COAST_CAUTION[coast ?? 'unchecked']}.`) });
     return true;
   }
 
@@ -540,14 +541,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     invalidate();
   });
   const clearanceId = uid('route-clearance');
-  const clearanceSelect = h('select', { id: clearanceId }, ...CLEARANCES_NM.map((v) => h('option', { value: String(v), selected: v === clearance }, `${v.toLocaleString('fr-FR')} NM (${Math.round((v * KM_PER_NM * 1000) / 10) * 10} m)`)));
+  const clearanceSelect = h('select', { id: clearanceId }, ...CLEARANCES_NM.map((v) => h('option', { value: String(v), selected: v === clearance }, `${v.toLocaleString(LOCALE)} NM (${Math.round((v * KM_PER_NM * 1000) / 10) * 10} m)`)));
   clearanceSelect.addEventListener('change', () => {
     clearance = Number(clearanceSelect.value);
     saveClearance(clearance);
     refreshCoast();
     invalidate();
   });
-  const roundField = h('div.route__round', null, h('label', { for: roundId }, roundInput, ' Contourner la côte automatiquement'), h('label', { for: clearanceId }, 'Distance à la côte ', clearanceSelect), h('span.muted.small', null, 'Tenue par le contournement et le routage optimisé, réduite dans les passages étroits et près du départ et de l’arrivée. D’après le trait de côte de la carte, et les roches, épaves et cardinales connues d’OpenStreetMap, où il en manque : ni fonds, ni balisage latéral, ni ponts, ni écluses.'));
+  const roundField = h('div.route__round', null, h('label', { for: roundId }, roundInput, L(' Contourner la côte automatiquement', ' Go round the coast automatically')), h('label', { for: clearanceId }, L('Distance à la côte ', 'Distance off the coast '), clearanceSelect), h('span.muted.small', null, L('Tenue par le contournement et le routage optimisé, réduite dans les passages étroits et près du départ et de l’arrivée. D’après le trait de côte de la carte, et les roches, épaves et cardinales connues d’OpenStreetMap, où il en manque : ni fonds, ni balisage latéral, ni ponts, ni écluses.', 'Kept by the way round and by optimised routing, reduced in narrow passages and near the start and the destination. Based on the map’s coastline, and on the rocks, wrecks and cardinal marks known to OpenStreetMap, where some are missing: no depths, no lateral marks, no bridges, no locks.')));
 
   const keyOf = (points: LatLon[]) => points.map((p) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`).join(' ');
 
@@ -649,7 +650,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       if (report.hazards.length) ctx.announce(hazardSentences(report, f.names)[0]);
     });
     // A track found without all the marks may already carry a plan: that goes too
-    if (!f.answer || (f.answer.ok && f.answer.marksUnread)) coastBox.append(h('button.btn', { type: 'button', onclick: () => { refreshCoast(); if (f.answer) invalidate(); } }, icon(ICONS.refresh), 'Vérifier à nouveau'));
+    if (!f.answer || (f.answer.ok && f.answer.marksUnread)) coastBox.append(h('button.btn', { type: 'button', onclick: () => { refreshCoast(); if (f.answer) invalidate(); } }, icon(ICONS.refresh), L('Vérifier à nouveau', 'Check again')));
     renderSummaryLine();
     refreshExport();
   }
@@ -668,7 +669,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const held = answers.get(coastKey(wp.points));
     if (held) return showFollowed(followedRoute(wp.points, held, goRound));
     coastBox.classList.remove('route__coast--warn');
-    coastBox.append(h('p', null, 'Vérification du trait de côte…'));
+    coastBox.append(h('p', null, L('Vérification du trait de côte…', 'Checking the coastline…')));
     coastTimer = window.setTimeout(() => {
       followedNow().then(
         (f) => {
@@ -684,9 +685,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const polarMode = () => mode.id === 'boat' && prefs.calc !== 'fixed';
   const isoMode = () => mode.id === 'boat' && prefs.calc === 'isochrone';
   const CALC: [CalcMode, string][] = [
-    ['polar', 'Polaires'],
-    ['isochrone', 'Routage optimisé'],
-    ['fixed', 'Vitesse fixe']
+    ['polar', L('Polaires', 'Polars')],
+    ['isochrone', L('Routage optimisé', 'Optimised routing')],
+    ['fixed', L('Vitesse fixe', 'Fixed speed')]
   ];
   const calcButtons = CALC.map(([id, label]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(prefs.calc === id), tabindex: prefs.calc === id ? '0' : '-1', onclick: () => selectCalc(id, false) }, label));
   const calcLabelId = uid('route-calc');
@@ -733,9 +734,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       importError.textContent = msg;
       importError.hidden = false;
     };
-    if (file.size > 200_000) return fail('Fichier trop volumineux pour une polaire (200 Ko au plus).');
+    if (file.size > 200_000) return fail(L('Fichier trop volumineux pour une polaire (200 Ko au plus).', 'File too large for a polar (200 KB at most).'));
     const parsed = parsePolar(await file.text(), file.name.replace(/\.[^.]+$/, ''));
-    if (!parsed.ok) return fail(`Polaire refusée. ${parsed.error}`);
+    if (!parsed.ok) return fail(L(`Polaire refusée. ${parsed.error}`, `Polar refused. ${parsed.error}`));
     importError.hidden = true;
     // A new file replaces the imported polar and the edits made to the previous one
     const { custom: _old, ...edits } = prefs.edits;
@@ -743,16 +744,16 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     savePolarPrefs(prefs);
     fillProfiles();
     polarPanel.refresh();
-    ctx.announce(`Polaire « ${parsed.polar.label} » importée.`);
+    ctx.announce(L(`Polaire « ${parsed.polar.label} » importée.`, `Polar “${parsed.polar.label}” imported.`));
     invalidate();
   });
   const effId = uid('route-eff');
-  const effOut = h('output', { for: effId, class: 'route__eff-value' }, `${Math.round(prefs.efficiency * 100)} %`);
+  const effOut = h('output', { for: effId, class: 'route__eff-value' }, L(`${Math.round(prefs.efficiency * 100)} %`, `${Math.round(prefs.efficiency * 100)}%`));
   const effInput = h('input', { id: effId, type: 'range', min: String(MIN_EFFICIENCY * 100), max: String(MAX_EFFICIENCY * 100), step: '1', value: String(Math.round(prefs.efficiency * 100)) });
   guardSlider(effInput);
   effInput.addEventListener('input', () => {
     prefs = { ...prefs, efficiency: clampEfficiency(Number(effInput.value) / 100) };
-    effOut.textContent = `${Math.round(prefs.efficiency * 100)} %`;
+    effOut.textContent = L(`${Math.round(prefs.efficiency * 100)} %`, `${Math.round(prefs.efficiency * 100)}%`);
     savePolarPrefs(prefs);
   });
   effInput.addEventListener('change', () => invalidate());
@@ -776,24 +777,24 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const polarOptions = h(
     'div.route__polar',
     null,
-    h('div.field', null, h('label', { for: importId }, 'Importer une polaire (.pol, .csv, .txt)'), importInput, importError),
-    h('label.field', { for: effId }, 'Rendement global ', effOut, effInput, h('span.muted.small', null, 'Part de la vitesse de la polaire que le bateau atteint vraiment (60 à 110 %). Plus haut : arrivée annoncée plus tôt, donc moins prudent.')),
+    h('div.field', null, h('label', { for: importId }, L('Importer une polaire (.pol, .csv, .txt)', 'Import a polar (.pol, .csv, .txt)')), importInput, importError),
+    h('label.field', { for: effId }, L('Rendement global ', 'Overall efficiency '), effOut, effInput, h('span.muted.small', null, L('Part de la vitesse de la polaire que le bateau atteint vraiment (60 à 110 %). Plus haut : arrivée annoncée plus tôt, donc moins prudent.', 'Share of the polar speed that the boat really reaches (60 to 110%). Higher: an earlier arrival is announced, so less cautious.'))),
     polarPanel.root
   );
-  const boatField = h('label.field', { for: profileId }, 'Votre bateau', profileSelect, h('span.muted.small', null, 'Les durées en dépendent. Profils génériques : prenez le plus proche du vôtre, ou importez sa polaire.'));
-  const stepField = h('label.field', { for: stepId }, 'Intervalle des isochrones', stepSelect);
-  const calcField = h('div.field', null, h('span', { id: calcLabelId }, 'Calcul de la vitesse'), calcGroup);
+  const boatField = h('label.field', { for: profileId }, L('Votre bateau', 'Your boat'), profileSelect, h('span.muted.small', null, L('Les durées en dépendent. Profils génériques : prenez le plus proche du vôtre, ou importez sa polaire.', 'Durations depend on it. Generic profiles: take the closest to yours, or import its polar.')));
+  const stepField = h('label.field', { for: stepId }, L('Intervalle des isochrones', 'Interval between isochrones'), stepSelect);
+  const calcField = h('div.field', null, h('span', { id: calcLabelId }, L('Calcul de la vitesse', 'Speed calculation')), calcGroup);
 
   const speedField = h('label.field', { for: speedId }, speedLabel, speedInput, knots);
 
   /* Points: GPX in and out, and the way over to the measure tool */
-  const gpxLink = h('a.btn.route__export', { download: 'kornog-itineraire.gpx', href: '#', 'data-export': 'gpx' }, icon(ICONS.download), 'Exporter en GPX');
-  const csvLink = h('a.btn.route__export', { download: 'kornog-plan-de-passage.csv', href: '#', 'data-export': 'csv', hidden: true }, icon(ICONS.download), 'Exporter le plan (CSV)');
+  const gpxLink = h('a.btn.route__export', { download: L('kornog-itineraire.gpx', 'kornog-route.gpx'), href: '#', 'data-export': 'gpx' }, icon(ICONS.download), L('Exporter en GPX', 'Export as GPX'));
+  const csvLink = h('a.btn.route__export', { download: L('kornog-plan-de-passage.csv', 'kornog-passage-plan.csv'), href: '#', 'data-export': 'csv', hidden: true }, icon(ICONS.download), L('Exporter le plan (CSV)', 'Export the plan (CSV)'));
   const gpxId = uid('route-gpx');
   const gpxInput = h('input', { id: gpxId, type: 'file', accept: '.gpx,application/gpx+xml,application/xml,text/xml', class: 'route__file' });
   const gpxMsg = h('p.small.route__import-note', { role: 'status', hidden: true });
-  const toMeasure = h('button.btn', { type: 'button', onclick: () => { handedOn = true; handedOn = convertTo('measure', wp.points); } }, icon(ICONS.ruler), 'Transformer en mesure');
-  const io = h('div.route__io', null, h('div.route__io-links', null, gpxLink, csvLink, toMeasure, aisLink), h('div.field', null, h('label', { for: gpxId }, 'Importer un itinéraire ou une trace (GPX)'), gpxInput, gpxMsg));
+  const toMeasure = h('button.btn', { type: 'button', onclick: () => { handedOn = true; handedOn = convertTo('measure', wp.points); } }, icon(ICONS.ruler), L('Transformer en mesure', 'Turn into a measurement'));
+  const io = h('div.route__io', null, h('div.route__io-links', null, gpxLink, csvLink, toMeasure, aisLink), h('div.field', null, h('label', { for: gpxId }, L('Importer un itinéraire ou une trace (GPX)', 'Import a route or a track (GPX)')), gpxInput, gpxMsg));
   gpxInput.addEventListener('change', async () => {
     const file = gpxInput.files?.[0];
     gpxInput.value = '';
@@ -801,19 +802,19 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const say = (msg: string, error: boolean, undo?: LatLon[]) => {
       clear(gpxMsg);
       gpxMsg.append(msg);
-      if (undo?.length) gpxMsg.append(' ', h('button.btn', { type: 'button', onclick: () => { wp.replace(undo); gpxMsg.hidden = true; ctx.announce('Points précédents rétablis.'); } }, 'Rétablir les points précédents'));
+      if (undo?.length) gpxMsg.append(' ', h('button.btn', { type: 'button', onclick: () => { wp.replace(undo); gpxMsg.hidden = true; ctx.announce(L('Points précédents rétablis.', 'Previous points restored.')); } }, L('Rétablir les points précédents', 'Restore the previous points')));
       gpxMsg.classList.toggle('state--error', error);
       gpxMsg.setAttribute('role', error ? 'alert' : 'status');
       gpxMsg.hidden = false;
       ctx.announce(msg);
     };
-    if (file.size > 2_000_000) return say('Fichier trop volumineux pour un GPX (2 Mo au plus).', true);
+    if (file.size > 2_000_000) return say(L('Fichier trop volumineux pour un GPX (2 Mo au plus).', 'File too large for a GPX (2 MB at most).'), true);
     const parsed = parseGpx(await file.text());
     if (!parsed.ok) return say(parsed.error, true);
     const before = wp.points.slice();
     wp.replace(parsed.points);
-    const what = parsed.kind === 'rte' ? 'route' : parsed.kind === 'trk' ? 'trace' : 'repères';
-    say(`GPX importé : ${parsed.points.length} points (${what})${parsed.thinnedFrom ? `, réduits de ${parsed.thinnedFrom} à ${parsed.points.length} pour rester dans la limite de 100 points` : ''}.${parsed.ignored ? ` Seule la première ${parsed.kind === 'rte' ? 'route' : 'trace'} a été importée : ${parsed.ignored} autre${parsed.ignored > 1 ? 's' : ''} ${parsed.ignored > 1 ? 'itinéraires ignorés' : 'itinéraire ignoré'}.` : ''}`, false, before);
+    const what = parsed.kind === 'rte' ? L('route', 'route') : parsed.kind === 'trk' ? L('trace', 'track') : L('repères', 'waypoints');
+    say(L(`GPX importé : ${parsed.points.length} points (${what})${parsed.thinnedFrom ? `, réduits de ${parsed.thinnedFrom} à ${parsed.points.length} pour rester dans la limite de 100 points` : ''}.${parsed.ignored ? ` Seule la première ${parsed.kind === 'rte' ? 'route' : 'trace'} a été importée : ${parsed.ignored} autre${parsed.ignored > 1 ? 's' : ''} ${parsed.ignored > 1 ? 'itinéraires ignorés' : 'itinéraire ignoré'}.` : ''}`, `GPX imported: ${parsed.points.length} points (${what})${parsed.thinnedFrom ? `, reduced from ${parsed.thinnedFrom} to ${parsed.points.length} to stay within the limit of 100 points` : ''}.${parsed.ignored ? ` Only the first ${parsed.kind === 'rte' ? 'route' : 'track'} was imported: ${parsed.ignored} other${parsed.ignored > 1 ? 's' : ''} ignored.` : ''}`), false, before);
     if (ctx.map) {
       const lats = parsed.points.map((p) => p.lat);
       const lons = parsed.points.map((p) => p.lon);
@@ -827,7 +828,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const names = planExport ? planExport.names : followed?.names;
     gpxLink.hidden = pts.length < 2;
     toMeasure.disabled = wp.points.length < 2;
-    if (pts.length >= 2) setDownload(gpxLink, buildGpx({ name: 'Kornog : itinéraire', points: pts, names, etasMs: planExport?.etasMs }), 'application/gpx+xml');
+    if (pts.length >= 2) setDownload(gpxLink, buildGpx({ name: L('Kornog : itinéraire', 'Kornog: route'), points: pts, names, etasMs: planExport?.etasMs }), 'application/gpx+xml');
     if (pts.length >= 2) reportNavRoute(pts, planExport?.coast ?? followed?.status);
     csvLink.hidden = !planExport;
     if (planExport) setDownload(csvLink, buildCsv(planExport.legs, { distUnit: planExport.distUnit, units: units() }), 'text/csv;charset=utf-8');
@@ -836,8 +837,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const form = h(
     'div.route__form',
     null,
-    h('label.field', { for: depId }, 'Départ', depInput),
-    h('div.field', null, h('span', { id: `${depId}-mode` }, 'Mode de déplacement'), modeGroup),
+    h('label.field', { for: depId }, L('Départ', 'Departure'), depInput),
+    h('div.field', null, h('span', { id: `${depId}-mode` }, L('Mode de déplacement', 'Means of travel')), modeGroup),
     calcField,
     boatField,
     polarOptions,
@@ -863,7 +864,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     plannerBox.hidden = !polarMode();
     // The optimised route always keeps off the coast
     roundField.hidden = !boat || isoMode();
-    computeBtn.lastChild!.textContent = isoMode() ? 'Calculer la route optimisée' : polarMode() ? 'Calculer l’arrivée aux polaires' : 'Afficher la météo du trajet';
+    computeBtn.lastChild!.textContent = isoMode() ? L('Calculer la route optimisée', 'Calculate the optimised route') : polarMode() ? L('Calculer l’arrivée aux polaires', 'Calculate the arrival from the polars') : L('Afficher la météo du trajet', 'Show the weather along the route');
     renderSummaryLine();
   }
 
@@ -880,24 +881,24 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     lastBtn.hidden = wp.points.length > 0 || !closedRoute;
     if (wp.points.length < 2) {
       totalLine.textContent = wp.points.length
-        ? `Il manque ${startFirst ? 'le départ' : 'l’arrivée'} : touchez la carte pour poser ce point, ou « Ajouter le centre de la carte ».`
-        : 'Touchez la carte au départ, puis à l’arrivée. Ou cherchez un lieu en haut de l’écran, puis son bouton « Itinéraire ».';
-      capNote.textContent = 'La météo est relevée à intervalles réguliers le long du trajet, 100 points au plus.';
+        ? L(`Il manque ${startFirst ? 'le départ' : 'l’arrivée'} : touchez la carte pour poser ce point, ou « Ajouter le centre de la carte ».`, `${startFirst ? 'The start' : 'The destination'} is missing: tap the map to set it, or “Add the centre of the map”.`)
+        : L('Touchez la carte au départ, puis à l’arrivée. Ou cherchez un lieu en haut de l’écran, puis son bouton « Itinéraire ».', 'Tap the map at the start, then at the destination. Or search for a place at the top of the screen, then use its “Route” button.');
+      capNote.textContent = L('La météo est relevée à intervalles réguliers le long du trajet, 100 points au plus.', 'The weather is read at regular intervals along the route, at 100 points at most.');
       computeBtn.disabled = true;
       return;
     }
     const step = chooseStep(len);
     const n = samplePolyline(points, step).length;
     totalLine.textContent = isoMode()
-      ? `Trajet direct : ${formatNauticalMiles(pathLength([wp.points[0], wp.points[wp.points.length - 1]]))} entre le départ et l’arrivée. Durée à calculer selon le vent prévu, pour : ${profilePolar(prefs).label}.`
+      ? L(`Trajet direct : ${formatNauticalMiles(pathLength([wp.points[0], wp.points[wp.points.length - 1]]))} entre le départ et l’arrivée. Durée à calculer selon le vent prévu, pour : ${profilePolar(prefs).label}.`, `Direct route: ${formatNauticalMiles(pathLength([wp.points[0], wp.points[wp.points.length - 1]]))} from start to destination. Duration to be calculated from the forecast wind, for: ${profilePolar(prefs).label}.`)
       : polarMode()
-        ? `Trajet : ${formatNauticalMiles(len)}. Durée à calculer selon le vent prévu, pour : ${profilePolar(prefs).label}.`
+        ? L(`Trajet : ${formatNauticalMiles(len)}. Durée à calculer selon le vent prévu, pour : ${profilePolar(prefs).label}.`, `Route: ${formatNauticalMiles(len)}. Duration to be calculated from the forecast wind, for: ${profilePolar(prefs).label}.`)
         : mode.id === 'boat'
-        ? `Trajet : ${formatNauticalMiles(len)}, environ ${formatDuration(len / speed)} à ${(speed / KM_PER_NM).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} nœuds.`
-        : `Trajet : ${formatDistance(len, mi)}, environ ${formatDuration(len / speed)} à ${numFmt.format(speed)} km/h.`;
+        ? L(`Trajet : ${formatNauticalMiles(len)}, environ ${formatDuration(len / speed)} à ${(speed / KM_PER_NM).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} nœuds.`, `Route: ${formatNauticalMiles(len)}, about ${formatDuration(len / speed)} at ${(speed / KM_PER_NM).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} knots.`)
+        : L(`Trajet : ${formatDistance(len, mi)}, environ ${formatDuration(len / speed)} à ${numFmt.format(speed)} km/h.`, `Route: ${formatDistance(len, mi)}, about ${formatDuration(len / speed)} at ${numFmt.format(speed)} km/h.`);
     capNote.textContent = isoMode()
-      ? `Le routage joint le premier et le dernier point (les étapes intermédiaires ne servent qu’à la route directe de comparaison). Vent relevé sur une grille de ${ROUTING_MAX_LOCATIONS} points au plus, en un seul appel ; ${ROUTING_MAX_NM} NM et 5 jours au plus.`
-      : `Météo relevée tous les ${dstr(step, mi)} (${n} points ; 100 points au plus).`;
+      ? L(`Le routage joint le premier et le dernier point (les étapes intermédiaires ne servent qu’à la route directe de comparaison). Vent relevé sur une grille de ${ROUTING_MAX_LOCATIONS} points au plus, en un seul appel ; ${ROUTING_MAX_NM} NM et 5 jours au plus.`, `The routing joins the first and the last point (the waypoints in between only serve the direct route it is compared with). Wind read on a grid of ${ROUTING_MAX_LOCATIONS} points at most, in a single request; ${ROUTING_MAX_NM} NM and 5 days at most.`)
+      : L(`Météo relevée tous les ${dstr(step, mi)} (${n} points ; 100 points au plus).`, `Weather read every ${dstr(step, mi)} (${n} points; 100 points at most).`);
     computeBtn.disabled = false;
   }
 
@@ -906,7 +907,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     clear(listHost);
     let cum = 0;
     const dists = wp.points.map((p, i) => (i === 0 ? 0 : (cum += pathLength([wp.points[i - 1], p]))));
-    listHost.append(waypointList(ctx, wp, (i) => (i === 0 ? [h('span.tool__segment', null, startFirst && wp.points.length === 1 ? 'Arrivée' : 'Départ')] : [h('span.tool__segment', null, `à ${dstr(dists[i], mi)}`)])));
+    listHost.append(waypointList(ctx, wp, (i) => (i === 0 ? [h('span.tool__segment', null, startFirst && wp.points.length === 1 ? L('Arrivée', 'Destination') : L('Départ', 'Start'))] : [h('span.tool__segment', null, L(`à ${dstr(dists[i], mi)}`, `at ${dstr(dists[i], mi)}`))])));
     renderSummaryLine();
     refreshExport();
   }
@@ -931,18 +932,18 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     clear(results);
     if (e instanceof RateLimitedError) {
       ctx.notices.rateLimited(e, retry);
-      results.append(h('div.state', null, 'La demande est reportée : la limite de requêtes gratuites est atteinte pour le moment.'));
+      results.append(h('div.state', null, L('La demande est reportée : la limite de requêtes gratuites est atteinte pour le moment.', 'The request is postponed: the limit of free requests is reached for the moment.')));
       return true;
     }
     results.append(
-      h('div.state.state--error', { role: 'alert' }, e instanceof RoutingDataError ? e.message : 'La météo du trajet n’a pas pu être chargée.', h('button.btn', { type: 'button', onclick: retry }, icon(ICONS.refresh), 'Réessayer'))
+      h('div.state.state--error', { role: 'alert' }, e instanceof RoutingDataError ? e.message : L('La météo du trajet n’a pas pu être chargée.', 'The weather along the route could not be loaded.'), h('button.btn', { type: 'button', onclick: retry }, icon(ICONS.refresh), L('Réessayer', 'Try again')))
     );
     return true;
   }
 
   const staleNote = (forecast: { stale: boolean; fetchedAt: number }) => {
     // An old cached forecast must say so before anyone plans a passage on it
-    if (forecast.stale) results.append(h('p.tab-stale', { role: 'status' }, icon(ICONS.info), `Prévision hors ligne du ${staleFmt.format(forecast.fetchedAt)} : elle peut avoir changé.`));
+    if (forecast.stale) results.append(h('p.tab-stale', { role: 'status' }, icon(ICONS.info), L(`Prévision hors ligne du ${staleFmt.format(forecast.fetchedAt)} : elle peut avoir changé.`, `Offline forecast of ${staleFmt.format(forecast.fetchedAt)}: it may have changed.`)));
   };
 
   /** Everything to say at the head of the plan; other checks of the route add theirs here. */
@@ -979,7 +980,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         }
         overlay.highlight(leg.from, leg.to);
         ctx.store.update({ time: new Date(leg.endMs).toISOString() });
-        ctx.announce(`Tronçon ${leg.index + 1} affiché sur la carte. Arrivée au point ${leg.toName ?? leg.index + 2} ${dayTimeFmt.format(leg.endMs)} ; la frise est placée à cette heure.`);
+        ctx.announce(L(`Tronçon ${leg.index + 1} affiché sur la carte. Arrivée au point ${leg.toName ?? leg.index + 2} ${dayTimeFmt.format(leg.endMs)} ; la frise est placée à cette heure.`, `Leg ${leg.index + 1} shown on the map. Arrival at waypoint ${leg.toName ?? leg.index + 2} ${dayTimeFmt.format(leg.endMs)}; the timeline is set to that time.`));
       }
     });
   }
@@ -997,10 +998,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         departure = leave;
         depInput.value = localInputValue(leave);
         wp.replace(wp.points.slice().reverse());
-        ctx.announce(`Route inversée, départ ${dayTimeFmt.format(leave)}. Calcul du retour.`);
+        ctx.announce(L(`Route inversée, départ ${dayTimeFmt.format(leave)}. Calcul du retour.`, `Route reversed, departure ${dayTimeFmt.format(leave)}. Calculating the return.`));
         void compute();
-      } }, 'Préparer le retour'),
-      h('span.muted.small', null, `Même route en sens inverse, départ ${dayTimeFmt.format(leave)}, à changer selon votre escale.`)
+      } }, L('Préparer le retour', 'Prepare the return')),
+      h('span.muted.small', null, L(`Même route en sens inverse, départ ${dayTimeFmt.format(leave)}, à changer selon votre escale.`, `Same route the other way, departure ${dayTimeFmt.format(leave)}, to change to suit your stopover.`))
     );
   }
 
@@ -1008,7 +1009,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /** The path followed, with a word on the wait while the coast is being checked. */
   async function followedFor(ctrl: AbortController): Promise<FollowedRoute> {
-    const wait = h('div.state', { role: 'status' }, 'Vérification du trait de côte…');
+    const wait = h('div.state', { role: 'status' }, L('Vérification du trait de côte…', 'Checking the coastline…'));
     if (mode.id === 'boat' && !followed?.answer) results.append(wait);
     const f = await followedNow();
     wait.remove();
@@ -1026,7 +1027,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     try {
       const route = await followedFor(ctrl);
       const samples = planRoute(route.points, departure, speed);
-      results.append(h('div.state', { role: 'status' }, h('div.skeleton.route__skeleton'), `Chargement de la météo en ${samples.length} points…`));
+      results.append(h('div.state', { role: 'status' }, h('div.skeleton.route__skeleton'), L(`Chargement de la météo en ${samples.length} points…`, `Loading the weather at ${samples.length} points…`)));
       const forecast = await fetchRouteForecast(ctx.client, samples, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
       clear(results);
@@ -1053,7 +1054,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       // Fetch far enough for a slow passage; running past the data stops the calculation, it never assumes a wind
       const horizonMs = passageHorizonMs(total);
       const samples = planRoute(points, departure, 4 * KM_PER_NM);
-      results.append(h('div.state', { role: 'status' }, h('div.skeleton.route__skeleton'), `Chargement du vent en ${samples.length} points…`));
+      results.append(h('div.state', { role: 'status' }, h('div.skeleton.route__skeleton'), L(`Chargement du vent en ${samples.length} points…`, `Loading the wind at ${samples.length} points…`)));
       const hourly = await fetchRouteHourly(ctx.client, samples, departure, departure + horizonMs, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
       const series: (HourlySeries | undefined)[] = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
@@ -1068,7 +1069,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       if (!res.ok) {
         results.append(
           h('div.state.state--error', { role: 'alert' }, res.error.message),
-          ...(res.legs.length ? [h('h3.route__heading', null, 'Tronçons calculés avant l’arrêt'), planNode(legsFromTimeStep(points, res.legs, names), 'polar', source, coast, undefined, way)] : []),
+          ...(res.legs.length ? [h('h3.route__heading', null, L('Tronçons calculés avant l’arrêt', 'Legs calculated before it stopped')), planNode(legsFromTimeStep(points, res.legs, names), 'polar', source, coast, undefined, way)] : []),
           cautionNode(prefs.profile === 'custom', route.status)
         );
         ctx.announce(res.error.message);
@@ -1102,19 +1103,19 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     // From the departure chosen, never in the past; the default one is simply the next hour
     const from = Math.max(Date.now(), departure);
     const candidates = departureCandidates(from);
-    const period = departure > nextHour ? `5 jours à partir du ${dayTimeFmt.format(candidates[0])}` : undefined;
+    const period = departure > nextHour ? L(`5 jours à partir du ${dayTimeFmt.format(candidates[0])}`, `5 days from ${dayTimeFmt.format(candidates[0])}`) : undefined;
     const first = candidates[0];
     const last = candidates[candidates.length - 1];
     const ctrl = new AbortController();
     abort = ctrl;
-    const bar = h('progress', { max: '100', value: '0', 'aria-label': 'Progression de la comparaison des départs' });
-    const barText = h('span.muted.small', null, 'Vérification du trait de côte…');
+    const bar = h('progress', { max: '100', value: '0', 'aria-label': L('Progression de la comparaison des départs', 'Progress of the comparison of departures') });
+    const barText = h('span.muted.small', null, L('Vérification du trait de côte…', 'Checking the coastline…'));
     const cancel = h('button.btn', { type: 'button', onclick: () => {
       ctrl.abort();
       clear(results);
-      results.append(h('p.muted', { role: 'status' }, 'Comparaison annulée.'));
-      ctx.announce('Comparaison des départs annulée.');
-    } }, 'Annuler');
+      results.append(h('p.muted', { role: 'status' }, L('Comparaison annulée.', 'Comparison cancelled.')));
+      ctx.announce(L('Comparaison des départs annulée.', 'Comparison of departures cancelled.'));
+    } }, L('Annuler', 'Cancel'));
     results.append(h('div.state.route__progress', { role: 'status' }, bar, barText, cancel));
     ctx.loading.begin('route-departures');
     try {
@@ -1124,7 +1125,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       // Same horizon rule as the polar calculation: enough for a slow passage from the last departure
       const horizonMs = passageHorizonMs(pathLength(points));
       const samples = planRoute(points, first, 4 * KM_PER_NM);
-      barText.textContent = `Chargement du vent en ${samples.length} points…`;
+      barText.textContent = L(`Chargement du vent en ${samples.length} points…`, `Loading the wind at ${samples.length} points…`);
       const hourly = await fetchRouteHourly(ctx.client, samples, first, last + horizonMs, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
       const series = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
@@ -1134,10 +1135,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         const g = pickHour(hourly.blocks[i], t).gusts;
         return g === null ? null : g * KN_PER_MS;
       };
-      barText.textContent = 'Chargement des vagues…';
+      barText.textContent = L('Chargement des vagues…', 'Loading the waves…');
       const waves = await fetchRouteWaves(ctx.client, samples, first, last + horizonMs, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
-      barText.textContent = `Calcul de ${candidates.length} départs…`;
+      barText.textContent = L(`Calcul de ${candidates.length} départs…`, `Calculating ${candidates.length} departures…`);
       const evals = await sweepDepartures(
         { points, polar, efficiency: prefs.efficiency, settings: sailSettings(prefs), wind: alongRouteWind(samples, series), windText: (kn) => windText(kn, units()) },
         candidates,
@@ -1148,7 +1149,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
           waveAt: waves?.at,
           onProgress: (done, n) => {
             bar.value = Math.round((100 * done) / n);
-            barText.textContent = `Départ ${done} sur ${n} calculé…`;
+            barText.textContent = L(`Départ ${done} sur ${n} calculé…`, `Departure ${done} of ${n} calculated…`);
           }
         }
       );
@@ -1165,7 +1166,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       results.append(node, cautionNode(prefs.profile === 'custom', route.status, false, true));
       shownSweep = { evals, node, wavesKnown: waves !== null, period, track };
       results.scrollIntoView?.({ block: 'nearest' });
-      ctx.announce(`Comparaison des départs terminée. ${departureLead(verdict, limits(), units(), period, track)}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`);
+      ctx.announce(L(`Comparaison des départs terminée. ${departureLead(verdict, limits(), units(), period, track)}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`, `Comparison of departures finished. ${departureLead(verdict, limits(), units(), period, track)}${source.stale ? ` Offline forecast of ${staleFmt.format(source.fetchedAt)}.` : ''}`));
     } catch (e) {
       showFailure(e, ctrl, () => void computeDepartures());
     } finally {
@@ -1188,7 +1189,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       onChoose: (ms) => {
         departure = ms;
         depInput.value = localInputValue(ms);
-        ctx.announce(`Départ fixé ${dayTimeFmt.format(ms)}. Calcul du plan de passage.`);
+        ctx.announce(L(`Départ fixé ${dayTimeFmt.format(ms)}. Calcul du plan de passage.`, `Departure set to ${dayTimeFmt.format(ms)}. Calculating the passage plan.`));
         void compute();
       }
     });
@@ -1200,14 +1201,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const fixed = departure + (totalKm / speed) * HOUR;
     const tacking = res.legs.filter((l) => l.tackH > 0).length;
     const gybing = res.legs.filter((l) => l.mode === 'gybe').length;
-    const lines = [`Calcul aux polaires (${polar.label}, rendement ${Math.round(eff * 100)} %) : durée ${formatDuration(hours)}.`, `À vitesse fixe de ${knFmt.format(speed / KM_PER_NM)} nœuds, l’arrivée serait ${dayTimeFmt.format(fixed)}.`];
-    if (tacking > 0) lines.push(`${tacking} tronçon${tacking > 1 ? 's' : ''} face au vent, sous l’angle limite de la polaire : calculé en louvoyant au meilleur VMG, la distance réellement parcourue sera plus longue que celle affichée, et les bords eux-mêmes ne sont pas vérifiés contre la côte.`);
-    if (gybing > 0) lines.push(`${gybing} tronçon${gybing > 1 ? 's' : ''} vent arrière : calculé en empannant au meilleur VMG, bords non vérifiés contre la côte.`);
+    const lines = [L(`Calcul aux polaires (${polar.label}, rendement ${Math.round(eff * 100)} %) : durée ${formatDuration(hours)}.`, `Calculated from the polars (${polar.label}, efficiency ${Math.round(eff * 100)}%): duration ${formatDuration(hours)}.`), L(`À vitesse fixe de ${knFmt.format(speed / KM_PER_NM)} nœuds, l’arrivée serait ${dayTimeFmt.format(fixed)}.`, `At a fixed speed of ${knFmt.format(speed / KM_PER_NM)} knots, the arrival would be ${dayTimeFmt.format(fixed)}.`)];
+    if (tacking > 0) lines.push(L(`${tacking} tronçon${tacking > 1 ? 's' : ''} face au vent, sous l’angle limite de la polaire : calculé en louvoyant au meilleur VMG, la distance réellement parcourue sera plus longue que celle affichée, et les bords eux-mêmes ne sont pas vérifiés contre la côte.`, `${tacking} leg${tacking > 1 ? 's' : ''} into the wind, inside the polar’s no-go angle: calculated by tacking at best VMG. The distance really sailed will be longer than the one shown, and the tacks themselves are not checked against the coast.`));
+    if (gybing > 0) lines.push(L(`${gybing} tronçon${gybing > 1 ? 's' : ''} vent arrière : calculé en empannant au meilleur VMG, bords non vérifiés contre la côte.`, `${gybing} leg${gybing > 1 ? 's' : ''} running: calculated by gybing at best VMG, gybes not checked against the coast.`));
     const summary = summarize(legs, departure, 0);
     return {
-      lead: `${dstr(totalKm, mi)}, arrivée prévue ${dayTimeFmt.format(res.etaMs)}.`,
+      lead: L(`${dstr(totalKm, mi)}, arrivée prévue ${dayTimeFmt.format(res.etaMs)}.`, `${dstr(totalKm, mi)}, expected arrival ${dayTimeFmt.format(res.etaMs)}.`),
       lines,
-      mix: `Allures : ${summary.shares.map((s) => `${s.pct} % ${POINT_OF_SAIL_LABEL[s.pos]}`).join(', ')}.`,
+      mix: L(`Allures : ${summary.shares.map((s) => `${s.pct} % ${POINT_OF_SAIL_LABEL[s.pos]}`).join(', ')}.`, `Points of sail: ${summary.shares.map((s) => `${s.pct}% ${POINT_OF_SAIL_LABEL[s.pos]}`).join(', ')}.`),
       maxWind: res.legs.reduce<RenderExtra['maxWind']>((m, l) => (m && m.kn >= l.maxTws.kn ? m : l.maxTws), null),
       nodes: [cautionNode(prefs.profile === 'custom', coast), plan, returnButton(res.etaMs)],
       etaAtKm: (km) => timeAtDistance(res.track, km)
@@ -1227,14 +1228,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (limit) return refuse(limit);
     const ctrl = new AbortController();
     abort = ctrl;
-    const bar = h('progress', { max: '100', value: '0', 'aria-label': 'Progression du routage' });
-    const barText = h('span.muted.small', null, 'Vérification du trait de côte…');
+    const bar = h('progress', { max: '100', value: '0', 'aria-label': L('Progression du routage', 'Routing progress') });
+    const barText = h('span.muted.small', null, L('Vérification du trait de côte…', 'Checking the coastline…'));
     const cancel = h('button.btn', { type: 'button', onclick: () => {
       ctrl.abort();
       clear(results);
-      results.append(h('p.muted', { role: 'status' }, 'Calcul annulé.'));
-      ctx.announce('Calcul du routage annulé.');
-    } }, 'Annuler');
+      results.append(h('p.muted', { role: 'status' }, L('Calcul annulé.', 'Calculation cancelled.')));
+      ctx.announce(L('Calcul du routage annulé.', 'Routing calculation cancelled.'));
+    } }, L('Annuler', 'Cancel'));
     results.append(h('div.state.route__progress', { role: 'status' }, bar, barText, cancel));
     ctx.loading.begin('route-isochrone');
     try {
@@ -1245,7 +1246,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       if (ctrl.signal.aborted) return;
       if (way && !way.ok) {
         clear(results);
-        return refuse(coastSentences(followedRoute(ends, way, true))[0].replace(/ Le tracé direct.*$/, ''), 'no-way');
+        return refuse(coastSentences(followedRoute(ends, way, true))[0].replace(L(/ Le tracé direct.*$/, / The direct track.*$/), ''), 'no-way');
       }
       const area = way ? way.path : ends;
       // The wind is needed all along the way round, which may leave the box of the two ends
@@ -1255,9 +1256,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       // The free tier is shared: refuse rather than queue a request that can never fit
       if (!Number.isFinite(ctx.client.budget.waitFor(request.cost))) {
         clear(results);
-        return refuse('Le quota gratuit de prévisions ne permet pas ce calcul pour le moment : réessayez plus tard.');
+        return refuse(L('Le quota gratuit de prévisions ne permet pas ce calcul pour le moment : réessayez plus tard.', 'The free forecast quota does not allow this calculation at the moment: try again later.'));
       }
-      barText.textContent = 'Chargement du vent sur la zone…';
+      barText.textContent = L('Chargement du vent sur la zone…', 'Loading the wind over the area…');
       // The current is optional: asked only when the free tier takes it without waiting, and a
       // failed marine request routes without it (fetchCurrentGrid returns null)
       const currentCost = currentGridRequest(grid, departure, toMs, Date.now()).cost;
@@ -1272,7 +1273,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const usable = fetchedGrid !== null && (fetchedGrid.endMs ?? -Infinity) > departure;
       const currentData = usable ? fetchedCurrent : null;
       const currents = usable ? fetchedGrid : null;
-      barText.textContent = 'Calcul des isochrones…';
+      barText.textContent = L('Calcul des isochrones…', 'Calculating the isochrones…');
       // The route is computed on the mask, then the finest tiles are read along it: land they add means computing again
       let sailed = way;
       let coast: CoastStatus = way ? 'partial' : 'unchecked';
@@ -1288,12 +1289,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
             signal: ctrl.signal,
             onProgress: (p) => {
               bar.value = Math.round(100 * Math.min(1, Math.max(0, 1 - p.remainingKm / p.totalKm)));
-              barText.textContent = `Isochrone ${p.step} : ${formatNauticalMiles(p.remainingKm)} restants`;
+              barText.textContent = L(`Isochrone ${p.step} : ${formatNauticalMiles(p.remainingKm)} restants`, `Isochrone ${p.step}: ${formatNauticalMiles(p.remainingKm)} to go`);
             }
           }
         );
         if (!result.ok || !land) break;
-        barText.textContent = 'Contrôle du trait de côte le long de la route…';
+        barText.textContent = L('Contrôle du trait de côte le long de la route…', 'Checking the coastline along the route…');
         const seen = await router.check(result.path);
         if (ctrl.signal.aborted) return;
         if (seen && !seen.changed) {
@@ -1304,7 +1305,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         const next = seen && round < ISOCHRONE_ROUNDS ? await router.again() : null;
         if (!next?.ok) {
           clear(results);
-          return refuse('La route optimisée touche encore la terre aux détails les plus fins de la carte : elle n’est pas proposée. Utilisez le calcul « Polaires », qui contourne la côte.', 'no-way');
+          return refuse(L('La route optimisée touche encore la terre aux détails les plus fins de la carte : elle n’est pas proposée. Utilisez le calcul « Polaires », qui contourne la côte.', 'The optimised route still touches land at the finest detail of the map: it is not offered. Use the “Polars” calculation, which goes round the coast.'), 'no-way');
         }
         // The new way was sought with the same marks, some of them unread
         sailed = { ...next, marksUnread: sailed?.ok && sailed.marksUnread };
@@ -1334,33 +1335,33 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   function renderIsochroneResults(res: Extract<Awaited<ReturnType<typeof runIsochrone>>, { ok: true }>, direct: TimeStepResult, route: FollowedRoute, field: WindGrid, coast: { status: CoastStatus; cellKm?: number; clearanceNm?: number; notes: string[] }, polar: Polar, eff: number, source: { fetchedAt: number; stale: boolean }, current: { maxKn: number; endMs: number | null } | null) {
     const mi = imperial(ctx);
     const optH = (res.etaMs - departure) / HOUR;
-    const parts: string[] = [`Route optimisée aux polaires (${polar.label}, rendement ${Math.round(eff * 100)} %) : arrivée prévue ${dayTimeFmt.format(res.etaMs)}, durée ${formatDuration(optH)}, ${formatNauticalMiles(res.distKm)} parcourus.`];
-    parts.push(`${res.tacks} virement${res.tacks > 1 ? 's' : ''} de bord, ${res.gybes} empannage${res.gybes > 1 ? 's' : ''}.`);
+    const parts: string[] = [L(`Route optimisée aux polaires (${polar.label}, rendement ${Math.round(eff * 100)} %) : arrivée prévue ${dayTimeFmt.format(res.etaMs)}, durée ${formatDuration(optH)}, ${formatNauticalMiles(res.distKm)} parcourus.`, `Route optimised from the polars (${polar.label}, efficiency ${Math.round(eff * 100)}%): expected arrival ${dayTimeFmt.format(res.etaMs)}, duration ${formatDuration(optH)}, ${formatNauticalMiles(res.distKm)} sailed.`)];
+    parts.push(L(`${res.tacks} virement${res.tacks > 1 ? 's' : ''} de bord, ${res.gybes} empannage${res.gybes > 1 ? 's' : ''}.`, `${res.tacks} tack${res.tacks === 1 ? '' : 's'}, ${res.gybes} gybe${res.gybes === 1 ? '' : 's'}.`));
     parts.push(currentSentence(current, res.etaMs));
     if (direct.ok) {
       const dirH = (direct.etaMs - departure) / HOUR;
       const gain = Math.round((dirH - optH) * 60);
-      parts.push(`Route ${route.added ? 'par vos étapes, déviée pour contourner la côte' : 'directe par vos étapes'}${route.status === 'avoided' || route.status === 'partial' ? '' : ' (côte non évitée)'}, mêmes polaires et mêmes vents : arrivée ${dayTimeFmt.format(direct.etaMs)}, durée ${formatDuration(dirH)}${direct.totalKm ? `, ${formatNauticalMiles(direct.totalKm)}` : ''}.`);
-      parts.push(gain > 5 ? `L’optimisation gagne ${formatDuration(gain / 60)}.` : gain >= -5 ? 'La route directe est déjà quasi optimale ici (écart inférieur à 5 min, dans la marge du calcul).' : `La route directe est plus rapide de ${formatDuration(-gain / 60)} : le calcul par pas de ${prefs.stepMin < 60 ? `${prefs.stepMin} min` : `${prefs.stepMin / 60} h`} est approché, utilisez plutôt la route directe.`);
-    } else parts.push(`Route directe de comparaison non calculable : ${direct.error.message}`);
-    parts.push(`Sur la carte : tirets épais = route optimisée ; traits gris fins = isochrones (positions atteignables toutes les ${prefs.stepMin < 60 ? `${prefs.stepMin} min` : `${prefs.stepMin / 60} h`}) ; ${route.added ? 'trait fin = route par vos étapes, côte contournée' : 'tirets fins = route directe'}.`);
-    if (res.path.length > 2 && wp.points.length > 2) parts.push('Les étapes intermédiaires ne sont pas imposées à la route optimisée.');
+      parts.push(L(`Route ${route.added ? 'par vos étapes, déviée pour contourner la côte' : 'directe par vos étapes'}${route.status === 'avoided' || route.status === 'partial' ? '' : ' (côte non évitée)'}, mêmes polaires et mêmes vents : arrivée ${dayTimeFmt.format(direct.etaMs)}, durée ${formatDuration(dirH)}${direct.totalKm ? `, ${formatNauticalMiles(direct.totalKm)}` : ''}.`, `${route.added ? 'Route through your waypoints, taken round the coast' : 'Direct route through your waypoints'}${route.status === 'avoided' || route.status === 'partial' ? '' : ' (coast not avoided)'}, same polars and same winds: arrival ${dayTimeFmt.format(direct.etaMs)}, duration ${formatDuration(dirH)}${direct.totalKm ? `, ${formatNauticalMiles(direct.totalKm)}` : ''}.`));
+      parts.push(gain > 5 ? L(`L’optimisation gagne ${formatDuration(gain / 60)}.`, `The optimisation gains ${formatDuration(gain / 60)}.`) : gain >= -5 ? L('La route directe est déjà quasi optimale ici (écart inférieur à 5 min, dans la marge du calcul).', 'The direct route is already close to the best here (less than 5 min apart, within the margin of the calculation).') : L(`La route directe est plus rapide de ${formatDuration(-gain / 60)} : le calcul par pas de ${prefs.stepMin < 60 ? `${prefs.stepMin} min` : `${prefs.stepMin / 60} h`} est approché, utilisez plutôt la route directe.`, `The direct route is faster by ${formatDuration(-gain / 60)}: the calculation in steps of ${prefs.stepMin < 60 ? `${prefs.stepMin} min` : `${prefs.stepMin / 60} h`} is approximate, use the direct route instead.`));
+    } else parts.push(L(`Route directe de comparaison non calculable : ${direct.error.message}`, `The direct route could not be calculated for comparison: ${direct.error.message}`));
+    parts.push(L(`Sur la carte : tirets épais = route optimisée ; traits gris fins = isochrones (positions atteignables toutes les ${prefs.stepMin < 60 ? `${prefs.stepMin} min` : `${prefs.stepMin / 60} h`}) ; ${route.added ? 'trait fin = route par vos étapes, côte contournée' : 'tirets fins = route directe'}.`, `On the map: thick dashes = optimised route; thin grey lines = isochrones (positions within reach every ${prefs.stepMin < 60 ? `${prefs.stepMin} min` : `${prefs.stepMin / 60} h`}); ${route.added ? 'thin line = route through your waypoints, round the coast' : 'thin dashes = direct route'}.`));
+    if (res.path.length > 2 && wp.points.length > 2) parts.push(L('Les étapes intermédiaires ne sont pas imposées à la route optimisée.', 'The optimised route does not have to pass through the waypoints in between.'));
     parts.push(...coast.notes);
-    if (res.path.some((p) => p.mode)) parts.push('Dans les passages resserrés face au vent ou vent arrière, la durée compte les bords à tirer mais le tracé reste au milieu : ces bords ne sont pas vérifiés contre la côte.');
+    if (res.path.some((p) => p.mode)) parts.push(L('Dans les passages resserrés face au vent ou vent arrière, la durée compte les bords à tirer mais le tracé reste au milieu : ces bords ne sont pas vérifiés contre la côte.', 'In narrow passages into the wind or running, the duration counts the tacks or gybes needed but the track stays in the middle: they are not checked against the coast.'));
     const names = optimisedNames(res.path.length, wp.points.length);
     const legs = attachField(legsFromIsochrone(res.path, sailSettings(prefs), names), (p, t) => field.at(p, t), (p, t) => field.gustAt(p, t));
     planExport = { points: res.path.map((p) => ({ lat: p.lat, lon: p.lon })), names, etasMs: res.path.map((p) => p.tMs), legs, distUnit: 'NM', coast: coast.status };
     refreshExport();
     results.append(
-      h('h3.route__heading', null, 'Routage optimisé'),
+      h('h3.route__heading', null, L('Routage optimisé', 'Optimised routing')),
       cautionNode(prefs.profile === 'custom', coast.status, current !== null),
       planNode(legs, 'isochrone', source, coast, current, { nodes: res.path, wind: (p, t) => field.at(p, t) }),
       returnButton(res.etaMs),
       notesList(parts.slice(1)),
-      h('p.muted.small', null, `Distance directe ${dstr(pathLength([wp.points[0], wp.points[wp.points.length - 1]]), mi)}. La météo détaillée (pluie, températures) s’obtient avec le calcul « Polaires ».`)
+      h('p.muted.small', null, L(`Distance directe ${dstr(pathLength([wp.points[0], wp.points[wp.points.length - 1]]), mi)}. La météo détaillée (pluie, températures) s’obtient avec le calcul « Polaires ».`, `Direct distance ${dstr(pathLength([wp.points[0], wp.points[wp.points.length - 1]]), mi)}. For the detailed weather (rain, temperatures), use the “Polars” calculation.`))
     );
     results.scrollIntoView?.({ block: 'nearest' });
-    ctx.announce(`Routage optimisé terminé. ${parts.slice(0, 4).join(' ')}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`);
+    ctx.announce(L(`Routage optimisé terminé. ${parts.slice(0, 4).join(' ')}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`, `Optimised routing finished. ${parts.slice(0, 4).join(' ')}${source.stale ? ` Offline forecast of ${staleFmt.format(source.fetchedAt)}.` : ''}`));
   }
 
   /** Notes as a list: easier to scan than one paragraph. */
@@ -1387,7 +1388,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const gustMax = maxBy('gusts');
     const rainMax = maxBy('precipitation');
     const last = rows[rows.length - 1];
-    const parts: string[] = [extra?.lead ?? `${dstr(last.distKm, mi)}, arrivée prévue ${dayTimeFmt.format(last.etaMs)}.`, ...(extra?.lines ?? [])];
+    const parts: string[] = [extra?.lead ?? L(`${dstr(last.distKm, mi)}, arrivée prévue ${dayTimeFmt.format(last.etaMs)}.`, `${dstr(last.distKm, mi)}, expected arrival ${dayTimeFmt.format(last.etaMs)}.`), ...(extra?.lines ?? [])];
     const strongest = extra?.maxWind ?? (windMax ? { kn: windMax.wind! * KN_PER_MS, distKm: windMax.distKm, tMs: windMax.etaMs } : null);
     // With a passage plan its header says it
     if (!extra && boat) parts.push(lightSentence(passageLight(rows.map((r) => ({ lat: r.lat, lon: r.lon, tMs: r.etaMs }))), timeFmt));
@@ -1399,10 +1400,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const met = crossings(rows.map((r) => ({ lat: r.lat, lon: r.lon, tMs: r.etaMs, distKm: r.distKm })), near);
       parts.push(...met.map((c) => crossingText(c, multiDay ? dayTimeFmt : timeFmt, units)), ...(met.some((c) => c.stream) ? [STREAMS_IGNORED] : []));
     }
-    if (strongest) parts.push(`Vent le plus fort ${say(strongest.kn)} vers ${dstr(strongest.distKm, mi)} (${fmtTime(strongest.tMs)})${gustMax?.gusts != null ? `, rafales jusqu’à ${formatValue(gustMax.gusts, 'speed', units)}` : ''}.`);
-    if (have.length) parts.push(rainSentence(rainMax?.precipitation ?? null, rainMax ? `Précipitations les plus fortes ${formatValue(rainMax.precipitation, 'precipitation', units, true)} vers ${dstr(rainMax.distKm, mi)}.` : ''));
+    if (strongest) parts.push(L(`Vent le plus fort ${say(strongest.kn)} vers ${dstr(strongest.distKm, mi)} (${fmtTime(strongest.tMs)})${gustMax?.gusts != null ? `, rafales jusqu’à ${formatValue(gustMax.gusts, 'speed', units)}` : ''}.`, `Strongest wind ${say(strongest.kn)} around ${dstr(strongest.distKm, mi)} (${fmtTime(strongest.tMs)})${gustMax?.gusts != null ? `, gusts up to ${formatValue(gustMax.gusts, 'speed', units)}` : ''}.`));
+    if (have.length) parts.push(rainSentence(rainMax?.precipitation ?? null, rainMax ? L(`Précipitations les plus fortes ${formatValue(rainMax.precipitation, 'precipitation', units, true)} vers ${dstr(rainMax.distKm, mi)}.`, `Heaviest precipitation ${formatValue(rainMax.precipitation, 'precipitation', units, true)} around ${dstr(rainMax.distKm, mi)}.`) : ''));
     if (temps.length) parts.push(temperatureSentence(Math.min(...temps), Math.max(...temps), (v) => formatValue(v, 'temperature', units)));
-    if (missing > 0) parts.push(`Pas de prévision pour ${missing} point${missing > 1 ? 's' : ''} : l’heure de passage sort de la période couverte (16 jours au plus).`);
+    if (missing > 0) parts.push(L(`Pas de prévision pour ${missing} point${missing > 1 ? 's' : ''} : l’heure de passage sort de la période couverte (16 jours au plus).`, `No forecast for ${missing} point${missing > 1 ? 's' : ''}: the time you pass is outside the period covered (16 days at most).`));
     /* Sailing: wind angle on the heading of each leg */
     const sailing = mode.id === 'boat';
     const sail = rows.map((r) => {
@@ -1416,23 +1417,23 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       if (known.length) {
         const share = (p: PointOfSail) => Math.round((100 * known.filter((x) => x.pos === p).length) / known.length);
         const order: PointOfSail[] = ['debout', 'pres', 'travers', 'largue', 'arriere'];
-        const mix = order.filter((p) => share(p) > 0).map((p) => `${share(p)} % ${POINT_OF_SAIL_LABEL[p]}`);
-        parts.push(`Allures : ${mix.join(', ')}.`);
-        if (share('debout') > 0) parts.push('Des passages face au vent demanderont de tirer des bords : la distance réelle sera plus longue.');
+        const mix = order.filter((p) => share(p) > 0).map((p) => L(`${share(p)} % ${POINT_OF_SAIL_LABEL[p]}`, `${share(p)}% ${POINT_OF_SAIL_LABEL[p]}`));
+        parts.push(L(`Allures : ${mix.join(', ')}.`, `Points of sail: ${mix.join(', ')}.`));
+        if (share('debout') > 0) parts.push(L('Des passages face au vent demanderont de tirer des bords : la distance réelle sera plus longue.', 'Some stretches into the wind will need tacking: the real distance will be longer.'));
       }
     }
     // With a passage plan the caution above it already says what the coast check is worth
     if (boat) parts.push(...coastSentences(route), ...(extra ? [] : [`${COAST_CAUTION[route.status][0].toUpperCase()}${COAST_CAUTION[route.status].slice(1)}.`]));
-    parts.push('La carte montre l’heure choisie dans la frise, pas l’heure de passage.');
+    parts.push(L('La carte montre l’heure choisie dans la frise, pas l’heure de passage.', 'The map shows the time chosen on the timeline, not the time you pass.'));
     // With a passage plan the header already says distance, ETA, duration and the mix of points of sail
-    const summary = extra ? notesList(parts.slice(1).filter((t) => !t.startsWith('Allures :'))) : h('p.route__summary', null, parts.join(' '));
+    const summary = extra ? notesList(parts.slice(1).filter((t) => !t.startsWith(L('Allures :', 'Points of sail:')))) : h('p.route__summary', null, parts.join(' '));
 
     /* Data table */
     const tableId = uid('route-table');
     const table = h(
       'table.data-table',
       { id: tableId, hidden: true },
-      h('caption.sr-only', null, 'Météo le long du trajet'),
+      h('caption.sr-only', null, L('Météo le long du trajet', 'Weather along the route')),
       h(
         'thead',
         null,
@@ -1440,13 +1441,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
           'tr',
           null,
           h('th', { scope: 'col' }, `Distance (${distUnit})`),
-          h('th', { scope: 'col' }, 'Passage'),
-          h('th', { scope: 'col' }, 'Vent'),
-          h('th', { scope: 'col' }, 'Rafales'),
+          h('th', { scope: 'col' }, L('Passage', 'Time')),
+          h('th', { scope: 'col' }, L('Vent', 'Wind')),
+          h('th', { scope: 'col' }, L('Rafales', 'Gusts')),
           h('th', { scope: 'col' }, 'Direction'),
-          sailing ? h('th', { scope: 'col' }, 'Allure') : null,
-          h('th', { scope: 'col' }, 'Précipitations'),
-          h('th', { scope: 'col' }, 'Température')
+          sailing ? h('th', { scope: 'col' }, L('Allure', 'Point of sail')) : null,
+          h('th', { scope: 'col' }, L('Précipitations', 'Precipitation')),
+          h('th', { scope: 'col' }, L('Température', 'Temperature'))
         )
       ),
       h(
@@ -1468,16 +1469,16 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         )
       )
     );
-    const tableBtn = h('button.btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': tableId }, 'Voir le tableau');
+    const tableBtn = h('button.btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': tableId }, L('Voir le tableau', 'Show the table'));
     tableBtn.addEventListener('click', () => {
       const open = table.hidden;
       table.hidden = !open;
       tableBtn.setAttribute('aria-expanded', String(open));
-      tableBtn.textContent = open ? 'Masquer le tableau' : 'Voir le tableau';
+      tableBtn.textContent = open ? L('Masquer le tableau', 'Hide the table') : L('Voir le tableau', 'Show the table');
     });
 
-    const chartHost = h('div.route__chart', { role: 'img', 'aria-label': `Graphique du vent, des rafales, des précipitations et de la température le long du trajet. ${parts.join(' ')}` });
-    results.append(h('h3.route__heading', null, extra ? 'Plan de passage' : 'Météo le long du trajet'), ...(extra?.nodes ?? []), summary, ...(extra ? [] : [returnButton(last.etaMs)]), ...(extra ? [h('h4.route__subheading', null, 'Météo le long du trajet')] : []), chartHost, tableBtn, h('div.route__table', null, table));
+    const chartHost = h('div.route__chart', { role: 'img', 'aria-label': L(`Graphique du vent, des rafales, des précipitations et de la température le long du trajet. ${parts.join(' ')}`, `Chart of wind, gusts, precipitation and temperature along the route. ${parts.join(' ')}`) });
+    results.append(h('h3.route__heading', null, extra ? L('Plan de passage', 'Passage plan') : L('Météo le long du trajet', 'Weather along the route')), ...(extra?.nodes ?? []), summary, ...(extra ? [] : [returnButton(last.etaMs)]), ...(extra ? [h('h4.route__subheading', null, L('Météo le long du trajet', 'Weather along the route'))] : []), chartHost, tableBtn, h('div.route__table', null, table));
 
     /* Chart (loaded on demand) */
     try {
@@ -1507,10 +1508,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
           scales: { x: { time: false }, speed: { range: (_u, _min, max) => [0, Math.max(5, max ?? 0) * 1.1] }, precip: { range: (_u, _min, max) => [0, Math.max(2, max ?? 0) * 1.2] } },
           series: [
             { label: 'Distance', value: (_u, v) => (v == null ? '—' : `${numFmt.format(v)} ${distUnit}, ${fmtTime(etaAt(v))}`) },
-            { label: `Vent (${speedU})`, scale: 'speed', stroke: token('--series-wind', '--color-text'), width: 2, value: (_u, v) => (v == null ? '—' : numFmt.format(v)) },
-            { label: `Rafales (${speedU})`, scale: 'speed', stroke: token('--series-gust', '--color-text'), width: 1.5, dash: [5, 4], value: (_u, v) => (v == null ? '—' : numFmt.format(v)) },
-            { label: `Précipitations (${precipU})`, scale: 'precip', stroke: token('--series-precip', '--color-text'), fill: token('--series-band', '--color-text'), paths: uPlot.paths.bars!({ size: [0.7, 24] }), value: (_u, v) => (v == null ? '—' : v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })) },
-            { label: `Température (${tempU})`, scale: 'temp', stroke: token('--series-temp', '--color-text'), width: 2, value: (_u, v) => (v == null ? '—' : numFmt.format(v)) }
+            { label: L(`Vent (${speedU})`, `Wind (${speedU})`), scale: 'speed', stroke: token('--series-wind', '--color-text'), width: 2, value: (_u, v) => (v == null ? '—' : numFmt.format(v)) },
+            { label: L(`Rafales (${speedU})`, `Gusts (${speedU})`), scale: 'speed', stroke: token('--series-gust', '--color-text'), width: 1.5, dash: [5, 4], value: (_u, v) => (v == null ? '—' : numFmt.format(v)) },
+            { label: L(`Précipitations (${precipU})`, `Precipitation (${precipU})`), scale: 'precip', stroke: token('--series-precip', '--color-text'), fill: token('--series-band', '--color-text'), paths: uPlot.paths.bars!({ size: [0.7, 24] }), value: (_u, v) => (v == null ? '—' : v.toLocaleString(LOCALE, { maximumFractionDigits: 1 })) },
+            { label: L(`Température (${tempU})`, `Temperature (${tempU})`), scale: 'temp', stroke: token('--series-temp', '--color-text'), width: 2, value: (_u, v) => (v == null ? '—' : numFmt.format(v)) }
           ],
           axes: [
             { stroke: axis, grid: { stroke: grid }, ticks: { stroke: grid }, font, size: 48, values: (_u, splits) => splits.map((d) => `${numFmt.format(d)} ${distUnit}\n${fmtTime(etaAt(d))}`) },
@@ -1531,10 +1532,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         chartHost
       );
     } catch {
-      chartHost.replaceWith(h('p.state.small', null, 'Le graphique n’a pas pu être affiché ; le tableau reste disponible.'));
+      chartHost.replaceWith(h('p.state.small', null, L('Le graphique n’a pas pu être affiché ; le tableau reste disponible.', 'The chart could not be shown; the table is still available.')));
     }
     results.scrollIntoView?.({ block: 'nearest' });
-    ctx.announce(`Météo du trajet chargée${staleSince === null ? '' : `, hors ligne, du ${staleFmt.format(staleSince)}`}. ${parts.join(' ')}`);
+    ctx.announce(L(`Météo du trajet chargée${staleSince === null ? '' : `, hors ligne, du ${staleFmt.format(staleSince)}`}. ${parts.join(' ')}`, `Weather along the route loaded${staleSince === null ? '' : `, offline, from ${staleFmt.format(staleSince)}`}. ${parts.join(' ')}`));
   }
 
   // "Itinéraire vers ce lieu" without a known start: the destination is placed, the first tap is the start
@@ -1583,6 +1584,6 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   syncControls();
   renderList();
   refreshCoast();
-  ctx.announce(startFirst ? 'Météo sur un trajet : le lieu est l’arrivée. Touchez la carte pour poser le départ.' : handed?.length === 1 ? 'Météo sur un trajet : le lieu est le départ. Touchez la carte ou cherchez un lieu pour poser l’arrivée.' : handed?.length ? `Météo sur un trajet : ${handed.length} points repris.` : 'Météo sur un trajet : touchez la carte pour poser les étapes.');
+  ctx.announce(startFirst ? L('Météo sur un trajet : le lieu est l’arrivée. Touchez la carte pour poser le départ.', 'Weather along a route: the place is the destination. Tap the map to set the start.') : handed?.length === 1 ? L('Météo sur un trajet : le lieu est le départ. Touchez la carte ou cherchez un lieu pour poser l’arrivée.', 'Weather along a route: the place is the start. Tap the map or search for a place to set the destination.') : handed?.length ? L(`Météo sur un trajet : ${handed.length} points repris.`, `Weather along a route: ${handed.length} points carried over.`) : L('Météo sur un trajet : touchez la carte pour poser les étapes.', 'Weather along a route: tap the map to set the waypoints.'));
   return stop;
 }

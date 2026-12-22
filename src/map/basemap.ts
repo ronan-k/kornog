@@ -3,6 +3,7 @@
  * under roads, borders and labels; a coastline line is added on top of the field so coasts stay
  * readable over any colour, and labels get a halo strong enough for vivid backgrounds.
  */
+import { L } from '../i18n';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import type { BasemapRecord } from '../offline/regions';
 import { DEPTH_MAX_ZOOM, DEPTH_MIN_ZOOM } from '../layers/depth/grid';
@@ -13,7 +14,7 @@ export const BASEMAP_URLS = {
   dark: 'https://tiles.openfreemap.org/styles/dark'
 } as const;
 
-export const DEPTH_ATTRIBUTION = 'Profondeurs © <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry Consortium</a>';
+export const DEPTH_ATTRIBUTION = `${L('Profondeurs', 'Depths')} © <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry Consortium</a>`;
 
 /** Id of the layer the weather layers are inserted before. */
 export const WEATHER_ANCHOR = 'kornog-weather-anchor';
@@ -79,14 +80,14 @@ function chartLook(l: LayerSpecification): LayerSpecification {
   return l;
 }
 
-/** French names, else the local one in Latin letters. Road numbers and the like are left as they are. */
-const FRENCH_NAME = ['coalesce', ['get', 'name:fr'], ['get', 'name:latin'], ['get', 'name']];
+/** Names in the reader's language, else the local one in Latin letters. Road numbers and the like are left as they are. */
+const PLACE_NAME = ['coalesce', ['get', L('name:fr', 'name:en')], ['get', 'name:latin'], ['get', 'name']];
 const MAP_CREDITS =
-  '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, données <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+  `<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, ${L('données', 'data')} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>`;
 
-function inFrench(l: LayerSpecification): LayerSpecification {
+function inLanguage(l: LayerSpecification): LayerSpecification {
   if (l.type !== 'symbol' || !/"name/.test(JSON.stringify(l.layout?.['text-field'] ?? ''))) return l;
-  return { ...l, layout: { ...l.layout, 'text-field': FRENCH_NAME } } as LayerSpecification;
+  return { ...l, layout: { ...l.layout, 'text-field': PLACE_NAME } } as LayerSpecification;
 }
 
 export function prepareStyle(style: StyleSpecification, dark = false, view: BasemapView = {}): StyleSpecification {
@@ -97,7 +98,7 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
   const casing = token(chart ? '--chart-coast-casing' : '--map-coast-casing');
   const boundary = token('--map-boundary');
   const cap = token('--map-cap');
-  const layers = style.layers.filter((l) => !/^road_oneway/.test(l.id)).map(inFrench);
+  const layers = style.layers.filter((l) => !/^road_oneway/.test(l.id)).map(inLanguage);
   let firstAbove = layers.findIndex((l) => ABOVE_WEATHER.test(l.id) || l.type === 'symbol');
   if (firstAbove < 0) firstAbove = layers.length;
   const vectorSource = Object.keys(style.sources).find((k) => style.sources[k].type === 'vector') ?? 'openmaptiles';
@@ -318,7 +319,7 @@ export async function loadBasemap(dark: boolean, view: BasemapView = {}): Promis
   let style = cache.get(key);
   if (!style) {
     const r = await fetch(BASEMAP_URLS[key]);
-    if (!r.ok) throw new Error(`Fond de carte indisponible (${r.status})`);
+    if (!r.ok) throw new Error(L(`Fond de carte indisponible (${r.status})`, `Base map unavailable (${r.status})`));
     style = (await r.json()) as StyleSpecification;
     cache.set(key, style);
   }

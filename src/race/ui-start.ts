@@ -2,6 +2,7 @@
  * Start screen. The clock band flies the flags that should be up at this moment; under it the time
  * rail places the boat between « late » and « early », its marker as wide as the GPS is unsure.
  */
+import { L } from '../i18n';
 import { h } from '../ui/dom';
 import type { LineEndId } from './line';
 import { rad as toRadians } from '../tools/geo';
@@ -13,7 +14,7 @@ import { block, button, choice, deg3, duration, holdButton, note, num, readout, 
 import { canVibrate } from './ui-sound';
 import type { RaceUi, RaceView } from './ui-types';
 
-const END_NAMES: Record<LineEndId, string> = { pin: 'Bouée', committee: 'Comité' };
+const END_NAMES: Record<LineEndId, string> = { pin: L('Bouée', 'Pin end'), committee: L('Comité', 'Committee boat') };
 /** Seconds from the middle of the rail to its ends. */
 const RAIL_S = 30;
 /** Under this a phone does not know where the boat goes, knots. */
@@ -23,8 +24,8 @@ const SKEWED_DEG = 40;
 
 /** Class flag and preparatory flag, drawn when they should be flying. */
 function flags(): { el: HTMLElement; set: (cls: boolean, prep: boolean) => void } {
-  const cls = svg('svg', { viewBox: '0 0 30 22', class: 'race-flag race-flag--class', role: 'img', 'aria-label': 'Pavillon de classe envoyé' }, svg('rect', { width: 30, height: 22, class: 'race-flag__field' }), svg('circle', { cx: 15, cy: 11, r: 6, class: 'race-flag__disc' }));
-  const prep = svg('svg', { viewBox: '0 0 30 22', class: 'race-flag race-flag--prep', role: 'img', 'aria-label': 'Pavillon préparatoire envoyé' }, svg('rect', { width: 30, height: 22, class: 'race-flag__field' }), svg('rect', { x: 9, y: 6, width: 12, height: 10, class: 'race-flag__centre' }));
+  const cls = svg('svg', { viewBox: '0 0 30 22', class: 'race-flag race-flag--class', role: 'img', 'aria-label': L('Pavillon de classe envoyé', 'Class flag displayed') }, svg('rect', { width: 30, height: 22, class: 'race-flag__field' }), svg('circle', { cx: 15, cy: 11, r: 6, class: 'race-flag__disc' }));
+  const prep = svg('svg', { viewBox: '0 0 30 22', class: 'race-flag race-flag--prep', role: 'img', 'aria-label': L('Pavillon préparatoire envoyé', 'Preparatory flag displayed') }, svg('rect', { width: 30, height: 22, class: 'race-flag__field' }), svg('rect', { x: 9, y: 6, width: 12, height: 10, class: 'race-flag__centre' }));
   return {
     el: h('div.race-flags', null, cls, prep),
     set(c, p) {
@@ -36,7 +37,7 @@ function flags(): { el: HTMLElement; set: (cls: boolean, prep: boolean) => void 
   };
 }
 
-const SIGNALS: Record<number, string> = { 300: 'Avertissement', 240: 'Préparatoire', 60: 'Une minute', 0: 'Départ' };
+const SIGNALS: Record<number, string> = { 300: L('Avertissement', 'Warning signal'), 240: L('Préparatoire', 'Preparatory signal'), 60: L('Une minute', 'One-minute signal'), 0: L('Départ', 'Start') };
 
 export function createStartView(ui: RaceUi): RaceView {
   const { session } = ui;
@@ -48,34 +49,34 @@ export function createStartView(ui: RaceUi): RaceView {
   const band = h('div.race-band', null, hoist.el, clock, next);
 
   /* ---------- sequence controls ---------- */
-  const seq = choice('Procédure de départ', [['5410', '5-4-1-0'], ['3210', '3-2-1-0'], ['free', 'Libre']], () => session.data.timer.sequence, (v) => session.choose(v));
-  const free = stepper({ label: 'Durée', get: () => session.data.timer.freeMin, set: (v) => session.choose('free', v), step: 1, min: 1, max: 60, format: (v) => `${v} min` });
-  const go = button('Lancer au signal', () => {
+  const seq = choice(L('Procédure de départ', 'Starting sequence'), [['5410', '5-4-1-0'], ['3210', '3-2-1-0'], ['free', L('Libre', 'Custom')]], () => session.data.timer.sequence, (v) => session.choose(v));
+  const free = stepper({ label: L('Durée', 'Duration'), get: () => session.data.timer.freeMin, set: (v) => session.choose('free', v), step: 1, min: 1, max: 60, format: (v) => `${v} min` });
+  const go = button(L('Lancer au signal', 'Start timer on the signal'), () => {
     ui.sound.unlock();
     session.start();
-    ui.say(`Compte à rebours lancé, ${sequenceMinutes(session.data.timer.sequence, session.data.timer.freeMin)} minutes.`);
+    ui.say(L(`Compte à rebours lancé, ${sequenceMinutes(session.data.timer.sequence, session.data.timer.freeMin)} minutes.`, `Countdown started, ${sequenceMinutes(session.data.timer.sequence, session.data.timer.freeMin)} min.`));
   }, { cls: 'race-btn--main', testId: 'race-go' });
-  const prepare = button('Préparer : vent prévu pour la course', () => ui.prepare(), { testId: 'race-prepare' });
+  const prepare = button(L('Préparer : vent prévu pour la course', 'Prepare: wind forecast for the race'), () => ui.prepare(), { testId: 'race-prepare' });
   const idle = h('div.race-controls', null, seq.el, free.el, go, prepare);
   const sync = button('', () => {
     const m = syncTarget(session.data.timer, Date.now());
     ui.sound.unlock();
     session.sync();
-    ui.say(`Calé à ${m} minutes.`);
+    ui.say(L(`Calé à ${m} minutes.`, `Synced to ${m} min.`));
   }, { cls: 'race-btn--main', testId: 'race-sync' });
-  const counting = h('div.race-controls.race-controls--count', null, button('−1 min', () => session.shiftMinutes(-1), { aria: 'Une minute de moins' }), sync, button('+1 min', () => session.shiftMinutes(1), { aria: 'Une minute de plus' }));
-  const restart = holdButton('Relancer', () => {
+  const counting = h('div.race-controls.race-controls--count', null, button('−1 min', () => session.shiftMinutes(-1), { aria: L('Une minute de moins', 'One minute less') }), sync, button('+1 min', () => session.shiftMinutes(1), { aria: L('Une minute de plus', 'One minute more') }));
+  const restart = holdButton(L('Relancer', 'Restart'), () => {
     ui.sound.unlock();
     session.start();
-    ui.say('Procédure relancée.');
+    ui.say(L('Procédure relancée.', 'Starting sequence restarted.'));
   }, 'race-restart');
-  const stop = holdButton('Arrêter', () => {
+  const stop = holdButton(L('Arrêter', 'Stop'), () => {
     session.cancel();
-    ui.say('Compte à rebours arrêté.');
+    ui.say(L('Compte à rebours arrêté.', 'Countdown stopped.'));
   }, 'race-cancel');
-  const finish = holdButton('Arrivée', () => session.finish(), 'race-finish');
+  const finish = holdButton(L('Arrivée', 'Finish'), () => session.finish(), 'race-finish');
   const running = h('div.race-controls.race-controls--pair', null, restart, finish, stop);
-  const mute = button('Le son est coupé : toucher pour l’activer', () => ui.sound.unlock(), { cls: 'race-btn--warn' });
+  const mute = button(L('Le son est coupé : toucher pour l’activer', 'Sound is off: tap to turn it on'), () => ui.sound.unlock(), { cls: 'race-btn--warn' });
 
   /* ---------- time rail ---------- */
   const burn = h('span.race-rail__value', { 'data-testid': 'race-burn' });
@@ -86,34 +87,34 @@ export function createStartView(ui: RaceUi): RaceView {
     null,
     h('div.race-rail__head', null, verdict, burn),
     h('div.race-rail__track', { 'aria-hidden': 'true' }, h('span.race-rail__zero'), marker),
-    h('div.race-rail__ends', { 'aria-hidden': 'true' }, h('span', null, 'en retard'), h('span', null, 'pile'), h('span', null, 'en avance'))
+    h('div.race-rail__ends', { 'aria-hidden': 'true' }, h('span', null, L('en retard', 'late')), h('span', null, L('pile', 'on time')), h('span', null, L('en avance', 'early')))
   );
 
   /* ---------- the line, drawn wind up ---------- */
-  const scene = svg('svg', { viewBox: '-180 -60 360 160', class: 'race-scene', role: 'img', 'aria-label': 'Ligne de départ, vent en haut' });
+  const scene = svg('svg', { viewBox: '-180 -60 360 160', class: 'race-scene', role: 'img', 'aria-label': L('Ligne de départ, vent en haut', 'Start line, wind at the top') });
   const pingButton = (end: LineEndId) => {
     const b = button('', () => {
       if (session.ping(end)) {
-        ui.say(end === 'pin' ? 'Bouée enregistrée.' : 'Comité enregistré.');
+        ui.say(end === 'pin' ? L('Bouée enregistrée.', 'Pin end saved.') : L('Comité enregistré.', 'Committee boat end saved.'));
         navigator.vibrate?.(80);
-      } else ui.say('Pas de position GPS récente : approchez-vous d’une vue dégagée du ciel.');
+      } else ui.say(L('Pas de position GPS récente : approchez-vous d’une vue dégagée du ciel.', 'No recent GPS position: move to where the sky is clear.'));
     }, { cls: `race-ping race-ping--${end}`, testId: `race-ping-${end}` });
     return b;
   };
   const pings = { pin: pingButton('pin'), committee: pingButton('committee') };
   const bias = h('p.race-bias', { 'data-testid': 'race-bias', role: 'status' });
-  const swapped = h('div.race-alert', { hidden: true }, h('span', null, 'La bouée et le comité semblent inversés par rapport au parcours.'), button('Échanger', () => session.swapEnds()));
+  const swapped = h('div.race-alert', { hidden: true }, h('span', null, L('La bouée et le comité semblent inversés par rapport au parcours.', 'The pin and the committee boat look swapped for this course.')), button(L('Échanger', 'Swap'), () => session.swapEnds()));
   const line = h('div.race-lineup', null, bias, h('div.race-lineup__scene', null, scene, pings.pin, pings.committee), swapped);
 
-  const dist = readout('Étrave à la ligne', 'race-dist');
-  const time = readout('Temps à la ligne', 'race-time');
-  const length = readout('Longueur', 'race-length');
-  const speed = readout('Vitesse fond', 'race-sog');
+  const dist = readout(L('Étrave à la ligne', 'Bow to the line'), 'race-dist');
+  const time = readout(L('Temps à la ligne', 'Time to the line'), 'race-time');
+  const length = readout(L('Longueur', 'Line length'), 'race-length');
+  const speed = readout(L('Vitesse fond', 'Speed over ground'), 'race-sog');
   const grid = h('div.race-grid', null, dist.el, time.el);
   const more = h('div.race-grid', null, length.el, speed.el);
 
   /* ---------- settings ---------- */
-  const bow = stepper({ label: 'Du téléphone à l’étrave', get: () => session.data.settings.bowM, set: (v) => session.setSetting('bowM', v), step: 1, min: 0, max: 30, format: (v) => `${v} m` });
+  const bow = stepper({ label: L('Du téléphone à l’étrave', 'From the phone to the bow'), get: () => session.data.settings.bowM, set: (v) => session.setSetting('bowM', v), step: 1, min: 0, max: 30, format: (v) => `${v} m` });
   const toggle = (label: string, key: 'sound' | 'vibrate') => {
     const b = button(label, () => {
       session.setSetting(key, !session.data.settings[key]);
@@ -121,11 +122,11 @@ export function createStartView(ui: RaceUi): RaceView {
     }, { pressed: session.data.settings[key] });
     return { b, sync: () => b.setAttribute('aria-pressed', String(session.data.settings[key])) };
   };
-  const sound = toggle('Son', 'sound');
-  const buzz = toggle('Vibreur', 'vibrate');
-  const place = button('Placer les deux bouts sur la carte', () => {
+  const sound = toggle(L('Son', 'Sound'), 'sound');
+  const buzz = toggle(L('Vibreur', 'Vibration'), 'vibrate');
+  const place = button(L('Placer les deux bouts sur la carte', 'Place both ends on the map'), () => {
     let first = true;
-    ui.pick('Touchez la bouée, puis le comité.', (p) => {
+    ui.pick(L('Touchez la bouée, puis le comité.', 'Tap the pin end, then the committee boat end.'), (p) => {
       session.placeEnd(first ? 'pin' : 'committee', p);
       const more = first;
       first = false;
@@ -133,16 +134,16 @@ export function createStartView(ui: RaceUi): RaceView {
     });
   }, { testId: 'race-place-line' });
   const settings = block(
-    'Réglages du départ',
+    L('Réglages du départ', 'Start settings'),
     bow.el,
-    h('div.race-row', null, sound.b, canVibrate() ? buzz.b : null, button('Tester le son', () => (ui.sound.unlock(), ui.sound.play('signal', session.data.settings)))),
-    h('div.race-row', null, ui.hasMap ? place : null, holdButton('Effacer la ligne', () => session.clearLine())),
-    canVibrate() ? null : note('Ce navigateur ne sait pas vibrer (c’est le cas de Safari sur iPhone) : comptez sur le son et l’écran.'),
-    note('Le pavillon fait foi, pas le son (RCV 26) : calez le compte à rebours sur les signaux visuels du comité.'),
-    note('Un GPS de téléphone se trompe de quelques mètres, soit souvent plus d’une demi-longueur : dans la marge affichée, seul le comité sait qui est au-dessus.')
+    h('div.race-row', null, sound.b, canVibrate() ? buzz.b : null, button(L('Tester le son', 'Test the sound'), () => (ui.sound.unlock(), ui.sound.play('signal', session.data.settings)))),
+    h('div.race-row', null, ui.hasMap ? place : null, holdButton(L('Effacer la ligne', 'Clear the line'), () => session.clearLine())),
+    canVibrate() ? null : note(L('Ce navigateur ne sait pas vibrer (c’est le cas de Safari sur iPhone) : comptez sur le son et l’écran.', 'This browser cannot vibrate (Safari on iPhone is one of them): rely on the sound and the screen.')),
+    note(L('Le pavillon fait foi, pas le son (RCV 26) : calez le compte à rebours sur les signaux visuels du comité.', 'Times are taken from the flags, not the sound (RRS 26): sync the countdown to the race committee’s visual signals.')),
+    note(L('Un GPS de téléphone se trompe de quelques mètres, soit souvent plus d’une demi-longueur : dans la marge affichée, seul le comité sait qui est au-dessus.', 'A phone GPS is a few metres out, often more than half a boat length: within the margin shown, only the race committee knows who is over the line.'))
   );
 
-  const rules = h('p.race-rules', null, 'Avant de courir, vérifiez dans l’avis de course et les instructions que cette aide électronique est autorisée (RCV 41, aide extérieure).');
+  const rules = h('p.race-rules', null, L('Avant de courir, vérifiez dans l’avis de course et les instructions que cette aide électronique est autorisée (RCV 41, aide extérieure).', 'Before racing, check in the notice of race and the sailing instructions that this electronic aid is allowed (RRS 41, outside help).'));
   const el = h('div.race-view.race-view--start', null, h('div.race-start__main', null, band, idle, mute, counting, rail), h('div.race-start__line', null, grid, line, more), h('div.race-start__more', null, running, rules, settings));
 
   /* ---------------------------------------------------------------- readings */
@@ -189,26 +190,26 @@ export function createStartView(ui: RaceUi): RaceView {
 
   function biasText(s: Snapshot): string {
     const { pin, committee } = session.data.line;
-    if (!pin && !committee) return 'Passez à chaque bout de la ligne et touchez son bouton.';
-    if (!pin || !committee) return `Il manque ${pin ? 'le comité' : 'la bouée'}.`;
+    if (!pin && !committee) return L('Passez à chaque bout de la ligne et touchez son bouton.', 'Go to each end of the line and tap its button.');
+    if (!pin || !committee) return L(`Il manque ${pin ? 'le comité' : 'la bouée'}.`, `The ${pin ? 'committee boat end' : 'pin end'} is missing.`);
     const b = s.bias;
-    if (!b) return 'Donnez le vent (onglet Vent) pour connaître le bon bout.';
-    if (b.start === 'reach') return 'Premier bord au largue : le vent ne désigne pas de bon bout, regardez la marque.';
+    if (!b) return L('Donnez le vent (onglet Vent) pour connaître le bon bout.', 'Enter the wind (Wind tab) to find the favoured end.');
+    if (b.start === 'reach') return L('Premier bord au largue : le vent ne désigne pas de bon bout, regardez la marque.', 'The first leg is a reach: the wind favours neither end, look at the mark.');
     const margin = `±${num(b.sigmaDeg)}°`;
     const wind = session.data.wind!;
-    const old = s.now - wind.at > OLD_WIND_MS ? `. Vent relevé ${since(wind.at, s.now)}` : '';
-    if (b.favoured === 'neutral') return `Ligne neutre, à la précision près (${num(b.deg)}° ${margin})${old}`;
-    if (b.deg > SKEWED_DEG) return `Ligne à ${num(90 - b.deg)}° de l’axe du vent : vérifiez les deux bouts, ou le vent`;
-    return `${END_NAMES[b.favoured]} favorable de ${num(b.deg)}° ${margin}, ${num(b.gainM)} m gagnés${old}`;
+    const old = s.now - wind.at > OLD_WIND_MS ? L(`. Vent relevé ${since(wind.at, s.now)}`, `. Wind taken ${since(wind.at, s.now)}`) : '';
+    if (b.favoured === 'neutral') return L(`Ligne neutre, à la précision près (${num(b.deg)}° ${margin})${old}`, `Neither end favoured, within accuracy (${num(b.deg)}° ${margin})${old}`);
+    if (b.deg > SKEWED_DEG) return L(`Ligne à ${num(90 - b.deg)}° de l’axe du vent : vérifiez les deux bouts, ou le vent`, `Line ${num(90 - b.deg)}° from the wind axis: check both ends, or the wind`);
+    return L(`${END_NAMES[b.favoured]} favorable de ${num(b.deg)}° ${margin}, ${num(b.gainM)} m gagnés${old}`, `${b.favoured === 'pin' ? 'Pin end' : 'Committee boat end'} favoured by ${num(b.deg)}° ${margin}, ${num(b.gainM)} m gained${old}`);
   }
 
   const VERDICTS: Record<string, [string, Tone]> = {
-    over: ['Au-dessus de la ligne', 'bad'],
-    doubt: ['Sur la ligne, à la précision du GPS', 'warn'],
-    early: ['À perdre', 'warn'],
-    'on-time': ['Pile, à la précision près', 'good'],
-    late: ['En retard de', 'plain'],
-    away: ['Cap hors de la ligne', 'plain']
+    over: [L('Au-dessus de la ligne', 'Over the line'), 'bad'],
+    doubt: [L('Sur la ligne, à la précision du GPS', 'On the line, within GPS accuracy'), 'warn'],
+    early: [L('À perdre', 'Time to burn'), 'warn'],
+    'on-time': [L('Pile, à la précision près', 'On time, within accuracy'), 'good'],
+    late: [L('En retard de', 'Late by'), 'plain'],
+    away: [L('Cap hors de la ligne', 'Not heading for the line'), 'plain']
   };
 
   function drawRail(s: Snapshot): void {
@@ -218,7 +219,7 @@ export function createStartView(ui: RaceUi): RaceView {
     rail.hidden = !show;
     if (!st) {
       rail.dataset.tone = 'plain';
-      verdict.textContent = s.stale ? 'GPS muet' : 'En attente du GPS';
+      verdict.textContent = s.stale ? L('GPS muet', 'GPS silent') : L('En attente du GPS', 'Waiting for the GPS');
       burn.textContent = '';
       marker.hidden = true;
       return;
@@ -227,7 +228,7 @@ export function createStartView(ui: RaceUi): RaceView {
     rail.dataset.tone = tone;
     const past = st.state === 'doubt' ? s.toLine?.beyond : null;
     const stopped = st.state === 'away' && (s.cog === null || (s.sogKn ?? 0) < STOPPED_KN);
-    verdict.textContent = stopped ? 'À l’arrêt' : past ? `Hors de la ligne, ${past === 'pin' ? 'après la bouée' : 'après le comité'}` : text;
+    verdict.textContent = stopped ? L('À l’arrêt', 'Stopped') : past ? L(`Hors de la ligne, ${past === 'pin' ? 'après la bouée' : 'après le comité'}`, `Outside the line, past the ${past === 'pin' ? 'pin end' : 'committee boat end'}`) : text;
     const sigma = Math.max(1, s.toLine?.sigmaS ?? 1);
     burn.textContent = st.burnS === null || st.state === 'over' || st.state === 'doubt' ? '' : `${duration(Math.abs(st.burnS))} ±${num(sigma)} s`;
     marker.hidden = st.burnS === null;
@@ -253,17 +254,18 @@ export function createStartView(ui: RaceUi): RaceView {
       // Rule 26: class flag from 5 to 0, preparatory flag from 4 to 1
       hoist.set(left > 0 && left <= 300, left > 60 && left <= 240);
       const n = nextOfficial(t, s.now);
-      next.textContent = s.phase === 'idle' ? 'À lancer au signal d’avertissement' : s.phase === 'finished' ? 'Course terminée' : n ? `${(official && SIGNALS[n.atS]) || (n.atS ? `${n.atS / 60} min` : 'Départ')} dans ${duration(n.inS)}` : session.data.startedAt ? `Ligne coupée ${num((session.data.startedAt - t.gunAt!) / 1000)} s après le signal` : 'Course lancée';
+      const signal = n && ((official && SIGNALS[n.atS]) || (n.atS ? L(`${n.atS / 60} min`, `${n.atS / 60}-minute signal`) : L('Départ', 'Start')));
+      next.textContent = s.phase === 'idle' ? L('À lancer au signal d’avertissement', 'Start it at the warning signal') : s.phase === 'finished' ? L('Course terminée', 'Race finished') : n ? L(`${signal} dans ${duration(n.inS)}`, `${signal} in ${duration(n.inS)}`) : session.data.startedAt ? L(`Ligne coupée ${num((session.data.startedAt - t.gunAt!) / 1000)} s après le signal`, `Line crossed ${num((session.data.startedAt - t.gunAt!) / 1000)} s after the signal`) : L('Course lancée', 'Race under way');
       const target = syncTarget(t, s.now);
-      sync.textContent = `Caler à ${target ?? 0}:00`;
+      sync.textContent = L(`Caler à ${target ?? 0}:00`, `Sync to ${target ?? 0}:00`);
       mute.hidden = s.phase !== 'countdown' || !session.data.settings.sound || ui.sound.ready;
       const l = s.toLine;
       const state = s.status?.state;
-      dist.set(l ? num(l.distM) : '—', l ? 'm' : '', l ? `±${num(l.sigmaM)} m` : s.stale ? 'GPS muet' : '', state === 'over' ? 'bad' : state === 'doubt' ? 'warn' : 'plain');
+      dist.set(l ? num(l.distM) : '—', l ? 'm' : '', l ? `±${num(l.sigmaM)} m` : s.stale ? L('GPS muet', 'GPS silent') : '', state === 'over' ? 'bad' : state === 'doubt' ? 'warn' : 'plain');
       const outside = l?.within === false;
-      time.set(l?.timeS == null ? '—' : duration(l.timeS), '', l?.timeS == null ? (l && l.distM > 0 && (s.sogKn ?? 0) > 1 ? `au plus court ${duration(l.distM / (s.sogKn! * MS_PER_KN))}` : '') : `±${num(Math.max(1, l.sigmaS!))} s${outside ? ', hors des bouts' : ''}`, outside ? 'warn' : 'plain');
-      length.set(s.geometry ? num(s.geometry.lengthM) : '—', s.geometry ? 'm' : '', s.geometry ? `relevé ${deg3(s.geometry.bearingDeg)} vrai` : '');
-      speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), 'nd', s.accuracyM === null ? '' : `GPS ±${num(s.accuracyM)} m`);
+      time.set(l?.timeS == null ? '—' : duration(l.timeS), '', l?.timeS == null ? (l && l.distM > 0 && (s.sogKn ?? 0) > 1 ? L(`au plus court ${duration(l.distM / (s.sogKn! * MS_PER_KN))}`, `at best ${duration(l.distM / (s.sogKn! * MS_PER_KN))}`) : '') : `±${num(Math.max(1, l.sigmaS!))} s${outside ? L(', hors des bouts', ', outside the ends') : ''}`, outside ? 'warn' : 'plain');
+      length.set(s.geometry ? num(s.geometry.lengthM) : '—', s.geometry ? 'm' : '', s.geometry ? L(`relevé ${deg3(s.geometry.bearingDeg)} vrai`, `bearing ${deg3(s.geometry.bearingDeg)} true`) : '');
+      speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), L('nd', 'kn'), s.accuracyM === null ? '' : `GPS ±${num(s.accuracyM)} m`);
       const b = biasText(s);
       if (bias.textContent !== b) bias.textContent = b;
       swapped.hidden = !s.bias?.swapped;
@@ -284,7 +286,7 @@ export function createStartView(ui: RaceUi): RaceView {
       buzz.sync();
       for (const end of ['pin', 'committee'] as const) {
         const e = session.data.line[end];
-        pings[end].replaceChildren(h('strong', null, END_NAMES[end]), h('span', null, e ? (e.by === 'gps' ? `±${num(e.acc)} m` : 'carte') : 'toucher ici'));
+        pings[end].replaceChildren(h('strong', null, END_NAMES[end]), h('span', null, e ? (e.by === 'gps' ? `±${num(e.acc)} m` : L('carte', 'map')) : L('toucher ici', 'tap here')));
         pings[end].dataset.set = String(Boolean(e));
       }
     }

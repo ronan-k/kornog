@@ -3,6 +3,7 @@
  * waypoints drawn as GeoJSON ('tool-' sources and layers) that are added by click or tap, moved
  * by drag and removed from the tool panel.
  */
+import { L, LOCALE } from '../i18n';
 import type { GeoJSONSource, Map as MapLibreMap, MapLayerMouseEvent, MapLayerTouchEvent, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { compass } from '../data/units';
@@ -199,7 +200,7 @@ export function imperial(ctx: AppContext): boolean {
 /** The shared tool panel frame: title, hint, body, actions with « Terminer ». */
 export function toolPanel(title: string, hint: string, onDone: () => void): { root: HTMLElement; body: HTMLElement; actions: HTMLElement } {
   const body = h('div.tool__body');
-  const actions = h('div.tool__actions', null, h('button.btn', { type: 'button', onclick: onDone }, icon(ICONS.check), 'Terminer'));
+  const actions = h('div.tool__actions', null, h('button.btn', { type: 'button', onclick: onDone }, icon(ICONS.check), L('Terminer', 'Done')));
   const root = h('section.tool.surface', { 'aria-label': title }, h('header.tool__head', null, h('h2.tool__title', null, title), h('p.tool__hint.muted.small', null, hint)), body, actions);
   return { root, body, actions };
 }
@@ -218,14 +219,14 @@ function focusRow(kind: 'remove' | 'up' | 'down' | 'insert', i: number): void {
 export function waypointList(ctx: AppContext, wp: Waypoints, describe: (i: number) => (Node | string)[]): HTMLElement {
   const ol = h('ol.tool__points');
   if (wp.points.length === 0) {
-    ol.append(h('li.tool__empty.muted.small', null, 'Aucun point pour l’instant.'));
+    ol.append(h('li.tool__empty.muted.small', null, L('Aucun point pour l’instant.', 'No points yet.')));
   }
   const last = wp.points.length - 1;
   const move = (i: number, dir: 1 | -1, keep: 'up' | 'down' | 'remove') => {
     const r = movePoint(wp.points, i, dir);
     if (r.index === i) return;
     wp.replace(r.points);
-    ctx.announce(`Point ${i + 1} déplacé en position ${r.index + 1} sur ${wp.points.length}.`);
+    ctx.announce(L(`Point ${i + 1} déplacé en position ${r.index + 1} sur ${wp.points.length}.`, `Point ${i + 1} moved to position ${r.index + 1} of ${wp.points.length}.`));
     focusRow(keep, r.index);
   };
   wp.points.forEach((p, i) => {
@@ -234,22 +235,22 @@ export function waypointList(ctx: AppContext, wp: Waypoints, describe: (i: numbe
       'li.tool__point',
       null,
       h('span.tool__badge', { 'aria-hidden': 'true' }, String(i + 1)),
-      h('span.tool__point-text', null, h('span.sr-only', null, `${label} : `), h('span.tool__coords.small.muted', null, formatLatLon(p.lat, p.lon)), ...describe(i)),
+      h('span.tool__point-text', null, h('span.sr-only', null, L(`${label} : `, `${label}: `)), h('span.tool__coords.small.muted', null, formatLatLon(p.lat, p.lon)), ...describe(i)),
       h(
         'span.tool__point-actions',
         null,
-        h('button.btn.btn--icon.tool__move', { type: 'button', 'aria-label': `Monter le point ${i + 1}`, title: 'Monter', disabled: i === 0, dataset: { toolUp: String(i) }, onclick: () => move(i, -1, 'up') }, h('span', { 'aria-hidden': 'true' }, '↑')),
-        h('button.btn.btn--icon.tool__move', { type: 'button', 'aria-label': `Descendre le point ${i + 1}`, title: 'Descendre', disabled: i === last, dataset: { toolDown: String(i) }, onclick: () => move(i, 1, 'down') }, h('span', { 'aria-hidden': 'true' }, '↓')),
+        h('button.btn.btn--icon.tool__move', { type: 'button', 'aria-label': L(`Monter le point ${i + 1}`, `Move point ${i + 1} up`), title: L('Monter', 'Move up'), disabled: i === 0, dataset: { toolUp: String(i) }, onclick: () => move(i, -1, 'up') }, h('span', { 'aria-hidden': 'true' }, '↑')),
+        h('button.btn.btn--icon.tool__move', { type: 'button', 'aria-label': L(`Descendre le point ${i + 1}`, `Move point ${i + 1} down`), title: L('Descendre', 'Move down'), disabled: i === last, dataset: { toolDown: String(i) }, onclick: () => move(i, 1, 'down') }, h('span', { 'aria-hidden': 'true' }, '↓')),
         h(
           'button.btn.btn--icon',
           {
             type: 'button',
-            'aria-label': `Retirer le point ${i + 1}`,
-            title: 'Retirer ce point',
+            'aria-label': L(`Retirer le point ${i + 1}`, `Remove point ${i + 1}`),
+            title: L('Retirer ce point', 'Remove this point'),
             dataset: { toolRemove: String(i) },
             onclick: () => {
               wp.removeAt(i);
-              ctx.announce(`Point ${i + 1} retiré.`);
+              ctx.announce(L(`Point ${i + 1} retiré.`, `Point ${i + 1} removed.`));
               // The list was rebuilt: keep focus on the next remove button, or on « Ajouter »
               focusRow('remove', Math.min(i, wp.points.length - 1));
             }
@@ -273,17 +274,17 @@ export function waypointList(ctx: AppContext, wp: Waypoints, describe: (i: numbe
             'button.btn.tool__insert',
             {
               type: 'button',
-              'aria-label': `Insérer un point entre le point ${i + 1} et le point ${i + 2}`,
+              'aria-label': L(`Insérer un point entre le point ${i + 1} et le point ${i + 2}`, `Insert a point between point ${i + 1} and point ${i + 2}`),
               dataset: { toolInsert: String(i) },
               onclick: () => {
                 const r = insertBetween(wp.points, i);
                 wp.replace(r.points);
-                ctx.announce(`Point inséré entre les points ${i + 1} et ${i + 3} : c’est maintenant le point ${r.index + 1}.`);
+                ctx.announce(L(`Point inséré entre les points ${i + 1} et ${i + 3} : c’est maintenant le point ${r.index + 1}.`, `Point inserted between points ${i + 1} and ${i + 3}: it is now point ${r.index + 1}.`));
                 focusRow('remove', r.index);
               }
             },
             icon(ICONS.plus),
-            'Insérer un point'
+            L('Insérer un point', 'Insert a point')
           )
         )
       );
@@ -297,11 +298,11 @@ export function waypointList(ctx: AppContext, wp: Waypoints, describe: (i: numbe
           onclick: () => {
             const c = ctx.map!.getCenter();
             wp.add({ lat: c.lat, lon: ((c.lng + 540) % 360) - 180 });
-            ctx.announce(`Point ${wp.points.length} ajouté au centre de la carte.`);
+            ctx.announce(L(`Point ${wp.points.length} ajouté au centre de la carte.`, `Point ${wp.points.length} added at the centre of the map.`));
           }
         },
         icon(ICONS.plus),
-        'Ajouter le centre de la carte'
+        L('Ajouter le centre de la carte', 'Add the centre of the map')
       )
     : null;
   return h('div.tool__waypoints', null, ol, addCentre);
@@ -321,7 +322,7 @@ export function convertTo(other: 'measure' | 'route', points: LatLon[]): boolean
 
 /* ------------------------------------------------------------------ measure */
 
-const degFmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+const degFmt = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 
 export function startMeasure(ctx: AppContext, host: HTMLElement, initial?: LatLon[]): () => void {
   let wp: Waypoints;
@@ -329,9 +330,9 @@ export function startMeasure(ctx: AppContext, host: HTMLElement, initial?: LatLo
     wp.destroy();
     clear(host);
     unsubscribeSettings();
-    ctx.announce('Mesure terminée.');
+    ctx.announce(L('Mesure terminée.', 'Measurement finished.'));
   });
-  const panel = toolPanel('Mesurer une distance', 'Touchez la carte pour poser des points, faites-les glisser pour les déplacer.', stop);
+  const panel = toolPanel(L('Mesurer une distance', 'Measure a distance'), L('Touchez la carte pour poser des points, faites-les glisser pour les déplacer.', 'Tap the map to place points, drag them to move them.'), stop);
   const total = h('p.tool__total', { 'aria-live': 'polite' });
 
   const render = () => {
@@ -342,13 +343,13 @@ export function startMeasure(ctx: AppContext, host: HTMLElement, initial?: LatLo
       const a = wp.points[i - 1];
       const b = wp.points[i];
       const brg = bearing(a, b);
-      return [h('span.tool__segment', null, `${formatDistance(haversine(a, b), mi)} depuis le point ${i}, cap ${degFmt.format(brg)}° (${compass(brg)})`)];
+      return [h('span.tool__segment', null, L(`${formatDistance(haversine(a, b), mi)} depuis le point ${i}, cap ${degFmt.format(brg)}° (${compass(brg)})`, `${formatDistance(haversine(a, b), mi)} from point ${i}, course ${degFmt.format(brg)}° (${compass(brg)})`))];
     });
     let sum = 0;
     for (let i = 1; i < wp.points.length; i++) sum += haversine(wp.points[i - 1], wp.points[i]);
-    total.textContent = wp.points.length < 2 ? 'Posez au moins deux points.' : `Distance totale : ${formatDistance(sum, mi)}`;
-    const convert = h('button.btn', { type: 'button', disabled: wp.points.length < 2, onclick: () => convertTo('route', wp.points) }, icon(ICONS.route), 'Transformer en itinéraire');
-    panel.body.append(total, list, h('div.tool__convert', null, convert, h('p.muted.small', null, 'Ouvre la météo sur un itinéraire avec ces mêmes points, dans le même ordre.')));
+    total.textContent = wp.points.length < 2 ? L('Posez au moins deux points.', 'Place at least two points.') : L(`Distance totale : ${formatDistance(sum, mi)}`, `Total distance: ${formatDistance(sum, mi)}`);
+    const convert = h('button.btn', { type: 'button', disabled: wp.points.length < 2, onclick: () => convertTo('route', wp.points) }, icon(ICONS.route), L('Transformer en itinéraire', 'Turn into a route'));
+    panel.body.append(total, list, h('div.tool__convert', null, convert, h('p.muted.small', null, L('Ouvre la météo sur un itinéraire avec ces mêmes points, dans le même ordre.', 'Opens the weather along a route with these same points, in the same order.'))));
   };
 
   wp = new Waypoints(ctx.map, 'measure', render);
@@ -359,6 +360,6 @@ export function startMeasure(ctx: AppContext, host: HTMLElement, initial?: LatLo
   clear(host);
   host.append(panel.root);
   render();
-  ctx.announce('Mesure de distance : touchez la carte pour poser des points.');
+  ctx.announce(L('Mesure de distance : touchez la carte pour poser des points.', 'Measuring a distance: tap the map to place points.'));
   return stop;
 }

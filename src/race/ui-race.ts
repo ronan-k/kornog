@@ -3,6 +3,7 @@
  * share the screen with the map or leave it whole. The clock and the signals go on when it is
  * closed; the GPS is the app's own (LivePosition), never a second watch.
  */
+import { L } from '../i18n';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { safeStorage } from '../state/storage';
@@ -36,11 +37,11 @@ export interface Race {
   button: HTMLButtonElement;
 }
 
-const TABS: [ViewId, string][] = [['start', 'Départ'], ['course', 'Parcours'], ['leg', 'Bord'], ['wind', 'Vent'], ['review', 'Analyse']];
+const TABS: [ViewId, string][] = [['start', L('Départ', 'Start')], ['course', L('Parcours', 'Course')], ['leg', L('Bord', 'Leg')], ['wind', L('Vent', 'Wind')], ['review', L('Analyse', 'Review')]];
 /** The map each screen opens with. */
 const MAP_DEFAULT: Record<ViewId, MapMode> = { start: 'off', course: 'half', leg: 'off', wind: 'off', review: 'half' };
-const MODE_NAMES: Record<MapMode, string> = { off: 'Carte', half: 'Plein', full: 'Chiffres' };
-const MODE_ARIA: Record<MapMode, string> = { off: 'Montrer la carte', half: 'Carte en plein écran', full: 'Revenir aux chiffres' };
+const MODE_NAMES: Record<MapMode, string> = { off: L('Carte', 'Map'), half: L('Plein', 'Full'), full: L('Chiffres', 'Numbers') };
+const MODE_ARIA: Record<MapMode, string> = { off: L('Montrer la carte', 'Show the map'), half: L('Carte en plein écran', 'Full-screen map'), full: L('Revenir aux chiffres', 'Back to the numbers') };
 
 const TICK_MS = 200;
 const REFIT_MS = 5000;
@@ -169,7 +170,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   /* ---------------------------------------------------------------- picking on the map */
 
   const pickText = h('p.race-pick__text', { role: 'status', 'data-testid': 'race-pick' });
-  const pickBar = h('div.race-pick', { hidden: true }, pickText, button('Annuler', () => stopPick()));
+  const pickBar = h('div.race-pick', { hidden: true }, pickText, button(L('Annuler', 'Cancel'), () => stopPick()));
   const onPickKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();
@@ -223,32 +224,32 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
       reload: () => void loadForecast(true),
       forecastCurrent: () => {
         if (currentGrid) useCurrent(true);
-        else ui.say('Pas de courant prévu à cet endroit.');
+        else ui.say(L('Pas de courant prévu à cet endroit.', 'No current forecast for this place.'));
       }
     }),
     review: createReviewView(ui, () => boat)
   };
 
   /* ---------- top bar ---------- */
-  const strip = h('button.race-strip', { type: 'button', 'data-testid': 'race-strip', 'aria-label': 'Chrono, aller au départ', onclick: () => show('start') });
+  const strip = h('button.race-strip', { type: 'button', 'data-testid': 'race-strip', 'aria-label': L('Chrono, aller au départ', 'Timer, go to the start'), onclick: () => show('start') });
   const top = (label: string, paths: string, run: () => void, testId: string) => {
     const text = h('span', null, label);
     const b = h('button.race-top', { type: 'button', 'aria-label': label, 'data-testid': testId, onclick: run }, icon(paths), text);
     return { b, text };
   };
-  const mapButton = top('Carte', ICONS.map, () => setMode(mode === 'off' ? 'half' : mode === 'half' ? 'full' : 'off'), 'race-map-mode');
+  const mapButton = top(L('Carte', 'Map'), ICONS.map, () => setMode(mode === 'off' ? 'half' : mode === 'half' ? 'full' : 'off'), 'race-map-mode');
   mapButton.b.hidden = map === null;
   const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   const dayColor = themeColor?.content ?? '';
-  const nightButton = top('Nuit', ICONS.moon, () => session.setSetting('night', !session.data.settings.night), 'race-night');
-  const lockButton = top('Verrou', LOCK, () => setLocked(true), 'race-lock');
-  const closeButton = top('Fermer', ICONS.close, () => close(), 'race-close');
+  const nightButton = top(L('Nuit', 'Night'), ICONS.moon, () => session.setSetting('night', !session.data.settings.night), 'race-night');
+  const lockButton = top(L('Verrou', 'Lock'), LOCK, () => setLocked(true), 'race-lock');
+  const closeButton = top(L('Fermer', 'Close'), ICONS.close, () => close(), 'race-close');
   const bar = h('header.race-bar', null, strip, mapButton.b, nightButton.b, lockButton.b, closeButton.b);
 
   /* ---------- body, tabs, messages ---------- */
   const body = h('div.race-body', { id: 'race-body', role: 'tabpanel', tabindex: '-1' }, Object.values(views).map((v) => v.el));
   const tabs = TABS.map(([id, label]) => h('button.race-tab', { type: 'button', role: 'tab', id: `race-tab-${id}`, 'aria-controls': 'race-body', 'data-testid': `race-tab-${id}`, onclick: () => show(id) }, label));
-  const tablist = h('nav.race-tabs', { role: 'tablist', 'aria-label': 'Écrans de régate', onkeydown: (e: KeyboardEvent) => {
+  const tablist = h('nav.race-tabs', { role: 'tablist', 'aria-label': L('Écrans de régate', 'Race screens'), onkeydown: (e: KeyboardEvent) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
@@ -267,15 +268,15 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const gps = h('p.race-warning', { role: 'status', hidden: true });
 
   /* ---------- what must not be missed, whatever the screen ---------- */
-  const ocsText = h('div.race-ocs', { hidden: true, 'data-testid': 'race-ocs' }, h('span', null, 'Au-dessus au coup de canon : si pavillon X, revenez'), button('Pas rappelé', () => session.notRecalled(), { testId: 'race-not-recalled' }));
-  const missedLine = h('div.race-ask', { hidden: true, 'data-testid': 'race-missed-line' }, h('span', null, 'Ligne non coupée : vous l’avez passée hors des bouts. Revenez la couper.'), button('Compris', () => session.dismissMissedLine(), { testId: 'race-missed-line-ok' }));
+  const ocsText = h('div.race-ocs', { hidden: true, 'data-testid': 'race-ocs' }, h('span', null, L('Au-dessus au coup de canon : si pavillon X, revenez', 'OCS, over at the gun: if flag X is up (individual recall), go back')), button(L('Pas rappelé', 'Not recalled'), () => session.notRecalled(), { testId: 'race-not-recalled' }));
+  const missedLine = h('div.race-ask', { hidden: true, 'data-testid': 'race-missed-line' }, h('span', null, L('Ligne non coupée : vous l’avez passée hors des bouts. Revenez la couper.', 'Start line not crossed: you passed outside its ends. Go back and cross it.')), button(L('Compris', 'Got it'), () => session.dismissMissedLine(), { testId: 'race-missed-line-ok' }));
   const askText = h('span');
-  const ask = h('div.race-ask', { hidden: true, 'data-testid': 'race-passed' }, askText, button('Oui', () => session.answerPassed(true), { testId: 'race-passed-yes', aria: 'Oui, passer à la marque suivante' }), button('Non', () => session.answerPassed(false), { testId: 'race-passed-no', aria: 'Non, pas encore passée' }));
+  const ask = h('div.race-ask', { hidden: true, 'data-testid': 'race-passed' }, askText, button(L('Oui', 'Yes'), () => session.answerPassed(true), { testId: 'race-passed-yes', aria: L('Oui, passer à la marque suivante', 'Yes, go on to the next mark') }), button(L('Non', 'No'), () => session.answerPassed(false), { testId: 'race-passed-no', aria: L('Non, pas encore passée', 'No, not passed yet') }));
   const alerts = h('div.race-alerts', { role: 'status' }, ocsText, missedLine, ask);
 
   function paintAlerts(s: Snapshot): void {
     if (s.ask) {
-      const text = `${s.ask.kind === 'finish' ? 'Arrivée' : 'Marque'} passée ? ${s.ask.kind === 'finish' ? '' : `(${MARK_KINDS[s.ask.kind].toLowerCase()})`}`.trim();
+      const text = L(`${s.ask.kind === 'finish' ? 'Arrivée' : 'Marque'} passée ? ${s.ask.kind === 'finish' ? '' : `(${MARK_KINDS[s.ask.kind].toLowerCase()})`}`.trim(), s.ask.kind === 'finish' ? 'Finish line crossed?' : `Mark passed? (${MARK_KINDS[s.ask.kind].toLowerCase()})`);
       if (askText.textContent !== text) askText.textContent = text;
     }
     const wanted: [HTMLElement, boolean][] = [[ocsText, s.ocs], [missedLine, s.missedLine], [ask, s.ask !== null]];
@@ -285,14 +286,14 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     if (changed.length && mode !== 'off') layout();
   }
 
-  const recentre = button('Recentrer', () => {
+  const recentre = button(L('Recentrer', 'Recentre'), () => {
     autoFit = true;
     fit();
   }, { cls: 'race-recentre', testId: 'race-recentre' });
   recentre.hidden = true;
-  const lock = h('div.race-lock', { hidden: true }, holdButton('Déverrouiller', () => setLocked(false), 'race-unlock'));
+  const lock = h('div.race-lock', { hidden: true }, holdButton(L('Déverrouiller', 'Unlock'), () => setLocked(false), 'race-unlock'));
   const panel = h('div.race-panel', null, bar, gps, alerts, body, tablist);
-  const el = h('section.race', { hidden: true, 'aria-label': 'Régate', 'data-testid': 'race' }, panel, pickBar, recentre, toast, lock);
+  const el = h('section.race', { hidden: true, 'aria-label': L('Régate', 'Race'), 'data-testid': 'race' }, panel, pickBar, recentre, toast, lock);
   const veil = h('div.race-veil', { hidden: true, 'aria-hidden': 'true' });
   map?.getContainer().append(veil);
   (document.getElementById('app') ?? document.body).append(el);
@@ -300,7 +301,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const setLocked = (on: boolean) => {
     lock.hidden = !on;
     panel.inert = on;
-    if (on) say('Écran verrouillé contre la pluie et les faux gestes.');
+    if (on) say(L('Écran verrouillé contre la pluie et les faux gestes.', 'Screen locked against rain and stray touches.'));
     (on ? lock.querySelector('button') : lockButton.b)?.focus();
   };
 
@@ -393,7 +394,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   let lastPhase = session.phase;
 
   function paintStrip(s: Snapshot): void {
-    const text = s.remainingMs === null ? 'Chrono' : s.phase === 'finished' ? 'Terminée' : formatClock(s.remainingMs);
+    const text = s.remainingMs === null ? L('Chrono', 'Timer') : s.phase === 'finished' ? L('Terminée', 'Finished') : formatClock(s.remainingMs);
     if (strip.textContent !== text) strip.textContent = text;
     strip.dataset.phase = s.phase;
   }
@@ -403,7 +404,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     const set = session.data.settings;
     // After a freeze several may be due: the last one is the one that counts
     if (due.length) sound.play(due[due.length - 1].kind, set);
-    for (const x of due) if (x.kind !== 'tick') ctx.announce(x.atS === 0 ? 'Départ !' : `${x.atS / 60} minute${x.atS > 60 ? 's' : ''}`);
+    for (const x of due) if (x.kind !== 'tick') ctx.announce(x.atS === 0 ? L('Départ !', 'Start!') : `${x.atS / 60} minute${x.atS > 60 ? 's' : ''}`);
     const phase = session.phase;
     const turned = phase !== lastPhase;
     lastPhase = phase;
@@ -514,7 +515,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     session.save();
     // A race on the way keeps its GPS and its screen; otherwise leave things as they were
     if (!running()) letGo();
-    else ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 8000, text: 'La régate continue : chrono, signaux et trace restent actifs.', actions: [{ label: 'Revenir', run: open }] });
+    else ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 8000, text: L('La régate continue : chrono, signaux et trace restent actifs.', 'The race goes on: timer, signals and track stay active.'), actions: [{ label: L('Revenir', 'Go back'), run: open }] });
     schedule();
     if (returnTo?.isConnected) returnTo.focus();
   }
@@ -524,7 +525,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   };
   const close = () => release?.();
 
-  const toolbarButton = h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Régate', title: 'Régate : départ, parcours, analyse', 'aria-pressed': 'false', 'data-testid': 'race-open', onclick: open }, icon(FLAG));
+  const toolbarButton = h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Régate', 'Race'), title: L('Régate : départ, parcours, analyse', 'Race: start, course, review'), 'aria-pressed': 'false', 'data-testid': 'race-open', onclick: open }, icon(FLAG));
 
   /* ---------------------------------------------------------------- wiring */
 
@@ -545,15 +546,15 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
       s.status === 'error'
         ? (s.error ?? '')
         : s.status === 'locating'
-          ? 'Recherche du GPS…'
+          ? L('Recherche du GPS…', 'Looking for the GPS…')
           : opened && track.full
-            ? 'Trace pleine : la suite n’est plus enregistrée. Exportez-la puis touchez « Nouvelle course » (onglet Analyse).'
+            ? L('Trace pleine : la suite n’est plus enregistrée. Exportez-la puis touchez « Nouvelle course » (onglet Analyse).', 'Track full: nothing more is being recorded. Export it, then press “New race” (Review tab).')
             : opened && !session.saved
-              ? 'Stockage plein ou bloqué : la course (chrono, ligne, marques) sera perdue si la page se ferme.'
+              ? L('Stockage plein ou bloqué : la course (chrono, ligne, marques) sera perdue si la page se ferme.', 'Storage full or blocked: the race (timer, line, marks) will be lost if the page closes.')
               : opened && !track.saved
-                ? 'Stockage plein ou bloqué : la trace sera perdue si la page se ferme.'
+                ? L('Stockage plein ou bloqué : la trace sera perdue si la page se ferme.', 'Storage full or blocked: the track will be lost if the page closes.')
                 : opened && !s.wakeLock && s.status === 'active'
-                  ? 'L’écran peut s’éteindre : coupez la veille automatique.'
+                  ? L('L’écran peut s’éteindre : coupez la veille automatique.', 'The screen may go off: turn off auto-lock.')
                   : '';
     gps.textContent = text;
     gps.hidden = text === '';
@@ -582,7 +583,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   schedule();
   if (ticker !== undefined) {
     // Reloaded in the middle of a race: the clock is right, the GPS and the sound need the sailor
-    ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 0, text: 'Une régate est en cours.', actions: [{ label: 'Reprendre', run: () => (sound.unlock(), open()) }] });
+    ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 0, text: L('Une régate est en cours.', 'A race is under way.'), actions: [{ label: L('Reprendre', 'Resume'), run: () => (sound.unlock(), open()) }] });
   }
 
   return { open, close, button: toolbarButton };

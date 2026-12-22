@@ -2,6 +2,7 @@
  * Mer tab: waves, swell, wind sea, sea temperature and currents from the marine API.
  * Inland points get nulls (or a refusal): that is shown as « no marine data », not as an error.
  */
+import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
 import { forecastWindUrl, WIND_VARIABLES } from '../data/wind-request';
@@ -52,7 +53,7 @@ const WIND = WIND_VARIABLES;
 /** The same wind request the Prévision tab sends first: one call, shared by both tabs. */
 export const windUrl = forecastWindUrl;
 const DAYS = 16;
-export const NO_MARINE_DATA = 'Pas de données marines pour ce point.';
+export const NO_MARINE_DATA = L('Pas de données marines pour ce point.', 'No marine data for this point.');
 
 export interface MarineResponse extends OpenMeteoHourly {
   hourly: Record<string, Values>;
@@ -131,7 +132,7 @@ export function mergeWind(sea: MarineResponse, wind: MarineResponse | null): Mar
   return { ...sea, hourly };
 }
 
-const currentFormat = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const currentFormat = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** Current speed already in the user's unit, one decimal (none for Beaufort). */
 function currentText(converted: number | null | undefined, prefs: UnitPrefs): string {
@@ -169,11 +170,11 @@ async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, 
     const last = Math.max(...series.map(lastIndex));
     const directions = arrows ? get(arrows.key) : null;
     const card = chartCard(title, describe, {
-      head: ['Heure', ...present.map((l) => `${l.label} (${unitLabel(kind, prefs)})`), ...(arrows ? [arrows.label] : [])],
+      head: [L('Heure', 'Time'), ...present.map((l) => `${l.label} (${unitLabel(kind, prefs)})`), ...(arrows ? [arrows.label] : [])],
       rows: () => timeRows(time.slice(0, last + 1), zone.tz, [...series.map((s) => (i: number) => f(s[i])), ...(directions ? [(i: number) => dir(directions[i])] : [])], 3)
     });
     body.append(card.el);
-    const end = last >= 0 && last < time.length - 1 ? [{ t: time[last], label: 'fin des données du modèle' }] : [];
+    const end = last >= 0 && last < time.length - 1 ? [{ t: time[last], label: L('fin des données du modèle', 'end of model data') }] : [];
     await charts.add(
       card.plot,
       (width) => {
@@ -193,41 +194,41 @@ async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, 
   const hExt = extent(get('wave_height'));
   const height = (v: number | null) => fmtConverted(v === null ? null : convert(v, 'waveHeight', prefs), 'waveHeight', prefs);
   await draw(
-    'Hauteur des vagues',
+    L('Hauteur des vagues', 'Wave height'),
     'waveHeight',
     [
-      { key: 'wave_height', label: 'Mer totale', colour: '--series-1' },
-      { key: 'swell_wave_height', label: 'Houle', colour: '--series-3', dash: [6, 3] },
-      { key: 'wind_wave_height', label: 'Mer du vent', colour: '--series-5', dash: [2, 3] }
+      { key: 'wave_height', label: L('Mer totale', 'Total sea'), colour: '--series-1' },
+      { key: 'swell_wave_height', label: L('Houle', 'Swell'), colour: '--series-3', dash: [6, 3] },
+      { key: 'wind_wave_height', label: L('Mer du vent', 'Wind sea'), colour: '--series-5', dash: [2, 3] }
     ],
-    hExt ? `Hauteur significative de ${height(hExt[0])} à ${height(hExt[1])}. Flèches dans le sens où vont les vagues : des vagues venant de l’ouest (O) pointent vers l’est.` : 'Pas de données de hauteur de vagues.',
-    { key: 'wave_direction', convention: 'from', label: 'Provenance des vagues' }
+    hExt ? L(`Hauteur significative de ${height(hExt[0])} à ${height(hExt[1])}. Flèches dans le sens où vont les vagues : des vagues venant de l’ouest (O) pointent vers l’est.`, `Significant height from ${height(hExt[0])} to ${height(hExt[1])}. Arrows point where the waves are going: waves from the west (W) point east.`) : L('Pas de données de hauteur de vagues.', 'No wave height data.'),
+    { key: 'wave_direction', convention: 'from', label: L('Provenance des vagues', 'Waves from') }
   );
   const pExt = extent(get('wave_period'));
   await draw(
-    'Période des vagues',
+    L('Période des vagues', 'Wave period'),
     'period',
     [
-      { key: 'wave_period', label: 'Mer totale', colour: '--series-1' },
-      { key: 'swell_wave_period', label: 'Houle', colour: '--series-3', dash: [6, 3] }
+      { key: 'wave_period', label: L('Mer totale', 'Total sea'), colour: '--series-1' },
+      { key: 'swell_wave_period', label: L('Houle', 'Swell'), colour: '--series-3', dash: [6, 3] }
     ],
-    pExt ? `Période de ${num(pExt[0], 0)} à ${num(pExt[1], 0)} s.` : 'Pas de données de période.',
-    hasData(d.hourly.swell_wave_direction) ? { key: 'swell_wave_direction', convention: 'from', label: 'Provenance de la houle' } : undefined
+    pExt ? L(`Période de ${num(pExt[0], 0)} à ${num(pExt[1], 0)} s.`, `Period from ${num(pExt[0], 0)} to ${num(pExt[1], 0)} s.`) : L('Pas de données de période.', 'No period data.'),
+    hasData(d.hourly.swell_wave_direction) ? { key: 'swell_wave_direction', convention: 'from', label: L('Provenance de la houle', 'Swell from') } : undefined
   );
   const sst = extent(get('sea_surface_temperature'));
   await draw(
-    'Température de la mer',
+    L('Température de la mer', 'Sea temperature'),
     'temperature',
     [{ key: 'sea_surface_temperature', label: 'Surface', colour: '--series-temp' }],
-    sst ? `Eau de ${formatValue(sst[0], 'temperature', prefs)} à ${formatValue(sst[1], 'temperature', prefs)}.` : 'Pas de données de température de la mer.'
+    sst ? L(`Eau de ${formatValue(sst[0], 'temperature', prefs)} à ${formatValue(sst[1], 'temperature', prefs)}.`, `Water from ${formatValue(sst[0], 'temperature', prefs)} to ${formatValue(sst[1], 'temperature', prefs)}.`) : L('Pas de données de température de la mer.', 'No sea temperature data.')
   );
   const cur = extent(get('ocean_current_velocity'));
   await draw(
-    'Courants au large (modèle)',
+    L('Courants au large (modèle)', 'Offshore currents (model)'),
     'speed',
-    [{ key: 'ocean_current_velocity', label: 'Vitesse', colour: '--series-wind' }],
-    cur ? `Courant jusqu’à ${formatCurrent(cur[1], prefs)}. Flèches dans le sens où porte le courant : un courant portant à l’est (E) pointe vers l’est. La maille du modèle fait plusieurs kilomètres : elle ne voit pas les courants des goulets, des raz et des passes, qui atteignent plusieurs nœuds.${narrowsNear(place.lat, place.lon) ? ` Ne pas se servir de ce chiffre près d’ici : ${narrowsNear(place.lat, place.lon)!.name}.` : ''}` : 'Pas de données de courant.',
-    { key: 'ocean_current_direction', convention: 'to', label: 'Direction du courant' },
+    [{ key: 'ocean_current_velocity', label: L('Vitesse', 'Speed'), colour: '--series-wind' }],
+    cur ? L(`Courant jusqu’à ${formatCurrent(cur[1], prefs)}. Flèches dans le sens où porte le courant : un courant portant à l’est (E) pointe vers l’est. La maille du modèle fait plusieurs kilomètres : elle ne voit pas les courants des goulets, des raz et des passes, qui atteignent plusieurs nœuds.${narrowsNear(place.lat, place.lon) ? ` Ne pas se servir de ce chiffre près d’ici : ${narrowsNear(place.lat, place.lon)!.name}.` : ''}`, `Current up to ${formatCurrent(cur[1], prefs)}. Arrows point where the current sets: a current setting east (E) points east. The model grid is several kilometres wide: it does not see the streams of narrows, races and channels, which reach several knots.${narrowsNear(place.lat, place.lon) ? ` Do not use this figure near here: ${narrowsNear(place.lat, place.lon)!.name}.` : ''}`) : L('Pas de données de courant.', 'No current data.'),
+    { key: 'ocean_current_direction', convention: 'to', label: L('Direction du courant', 'Current sets towards') },
     (v) => currentText(v, prefs)
   );
 }
@@ -254,7 +255,7 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
   const metres = (v: number | null) => (v === null ? '—' : formatValue(v, 'waveHeight', prefs));
   const label = (day: string) => formatDay(Date.parse(`${day}T12:00:00Z`) / 1000, 'UTC');
   const summary = bulletinText(days, { speed: (x) => formatValue(x, 'speed', prefs), day: label });
-  const heads = ['Jour', 'Vent', 'Force', 'Rafales', 'Mer', 'Houle'];
+  const heads = L(['Jour', 'Vent', 'Force', 'Rafales', 'Mer', 'Houle'], ['Day', 'Wind', 'Force', 'Gusts', 'Sea', 'Swell']);
   // The label is shown in front of the value when large text stacks the row
   const cell = (i: number, value: string) => h('td', { dataset: { label: heads[i] } }, value);
   const rows = days.map((x) =>
@@ -273,9 +274,9 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
     h(
       'section.sea-bulletin',
       { 'aria-labelledby': 'sea-bulletin-title' },
-      h('div.chart__head', null, h('h3.chart__title#sea-bulletin-title', null, 'Bulletin pour la voile')),
+      h('div.chart__head', null, h('h3.chart__title#sea-bulletin-title', null, L('Bulletin pour la voile', 'Sailing summary'))),
       h('p.chart__summary', null, summary),
-      officialNote('Ce résumé est calculé, ce n’est pas un avis. Avant de sortir, lisez le'),
+      officialNote(L('Ce résumé est calculé, ce n’est pas un avis. Avant de sortir, lisez le', 'This summary is computed: it is not an official warning. Before you go out, read the')),
       h(
         'div.chart__table-scroll',
         null,
@@ -286,7 +287,7 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
           h('tbody', null, ...rows)
         )
       ),
-      h('p.small.muted', null, 'Vent moyen à 10 m (modèles météo), mer et houle : hauteur significative maximale du jour.')
+      h('p.small.muted', null, L('Vent moyen à 10 m (modèles météo), mer et houle : hauteur significative maximale du jour.', 'Mean wind at 10 m (weather models), sea and swell: highest significant height of the day.'))
     )
   );
 }
@@ -299,12 +300,12 @@ export function knownWithoutNetwork(place: { lat: number; lon: number }, prefs: 
   return h(
     'section.offline-known',
     null,
-    h('p', null, h('strong', null, 'Sans réseau, Kornog calcule encore ceci. '), 'Heures à l’heure de cet appareil.'),
+    h('p', null, h('strong', null, L('Sans réseau, Kornog calcule encore ceci. ', 'Without a network, Kornog can still compute this. ')), L('Heures à l’heure de cet appareil.', 'Times are in this device’s time zone.')),
     tides.kind === 'port'
       ? h('div', null, h('h3.chart__title', null, tideTitle(tides)), h('p.chart__summary', null, tideNotes(tides)), tideList(tides, place, tz, prefs), tideSource(tides, coefficientLabel(place, now) !== null))
       : null,
     stream
-      ? h('div', null, h('h3.chart__title', null, 'Courant de marée'), h('p.chart__summary', null, `${stream} ${slackSentence(place.lat, place.lon, now, tz, prefs) ?? ''}`), streamSource(slackSentence(place.lat, place.lon, now, tz, prefs) !== null))
+      ? h('div', null, h('h3.chart__title', null, L('Courant de marée', 'Tidal stream')), h('p.chart__summary', null, `${stream} ${slackSentence(place.lat, place.lon, now, tz, prefs) ?? ''}`), streamSource(slackSentence(place.lat, place.lon, now, tz, prefs) !== null))
       : null
   );
 }
@@ -323,13 +324,13 @@ async function drawTide(
   const now = Date.now() / 1000;
   const tides = placeTides(place.lat, place.lon, time, series, now - 3 * 3600, time[time.length - 1]);
   if (tides.kind === 'none') {
-    if (tides.why) body.append(h('section.tide-none', null, h('h3.chart__title', null, 'Marée'), h('p.chart__summary', null, tideNotes(tides)), tideSource(tides, false)));
+    if (tides.why) body.append(h('section.tide-none', null, h('h3.chart__title', null, L('Marée', 'Tide')), h('p.chart__summary', null, tideNotes(tides)), tideSource(tides, false)));
     return;
   }
   const prefs = ctx.settings.get().units;
   const next = tides.extremes.find((e) => e.t >= now);
-  const coefficient = next?.kind === 'high' ? coefficientLabel(place, next.t) : null;
-  const summary = `${next ? `Prochaine ${next.kind === 'high' ? 'pleine mer' : 'basse mer'} ${formatDay(next.t, zone.tz)} vers ${approxClock(next.t, zone.tz)}${coefficient ? `, ${coefficient}` : ''}. ` : ''}${tideNotes(tides)}`;
+  const coefficient = next?.kind === 'high' ? coefficientLabel(place, next.t, true) : null;
+  const summary = L(`${next ? `Prochaine ${next.kind === 'high' ? 'pleine mer' : 'basse mer'} ${formatDay(next.t, zone.tz)} vers ${approxClock(next.t, zone.tz)}${coefficient ? `, ${coefficient}` : ''}. ` : ''}${tideNotes(tides)}`, `${next ? `Next ${next.kind === 'high' ? 'high water' : 'low water'} ${formatDay(next.t, zone.tz)} around ${approxClock(next.t, zone.tz)}${coefficient ? `, ${coefficient}` : ''}. ` : ''}${tideNotes(tides)}`);
   const list = tideList(tides, place, zone.tz, prefs);
   const known = coefficientLabel(place, now) !== null;
   const { level } = tides;
@@ -337,7 +338,7 @@ async function drawTide(
   const unit = unitLabel('waveHeight', prefs);
   const values = level.map((v) => (v === null ? null : convert(v, 'waveHeight', prefs)));
   const card = chartCard(tideTitle(tides), summary, {
-    head: ['Heure', `Hauteur (${unit})`],
+    head: [L('Heure', 'Time'), L(`Hauteur (${unit})`, `Height (${unit})`)],
     rows: () => timeRows(time.slice(0, last + 1), zone.tz, [(i: number) => fmtConverted(values[i], 'waveHeight', prefs)], 1)
   }, h('div', null, list, tideSource(tides, known)));
   body.append(card.el);
@@ -345,7 +346,7 @@ async function drawTide(
     card.plot,
     (width) => {
       const o = baseOptions({ zone, width, height: 180, minSpan: yFloor('waveHeight', prefs), yLabel: unit, yFormat: (v) => num(v, 1), sync, yRange: [null, null] });
-      o.series.push(lineSeries({ label: 'Hauteur', colour: token('--series-3'), width: 2, format: (v) => fmtConverted(v, 'waveHeight', prefs) }));
+      o.series.push(lineSeries({ label: L('Hauteur', 'Height'), colour: token('--series-3'), width: 2, format: (v) => fmtConverted(v, 'waveHeight', prefs) }));
       o.plugins = [nowPlugin()];
       return o;
     },
@@ -355,7 +356,7 @@ async function drawTide(
 
 const STREAM_H = 48;
 /** Half-hour rows: « 16 h » twice would hide which is which. */
-const hourMinute = (t: number, tz: string) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(t * 1000);
+const hourMinute = (t: number, tz: string) => new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(t * 1000);
 
 /** Tidal stream of the narrows nearby, every half hour over two days. */
 async function drawStream(place: { lat: number; lon: number }, body: HTMLElement, charts: ChartGroup, zone: { tz: string; offset: number }, prefs: UnitPrefs) {
@@ -367,15 +368,15 @@ async function drawStream(place: { lat: number; lon: number }, body: HTMLElement
   const time = Array.from({ length: STREAM_H * 2 + 1 }, (_, i) => start + i * 1800);
   const streams = time.map((t) => streamAt(narrows, t));
   if (streams.some((s) => s === null)) {
-    body.append(h('section.tide-none', null, h('h3.chart__title', null, 'Courant de marée'), h('p.chart__summary', null, sentence), streamSource(false)));
+    body.append(h('section.tide-none', null, h('h3.chart__title', null, L('Courant de marée', 'Tidal stream')), h('p.chart__summary', null, sentence), streamSource(false)));
     return;
   }
   const kind: UnitPrefs = prefs.speed === 'bft' ? { ...prefs, speed: 'kt' } : prefs;
   const speeds = streams.map((s) => convert(s!.speed, 'speed', kind));
   const directions = streams.map((s) => s!.to);
   const unit = unitLabel('speed', kind);
-  const card = chartCard(`Courant de marée : ${narrows.name}`, `${sentence} ${slackSentence(place.lat, place.lon, now, zone.tz, prefs) ?? ''} Flèches dans le sens où porte le courant.`, {
-    head: ['Heure', `Vitesse (${unit})`, 'Porte au'],
+  const card = chartCard(L(`Courant de marée : ${narrows.name}`, `Tidal stream: ${narrows.name}`), L(`${sentence} ${slackSentence(place.lat, place.lon, now, zone.tz, prefs) ?? ''} Flèches dans le sens où porte le courant.`, `${sentence} ${slackSentence(place.lat, place.lon, now, zone.tz, prefs) ?? ''} Arrows point where the stream sets.`), {
+    head: [L('Heure', 'Time'), L(`Vitesse (${unit})`, `Speed (${unit})`), L('Porte au', 'Sets towards')],
     rows: () => time.flatMap((t, i) => (t < now - 1800 ? [] : [[`${formatDay(t, zone.tz)} ${hourMinute(t, zone.tz)}`, streamSpeed(streams[i]!.speed, prefs), compass(directions[i])]]))
   }, streamSource(true));
   body.append(card.el);
@@ -383,7 +384,7 @@ async function drawStream(place: { lat: number; lon: number }, body: HTMLElement
     card.plot,
     (width) => {
       const o = baseOptions({ zone, width, height: 170, minSpan: 1, yLabel: unit, yFormat: (v) => num(v, 1), sync: `stream-${start}`, yRange: [0, null] });
-      o.series.push(lineSeries({ label: 'Courant', colour: token('--series-wind'), width: 2.5, format: (v) => (v === null ? '—' : `${num(v, 1)} ${unit}`) }));
+      o.series.push(lineSeries({ label: L('Courant', 'Stream'), colour: token('--series-wind'), width: 2.5, format: (v) => (v === null ? '—' : `${num(v, 1)} ${unit}`) }));
       o.plugins = [nowPlugin(), arrowsPlugin(time, directions, 'to', token('--series-wind'))];
       return o;
     },

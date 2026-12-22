@@ -6,6 +6,7 @@
  * The client estimates that cost up front, keeps a local ledger under conservative ceilings,
  * honours `retry-after`, shares identical requests in flight and caches responses.
  */
+import { L } from '../i18n';
 import type { ResponseCache } from './cache';
 import { withTimeout } from './timeout';
 
@@ -21,7 +22,7 @@ export const API = {
 
 export class RateLimitedError extends Error {
   constructor(public retryAfterSeconds: number, public local = false) {
-    super(local ? 'Quota local atteint' : 'Limite de requêtes atteinte');
+    super(local ? L('Quota local atteint', 'Local quota reached') : L('Limite de requêtes atteinte', 'Request limit reached'));
     this.name = 'RateLimitedError';
   }
 }
@@ -254,7 +255,7 @@ export class PointClient {
       if (signal?.aborted) throw e;
       const s = stale();
       if (s) return s;
-      throw new NetworkError('Connexion impossible');
+      throw new NetworkError(L('Connexion impossible', 'Connection failed'));
     }
     if (response.status === 429) {
       const retry = Number(response.headers.get('retry-after')) || 60;
@@ -266,7 +267,7 @@ export class PointClient {
       throw err;
     }
     if (!response.ok) {
-      let reason = `Erreur ${response.status}`;
+      let reason = L(`Erreur ${response.status}`, `Error ${response.status}`);
       try {
         const body = (await response.json()) as { reason?: string };
         if (body?.reason) reason = body.reason;
@@ -290,8 +291,8 @@ export class PointClient {
       if (signal?.aborted) throw e;
       const s = stale();
       if (s) return s;
-      if (e instanceof SyntaxError) throw new UpstreamError(response.status, 'Réponse illisible');
-      throw new NetworkError('Connexion impossible');
+      if (e instanceof SyntaxError) throw new UpstreamError(response.status, L('Réponse illisible', 'Unreadable response'));
+      throw new NetworkError(L('Connexion impossible', 'Connection failed'));
     }
     await this.opts.cache.set(url, data);
     return { data, stale: false, fetchedAt: (this.opts.now ?? Date.now)() };

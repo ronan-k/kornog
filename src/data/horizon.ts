@@ -6,6 +6,7 @@
  * back as soon as the time is within range again. The user's choice itself is never changed: the
  * URL keeps it, and the effective model is only what is drawn.
  */
+import { L, LOCALE } from '../i18n';
 import { REFERENCE_MODEL_BY_KIND, modelCovers, type ModelInfo } from './catalogue';
 import type { Step } from './runs';
 
@@ -113,22 +114,22 @@ export function extendTimeline(own: Step[], fallbacks: Step[][]): Step[] {
   return out;
 }
 
-const dayFmt = (tz: string) => new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', timeZone: tz });
-const hourFmt = (tz: string) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz });
+const dayFmt = (tz: string) => new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', timeZone: tz });
+const hourFmt = (tz: string) => new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz });
 
 /** « lun. 21 à 12:00 » */
 export function formatHorizonEnd(ms: number, tz?: string): string {
   const zone = tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return `${dayFmt(zone).format(ms)} à ${hourFmt(zone).format(ms)}`;
+  return L(`${dayFmt(zone).format(ms)} à ${hourFmt(zone).format(ms)}`, `${dayFmt(zone).format(ms)} at ${hourFmt(zone).format(ms)}`);
 }
 
 /** « d’AROME » before a vowel, « de GFS » before a consonant. */
 export function ofModel(short: string): string {
-  return /^[AEIOUYÀÂÉÈÊ]/i.test(short) ? `d’${short}` : `de ${short}`;
+  return L(/^[AEIOUYÀÂÉÈÊ]/i.test(short) ? `d’${short}` : `de ${short}`, `of ${short}`);
 }
 
 /** « AROME s’arrête le lun. 21 à 12:00 : affichage d’ARPEGE au-delà », or null when not switched. */
 export function describeSwitch(r: EffectiveModel, tz?: string): string | null {
   if (!r.switched || r.chosenEnd === null) return null;
-  return `${r.chosen.short} s’arrête le ${formatHorizonEnd(r.chosenEnd, tz)} : affichage ${ofModel(r.model.short)} au-delà`;
+  return L(`${r.chosen.short} s’arrête le ${formatHorizonEnd(r.chosenEnd, tz)} : affichage ${ofModel(r.model.short)} au-delà`, `${r.chosen.short} ends on ${formatHorizonEnd(r.chosenEnd, tz)}: ${r.model.short} shown beyond`);
 }

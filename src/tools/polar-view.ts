@@ -7,6 +7,7 @@
  * is checked when its value is committed (change), keeps what was typed and says what is wrong
  * next to the field; an optional field left empty switches its rule off.
  */
+import { L, LOCALE } from '../i18n';
 import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
 import { clear, h, uid } from '../ui/dom';
 import {
@@ -27,10 +28,10 @@ import { limitFromInput, limitShown, windText, windUnit } from './route-wind';
 import { MAX_MAX_WIND_KN, MIN_MAX_WIND_KN } from './routing/departures';
 
 const SVG = 'http://www.w3.org/2000/svg';
-const frNum = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+const frNum = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 
 /** A wind of the table in the user's unit; with Beaufort the knots stay beside it, as two columns can share a force. */
-const tableWind = (kn: number, units: UnitPrefs) => (units.speed === 'kt' ? `${frNum.format(kn)} nd` : units.speed === 'bft' ? `${windText(kn, units)} (${frNum.format(kn)} nd)` : windText(kn, units));
+const tableWind = (kn: number, units: UnitPrefs) => (units.speed === 'kt' ? L(`${frNum.format(kn)} nd`, `${frNum.format(kn)} kn`) : units.speed === 'bft' ? L(`${windText(kn, units)} (${frNum.format(kn)} nd)`, `${windText(kn, units)} (${frNum.format(kn)} kn)`) : windText(kn, units));
 
 function s<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, ...kids: (SVGElement | string)[]): SVGElementTagNameMap[K] {
   const el = document.createElementNS(SVG, tag);
@@ -114,10 +115,10 @@ export function polarDiagram(polar: Polar, selectedTws: number, units: UnitPrefs
   };
   if (v.upwind.vmg > 0) mark(v.upwind.twa, v.upwind.speed, 'up');
   if (v.downwind.vmg > 0) mark(v.downwind.twa, v.downwind.speed, 'down');
-  svg.append(s('text', { x: cx, y: 10, class: 'polar__angle', 'text-anchor': 'middle' }, 'Vent ↓'));
+  svg.append(s('text', { x: cx, y: 10, class: 'polar__angle', 'text-anchor': 'middle' }, L('Vent ↓', 'Wind ↓')));
   const w = winds[selectedIndex];
-  const vmgText = `À ${tableWind(w, units)} de vent : au près, meilleur cap à ${frNum.format(v.upwind.twa)}° du vent, ${frNum.format(v.upwind.speed)} nd, VMG ${frNum.format(v.upwind.vmg)} nd ; au portant, ${frNum.format(v.downwind.twa)}° du vent, ${frNum.format(v.downwind.speed)} nd, VMG ${frNum.format(v.downwind.vmg)} nd. Aucune vitesse sous ${frNum.format(polar.twa[0])}° du vent.`;
-  svg.setAttribute('aria-label', `Polaire ${polar.label}, vitesses en nœuds selon l’angle au vent de 0 à 180°. ${vmgText}`);
+  const vmgText = L(`À ${tableWind(w, units)} de vent : au près, meilleur cap à ${frNum.format(v.upwind.twa)}° du vent, ${frNum.format(v.upwind.speed)} nd, VMG ${frNum.format(v.upwind.vmg)} nd ; au portant, ${frNum.format(v.downwind.twa)}° du vent, ${frNum.format(v.downwind.speed)} nd, VMG ${frNum.format(v.downwind.vmg)} nd. Aucune vitesse sous ${frNum.format(polar.twa[0])}° du vent.`, `In ${tableWind(w, units)} of wind: upwind, best angle ${frNum.format(v.upwind.twa)}° to the wind, ${frNum.format(v.upwind.speed)} kn, VMG ${frNum.format(v.upwind.vmg)} kn; downwind, ${frNum.format(v.downwind.twa)}° to the wind, ${frNum.format(v.downwind.speed)} kn, VMG ${frNum.format(v.downwind.vmg)} kn. No speed below ${frNum.format(polar.twa[0])}° to the wind.`);
+  svg.setAttribute('aria-label', L(`Polaire ${polar.label}, vitesses en nœuds selon l’angle au vent de 0 à 180°. ${vmgText}`, `Polar ${polar.label}, speeds in knots by wind angle from 0 to 180°. ${vmgText}`));
   return { svg, vmgText };
 }
 
@@ -146,10 +147,10 @@ export interface FieldSpec {
 /** Why a typed value is refused, in the field's own words; null when it is fine. */
 export function fieldError(spec: Pick<FieldSpec, 'label' | 'min' | 'max' | 'unit' | 'optional'>, raw: string): string | null {
   const name = spec.label.charAt(0).toLowerCase() + spec.label.slice(1);
-  if (raw.trim() === '') return spec.optional ? null : `Entrez ${name}.`;
+  if (raw.trim() === '') return spec.optional ? null : L(`Entrez ${name}.`, `Enter a value: ${name}.`);
   const v = parseNumber(raw);
-  if (!Number.isFinite(v)) return `${spec.label} doit être un nombre.`;
-  if (v < spec.min || v > spec.max) return `${spec.label} doit être compris entre ${frNum.format(spec.min)} et ${frNum.format(spec.max)} ${spec.unit}.`;
+  if (!Number.isFinite(v)) return L(`${spec.label} doit être un nombre.`, `${spec.label}: enter a number.`);
+  if (v < spec.min || v > spec.max) return L(`${spec.label} doit être compris entre ${frNum.format(spec.min)} et ${frNum.format(spec.max)} ${spec.unit}.`, `${spec.label}: enter a value between ${frNum.format(spec.min)} and ${frNum.format(spec.max)}${/^[%°]$/.test(spec.unit) ? '' : ' '}${spec.unit}.`);
   return null;
 }
 
@@ -185,7 +186,7 @@ export function numberField(spec: FieldSpec): HTMLElement {
   return h(
     'div.field.pro__field',
     null,
-    h('label', { for: id }, spec.label, ' ', h('span.muted.small', null, `(${spec.unit}${spec.optional ? ', facultatif' : ''})`)),
+    h('label', { for: id }, spec.label, ' ', h('span.muted.small', null, `(${spec.unit}${spec.optional ? L(', facultatif', ', optional') : ''})`)),
     spec.hint ? h('span.muted.small', { id: hintId }, spec.hint) : null,
     input,
     err
@@ -217,11 +218,11 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
   const resetBtn = h('button.btn', { type: 'button', onclick: () => {
     deps.update(resetPolarEdits(prefs()), 'reset');
     refresh();
-  } }, 'Rétablir la polaire du profil');
+  } }, L('Rétablir la polaire du profil', 'Restore the profile’s polar'));
   const status = h('p.muted.small.polar__status', { 'aria-live': 'polite' });
 
-  const viewButtons = (['diagram', 'table'] as const).map((v) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(v === view), tabindex: v === view ? '0' : '-1', onclick: () => select(v) }, v === 'diagram' ? 'Diagramme' : 'Tableau'));
-  const viewGroup = h('div.segmented.polar__views', { role: 'radiogroup', 'aria-label': 'Affichage de la polaire' }, ...viewButtons);
+  const viewButtons = (['diagram', 'table'] as const).map((v) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(v === view), tabindex: v === view ? '0' : '-1', onclick: () => select(v) }, v === 'diagram' ? L('Diagramme', 'Diagram') : L('Tableau', 'Table')));
+  const viewGroup = h('div.segmented.polar__views', { role: 'radiogroup', 'aria-label': L('Affichage de la polaire', 'Polar display') }, ...viewButtons);
   viewGroup.addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault();
@@ -265,13 +266,13 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
         h(
           'div.polar__side',
           null,
-          h('label.field', { for: selId }, 'Vent mis en avant', sel),
+          h('label.field', { for: selId }, L('Vent mis en avant', 'Highlighted wind'), sel),
           legend,
-          h('p.polar__keys.small', null, h('span', { class: 'polar__key polar__key--up', 'aria-hidden': 'true' }), ' meilleur VMG au près', h('br'), h('span', { class: 'polar__key polar__key--down', 'aria-hidden': 'true' }), ' meilleur VMG au portant')
+          h('p.polar__keys.small', null, h('span', { class: 'polar__key polar__key--up', 'aria-hidden': 'true' }), L(' meilleur VMG au près', ' best VMG upwind'), h('br'), h('span', { class: 'polar__key polar__key--down', 'aria-hidden': 'true' }), L(' meilleur VMG au portant', ' best VMG downwind'))
         )
       ),
       h('p.small.polar__vmg-text', null, info.vmgText),
-      h('p.muted.small', null, 'Vitesses de la table, avant rendement. La zone grisée est la zone où le bateau ne remonte pas.')
+      h('p.muted.small', null, L('Vitesses de la table, avant rendement. La zone grisée est la zone où le bateau ne remonte pas.', 'Speeds from the table, before efficiency. The shaded area is where the boat cannot point.'))
     );
   }
 
@@ -281,7 +282,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
     const polar = resolvePolar(p);
     const base = profilePolar(p);
     const msg = h('p.pro__error.small', { role: 'alert', hidden: true });
-    const head = h('tr', null, h('th', { scope: 'col' }, `Angle (°) \\ vent${units().speed === 'bft' ? '' : ` (${windUnit(units())})`}`), ...polar.tws.map((w) => h('th', { scope: 'col' }, units().speed === 'bft' ? tableWind(w, units()) : tableWind(w, units()).replace(/\s?\D+$/, ''))));
+    const head = h('tr', null, h('th', { scope: 'col' }, L(`Angle (°) \\ vent${units().speed === 'bft' ? '' : ` (${windUnit(units())})`}`, `Angle (°) \\ wind${units().speed === 'bft' ? '' : ` (${windUnit(units())})`}`)), ...polar.tws.map((w) => h('th', { scope: 'col' }, units().speed === 'bft' ? tableWind(w, units()) : tableWind(w, units()).replace(/\s?\D+$/, ''))));
     const rows = polar.twa.map((a, i) =>
       h(
         'tr',
@@ -295,15 +296,15 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
             autocomplete: 'off',
             spellcheck: false,
             value: frNum.format(polar.speeds[i][j]).replace(/ | /g, ''),
-            'aria-label': `Vitesse à ${frNum.format(a)}° du vent, ${units().speed === 'kt' ? `${frNum.format(w)} nœuds` : tableWind(w, units())} de vent, en nœuds${edited ? ' (modifiée)' : ''}`,
+            'aria-label': L(`Vitesse à ${frNum.format(a)}° du vent, ${units().speed === 'kt' ? `${frNum.format(w)} nœuds` : tableWind(w, units())} de vent, en nœuds${edited ? ' (modifiée)' : ''}`, `Speed at ${frNum.format(a)}° to the wind, in ${units().speed === 'kt' ? `${frNum.format(w)} knots` : tableWind(w, units())} of wind, in knots${edited ? ' (edited)' : ''}`),
             class: edited ? 'polar__cell--edited' : undefined
           });
           const commit = () => {
             const raw = input.value;
-            const spec = { label: 'La vitesse', min: 0, max: 60, unit: 'nd', optional: false };
+            const spec = { label: L('La vitesse', 'Speed'), min: 0, max: 60, unit: L('nd', 'kn'), optional: false };
             const message = fieldError(spec, raw);
             input.toggleAttribute('aria-invalid', message !== null);
-            msg.textContent = message ? `Case ${frNum.format(a)}° / ${tableWind(w, units())} : ${message}` : '';
+            msg.textContent = message ? L(`Case ${frNum.format(a)}° / ${tableWind(w, units())} : ${message}`, `Cell ${frNum.format(a)}° / ${tableWind(w, units())}: ${message}`) : '';
             msg.hidden = message === null;
             if (message) return;
             const next = setPolarCell(prefs(), resolvePolar(prefs()), i, j, parseNumber(raw));
@@ -326,8 +327,8 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
       )
     );
     tableHost.append(
-      h('p.muted.small', null, 'Modifiez une case pour corriger la polaire à votre bateau : les cases changées sont soulignées. Le calcul suivant utilisera vos valeurs.'),
-      h('div.polar__scroll', { tabindex: '0', role: 'region', 'aria-label': 'Tableau de la polaire, défilement horizontal' }, h('table.data-table.polar__grid', null, h('caption.sr-only', null, `Polaire ${polar.label} : vitesse en nœuds selon l’angle et la force du vent`), h('thead', null, head), h('tbody', null, ...rows))),
+      h('p.muted.small', null, L('Modifiez une case pour corriger la polaire à votre bateau : les cases changées sont soulignées. Le calcul suivant utilisera vos valeurs.', 'Edit a cell to correct the polar for your boat: edited cells are underlined. The next calculation will use your values.')),
+      h('div.polar__scroll', { tabindex: '0', role: 'region', 'aria-label': L('Tableau de la polaire, défilement horizontal', 'Polar table, scrolls sideways') }, h('table.data-table.polar__grid', null, h('caption.sr-only', null, L(`Polaire ${polar.label} : vitesse en nœuds selon l’angle et la force du vent`, `Polar ${polar.label}: speed in knots by wind angle and strength`)), h('thead', null, head), h('tbody', null, ...rows))),
       msg
     );
   }
@@ -340,29 +341,29 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
     const pct = (key: 'effUpwind' | 'effDownwind', label: string, hint: string) =>
       numberField({ label, hint, unit: '%', min: MIN_EFFICIENCY * 100, max: MAX_EFFICIENCY * 100, value: Math.round(p[key] * 100), onCommit: (v) => set({ [key]: (v ?? 100) / 100 } as Partial<PolarPrefs>) });
     settingsHost.append(
-      h('h4.polar__group', null, 'Rendement'),
-      pct('effUpwind', 'Rendement au près', 'Se multiplie au rendement global, plein effet à 60° du vent ou moins.'),
-      pct('effDownwind', 'Rendement au portant', 'Plein effet à 120° du vent ou plus ; neutre au travers.'),
-      h('h4.polar__group', null, 'Vent fort'),
-      numberField({ label: 'Ris : vent au-delà de', hint: 'Laissez vide pour ne rien réduire.', unit: windUnit(u), min: limitShown(MIN_MAX_WIND_KN, u), max: limitShown(MAX_MAX_WIND_KN, u), optional: true, value: p.reefTws === null || u.speed === 'kt' ? p.reefTws : limitShown(p.reefTws, u), onCommit: (v) => set({ reefTws: v === null ? null : limitFromInput(v, u) }) }),
-      numberField({ label: 'Vitesse sous ris, en pourcentage de la polaire', hint: '80 % : au-delà du seuil, vitesse × 0,8.', unit: '%', min: 30, max: 100, value: Math.round(p.reefFactor * 100), onCommit: (v) => set({ reefFactor: (v ?? 80) / 100 }) }),
-      h('h4.polar__group', null, 'Manœuvres'),
-      numberField({ label: 'Angle de virement minimum', hint: 'Vide : l’angle le plus serré de la polaire. Ne peut qu’élargir la zone interdite.', unit: '°', min: 20, max: 90, optional: true, value: p.minTwa, onCommit: (v) => set({ minTwa: v }) }),
-      numberField({ label: 'Temps perdu par virement', unit: 's', min: 0, max: 600, value: p.tackLossS, onCommit: (v) => set({ tackLossS: v ?? 0 }) }),
-      numberField({ label: 'Temps perdu par empannage', unit: 's', min: 0, max: 600, value: p.gybeLossS, onCommit: (v) => set({ gybeLossS: v ?? 0 }) }),
-      h('h4.polar__group', null, 'Moteur'),
-      numberField({ label: 'Moteur si la vitesse est inférieure à', hint: 'Vide : le moteur n’est jamais utilisé.', unit: 'nd', min: 0.5, max: 15, optional: true, value: p.motorBelowKn, onCommit: (v) => set({ motorBelowKn: v }) }),
-      numberField({ label: 'Vitesse au moteur', unit: 'nd', min: 1, max: 30, value: p.motorKn, onCommit: (v) => set({ motorKn: v ?? 5 }) }),
-      numberField({ label: 'Vitesse minimale avant calme', hint: 'En dessous, sans moteur, le calcul s’arrête.', unit: 'nd', min: 0.05, max: 2, value: p.minAlongKn, onCommit: (v) => set({ minAlongKn: v ?? 0.2 }) }),
-      h('h4.polar__group', null, 'Marge'),
-      numberField({ label: 'Marge de sécurité sur l’heure d’arrivée', hint: 'S’ajoute à la durée calculée ; l’arrivée sans marge reste affichée.', unit: '%', min: 0, max: 50, value: p.marginPct, onCommit: (v) => set({ marginPct: v ?? 0 }) }),
-      h('p.muted.small', null, 'Source du vent : un modèle à 10 m au-dessus de la mer, pas le vent en tête de mât, en général plus fort. Réglez le rendement si votre polaire est établie en tête de mât.')
+      h('h4.polar__group', null, L('Rendement', 'Efficiency')),
+      pct('effUpwind', L('Rendement au près', 'Upwind efficiency'), L('Se multiplie au rendement global, plein effet à 60° du vent ou moins.', 'Multiplies the overall efficiency, in full at 60° to the wind or less.')),
+      pct('effDownwind', L('Rendement au portant', 'Downwind efficiency'), L('Plein effet à 120° du vent ou plus ; neutre au travers.', 'In full at 120° to the wind or more; no effect on a beam reach.')),
+      h('h4.polar__group', null, L('Vent fort', 'Strong wind')),
+      numberField({ label: L('Ris : vent au-delà de', 'Reef: wind above'), hint: L('Laissez vide pour ne rien réduire.', 'Leave empty to reduce nothing.'), unit: windUnit(u), min: limitShown(MIN_MAX_WIND_KN, u), max: limitShown(MAX_MAX_WIND_KN, u), optional: true, value: p.reefTws === null || u.speed === 'kt' ? p.reefTws : limitShown(p.reefTws, u), onCommit: (v) => set({ reefTws: v === null ? null : limitFromInput(v, u) }) }),
+      numberField({ label: L('Vitesse sous ris, en pourcentage de la polaire', 'Reefed speed, as a percentage of the polar'), hint: L('80 % : au-delà du seuil, vitesse × 0,8.', '80%: above the threshold, speed × 0.8.'), unit: '%', min: 30, max: 100, value: Math.round(p.reefFactor * 100), onCommit: (v) => set({ reefFactor: (v ?? 80) / 100 }) }),
+      h('h4.polar__group', null, L('Manœuvres', 'Manoeuvres')),
+      numberField({ label: L('Angle de virement minimum', 'Minimum tacking angle'), hint: L('Vide : l’angle le plus serré de la polaire. Ne peut qu’élargir la zone interdite.', 'Empty: the closest angle of the polar. It can only widen the no-go zone.'), unit: '°', min: 20, max: 90, optional: true, value: p.minTwa, onCommit: (v) => set({ minTwa: v }) }),
+      numberField({ label: L('Temps perdu par virement', 'Time lost per tack'), unit: 's', min: 0, max: 600, value: p.tackLossS, onCommit: (v) => set({ tackLossS: v ?? 0 }) }),
+      numberField({ label: L('Temps perdu par empannage', 'Time lost per gybe'), unit: 's', min: 0, max: 600, value: p.gybeLossS, onCommit: (v) => set({ gybeLossS: v ?? 0 }) }),
+      h('h4.polar__group', null, L('Moteur', 'Engine')),
+      numberField({ label: L('Moteur si la vitesse est inférieure à', 'Engine if the speed is below'), hint: L('Vide : le moteur n’est jamais utilisé.', 'Empty: the engine is never used.'), unit: L('nd', 'kn'), min: 0.5, max: 15, optional: true, value: p.motorBelowKn, onCommit: (v) => set({ motorBelowKn: v }) }),
+      numberField({ label: L('Vitesse au moteur', 'Speed under engine'), unit: L('nd', 'kn'), min: 1, max: 30, value: p.motorKn, onCommit: (v) => set({ motorKn: v ?? 5 }) }),
+      numberField({ label: L('Vitesse minimale avant calme', 'Minimum speed before a calm'), hint: L('En dessous, sans moteur, le calcul s’arrête.', 'Below it, with no engine, the calculation stops.'), unit: L('nd', 'kn'), min: 0.05, max: 2, value: p.minAlongKn, onCommit: (v) => set({ minAlongKn: v ?? 0.2 }) }),
+      h('h4.polar__group', null, L('Marge', 'Margin')),
+      numberField({ label: L('Marge de sécurité sur l’heure d’arrivée', 'Safety margin on the arrival time'), hint: L('S’ajoute à la durée calculée ; l’arrivée sans marge reste affichée.', 'Added to the calculated duration; the arrival without margin stays on screen.'), unit: '%', min: 0, max: 50, value: p.marginPct, onCommit: (v) => set({ marginPct: v ?? 0 }) }),
+      h('p.muted.small', null, L('Source du vent : un modèle à 10 m au-dessus de la mer, pas le vent en tête de mât, en général plus fort. Réglez le rendement si votre polaire est établie en tête de mât.', 'Wind source: a model at 10 m above the sea, not the wind at the masthead, which is usually stronger. Adjust the efficiency if your polar was made for masthead wind.'))
     );
   }
 
   function syncEdited() {
     const edited = isEdited(prefs());
-    status.textContent = edited ? 'Polaire modifiée par vos soins.' : '';
+    status.textContent = edited ? L('Polaire modifiée par vos soins.', 'Polar edited by you.') : '';
     resetBtn.hidden = !edited;
   }
 
@@ -370,8 +371,8 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
     clear(root);
     syncEdited();
     root.append(
-      h('summary', null, 'Polaire et réglages avancés'),
-      h('div.polar__body', null, viewGroup, status, diagramHost, tableHost, resetBtn, h('details.polar__pro', null, h('summary', null, 'Réglages avancés (rendement, ris, manœuvres, moteur, marge)'), settingsHost))
+      h('summary', null, L('Polaire et réglages avancés', 'Polar and advanced settings')),
+      h('div.polar__body', null, viewGroup, status, diagramHost, tableHost, resetBtn, h('details.polar__pro', null, h('summary', null, L('Réglages avancés (rendement, ris, manœuvres, moteur, marge)', 'Advanced settings (efficiency, reef, manoeuvres, engine, margin)')), settingsHost))
     );
     renderDiagram();
     renderTable();

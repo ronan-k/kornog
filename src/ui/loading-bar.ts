@@ -7,6 +7,7 @@
  * only reads the tracker. It complements the per-component indicators (legend, chips, skeletons),
  * it never replaces them, and error notices stay where they are.
  */
+import { L } from '../i18n';
 import { h } from './dom';
 
 export interface LoadingSnapshot {
@@ -160,7 +161,7 @@ export class LoadingBar {
   constructor(tracker: LoadingTracker, private busyTarget: HTMLElement | null, opts: LoadingBarOptions = {}) {
     this.o = { showDelayMs: 150, minVisibleMs: 400, announceAfterMs: 1000, holdMs: 250, fadeMs: 300, ...opts };
     this.fill = h('div.loadbar__fill');
-    this.el = h('div.loadbar', { role: 'progressbar', 'aria-label': 'Chargement de la carte', 'aria-valuemin': '0', 'aria-valuemax': '100', hidden: true }, this.fill);
+    this.el = h('div.loadbar', { role: 'progressbar', 'aria-label': L('Chargement de la carte', 'Loading the map'), 'aria-valuemin': '0', 'aria-valuemax': '100', hidden: true }, this.fill);
     // Kept outside the progressbar: a hidden bar must not silence the announcement
     this.live = h('p.sr-only', { 'aria-live': 'polite' });
     tracker.subscribe((s) => this.update(s));
@@ -191,7 +192,7 @@ export class LoadingBar {
       }
       this.announceTimer = setTimeout(() => {
         this.announced = true;
-        this.say('Chargement de la carte…');
+        this.say(L('Chargement de la carte…', 'Loading the map…'));
       }, this.o.announceAfterMs);
     }
     this.setProgress(s);
@@ -209,7 +210,7 @@ export class LoadingBar {
     if (this.phase === 'idle' || this.phase === 'finishing') return;
     clearTimeout(this.showTimer);
     clearTimeout(this.announceTimer);
-    if (this.announced) this.say(s.error ? 'Le chargement de la carte a échoué.' : 'Carte chargée.');
+    if (this.announced) this.say(s.error ? L('Le chargement de la carte a échoué.', 'The map failed to load.') : L('Carte chargée.', 'Map loaded.'));
     this.announced = false;
     if (this.phase === 'waiting' && !s.error) {
       // Fast load: nothing was shown, nothing to take away
@@ -248,7 +249,7 @@ export class LoadingBar {
       const p = Math.min(0.95, Math.max(0.05, s.done / s.total));
       this.el.dataset.mode = 'determinate';
       this.el.setAttribute('aria-valuenow', String(Math.round(p * 100)));
-      this.el.setAttribute('aria-valuetext', `${s.done} sur ${s.total} éléments chargés`);
+      this.el.setAttribute('aria-valuetext', L(`${s.done} sur ${s.total} éléments chargés`, `${s.done} of ${s.total} items loaded`));
       this.el.style.setProperty('--loadbar-progress', String(p));
     } else {
       this.el.dataset.mode = 'indeterminate';

@@ -1,4 +1,5 @@
 /** The course: marks in order with their rounding side, templates, legs, and passing a mark. Pure. */
+import { L } from '../i18n';
 import type { LatLon } from '../tools/geo';
 import { angleDiff } from '../tools/nav-math';
 import type { StartLine } from './line';
@@ -24,12 +25,12 @@ export interface Course {
 }
 
 export const MARK_KINDS: Record<MarkKind, string> = {
-  windward: 'Bouée au vent',
-  leeward: 'Bouée sous le vent',
-  gate: 'Porte',
-  reach: 'Bouée de largue',
-  waypoint: 'Marque',
-  finish: 'Arrivée'
+  windward: L('Bouée au vent', 'Windward mark'),
+  leeward: L('Bouée sous le vent', 'Leeward mark'),
+  gate: L('Porte', 'Leeward gate'),
+  reach: L('Bouée de largue', 'Wing mark'),
+  waypoint: L('Marque', 'Mark'),
+  finish: L('Arrivée', 'Finish')
 };
 
 export const hasTwoEnds = (k: MarkKind): boolean => k === 'gate' || k === 'finish';
@@ -54,7 +55,10 @@ export const courseOptions = (m: CourseMark): LatLon[] => [m.at, m.at2].filter((
 /* ------------------------------------------------------------------ templates */
 
 export type TemplateId = 'banane' | 'triangle' | 'cotier';
-export const TEMPLATES: Record<TemplateId, string> = { banane: 'Banane', triangle: 'Triangle', cotier: 'Côtier' };
+export const TEMPLATES: Record<TemplateId, string> = { banane: L('Banane', 'Windward-leeward'), triangle: L('Triangle', 'Triangle'), cotier: L('Côtier', 'Coastal') };
+
+/** A course fresh from a template is stored under the template's id, so that its name follows the language. */
+export const courseName = (name: string): string => (Object.hasOwn(TEMPLATES, name) ? TEMPLATES[name as TemplateId] : name);
 
 export interface TemplateInput {
   line: { pin: LatLon; committee: LatLon };
@@ -72,11 +76,11 @@ export function template(id: TemplateId, { line, twd, beatM, laps }: TemplateInp
   const place = ({ lat, lon }: LatLon): LatLon => ({ lat, lon });
   const windward = () => newMark('windward', offset(start, twd, beatM));
   const finish = newMark('finish', place(line.pin), place(line.committee));
-  if (id === 'cotier') return { name: TEMPLATES[id], marks: [finish] };
+  if (id === 'cotier') return { name: id, marks: [finish] };
   if (id === 'triangle') {
     // The 45-90-45 triangle: marks left to port, so the reach mark is on the left looking upwind
     const reach = offset(offset(start, twd, beatM / 2), twd - 90, beatM / 2);
-    return { name: TEMPLATES[id], marks: [windward(), newMark('reach', reach), newMark('leeward', offset(start, twd, beatM * 0.05)), windward(), finish] };
+    return { name: id, marks: [windward(), newMark('reach', reach), newMark('leeward', offset(start, twd, beatM * 0.05)), windward(), finish] };
   }
   const marks: CourseMark[] = [];
   const gate = offset(start, twd, beatM * 0.1);
@@ -84,21 +88,30 @@ export function template(id: TemplateId, { line, twd, beatM, laps }: TemplateInp
     if (i > 0) marks.push(newMark('gate', offset(gate, twd - 90, GATE_WIDTH_M / 2), offset(gate, twd + 90, GATE_WIDTH_M / 2)));
     marks.push(windward());
   }
-  return { name: TEMPLATES[id], marks: [...marks, finish] };
+  return { name: id, marks: [...marks, finish] };
 }
 
 /* ------------------------------------------------------------------ legs */
 
-export type PointOfSail = 'près' | 'bon plein' | 'travers' | 'largue' | 'grand largue' | 'vent arrière';
+/** Displayed as they are and never stored: compare with these, not with a text. */
+export const POINTS_OF_SAIL = {
+  upwind: L('près', 'upwind'),
+  closeReach: L('bon plein', 'close reach'),
+  beamReach: L('travers', 'beam reach'),
+  broadReach: L('largue', 'broad reach'),
+  deepReach: L('grand largue', 'deep broad reach'),
+  running: L('vent arrière', 'running')
+};
+export type PointOfSail = string;
 
 export function pointOfSail(twa: number): PointOfSail {
   const a = Math.abs(twa);
-  if (a < 50) return 'près';
-  if (a < 75) return 'bon plein';
-  if (a < 105) return 'travers';
-  if (a < 140) return 'largue';
-  if (a < 165) return 'grand largue';
-  return 'vent arrière';
+  if (a < 50) return POINTS_OF_SAIL.upwind;
+  if (a < 75) return POINTS_OF_SAIL.closeReach;
+  if (a < 105) return POINTS_OF_SAIL.beamReach;
+  if (a < 140) return POINTS_OF_SAIL.broadReach;
+  if (a < 165) return POINTS_OF_SAIL.deepReach;
+  return POINTS_OF_SAIL.running;
 }
 
 /** A first idea of the sails for an angle and a wind: the crew knows the boat better. */
@@ -106,15 +119,15 @@ export function sailHint(twa: number, twsKn: number | null): string {
   const a = Math.abs(twa);
   const w = twsKn ?? 12;
   if (a < 75) {
-    if (w >= 28) return 'Foc lourd et deux ris';
-    if (w >= 20) return 'Foc et un ris';
-    if (w >= 15) return 'Foc ou génois lourd, grand-voile haute';
-    return 'Génois léger ou medium';
+    if (w >= 28) return L('Foc lourd et deux ris', 'Heavy jib and two reefs');
+    if (w >= 20) return L('Foc et un ris', 'Jib and one reef');
+    if (w >= 15) return L('Foc ou génois lourd, grand-voile haute', 'Jib or heavy genoa, full mainsail');
+    return L('Génois léger ou medium', 'Light or medium genoa');
   }
-  if (w >= 27) return a < 105 ? 'Foc et ris, sans spi' : 'Foc tangonné ou grand-voile seule, sans spi';
-  if (a < 105) return w < 12 ? 'Code 0, ou génois' : 'Génois, spi asymétrique plat si le bateau le porte';
-  if (a < 140) return w >= 20 ? 'Spi lourd ou de capelage' : 'Spi asymétrique, ou symétrique tangon bas';
-  return 'Spi symétrique, ou asymétrique en tirant des bords';
+  if (w >= 27) return a < 105 ? L('Foc et ris, sans spi', 'Jib and reefs, no spinnaker') : L('Foc tangonné ou grand-voile seule, sans spi', 'Poled-out jib or mainsail alone, no spinnaker');
+  if (a < 105) return w < 12 ? L('Code 0, ou génois', 'Code 0, or genoa') : L('Génois, spi asymétrique plat si le bateau le porte', 'Genoa, or a flat asymmetric spinnaker if the boat can carry it');
+  if (a < 140) return w >= 20 ? L('Spi lourd ou de capelage', 'Heavy or fractional spinnaker') : L('Spi asymétrique, ou symétrique tangon bas', 'Asymmetric spinnaker, or symmetric with the pole low');
+  return L('Spi symétrique, ou asymétrique en tirant des bords', 'Symmetric spinnaker, or asymmetric gybing downwind');
 }
 
 export interface Leg {

@@ -3,6 +3,7 @@
  * GPU layers on the map — the coloured field, the wind particles and the isolines — and reports
  * one status the timeline, model chip and legend all read.
  */
+import { L, LOCALE } from '../i18n';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { defaultOmProtocolSettings, getProtocolInstance, variableHasDirections, variableUsesDeltaTime, type OmProtocolSettings } from '@openmeteo/weather-map-layer';
 import type { GpuArrowConfig, GpuContourStyle, GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
@@ -72,7 +73,7 @@ interface StoredFile {
 
 /** A downloaded forecast that ended longer ago than this (ms) is not « maintenant ». */
 const NOW_TOLERANCE_MS = 3 * 3_600_000;
-const endFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const endFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 const POLL_MS = 10 * 60_000;
 const NEW_RUN_NOTICE = 'new-run';
@@ -304,9 +305,9 @@ export class WeatherController {
   /** Why nothing saved can show this variable of a model: the step, the layer or the model is missing. */
   private notDownloadedReason(variable: string, domains: readonly string[]): string {
     const files = [...this.storedFiles(variable).values()];
-    if (files.some((f) => domains.includes(f.domain))) return 'Hors ligne : ce pas de temps n’a pas été téléchargé';
+    if (files.some((f) => domains.includes(f.domain))) return L('Hors ligne : ce pas de temps n’a pas été téléchargé', 'Offline: this time step was not downloaded');
     const hasModel = this.ctx.offline?.list().some((r) => !r.erased && r.sources.some((s) => domains.includes(s.domain) && s.files.some((f) => f.variables.length > 0)));
-    return !hasModel && files.length ? 'Hors ligne : ce modèle n’a pas été téléchargé' : 'Hors ligne : cette couche n’a pas été téléchargée';
+    return !hasModel && files.length ? L('Hors ligne : ce modèle n’a pas été téléchargé', 'Offline: this model was not downloaded') : L('Hors ligne : cette couche n’a pas été téléchargée', 'Offline: this layer was not downloaded');
   }
 
   private clearData() {
@@ -379,7 +380,7 @@ export class WeatherController {
     this.ctx.notices.show({
       id: 'gpu-fallback',
       kind: 'warning',
-      text: 'Votre carte graphique ne permet pas l’affichage animé : Kornog passe en mode tuiles, sans particules ni transitions.'
+      text: L('Votre carte graphique ne permet pas l’affichage animé : Kornog passe en mode tuiles, sans particules ni transitions.', 'Your graphics card does not support the animated display: Kornog switches to tiles, without particles or transitions.')
     });
   }
 
@@ -482,11 +483,11 @@ export class WeatherController {
         return;
       }
       // Not "unavailable": the source could not be reached, which "Réessayer" can overcome
-      this.emitNoSource('error', layer, chosen, `Les cartes de ${chosen.short} n’ont pas pu être téléchargées. Vérifiez la connexion puis réessayez.`);
+      this.emitNoSource('error', layer, chosen, L(`Les cartes de ${chosen.short} n’ont pas pu être téléchargées. Vérifiez la connexion puis réessayez.`, `The ${chosen.short} maps could not be downloaded. Check the connection, then try again.`));
       return 'error';
     }
     if (!res.ok) {
-      const reason = res.reason === 'no-data' ? `Les cartes de ${chosen.short} ne sont pas publiées en ce moment.` : `${chosen.short} ne fournit pas « ${layer.label.toLowerCase()} »${layer.levels && s.level !== 'surface' ? ' à ce niveau' : ''}.`;
+      const reason = res.reason === 'no-data' ? L(`Les cartes de ${chosen.short} ne sont pas publiées en ce moment.`, `The ${chosen.short} maps are not being published at the moment.`) : L(`${chosen.short} ne fournit pas « ${layer.label.toLowerCase()} »${layer.levels && s.level !== 'surface' ? ' à ce niveau' : ''}.`, `${chosen.short} does not provide “${layer.label.toLowerCase()}”${layer.levels && s.level !== 'surface' ? ' at this level' : ''}.`);
       this.emitNoSource('unavailable', layer, chosen, reason);
       return;
     }
@@ -515,7 +516,7 @@ export class WeatherController {
     };
     const absent =
       ended !== undefined
-        ? `La prévision téléchargée s’arrête le ${endFmt.format(ended)}`
+        ? L(`La prévision téléchargée s’arrête le ${endFmt.format(ended)}`, `The downloaded forecast ends on ${endFmt.format(ended)}`)
         : this.blind() && !this.storedFiles(variable).has(file)
           ? this.notDownloadedReason(variable, domains)
           : undefined;
@@ -560,7 +561,7 @@ export class WeatherController {
         this.emit({ kind: 'unavailable', reason: this.notDownloadedReason(variable, domains) });
         return;
       }
-      this.emit({ kind: 'error', reason: 'Le téléchargement des données a échoué. Vérifiez la connexion puis réessayez.' });
+      this.emit({ kind: 'error', reason: L('Le téléchargement des données a échoué. Vérifiez la connexion puis réessayez.', 'The data could not be downloaded. Check the connection, then try again.') });
       return 'error';
     } finally {
       endField();
@@ -584,7 +585,7 @@ export class WeatherController {
       console.warn('[kornog] chart wind failed', e);
       this.flow.clear();
       this.flowSource = null;
-      this.emit({ kind: 'error', reason: 'Le vent n’a pas pu être téléchargé. Vérifiez la connexion puis réessayez.' });
+      this.emit({ kind: 'error', reason: L('Le vent n’a pas pu être téléchargé. Vérifiez la connexion puis réessayez.', 'The wind could not be downloaded. Check the connection, then try again.') });
       return 'error';
     }
     if (seq !== this.seq) return;
@@ -840,7 +841,7 @@ export class WeatherController {
       this.iso.clear();
       this.isoSource = null;
       // Offline, an unreachable source says nothing about what the model publishes
-      if (!(res.reason === 'network' && this.offlineNow())) this.ctx.notices.show({ id: 'iso', kind: 'info', text: `${atmosphere.short} ne fournit pas ces isolignes.` });
+      if (!(res.reason === 'network' && this.offlineNow())) this.ctx.notices.show({ id: 'iso', kind: 'info', text: L(`${atmosphere.short} ne fournit pas ces isolignes.`, `${atmosphere.short} does not provide these isolines.`) });
       return;
     }
     const time = this.status.steps[this.status.stepIndex]?.time ?? (s.time ? new Date(s.time) : new Date());
@@ -882,17 +883,17 @@ export class WeatherController {
       id: this.side === 'a' ? NEW_RUN_NOTICE : `${NEW_RUN_NOTICE}-b`,
       kind: 'info',
       timeout: 0,
-      text: `Une nouvelle prévision ${model.short} est disponible.`,
+      text: L(`Une nouvelle prévision ${model.short} est disponible.`, `A new ${model.short} forecast is available.`),
       actions: [
         {
-          label: 'Mettre à jour',
+          label: L('Mettre à jour', 'Update'),
           run: () => {
             // Every controller showing these domains (this one included) reloads on accept
             this.ctx.runs.acceptPending(this.activeDomains());
-            this.ctx.announce(`Prévision ${model.short} mise à jour.`);
+            this.ctx.announce(L(`Prévision ${model.short} mise à jour.`, `${model.short} forecast updated.`));
           }
         },
-        { label: 'Ignorer', run: () => this.ctx.runs.dismissPending(this.activeDomains()) }
+        { label: L('Ignorer', 'Ignore'), run: () => this.ctx.runs.dismissPending(this.activeDomains()) }
       ]
     });
   }

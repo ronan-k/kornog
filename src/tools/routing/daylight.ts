@@ -2,6 +2,7 @@
  * Which part of a passage is in the dark (from sunset to sunrise, where the boat is), and how it is
  * said. Pure functions on the sun calculation the timeline and the forecast tabs already use.
  */
+import { L } from '../../i18n';
 import { sunEvents } from '../../panels/day-summary';
 import { solarElevation } from '../../timeline/sun';
 import type { LatLon } from '../geo';
@@ -76,9 +77,9 @@ export const inTheDark = (l: PassageLight): boolean => l.departureDark || l.arri
 /** « arrivée de nuit, coucher du soleil 17:21 »; null for a passage by day. */
 export function nightNote(l: PassageLight, fmt: Intl.DateTimeFormat): string | null {
   if (!inTheDark(l)) return null;
-  const what = wholeNight(l) ? 'tout le trajet de nuit' : l.departureDark && l.arrivalDark ? 'départ et arrivée de nuit' : l.departureDark ? 'départ de nuit' : l.arrivalDark ? 'arrivée de nuit' : 'en partie de nuit';
+  const what = wholeNight(l) ? L('tout le trajet de nuit', 'at night all the way') : l.departureDark && l.arrivalDark ? L('départ et arrivée de nuit', 'departure and arrival at night') : l.departureDark ? L('départ de nuit', 'departure at night') : l.arrivalDark ? L('arrivée de nuit', 'arrival at night') : L('en partie de nuit', 'partly at night');
   const rise = l.sunrise === null ? null : fmt.format(l.sunrise);
-  const sun = l.sunset !== null ? `coucher du soleil ${fmt.format(l.sunset)}${rise ? `, lever ${rise}` : ''}` : rise ? `lever du soleil ${rise}` : 'le soleil ne se lève pas';
+  const sun = l.sunset !== null ? L(`coucher du soleil ${fmt.format(l.sunset)}${rise ? `, lever ${rise}` : ''}`, `sunset ${fmt.format(l.sunset)}${rise ? `, sunrise ${rise}` : ''}`) : rise ? L(`lever du soleil ${rise}`, `sunrise ${rise}`) : L('le soleil ne se lève pas', 'the sun does not rise');
   return `${what}, ${sun}`;
 }
 
@@ -86,5 +87,5 @@ export function nightNote(l: PassageLight, fmt: Intl.DateTimeFormat): string | n
 export function lightSentence(l: PassageLight, fmt: Intl.DateTimeFormat): string {
   const night = nightNote(l, fmt);
   if (night) return `${night[0].toUpperCase()}${night.slice(1)}.`;
-  return `Trajet de jour.${l.sunset !== null ? ` Coucher du soleil à ${fmt.format(l.sunset)} à l’arrivée.` : ''}`;
+  return L(`Trajet de jour.${l.sunset !== null ? ` Coucher du soleil à ${fmt.format(l.sunset)} à l’arrivée.` : ''}`, `Passage in daylight.${l.sunset !== null ? ` Sunset at ${fmt.format(l.sunset)} at the destination.` : ''}`);
 }

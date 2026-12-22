@@ -2,6 +2,7 @@
  * Modèles tab, first block: one row per model, one column per hour, each cell with the wind, the
  * gusts and the direction. Read down a column, it shows where the models agree.
  */
+import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { compass, formatNumber, unitLabel } from '../data/units';
 import { h, token } from '../ui/dom';
@@ -48,10 +49,14 @@ export function disagreement(time: number[], models: ModelWind[], now: number, t
     }
   });
   if (at < 0) return '';
-  if (spread < 20) return 'Direction : les modèles s’accordent à moins de 20° sur 24 h, hors vent faible.';
-  return `Direction : jusqu’à ${Math.round(spread)}° d’écart dans les 24 h, ${formatDayHour(time[at], tz)} (${known(at)
+  if (spread < 20) return L('Direction : les modèles s’accordent à moins de 20° sur 24 h, hors vent faible.', 'Direction: the models agree to within 20° over 24 h, light winds aside.');
+  const each = known(at)
     .map((m) => `${m.name} ${compass(m.dir[at] as number)}`)
-    .join(', ')}).`;
+    .join(', ');
+  return L(
+    `Direction : jusqu’à ${Math.round(spread)}° d’écart dans les 24 h, ${formatDayHour(time[at], tz)} (${each}).`,
+    `Direction: up to ${Math.round(spread)}° apart in the next 24 h, ${formatDayHour(time[at], tz)} (${each}).`
+  );
 }
 
 export function modelWindTable(ctx: AppContext, time: number[], tz: string, models: ModelWind[]): { el: HTMLElement; start: () => void; syncTime: () => void } {
@@ -76,7 +81,7 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
     for (const r of [...table.rows].slice(1)) wide.cell(r, k)?.classList.add('is-picked');
   };
   const wide = createWideTable({
-    label: 'Vent par modèle, heure par heure, défilement horizontal',
+    label: L('Vent par modèle, heure par heure, défilement horizontal', 'Wind by model, hour by hour, scrolls sideways'),
     onPick: (k) => ctx.store.update({ time: new Date(columns[k].t * 1000).toISOString() }),
     onDraw: syncTime
   });
@@ -98,7 +103,7 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
         const g = m.gust[c.i];
         const d = m.dir[c.i];
         if (v === null || v === undefined) {
-          cells.push(h('td', null, h('span', { 'aria-hidden': 'true' }, '–'), h('span.sr-only', null, 'donnée manquante')));
+          cells.push(h('td', null, h('span', { 'aria-hidden': 'true' }, '–'), h('span.sr-only', null, L('donnée manquante', 'no data'))));
           continue;
         }
         const col = cellColours('wind', mode, v, surface);
@@ -107,7 +112,7 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
             'td.is-coloured.is-trio',
             { style: `background: ${col.background}; color: ${col.color}` },
             h('b', null, formatNumber(v, 'speed', prefs)),
-            h('small', null, h('span.sr-only', null, 'rafales '), typeof g === 'number' ? formatNumber(g, 'speed', prefs) : '–'),
+            h('small', null, h('span.sr-only', null, L('rafales ', 'gusts ')), typeof g === 'number' ? formatNumber(g, 'speed', prefs) : '–'),
             typeof d === 'number'
               ? h('small', { title: `${fromCompass(d)}, ${Math.round(d)}°` }, h('span.table-arrow', { 'aria-hidden': 'true', style: `transform: rotate(${Math.round(d + 180)}deg)` }, '↑'), compass(d))
               : null
@@ -115,24 +120,24 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
         );
       }
       const rest = view.length - cells.length;
-      if (rest > 0) cells.push(h('td.is-absent', { colSpan: rest }, h('span', null, ends[mi] < 0 ? 'Rien pour ce lieu' : `Fin de ${m.name}, ${formatDayHour(time[ends[mi]], tz)}`)));
+      if (rest > 0) cells.push(h('td.is-absent', { colSpan: rest }, h('span', null, ends[mi] < 0 ? L('Rien pour ce lieu', 'Nothing for this place') : L(`Fin de ${m.name}, ${formatDayHour(time[ends[mi]], tz)}`, `End of ${m.name}, ${formatDayHour(time[ends[mi]], tz)}`))));
       return row(h('th', { scope: 'row' }, h('span', null, m.name), m.run ? h('small', null, m.run) : null), cells);
     });
     return h(
       'table.wg.wg--models',
       { 'aria-colcount': String(columns.length + 1) },
-      h('caption.sr-only', null, `Vent, rafales et direction par modèle, en ${unit}`),
+      h('caption.sr-only', null, L(`Vent, rafales et direction par modèle, en ${unit}`, `Wind, gusts and direction by model, in ${unit}`)),
       h(
         'thead',
         null,
         row(h('td'), days.map((d) => h('th', { scope: 'colgroup', colSpan: d.n }, h('span', null, formatDay(d.t, tz))))),
         row(
-          h('th', { scope: 'row' }, 'Heure'),
+          h('th', { scope: 'row' }, L('Heure', 'Time')),
           view.map((c, i) =>
             h(
               'th',
               { scope: 'col', class: Math.abs(c.t - now) <= 1800 ? 'is-now' : undefined },
-              h('button', { type: 'button', tabindex: i === 0 ? '0' : '-1', 'aria-label': `${formatDayHour(c.t, tz)} : caler la carte`, dataset: { k: String(from + i) } }, String(c.hour).padStart(2, '0'))
+              h('button', { type: 'button', tabindex: i === 0 ? '0' : '-1', 'aria-label': L(`${formatDayHour(c.t, tz)} : caler la carte`, `${formatDayHour(c.t, tz)}: set the chart to this time`), dataset: { k: String(from + i) } }, String(c.hour).padStart(2, '0'))
             )
           )
         )
@@ -144,14 +149,14 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
   const summary = disagreement(time, models, now, tz);
   const el = h(
     'section.forecast-table.model-wind',
-    { 'aria-label': 'Vent par modèle' },
-    h('h3.chart__title', null, `Vent, rafales et direction (${unit})`),
+    { 'aria-label': L('Vent par modèle', 'Wind by model') },
+    h('h3.chart__title', null, L(`Vent, rafales et direction (${unit})`, `Wind, gusts and direction (${unit})`)),
     summary ? h('p.chart__summary', null, summary) : null,
     wide.el,
     h(
       'p.forecast-table__legend',
       null,
-      'Dans chaque case : vent moyen, rafales, provenance du vent. Open-Meteo interpole les heures des modèles dont le pas est de 3 h ou plus. Touchez une colonne pour caler la carte sur cette heure.'
+      L('Dans chaque case : vent moyen, rafales, provenance du vent. Open-Meteo interpole les heures des modèles dont le pas est de 3 h ou plus. Touchez une colonne pour caler la carte sur cette heure.', 'In each cell: mean wind, gusts, where the wind comes from. Open-Meteo fills in the hours of models with a step of 3 h or more. Tap a column to set the chart to that time.')
     )
   );
   return { el, start: () => void (columns.length && wide.show(columns, build, 0)), syncTime };

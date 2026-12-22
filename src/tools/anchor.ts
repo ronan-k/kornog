@@ -4,6 +4,7 @@
  * A single fix outside the circle can be GPS jitter, so dragging is confirmed by two in a row;
  * losing the GPS for a minute is an alarm too, since the watch is then blind.
  */
+import { L } from '../i18n';
 import type { KeyValueStorage } from '../state/storage';
 import { haversine } from './geo';
 import type { Fix } from './position';
@@ -91,14 +92,14 @@ export interface WatchHealth {
 
 /** What the watch is worth right now, worst news first: it never claims to watch when it cannot. */
 export function anchorHealth(i: WatchInputs): WatchHealth {
-  if (!i.gps) return { level: 'blind', text: 'Mouillage NON surveillé : pas de position GPS.' };
-  if (i.fixAgeMs === null) return { level: 'blind', text: 'Mouillage pas encore surveillé : attente de la position GPS.' };
-  if (i.fixAgeMs > STALE_MS) return { level: 'blind', text: `Mouillage NON surveillé : GPS perdu depuis ${Math.floor(i.fixAgeMs / 60_000)} min.` };
-  if (i.outside) return { level: 'dragging', text: 'Chasse : le bateau est hors du cercle.' };
-  if (!i.sound) return { level: 'limited', text: 'Surveillé, mais SANS SON : le son de l’alarme est coupé.' };
-  if (!i.screenKept) return { level: 'limited', text: 'Surveillé tant que l’écran reste allumé : réglez le verrouillage automatique sur « Jamais ».' };
-  if (i.imprecise) return { level: 'limited', text: 'Surveillé, mais position imprécise : agrandissez le cercle.' };
-  return { level: 'watching', text: 'Mouillage surveillé' };
+  if (!i.gps) return { level: 'blind', text: L('Mouillage NON surveillé : pas de position GPS.', 'Anchor NOT watched: no GPS position.') };
+  if (i.fixAgeMs === null) return { level: 'blind', text: L('Mouillage pas encore surveillé : attente de la position GPS.', 'Anchor not watched yet: waiting for the GPS position.') };
+  if (i.fixAgeMs > STALE_MS) return { level: 'blind', text: L(`Mouillage NON surveillé : GPS perdu depuis ${Math.floor(i.fixAgeMs / 60_000)} min.`, `Anchor NOT watched: GPS lost for ${Math.floor(i.fixAgeMs / 60_000)} min.`) };
+  if (i.outside) return { level: 'dragging', text: L('Chasse : le bateau est hors du cercle.', 'Dragging: the boat is outside the circle.') };
+  if (!i.sound) return { level: 'limited', text: L('Surveillé, mais SANS SON : le son de l’alarme est coupé.', 'Watched, but WITHOUT SOUND: the alarm sound is off.') };
+  if (!i.screenKept) return { level: 'limited', text: L('Surveillé tant que l’écran reste allumé : réglez le verrouillage automatique sur « Jamais ».', 'Watched only while the screen stays on: set the phone’s auto-lock to “Never”.') };
+  if (i.imprecise) return { level: 'limited', text: L('Surveillé, mais position imprécise : agrandissez le cercle.', 'Watched, but the position is not accurate: make the circle larger.') };
+  return { level: 'watching', text: L('Mouillage surveillé', 'Anchor watched') };
 }
 
 export class AnchorWatch {

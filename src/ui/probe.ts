@@ -3,6 +3,7 @@
  * user's units, read from the data already in memory — no request. Clicking the map opens the
  * point forecast unless a tool owns the clicks.
  */
+import { L } from '../i18n';
 import { getValueFromLatLong } from '@openmeteo/weather-map-layer';
 import type { MapMouseEvent } from 'maplibre-gl';
 import type { AppContext } from '../app';
@@ -15,14 +16,14 @@ import { layerNumber, layerPrefs } from './layer-units';
 /** A depth in words, rounded to the shallow side. */
 /** Wind and waves are named by where they come from, a current by where it sets. */
 export function directionText(layer: string, from: number): string {
-  return layer === 'currents' ? `vers ${compass(from + 180)}` : compass(from);
+  return layer === 'currents' ? L(`vers ${compass(from + 180)}`, `setting ${compass(from + 180)}`) : compass(from);
 }
 
 export function depthLabel(depth: number): string {
   const band = bandOf(depth);
-  if (band < 0) return 'profondeur inconnue';
-  if (band === 0) return 'découvre à basse mer';
-  return depth < 1 ? 'fond de moins de 1 m' : `fond env. ${Math.floor(depth)} m`;
+  if (band < 0) return L('profondeur inconnue', 'depth unknown');
+  if (band === 0) return L('découvre à basse mer', 'dries at low water');
+  return depth < 1 ? L('fond de moins de 1 m', 'depth under 1 m') : L(`fond env. ${Math.floor(depth)} m`, `depth approx. ${Math.floor(depth)} m`);
 }
 
 export function attachProbe(ctx: AppContext, controller: WeatherController, host: HTMLElement, depthAt: (lat: number, lon: number) => number | null = () => null): void {

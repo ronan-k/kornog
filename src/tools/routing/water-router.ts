@@ -3,6 +3,7 @@
  * reads the tiles and answers with plain data. Asking again drops the request before it. Where
  * Workers do not exist, the same service runs inline.
  */
+import { L } from '../../i18n';
 import type { LatLon } from '../geo';
 import type { LandInput } from './isochrone';
 import type { Reduced } from './clearance';
@@ -174,6 +175,6 @@ export class WaterRouter {
     this.inline = null;
     const left = [...this.waiting.values()];
     this.waiting.clear();
-    for (const w of left) w.reject(rebuilt({ name: 'AbortError', message: 'Calcul annulé.' }));
+    for (const w of left) w.reject(rebuilt({ name: 'AbortError', message: L('Calcul annulé.', 'Calculation cancelled.') }));
   }
 }

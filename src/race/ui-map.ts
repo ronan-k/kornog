@@ -3,6 +3,7 @@
  * boats. Lines are GeoJSON layers, added again whenever the style is replaced (theme change, lost
  * WebGL context); marks are DOM markers, which outlive the style.
  */
+import { L } from '../i18n';
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
 import type { LatLon } from '../tools/geo';
@@ -142,8 +143,8 @@ export class RaceMap {
     const { course, leg } = this.session.data;
     const { pin, committee } = this.session.data.line;
     this.put('race-line', pin && committee ? [lineString([pin, committee])] : []);
-    this.mark('pin', pin, 'B', 'race-mark--end', 'Bouée de départ');
-    this.mark('committee', committee, 'C', 'race-mark--end', 'Bateau comité');
+    this.mark('pin', pin, L('B', 'P'), 'race-mark--end', L('Bouée de départ', 'Pin end of the start line'));
+    this.mark('committee', committee, L('C', 'C'), 'race-mark--end', L('Bateau comité', 'Committee boat'));
     const line = this.session.line;
     this.put('race-course', courseLegs(course, line, null).flatMap((l) => (l.from && l.to ? [lineString([l.from, l.to])] : [])));
     const seen = new Set(['pin', 'committee', 'own', 'other']);
@@ -161,7 +162,7 @@ export class RaceMap {
     });
     for (const b of buoys) {
       seen.add(b.id);
-      this.mark(b.id, b.at, b.numbers.join(', '), b.numbers.includes(leg + 1) ? 'race-mark--active' : '', `${b.label}, marque ${b.numbers.join(' et ')}`);
+      this.mark(b.id, b.at, b.numbers.join(', '), b.numbers.includes(leg + 1) ? 'race-mark--active' : '', L(`${b.label}, marque ${b.numbers.join(' et ')}`, `${b.label}, mark${b.numbers.length > 1 ? 's' : ''} ${b.numbers.join(' and ')}`));
     }
     for (const id of [...this.markers.keys()]) if (!seen.has(id)) this.mark(id, null, '', '', '');
   }
@@ -204,8 +205,8 @@ export class RaceMap {
   /** The two boats of the replay, bow where they go. */
   drawBoats(own: BoatAt | null, other: BoatAt | null): void {
     if (!this.attached) return;
-    this.boat('own', own, 'Mon bateau');
-    this.boat('other', other, 'Autre bateau');
+    this.boat('own', own, L('Mon bateau', 'My boat'));
+    this.boat('other', other, L('Autre bateau', 'Other boat'));
   }
 
   private boat(id: 'own' | 'other', b: BoatAt | null, label: string): void {

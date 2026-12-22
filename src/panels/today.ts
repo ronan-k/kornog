@@ -4,6 +4,7 @@
  * sailor's own limits are met, and the next tides, sunrise and sunset. No request of its own: it
  * reads what the forecast tab has loaded, and a value that is missing says so.
  */
+import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
 import { placeTides } from '../data/tides';
 import { beaufort, convert, formatNumber, formatValue, unitLabel, type UnitPrefs } from '../data/units';
@@ -46,12 +47,12 @@ export interface TodayView {
 }
 
 /** Keeps a number and its unit on one line. */
-const glue = (s: string) => s.replace(/(\d) (h|mm|nd|km\/h|m\/s|mph|m|ft|in)(?![a-zà-ÿ])/g, '$1\u00a0$2');
+const glue = (s: string) => s.replace(/(\d) (h|mm|nd|kn|km\/h|m\/s|mph|m|ft|in)(?![a-zà-ÿ])/g, '$1\u00a0$2');
 
 const waiting = (chars: number) => h('span.skeleton.today__wait', { style: `width: ${chars}ch`, 'aria-hidden': 'true' });
 
 export function clockLabel(t: number, tz: string): string {
-  return new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(t * 1000);
+  return new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(t * 1000);
 }
 
 /** Compass card with the arrow flying downwind, as on the map. The direction is also written out. */
@@ -75,7 +76,7 @@ function dial(from: number): SVGSVGElement {
 }
 
 export function createToday(ctx: AppContext, place: { lat: number; lon: number }): TodayView {
-  const day = h('section.today', { 'aria-label': 'Aujourd’hui' });
+  const day = h('section.today', L({ 'aria-label': 'Aujourd’hui' }, { 'aria-label': 'Today' }));
   // Under the fold of the half-height sheet: where the numbers come from, and the limits in figures
   const more = h('div.today-more');
   const el = h('div.today-block', null, day, more);
@@ -123,7 +124,7 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
       h(
         'p.today__sentence',
         null,
-        h('strong', null, `${scope.label === 'Aujourd’hui' ? 'D’ici minuit' : scope.label}. `),
+        h('strong', null, L(`${scope.label === 'Aujourd’hui' ? 'D’ici minuit' : scope.label}. `, `${scope.label === 'Today' ? 'Until midnight' : scope.label}. `)),
         glue(daySentence({ time: s.time, wind, gust: s.gust ?? none, dir: s.dir ?? none, rain: d.rest === 'pending' ? null : (s.rain ?? none) }, now, tz, {
           speed: (v) => formatValue(v, 'speed', prefs),
           rain: (v) => formatValue(v, 'precipitation', prefs)
@@ -145,8 +146,8 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
 function sourceLine(d: TodayData, t: number): HTMLElement {
   const runs = d.sources?.runs ?? {};
   const seg = d.sources ? segmentAt(d.sources.segments, t) : null;
-  const wind = seg ? withRun(seg.label, runs) : d.sources === undefined ? 'modèle en cours d’identification' : 'mélange automatique d’Open-Meteo, modèle non identifié';
-  return h('p.today__source', null, `Vent et temps : ${wind}.${d.sea ? ` Vagues : ${withRun(WAVE_MODEL.label, runs)}.` : ''}`);
+  const wind = seg ? withRun(seg.label, runs) : d.sources === undefined ? L('modèle en cours d’identification', 'identifying the model') : L('mélange automatique d’Open-Meteo, modèle non identifié', 'Open-Meteo automatic blend, model not identified');
+  return h('p.today__source', null, L(`Vent et temps : ${wind}.${d.sea ? ` Vagues : ${withRun(WAVE_MODEL.label, runs)}.` : ''}`, `Wind and weather: ${wind}.${d.sea ? ` Waves: ${withRun(WAVE_MODEL.label, runs)}.` : ''}`));
 }
 
 /**
@@ -163,8 +164,8 @@ function pickedTime(ctx: AppContext, time: number[], wind: (number | null)[], pr
 /** « Aujourd’hui », « Demain », else the day itself (« jeu. 24 »). */
 function dayWord(t: number, now: number, tz: string): string {
   const day = dayKey(t, tz);
-  if (day === dayKey(now, tz)) return 'Aujourd’hui';
-  if (day === dayKey(now + 24 * HOUR, tz)) return 'Demain';
+  if (day === dayKey(now, tz)) return L('Aujourd’hui', 'Today');
+  if (day === dayKey(now + 24 * HOUR, tz)) return L('Demain', 'Tomorrow');
   const label = formatDay(t, tz);
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
@@ -174,8 +175,8 @@ function windTile(ctx: AppContext, s: TableSeries, i: number, d: TodayData, tz: 
   const prefs = ctx.settings.get().units;
   if (i < 0) {
     if (d.wind === 'pending') return h('div.skeleton.today__tile');
-    const none = pickedDay !== null ? 'Pas de vent prévu pour l’heure choisie sur la frise.' : 'Pas de vent prévu pour cette heure : la prévision en mémoire est trop ancienne.';
-    return h('div.today__tile.today__tile--none', null, h('p', null, d.wind === 'failed' ? 'Le vent n’a pas pu être chargé.' : none));
+    const none = pickedDay !== null ? L('Pas de vent prévu pour l’heure choisie sur la frise.', 'No wind forecast for the hour chosen on the timeline.') : L('Pas de vent prévu pour cette heure : la prévision en mémoire est trop ancienne.', 'No wind forecast for this hour: the stored forecast is too old.');
+    return h('div.today__tile.today__tile--none', null, h('p', null, d.wind === 'failed' ? L('Le vent n’a pas pu être chargé.', 'The wind could not be loaded.') : none));
   }
   const speed = s.wind![i] as number;
   const gust = s.gust?.[i] ?? null;
@@ -190,17 +191,17 @@ function windTile(ctx: AppContext, s: TableSeries, i: number, d: TodayData, tz: 
     h(
       'div.today__wind',
       null,
-      h('p.today__when', pickedDay === null ? null : { class: 'is-picked', title: 'Heure choisie sur la frise' }, `${pickedDay ?? 'Maintenant'}, ${localHour(s.time[i], tz)} h`),
+      h('p.today__when', pickedDay === null ? null : { class: 'is-picked', title: L('Heure choisie sur la frise', 'Hour chosen on the timeline') }, L(`${pickedDay ?? 'Maintenant'}, ${localHour(s.time[i], tz)} h`, `${pickedDay ?? 'Now'}, ${String(localHour(s.time[i], tz)).padStart(2, '0')}:00`)),
       h('p.today__speed', null, h('strong', null, inBft ? `F${force}` : formatNumber(speed, 'speed', prefs)), inBft ? null : h('span', null, `${unitLabel('speed', prefs)}`), inBft ? null : h('span.today__force', { title: `Force ${force} Beaufort` }, `F${force}`)),
-      h('p.today__gust', null, `rafales ${gust === null ? 'inconnues' : inBft ? `F${beaufort(gust)}` : formatNumber(gust, 'speed', prefs)}`),
-      h('p.today__dir', null, dir === null ? 'direction inconnue' : `${fromCompass(dir)}, ${Math.round(dir)}°`)
+      h('p.today__gust', null, L(`rafales ${gust === null ? 'inconnues' : inBft ? `F${beaufort(gust)}` : formatNumber(gust, 'speed', prefs)}`, `gusts ${gust === null ? 'unknown' : inBft ? `F${beaufort(gust)}` : formatNumber(gust, 'speed', prefs)}`)),
+      h('p.today__dir', null, dir === null ? L('direction inconnue', 'direction unknown') : `${fromCompass(dir)}, ${Math.round(dir)}°`)
     )
   );
 }
 
 function facts(s: TableSeries, i: number, d: TodayData, prefs: UnitPrefs, now: number): HTMLElement {
   const row = (label: string, value: (Node | string | null)[]) => h('div', null, h('dt', null, label), h('dd', null, value));
-  const rest = (v: string | null, failed: string) => (d.rest === 'pending' ? waiting(6) : d.rest === 'failed' ? failed : (v ?? 'donnée manquante'));
+  const rest = (v: string | null, failed: string) => (d.rest === 'pending' ? waiting(6) : d.rest === 'failed' ? failed : (v ?? L('donnée manquante', 'no data')));
 
   // Rain is the total of the hour before each value: the hour we are in ends at the next one
   const k = s.time.findIndex((t) => t > now);
@@ -210,19 +211,19 @@ function facts(s: TableSeries, i: number, d: TodayData, prefs: UnitPrefs, now: n
   return h(
     'dl.today__facts',
     null,
-    row('Mer', seaNow(d, prefs, now)),
-    row('Pluie', [rest(rain === null ? null : rain < WET_MM ? 'aucune' : formatValue(rain, 'precipitation', prefs, true), 'non chargée')]),
-    row('Air', [rest(temp === null ? null : formatValue(temp, 'temperature', prefs), 'non chargé')])
+    row(L('Mer', 'Sea'), seaNow(d, prefs, now)),
+    row(L('Pluie', 'Rain'), [rest(rain === null ? null : rain < WET_MM ? L('aucune', 'none') : formatValue(rain, 'precipitation', prefs, true), L('non chargée', 'not loaded'))]),
+    row('Air', [rest(temp === null ? null : formatValue(temp, 'temperature', prefs), L('non chargé', 'not loaded'))])
   );
 }
 
 function seaNow(d: TodayData, prefs: UnitPrefs, now: number): (Node | string | null)[] {
-  if (!d.sea) return [!d.seaSettled ? waiting(8) : d.retrySea ? 'non chargée' : 'pas de données ici'];
+  if (!d.sea) return [!d.seaSettled ? waiting(8) : d.retrySea ? L('non chargée', 'not loaded') : L('pas de données ici', 'no data here')];
   const time = (d.sea.hourly.time ?? []).map(Number);
   const get = (key: string) => cleanSeries(d.sea!.hourly[key]);
   const height = get('wave_height');
   const i = height ? currentIndex(time, height, now) : -1;
-  if (!height || i < 0) return ['donnée manquante'];
+  if (!height || i < 0) return [L('donnée manquante', 'no data')];
   const v = height[i] as number;
   const period = get('wave_period')?.[i] ?? null;
   const dir = get('wave_direction')?.[i] ?? null;
@@ -242,7 +243,7 @@ function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picke
     return h('span.ribbon__cell', { style: `background: ${c.background}; color: ${c.color}` }, String(Math.round(convert(v, 'speed', prefs))));
   };
   const winds = idx.map((k) => s.wind?.[k]).filter((v): v is number => typeof v === 'number');
-  const label = winds.length ? `Vent heure par heure sur ${idx.length} heures, de ${formatValue(Math.min(...winds), 'speed', prefs)} à ${formatValue(Math.max(...winds), 'speed', prefs)}. Le tableau plus bas donne chaque valeur.` : 'Vent heure par heure : données manquantes.';
+  const label = winds.length ? L(`Vent heure par heure sur ${idx.length} heures, de ${formatValue(Math.min(...winds), 'speed', prefs)} à ${formatValue(Math.max(...winds), 'speed', prefs)}. Le tableau plus bas donne chaque valeur.`, `Wind hour by hour over ${idx.length} hours, from ${formatValue(Math.min(...winds), 'speed', prefs)} to ${formatValue(Math.max(...winds), 'speed', prefs)}. The table below gives every value.`) : L('Vent heure par heure : données manquantes.', 'Wind hour by hour: data missing.');
   const row = (name: string, cells: HTMLElement[]) => h('div', { class: `ribbon__row ribbon__row--${name}` }, cells);
   return h(
     'div.ribbon',
@@ -278,18 +279,18 @@ function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineRespons
   if (!samples.length) return null;
   const found = findWindows(samples, limits).windows.filter((w) => w.start < now + 24 * HOUR).sort((a, b) => a.start - b.start);
   let text: string;
-  let verdict = 'Dans vos limites : ';
+  let verdict = L('Dans vos limites : ', 'Within your limits: ');
   if (found.length)
     text = found
       .slice(0, 2)
-      .map((w) => `${w.start <= now ? 'maintenant' : whenLabel(w.start, now, tz)} à ${whenLabel(w.end, now, tz)}`)
-      .join(', puis ');
+      .map((w) => L(`${w.start <= now ? 'maintenant' : whenLabel(w.start, now, tz)} à ${whenLabel(w.end, now, tz)}`, `${w.start <= now ? 'now' : whenLabel(w.start, now, tz)} to ${whenLabel(w.end, now, tz)}`))
+      .join(L(', puis ', ', then '));
   else {
     // At night nobody asks why: the reason is looked for in the hours that could have been sailed
     const usable = limits.daylightOnly ? samples.filter((x) => x.day) : samples;
     const { blockers } = findWindows(usable, limits);
     // Too little wind is a dull day, not a danger: said so only when nothing else is in the way
-    verdict = blockers[0]?.factor === 'windMin' && blockers.every((b) => b.factor === 'windMin' || b.factor === 'night') ? 'Trop calme pour vous : ' : 'Hors de vos limites : ';
+    verdict = blockers[0]?.factor === 'windMin' && blockers.every((b) => b.factor === 'windMin' || b.factor === 'night') ? L('Trop calme pour vous : ', 'Too calm for you: ') : L('Hors de vos limites : ', 'Outside your limits: ');
     text = limitingFactorSummary(blockers, limits, usable.length, {
       speed: (v) => formatValue(v, 'speed', prefs),
       wave: (v) => formatValue(v, 'waveHeight', prefs),
@@ -303,20 +304,20 @@ function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineRespons
   return h(
     'p.today__outing',
     { class: found.length ? 'is-ok' : undefined },
-    h('span', null, h('strong', null, verdict), glue(text.replace(/^Aucun créneau : /, ''))),
-    h('button.today__limits', { type: 'button', onclick: open, title: 'Voir et changer vos limites de vent, de mer et de pluie' }, settings.windowChosen ? 'Mes limites' : 'Choisir mon niveau')
+    h('span', null, h('strong', null, verdict), glue(text.replace(L(/^Aucun créneau : /, /^No window: /), ''))),
+    h('button.today__limits', { type: 'button', onclick: open, title: L('Voir et changer vos limites de vent, de mer et de pluie', 'See and change your wind, sea and rain limits') }, settings.windowChosen ? L('Mes limites', 'My limits') : L('Choisir mon niveau', 'Choose my level'))
   );
 }
 
 /** What the lines above leave out: « in your limits » must not read as « safe ». */
 function caveat(): HTMLElement {
-  return h('p.today__caveat', null, 'Ni courant, ni brouillard, ni orage, ni équipage pris en compte. Lisez le ', officialLink('bulletin marine officiel'), '.');
+  return h('p.today__caveat', null, L('Ni courant, ni brouillard, ni orage, ni équipage pris en compte. Lisez le ', 'Current, fog, thunderstorms and crew are not taken into account. Read the '), officialLink(L('bulletin marine officiel', 'official shipping forecast')), '.');
 }
 
 function limitsLine(ctx: AppContext): HTMLElement {
   const { units: prefs, window: l, windowChosen } = ctx.settings.get();
   const speed = (v: number) => formatValue(v, 'speed', prefs);
-  return h('p.today__my-limits', null, glue(`${windowChosen ? 'Vos limites' : 'Limites par défaut, pour un équipage habitué'} : vent ${formatNumber(l.windMin, 'speed', prefs)} à ${speed(l.windMax)}, rafales ${speed(l.gustMax)}, mer ${formatValue(l.waveMax, 'waveHeight', prefs)}.`));
+  return h('p.today__my-limits', null, glue(L(`${windowChosen ? 'Vos limites' : 'Limites par défaut, pour un équipage habitué'} : vent ${formatNumber(l.windMin, 'speed', prefs)} à ${speed(l.windMax)}, rafales ${speed(l.gustMax)}, mer ${formatValue(l.waveMax, 'waveHeight', prefs)}.`, `${windowChosen ? 'Your limits' : 'Default limits, for an experienced crew'}: wind ${formatNumber(l.windMin, 'speed', prefs)} to ${speed(l.windMax)}, gusts ${speed(l.gustMax)}, sea ${formatValue(l.waveMax, 'waveHeight', prefs)}.`)));
 }
 
 function events(d: TodayData, place: { lat: number; lon: number }, now: number, tz: string): HTMLElement {
@@ -324,17 +325,17 @@ function events(d: TodayData, place: { lat: number; lon: number }, now: number, 
   const sun = sunEvents(now, 24, place.lat, place.lon);
   const rise = sun.find((e) => e.kind === 'rise');
   const set = sun.find((e) => e.kind === 'set');
-  if (rise) items.push({ t: rise.t, label: 'Lever', kind: 'rise' });
-  if (set) items.push({ t: set.t, label: 'Coucher', kind: 'set' });
+  if (rise) items.push({ t: rise.t, label: L('Lever', 'Sunrise'), kind: 'rise' });
+  if (set) items.push({ t: set.t, label: L('Coucher', 'Sunset'), kind: 'set' });
   const tides = d.sea ? placeTides(place.lat, place.lon, (d.sea.hourly.time ?? []).map(Number), cleanSeries(d.sea.hourly.sea_level_height_msl), now, now + 26 * HOUR) : null;
   const tide = tides && tides.kind !== 'none' ? nextTides(tides.extremes, now) : null;
-  if (tide?.high) items.push({ t: tide.high.t, label: 'Pleine mer', kind: 'high', about: true, more: coefficientLabel(place, tide.high.t) });
-  if (tide?.low) items.push({ t: tide.low.t, label: 'Basse mer', kind: 'low', about: true });
+  if (tide?.high) items.push({ t: tide.high.t, label: L('Pleine mer', 'High water'), kind: 'high', about: true, more: coefficientLabel(place, tide.high.t) });
+  if (tide?.low) items.push({ t: tide.low.t, label: L('Basse mer', 'Low water'), kind: 'low', about: true });
   items.sort((a, b) => a.t - b.t);
   return h(
     'ul.today__events',
-    { 'aria-label': tide ? 'Prochaines marées (heures approchées), lever et coucher du soleil' : 'Lever et coucher du soleil' },
-    items.map((e) => h('li', { class: `is-${e.kind}` }, h('span', null, e.label), h('strong', null, e.about ? `~${approxClock(e.t, tz)}` : clockLabel(e.t, tz)), e.more ? h('span', null, e.more) : null)),
-    sun.length ? null : h('li', null, h('span', null, 'Soleil'), h('strong', null, 'ni lever ni coucher'))
+    { 'aria-label': tide ? L('Prochaines marées (heures approchées), lever et coucher du soleil', 'Next tides (approximate times), sunrise and sunset') : L('Lever et coucher du soleil', 'Sunrise and sunset') },
+    items.map((e) => h('li', { class: `is-${e.kind}` }, h('span', null, e.label), h('strong', null, e.about ? `~${approxClock(e.t, tz)}` : clockLabel(e.t, tz)), e.more ? h('span', { title: L(undefined, 'Tidal coefficient, French scale from 20 to 120') }, e.more) : null)),
+    sun.length ? null : h('li', null, h('span', null, L('Soleil', 'Sun')), h('strong', null, L('ni lever ni coucher', 'neither rises nor sets')))
   );
 }

@@ -3,6 +3,7 @@
  * the accessible chart card (title, text summary, data table toggle) and the per-tab
  * loading / error / empty / offline states.
  */
+import { L, LANG, LOCALE } from '../i18n';
 import type uPlot from 'uplot';
 import type { AppContext } from '../app';
 import { RateLimitedError, UpstreamError, type Result } from '../data/point-client';
@@ -47,9 +48,9 @@ function dtf(tz: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat 
   let f = fmtCache.get(key);
   if (!f) {
     try {
-      f = new Intl.DateTimeFormat('fr-FR', { ...opts, timeZone: tz });
+      f = new Intl.DateTimeFormat(LOCALE, { ...opts, timeZone: tz });
     } catch {
-      f = new Intl.DateTimeFormat('fr-FR', { ...opts, timeZone: 'UTC' });
+      f = new Intl.DateTimeFormat(LOCALE, { ...opts, timeZone: 'UTC' });
     }
     fmtCache.set(key, f);
   }
@@ -64,8 +65,9 @@ export function formatDay(t: number, tz: string): string {
 export function formatWeekday(t: number, tz: string): string {
   return dtf(tz, { weekday: 'long' }).format(t * 1000);
 }
-/** « 14 h » */
+/** « 14 h », “14:00” */
 export function formatHour(t: number, tz: string): string {
+  if (LANG === 'en') return dtf(tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(t * 1000);
   return `${dtf(tz, { hour: '2-digit', hourCycle: 'h23' }).format(t * 1000).replace(/\D/g, '')} h`;
 }
 /** « sam. 19, 14 h » */
@@ -74,7 +76,7 @@ export function formatDayHour(t: number, tz: string): string {
 }
 /** « 19 décembre à 14:05 » (for offline data dates, in the browser's zone). */
 export function formatFetchedAt(ms: number): string {
-  return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(ms);
+  return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(ms);
 }
 
 /** Index range [min, max] of finite values, or null when there are none. */
@@ -180,7 +182,7 @@ export function baseOptions(input: BaseOptionsInput): uPlot.Options {
   const grid = token('--color-chart-grid');
   const font = `12px ${token('--font-sans') || 'sans-serif'}`;
   const { zone } = input;
-  const yFormat = input.yFormat ?? ((v: number) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(v));
+  const yFormat = input.yFormat ?? ((v: number) => new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 }).format(v));
   const [rMin, rMax] = input.yRange ?? [null, null];
   return {
     width: input.width,
@@ -244,7 +246,7 @@ export function baseOptions(input: BaseOptionsInput): uPlot.Options {
         values: (_u, splits) => splits.map((v) => yFormat(v))
       }
     ],
-    series: [{ label: 'Heure', value: (_u, t) => (t === null ? '—' : formatDayHour(t, zone.tz)) }]
+    series: [{ label: L('Heure', 'Time'), value: (_u, t) => (t === null ? '—' : formatDayHour(t, zone.tz)) }]
   };
 }
 
@@ -475,11 +477,11 @@ export function chartCard(title: string, summary: string, table: TableSpec, extr
   const tableId = uid('chart-table');
   const plot = h('div.chart__plot', { role: 'img', 'aria-labelledby': titleId, 'aria-describedby': summaryId });
   const tableHost = h('div.chart__table', { id: tableId, hidden: true });
-  const toggle = h('button.btn.btn--quiet.chart__toggle', { type: 'button', 'aria-expanded': 'false', 'aria-controls': tableId }, 'Voir le tableau');
+  const toggle = h('button.btn.btn--quiet.chart__toggle', { type: 'button', 'aria-expanded': 'false', 'aria-controls': tableId }, L('Voir le tableau', 'Show the table'));
   toggle.addEventListener('click', () => {
     const open = toggle.getAttribute('aria-expanded') !== 'true';
     toggle.setAttribute('aria-expanded', String(open));
-    toggle.textContent = open ? 'Masquer le tableau' : 'Voir le tableau';
+    toggle.textContent = open ? L('Masquer le tableau', 'Hide the table') : L('Voir le tableau', 'Show the table');
     tableHost.hidden = !open;
     if (open && !tableHost.firstChild) tableHost.append(dataTable(title, table));
   });
@@ -498,7 +500,7 @@ export function chartCard(title: string, summary: string, table: TableSpec, extr
 function dataTable(caption: string, spec: TableSpec): HTMLElement {
   return h(
     'div.chart__table-scroll',
-    { tabindex: '0', role: 'region', 'aria-label': `Tableau : ${caption}` },
+    { tabindex: '0', role: 'region', 'aria-label': L(`Tableau : ${caption}`, `Table: ${caption}`) },
     h(
       'table.data-table',
       null,
@@ -666,7 +668,7 @@ export function skeleton(count = 2): HTMLElement {
   return h(
     'div.tab-skeleton',
     { 'aria-busy': 'true', role: 'status' },
-    h('span.sr-only', null, 'Chargement des prévisions'),
+    h('span.sr-only', null, L('Chargement des prévisions', 'Loading the forecast')),
     Array.from({ length: count }, () => h('div.skeleton.skeleton--chart'))
   );
 }
@@ -676,11 +678,11 @@ export function emptyState(text: string): HTMLElement {
 }
 
 export function staleBanner(fetchedAt: number): HTMLElement {
-  return h('p.tab-stale', { role: 'status' }, icon(ICONS.info), `Données hors ligne du ${formatFetchedAt(fetchedAt)}`);
+  return h('p.tab-stale', { role: 'status' }, icon(ICONS.info), L(`Données hors ligne du ${formatFetchedAt(fetchedAt)}`, `Offline data from ${formatFetchedAt(fetchedAt)}`));
 }
 
 export function errorState(ctx: AppContext, err: unknown, retry: () => void): HTMLElement {
-  const button = h('button.btn', { type: 'button', onclick: retry }, icon(ICONS.refresh), 'Réessayer');
+  const button = h('button.btn', { type: 'button', onclick: retry }, icon(ICONS.refresh), L('Réessayer', 'Try again'));
   if (err instanceof RateLimitedError) {
     ctx.notices.rateLimited(err, retry);
     const until = Date.now() + err.retryAfterSeconds * 1000;
@@ -688,14 +690,14 @@ export function errorState(ctx: AppContext, err: unknown, retry: () => void): HT
     const node = h(
       'div.state.state--error',
       { role: 'alert' },
-      h('p', null, err.local ? 'Kornog a atteint la part de l’offre gratuite qu’il s’autorise pour cet appareil.' : 'Open-Meteo limite temporairement les requêtes depuis votre connexion.'),
+      h('p', null, err.local ? L('Kornog a atteint la part de l’offre gratuite qu’il s’autorise pour cet appareil.', 'Kornog has used the share of the free service it allows itself on this device.') : L('Open-Meteo limite temporairement les requêtes depuis votre connexion.', 'Open-Meteo is temporarily limiting requests from your connection.')),
       wait,
       button
     );
     const tick = () => {
       if (!node.isConnected && wait.textContent) return void clearInterval(timer);
       const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
-      wait.textContent = left > 0 ? `Nouvel essai possible dans ${formatWait(left)}.` : 'Vous pouvez réessayer.';
+      wait.textContent = left > 0 ? L(`Nouvel essai possible dans ${formatWait(left)}.`, `You can try again in ${formatWait(left)}.`) : L('Vous pouvez réessayer.', 'You can try again.');
       if (left === 0) clearInterval(timer);
     };
     const timer = setInterval(tick, 1000);
@@ -704,8 +706,8 @@ export function errorState(ctx: AppContext, err: unknown, retry: () => void): HT
   }
   const message =
     err instanceof UpstreamError
-      ? `Open-Meteo a refusé la demande (${err.message}).`
-      : 'Impossible de joindre Open-Meteo. Vérifiez votre connexion.';
+      ? L(`Open-Meteo a refusé la demande (${err.message}).`, `Open-Meteo refused the request (${err.message}).`)
+      : L('Impossible de joindre Open-Meteo. Vérifiez votre connexion.', 'Cannot reach Open-Meteo. Check your connection.');
   return h('div.state.state--error', { role: 'alert' }, h('p', null, message), button);
 }
 
@@ -872,7 +874,7 @@ export class TabLoader<T> {
     void Promise.resolve(this.opts.draw(data, body, this.charts)).catch((err) => {
       console.error(err);
       clear(this.content);
-      this.content.append(h('div.state.state--error', { role: 'alert' }, h('p', null, 'Ce graphique n’a pas pu être affiché.')));
+      this.content.append(h('div.state.state--error', { role: 'alert' }, h('p', null, L('Ce graphique n’a pas pu être affiché.', 'This graph could not be displayed.'))));
     });
   }
 

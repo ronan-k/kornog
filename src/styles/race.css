@@ -293,7 +293,9 @@ html[data-race-night] body {
 .race-pick__text {
   flex: 1;
 }
+/* On the inverted bar, its colours are inverted too */
 .race-pick .race-btn {
+  background: transparent;
   border-color: var(--race-bg);
   color: var(--race-bg);
 }
@@ -1177,4 +1179,14 @@ html[data-race='on'] .loadbar {
   border: 0;
   border-radius: 50%;
   background: var(--race-fg);
+}
+
+/* Beside the half map on a wide screen, the big figures are cut to the width of their cell */
+@media (min-width: 900px) {
+  .race[data-map='half'] .race-key .race-num {
+    container-type: inline-size;
+  }
+  .race[data-map='half'] .race-key .race-num__value {
+    font-size: min(var(--cockpit-size-big), 22cqi);
+  }
 }

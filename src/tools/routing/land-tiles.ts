@@ -8,6 +8,7 @@
  * cells unknown, which the caller must say. The mask knows the drawn coastline and nothing else:
  * no depths, rocks awash, drying areas, bridges, locks or dams.
  */
+import { L } from '../../i18n';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { withTimeout } from '../../data/timeout';
@@ -54,7 +55,7 @@ export type ReadTile = (z: number, x: number, y: number, signal?: AbortSignal) =
 /** No tile of the area could be read (offline, server down): the coast is unchecked. */
 export class LandUnavailableError extends Error {
   constructor() {
-    super('Trait de côte indisponible.');
+    super(L('Trait de côte indisponible.', 'Coastline unavailable.'));
     this.name = 'LandUnavailableError';
   }
 }

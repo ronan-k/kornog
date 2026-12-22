@@ -5,6 +5,7 @@
  * them. A reload once did this at first visit; on a slow link it landed after the user had started
  * and wiped the open tool. A worker update is offered, never forced.
  */
+import { L } from './i18n';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Notices } from './ui/notices';
 
@@ -19,8 +20,8 @@ export function watchStaleVersion(notices: Notices): void {
       id: 'sw-update',
       kind: 'warning',
       timeout: 0,
-      text: 'Kornog a été mis à jour pendant que cette page était ouverte. Rechargez pour que tout fonctionne.',
-      actions: [{ label: 'Recharger', run: () => location.reload() }]
+      text: L('Kornog a été mis à jour pendant que cette page était ouverte. Rechargez pour que tout fonctionne.', 'Kornog was updated while this page was open. Reload so that everything works.'),
+      actions: [{ label: L('Recharger', 'Reload'), run: () => location.reload() }]
     });
   });
 }
@@ -54,8 +55,8 @@ export function registerServiceWorker(notices: Notices): void {
               id: 'sw-update',
               kind: 'info',
               timeout: 0,
-              text: 'Une nouvelle version de Kornog est prête.',
-              actions: [{ label: 'Recharger', run: () => location.reload() }]
+              text: L('Une nouvelle version de Kornog est prête.', 'A new version of Kornog is ready.'),
+              actions: [{ label: L('Recharger', 'Reload'), run: () => location.reload() }]
             });
           }
         });

@@ -1,4 +1,5 @@
 /** On the leg: speed against the target, angle, the way to the layline, and which tack pays. */
+import { L } from '../i18n';
 import { h } from '../ui/dom';
 import { BUILTIN_POLARS, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, resolvePolar, savePolarPrefs } from '../tools/polars';
 import { MARK_KINDS } from './course';
@@ -6,7 +7,7 @@ import type { Snapshot } from './session';
 import { block, button, deg3, distance, distanceText, duration, holdButton, note, num, readout, stepper, type Tone } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
 
-const TACK_NAMES = { starboard: 'Tribord amure', port: 'Bâbord amure' } as const;
+const TACK_NAMES = { starboard: L('Tribord amure', 'Starboard tack'), port: L('Bâbord amure', 'Port tack') } as const;
 /** A lift or a header under this is within what a phone can tell. */
 const SHIFT_NOISE_DEG = 4;
 
@@ -15,28 +16,28 @@ function shiftText(s: Snapshot): { text: string; tone: Tone } | null {
   const f = s.lift;
   const n = f ? Math.round(Math.abs(f.deg)) : 0;
   if (f && Math.abs(f.deg) >= SHIFT_NOISE_DEG) {
-    const since = f.base === 'tack' ? ' depuis le début de ce bord' : '';
-    if (f.deg > 0) return { tone: 'good', text: f.sure ? `Adonne de ${n}°${since} : restez sur ce bord` : `Adonne de ${n}°, ou vous pincez : la vitesse a chuté` };
-    return { tone: 'warn', text: f.sure ? `Refuse de ${n}°${since} : ${since ? 'pensez à virer' : 'l’autre bord gagne'}` : `Refus de ${n}°, ou vous abattez : si vous êtes au près serré, virez` };
+    const since = f.base === 'tack' ? L(' depuis le début de ce bord', ' since the start of this tack') : '';
+    if (f.deg > 0) return { tone: 'good', text: f.sure ? L(`Adonne de ${n}°${since} : restez sur ce bord`, `Lifted ${n}°${since}: stay on this tack`) : L(`Adonne de ${n}°, ou vous pincez : la vitesse a chuté`, `Lifted ${n}°, or you are pinching: your speed has dropped`) };
+    return { tone: 'warn', text: f.sure ? L(`Refuse de ${n}°${since} : ${since ? 'pensez à virer' : 'l’autre bord gagne'}`, `Headed ${n}°${since}: ${since ? 'think about tacking' : 'the other tack gains'}`) : L(`Refus de ${n}°, ou vous abattez : si vous êtes au près serré, virez`, `Headed ${n}°, or you are bearing away: if you are close-hauled, tack`) };
   }
-  if (f?.base === 'mean') return { tone: 'plain', text: 'Vent au cap moyen sur ce bord' };
+  if (f?.base === 'mean') return { tone: 'plain', text: L('Vent au cap moyen sur ce bord', 'Wind at its mean, seen from this tack') };
   // Before the tacking angle is known, a gap with the polar is no shift: it is this boat, or the wind entered
   if (s.low === null || Math.abs(s.low) < SHIFT_NOISE_DEG) return null;
-  return { tone: 'plain', text: `Cap ${Math.round(Math.abs(s.low))}° plus ${s.low > 0 ? 'bas' : 'haut'} que la polaire (${num(s.leg!.targets!.twa)}°)` };
+  return { tone: 'plain', text: L(`Cap ${Math.round(Math.abs(s.low))}° plus ${s.low > 0 ? 'bas' : 'haut'} que la polaire (${num(s.leg!.targets!.twa)}°)`, `Heading ${Math.round(Math.abs(s.low))}° ${s.low > 0 ? 'lower' : 'higher'} than the polar (${num(s.leg!.targets!.twa)}°)`) };
 }
 
 export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
   const { session } = ui;
 
   const target = h('p.race-leg__mark', { 'data-testid': 'race-leg-mark' });
-  const head = h('div.race-leg__head', null, button('‹', () => session.moveLeg(-1), { aria: 'Marque précédente' }), target, button('›', () => session.moveLeg(1), { aria: 'Marque passée, suivante', testId: 'race-next-mark' }));
+  const head = h('div.race-leg__head', null, button('‹', () => session.moveLeg(-1), { aria: L('Marque précédente', 'Previous mark') }), target, button('›', () => session.moveLeg(1), { aria: L('Marque passée, suivante', 'Mark passed, next one'), testId: 'race-next-mark' }));
 
   const vmg = readout('VMG', 'race-vmg', 'race-num--hero');
-  const percent = readout('De la cible', 'race-percent', 'race-num--hero');
-  const speed = readout('Vitesse fond', 'race-speed');
-  const angle = readout('Angle au vent', 'race-twa');
-  const toMark = readout('À la marque', 'race-to-mark');
-  const lay = readout('À la layline', 'race-layline');
+  const percent = readout(L('De la cible', 'Of target'), 'race-percent', 'race-num--hero');
+  const speed = readout(L('Vitesse fond', 'Speed over ground'), 'race-speed');
+  const angle = readout(L('Angle au vent', 'Wind angle'), 'race-twa');
+  const toMark = readout(L('À la marque', 'To the mark'), 'race-to-mark');
+  const lay = readout(L('À la layline', 'To the layline'), 'race-layline');
   const key = h('div.race-grid.race-key', null, vmg.el, percent.el, speed.el, angle.el, toMark.el, lay.el);
 
   /* ---------- what is left on each tack ---------- */
@@ -54,14 +55,14 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
   /* ---------- polar ---------- */
   const prefs = () => loadPolarPrefs();
   const profile = h('select.race-select', {
-    'aria-label': 'Polaire du bateau',
+    'aria-label': L('Polaire du bateau', 'Polar of the boat'),
     onchange: () => {
       savePolarPrefs({ ...prefs(), profile: profile.value });
       onPolar();
     }
   });
   const efficiency = stepper({
-    label: 'Cible, en part de la polaire',
+    label: L('Cible, en part de la polaire', 'Target, as a share of the polar'),
     get: () => prefs().efficiency * 100,
     set: (v) => {
       savePolarPrefs({ ...prefs(), efficiency: v / 100 });
@@ -70,20 +71,20 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
     step: 1,
     min: MIN_EFFICIENCY * 100,
     max: MAX_EFFICIENCY * 100,
-    format: (v) => `${num(v)} %`
+    format: (v) => L(`${num(v)} %`, `${num(v)}%`)
   });
-  const polar = block('Polaire', profile, efficiency.el, note('Les polaires fournies sont génériques. Importez celle de votre bateau dans l’outil Itinéraire pour des cibles justes.'));
-  const finish = holdButton('Arrivée', () => session.finish());
+  const polar = block(L('Polaire', 'Polar'), profile, efficiency.el, note(L('Les polaires fournies sont génériques. Importez celle de votre bateau dans l’outil Itinéraire pour des cibles justes.', 'The polars supplied are generic. For accurate targets, import your boat’s own in the Route tool.')));
+  const finish = holdButton(L('Arrivée', 'Finish'), () => session.finish());
 
   const el = h('div.race-view.race-view--leg', null, head, key, h('div.race-leg__say', null, need, shift, tacks), h('div.race-row', null, finish), polar);
 
   function why(s: Snapshot): string {
-    if (s.stale) return 'GPS muet : les chiffres reviendront avec la position.';
-    if (!session.data.course.marks.length) return 'Aucun parcours : posez les marques dans l’onglet Parcours.';
-    if (!s.boat) return 'En attente du GPS.';
-    if (!s.leg) return 'La prochaine marque n’est pas placée.';
-    if (!session.data.wind) return 'Donnez le vent (onglet Vent) pour avoir les cibles et les laylines.';
-    if (session.data.wind.twsKn === null) return 'Donnez la force du vent (onglet Vent) pour avoir les cibles.';
+    if (s.stale) return L('GPS muet : les chiffres reviendront avec la position.', 'GPS silent: the numbers will come back with the position.');
+    if (!session.data.course.marks.length) return L('Aucun parcours : posez les marques dans l’onglet Parcours.', 'No course: lay the marks in the Course tab.');
+    if (!s.boat) return L('En attente du GPS.', 'Waiting for the GPS.');
+    if (!s.leg) return L('La prochaine marque n’est pas placée.', 'The next mark has not been placed.');
+    if (!session.data.wind) return L('Donnez le vent (onglet Vent) pour avoir les cibles et les laylines.', 'Enter the wind (Wind tab) to get targets and laylines.');
+    if (session.data.wind.twsKn === null) return L('Donnez la force du vent (onglet Vent) pour avoir les cibles.', 'Enter the wind speed (Wind tab) to get targets.');
     return '';
   }
 
@@ -94,30 +95,30 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
       const t = l?.targets ?? null;
       const p = l?.perf ?? null;
       const mark = session.data.course.marks[session.data.leg];
-      target.textContent = mark ? `${session.data.leg + 1}/${session.data.course.marks.length} ${MARK_KINDS[mark.kind]}` : 'Pas de marque';
+      target.textContent = mark ? `${session.data.leg + 1}/${session.data.course.marks.length} ${MARK_KINDS[mark.kind]}` : L('Pas de marque', 'No mark');
       const text = why(s);
       if (need.textContent !== text) need.textContent = text;
       need.hidden = text === '';
 
       const reach = t?.mode === 'reach';
       // On a reach the wind no longer matters: the speed toward the mark does
-      vmg.el.firstElementChild!.textContent = reach ? 'Vers la marque' : t?.mode === 'run' ? 'VMG portant' : 'VMG';
-      if (reach) vmg.set(l!.vmcKn === null ? '—' : num(l!.vmcKn, 1), 'nd', '');
-      else vmg.set(p ? num(p.vmgKn, 1) : '—', p ? 'nd' : '', t?.vmgKn ? `cible ${num(t.vmgKn, 1)}${session.data.current ? ' sur l’eau' : ''}` : '');
+      vmg.el.firstElementChild!.textContent = reach ? L('Vers la marque', 'Towards the mark') : t?.mode === 'run' ? L('VMG portant', 'Downwind VMG') : 'VMG';
+      if (reach) vmg.set(l!.vmcKn === null ? '—' : num(l!.vmcKn, 1), L('nd', 'kn'), '');
+      else vmg.set(p ? num(p.vmgKn, 1) : '—', p ? L('nd', 'kn') : '', t?.vmgKn ? L(`cible ${num(t.vmgKn, 1)}${session.data.current ? ' sur l’eau' : ''}`, `target ${num(t.vmgKn, 1)}${session.data.current ? ' through the water' : ''}`) : '');
       const tone: Tone = p?.percent == null ? 'plain' : p.percent >= 97 ? 'good' : p.percent < 88 ? 'warn' : 'plain';
-      percent.set(p?.percent == null ? '—' : num(p.percent), p?.percent == null ? '' : '%', reach ? 'vitesse' : t ? 'VMG' : '', tone);
-      speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), 'nd', t ? `cible ${num(t.speedKn, 1)}${session.data.current ? ' sur l’eau' : ''}` : '');
-      angle.set(p ? num(p.twa) : '—', p ? '°' : '', t ? (reach ? `route ${num(t.twa)}°` : `cible ${num(t.twa)}°`) : '');
+      percent.set(p?.percent == null ? '—' : num(p.percent), p?.percent == null ? '' : '%', reach ? L('vitesse', 'speed') : t ? 'VMG' : '', tone);
+      speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), L('nd', 'kn'), t ? L(`cible ${num(t.speedKn, 1)}${session.data.current ? ' sur l’eau' : ''}`, `target ${num(t.speedKn, 1)}${session.data.current ? ' through the water' : ''}`) : '');
+      angle.set(p ? num(p.twa) : '—', p ? '°' : '', t ? (reach ? L(`route ${num(t.twa)}°`, `course ${num(t.twa)}°`) : L(`cible ${num(t.twa)}°`, `target ${num(t.twa)}°`)) : '');
       const d = l ? distance(l.distM) : null;
-      toMark.set(d ? d.value : '—', d?.unit ?? '', l ? `au ${deg3(l.bearing)} vrai` : '');
+      toMark.set(d ? d.value : '—', d?.unit ?? '', l ? L(`au ${deg3(l.bearing)} vrai`, `bearing ${deg3(l.bearing)} true`) : '');
 
       const y = l?.layline;
-      if (t?.blocked) lay.set('—', '', t.speedKn < 0.3 ? 'vent trop faible' : 'courant trop fort', 'warn');
-      else if (reach) lay.set('Direct', '', 'la marque est dans l’angle', 'good');
+      if (t?.blocked) lay.set('—', '', t.speedKn < 0.3 ? L('vent trop faible', 'not enough wind') : L('courant trop fort', 'current too strong'), 'warn');
+      else if (reach) lay.set(L('Direct', 'Direct'), '', L('la marque est dans l’angle', 'you can point at the mark'), 'good');
       else if (!y) lay.set('—', '', '');
-      else if (y.state === 'fetching') lay.set('Passe', '', 'sur ce bord', 'good');
-      else if (y.state === 'past') lay.set('Virez', '', 'layline dépassée', 'warn');
-      else lay.set(duration(y.timeS), '', `${y.maxS === null ? `dès ${duration(y.minS)}` : `${duration(y.minS)} à ${duration(y.maxS)}`}, ${distanceText(y.distM)}${l!.sailed ? '' : ', à la vitesse cible'}`, y.minS < 20 ? 'warn' : 'plain');
+      else if (y.state === 'fetching') lay.set(L('Passe', 'Laying'), '', L('sur ce bord', 'on this tack'), 'good');
+      else if (y.state === 'past') lay.set(t?.mode === 'run' ? L('Empannez', 'Gybe') : L('Virez', 'Tack'), '', L('layline dépassée', 'past the layline'), 'warn');
+      else lay.set(duration(y.timeS), '', L(`${y.maxS === null ? `dès ${duration(y.minS)}` : `${duration(y.minS)} à ${duration(y.maxS)}`}, ${distanceText(y.distM)}${l!.sailed ? '' : ', à la vitesse cible'}`, `${y.maxS === null ? `from ${duration(y.minS)}` : `${duration(y.minS)} to ${duration(y.maxS)}`}, ${distanceText(y.distM)}${l!.sailed ? '' : ', at target speed'}`), y.minS < 20 ? 'warn' : 'plain');
 
       const sol = l?.solution;
       tacks.hidden = !sol;
@@ -129,7 +130,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
           bars[k].text.textContent = duration(time);
           bars[k].el.dataset.now = String(l!.tack === k);
         }
-        const a = !sol.favoured ? 'Les deux bords se valent.' : sol[sol.favoured === 'starboard' ? 'port' : 'starboard'].timeS <= 0 ? `${TACK_NAMES[sol.favoured]} : la marque passe.` : `${TACK_NAMES[sol.favoured]} d’abord : c’est le grand bord.`;
+        const a = !sol.favoured ? L('Les deux bords se valent.', 'Both tacks are even.') : sol[sol.favoured === 'starboard' ? 'port' : 'starboard'].timeS <= 0 ? L(`${TACK_NAMES[sol.favoured]} : la marque passe.`, `${TACK_NAMES[sol.favoured]}: you can lay the mark.`) : L(`${TACK_NAMES[sol.favoured]} d’abord : c’est le grand bord.`, `${TACK_NAMES[sol.favoured]} first: it is the long tack.`);
         if (advice.textContent !== a) advice.textContent = a;
       }
 

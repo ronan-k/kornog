@@ -3,6 +3,7 @@
  * waypoints added to clear the coast), and the words for what was checked and what was not. The only
  * coast known is the one drawn on the basemap; every status says so rather than « clear ».
  */
+import { L, LOCALE } from '../i18n';
 import { formatNauticalMiles, KM_PER_NM, pathLength, type LatLon } from './geo';
 import type { Reduced } from './routing/clearance';
 import type { WaterAnswer } from './routing/water-router';
@@ -59,15 +60,15 @@ export function followedRoute(user: LatLon[], answer: WaterAnswer | null, goRoun
 }
 
 /** What the drawn coastline does not say. */
-const NOT_KNOWN = 'fonds, roches, balisage, ponts, écluses, rails de trafic, marées et zones réglementées';
+const NOT_KNOWN = L('fonds, roches, balisage, ponts, écluses, rails de trafic, marées et zones réglementées', 'depths, rocks, marks, bridges, locks, traffic separation schemes, tides and restricted areas');
 
 /** The coast's part of the caution under every result. */
 export const COAST_CAUTION: Record<CoastStatus, string> = {
-  avoided: `trait de côte du fond de carte évité, mais ${NOT_KNOWN} non pris en compte`,
-  partial: `trait de côte évité là où il a pu être lu seulement (données manquantes par endroits), ${NOT_KNOWN} non pris en compte`,
-  crossing: `le tracé direct traverse la terre ou part d’un point à terre, ${NOT_KNOWN} non pris en compte`,
-  unchecked: `côte non vérifiée (le tracé peut traverser la terre), ${NOT_KNOWN} non pris en compte`,
-  'no-way': `aucun passage par l’eau trouvé, le tracé direct peut traverser la terre, ${NOT_KNOWN} non pris en compte`
+  avoided: L(`trait de côte du fond de carte évité, mais ${NOT_KNOWN} non pris en compte`, `coastline of the base map avoided, but ${NOT_KNOWN} not taken into account`),
+  partial: L(`trait de côte évité là où il a pu être lu seulement (données manquantes par endroits), ${NOT_KNOWN} non pris en compte`, `coastline avoided only where it could be read (data missing in places), ${NOT_KNOWN} not taken into account`),
+  crossing: L(`le tracé direct traverse la terre ou part d’un point à terre, ${NOT_KNOWN} non pris en compte`, `the direct track crosses land or starts from a point on land, ${NOT_KNOWN} not taken into account`),
+  unchecked: L(`côte non vérifiée (le tracé peut traverser la terre), ${NOT_KNOWN} non pris en compte`, `coast not checked (the track may cross land), ${NOT_KNOWN} not taken into account`),
+  'no-way': L(`aucun passage par l’eau trouvé, le tracé direct peut traverser la terre, ${NOT_KNOWN} non pris en compte`, `no way by water found, the direct track may cross land, ${NOT_KNOWN} not taken into account`)
 };
 
 const metres = (km: number) => (km < 1 ? `${Math.round((km * 1000) / 10) * 10} m` : formatNauticalMiles(km));
@@ -75,31 +76,31 @@ const metres = (km: number) => (km < 1 ? `${Math.round((km * 1000) / 10) * 10} m
 /** What to tell the user about the coast, most important first; empty when the straight route is clear. */
 export function coastSentences(f: FollowedRoute): string[] {
   const { answer, status } = f;
-  const pointName = (i: number, n = f.points.length) => (i === 0 ? 'Départ' : i === n - 1 ? 'Arrivée' : `Étape ${i + 1}`);
-  if (!answer) return ['Côte non vérifiée : le trait de côte n’a pas pu être chargé. Contrôlez vous-même que chaque tronçon reste en mer.'];
+  const pointName = (i: number, n = f.points.length) => (i === 0 ? L('Départ', 'Start') : i === n - 1 ? L('Arrivée', 'Destination') : L(`Étape ${i + 1}`, `Waypoint ${i + 1}`));
+  if (!answer) return [L('Côte non vérifiée : le trait de côte n’a pas pu être chargé. Contrôlez vous-même que chaque tronçon reste en mer.', 'Coast not checked: the coastline could not be loaded. Check for yourself that every leg stays at sea.')];
   if (!answer.ok)
     return [
       answer.reason === 'inland'
-        ? `Le point ${answer.index + 1} est trop loin de l’eau pour contourner la côte : déplacez-le en mer. Le tracé direct est conservé et peut traverser la terre.`
-        : `Aucun passage par l’eau trouvé vers le point ${answer.index + 1} dans la zone examinée. Le tracé direct est conservé et peut traverser la terre.`
+        ? L(`Le point ${answer.index + 1} est trop loin de l’eau pour contourner la côte : déplacez-le en mer. Le tracé direct est conservé et peut traverser la terre.`, `Waypoint ${answer.index + 1} is too far from the water to find a way round the coast: move it to sea. The direct track is kept and may cross land.`)
+        : L(`Aucun passage par l’eau trouvé vers le point ${answer.index + 1} dans la zone examinée. Le tracé direct est conservé et peut traverser la terre.`, `No way by water found to waypoint ${answer.index + 1} in the area searched. The direct track is kept and may cross land.`)
     ];
   const out: string[] = [];
   const askedNm = answer.marginKm / KM_PER_NM;
   const users = answer.path.filter((p) => p.user !== undefined).length;
   if (status === 'crossing') {
-    if (answer.crossed.length) out.push(`${answer.crossed.length > 1 ? 'Les tronçons directs' : 'Le tronçon direct'} ${answer.crossed.map((i) => `${i + 1} → ${i + 2}`).join(', ')} ${answer.crossed.length > 1 ? 'traversent' : 'traverse'} la terre. Activez le contournement ou déplacez vos étapes.`);
-    for (const s of answer.snaps) out.push(`${pointName(s.index, users)} : point hors de l’eau navigable de la carte.`);
+    if (answer.crossed.length) out.push(L(`${answer.crossed.length > 1 ? 'Les tronçons directs' : 'Le tronçon direct'} ${answer.crossed.map((i) => `${i + 1} → ${i + 2}`).join(', ')} ${answer.crossed.length > 1 ? 'traversent' : 'traverse'} la terre. Activez le contournement ou déplacez vos étapes.`, `${answer.crossed.length > 1 ? 'Direct legs' : 'Direct leg'} ${answer.crossed.map((i) => `${i + 1} → ${i + 2}`).join(', ')} ${answer.crossed.length > 1 ? 'cross' : 'crosses'} land. Turn on the way round the coast or move your waypoints.`));
+    for (const s of answer.snaps) out.push(L(`${pointName(s.index, users)} : point hors de l’eau navigable de la carte.`, `${pointName(s.index, users)}: point outside the navigable water of the map.`));
     return out;
   }
   // Named only when a leg was bent for them, and never as avoided: a forced passage may still cross their ground
   const dangers = answer.zoneLegs.length > 0;
-  if (f.added > 0) out.push(`Tracé dévié pour contourner la côte ou s’en écarter de ${nm(askedNm)} NM${dangers ? ', et pour tenir compte des dangers connus d’OpenStreetMap (roches, épaves, cardinales)' : ''} : ${f.added} point${f.added > 1 ? 's' : ''} de passage ajouté${f.added > 1 ? 's' : ''}, ${formatNauticalMiles(pathLength(f.points))} au lieu de ${formatNauticalMiles(f.directKm)} en ligne droite. Vos étapes restent où vous les avez posées.`);
+  if (f.added > 0) out.push(L(`Tracé dévié pour contourner la côte ou s’en écarter de ${nm(askedNm)} NM${dangers ? ', et pour tenir compte des dangers connus d’OpenStreetMap (roches, épaves, cardinales)' : ''} : ${f.added} point${f.added > 1 ? 's' : ''} de passage ajouté${f.added > 1 ? 's' : ''}, ${formatNauticalMiles(pathLength(f.points))} au lieu de ${formatNauticalMiles(f.directKm)} en ligne droite. Vos étapes restent où vous les avez posées.`, `Track bent to go round the coast or keep ${nm(askedNm)} NM off it${dangers ? ', and to allow for the dangers known to OpenStreetMap (rocks, wrecks, cardinal marks)' : ''}: ${f.added} point${f.added > 1 ? 's' : ''} added on the way, ${formatNauticalMiles(pathLength(f.points))} instead of ${formatNauticalMiles(f.directKm)} in a straight line. Your waypoints stay where you placed them.`));
   if (f.points.length === answer.path.length)
-    for (const s of answer.snaps) out.push(`${pointName(s.index, users)} à terre, à quai ou dans un port trop étroit pour la carte : le tracé ${s.index === 0 ? 'part de' : 'passe par'} l’eau navigable la plus proche, à ${metres(s.km)}. L’accès au point lui-même n’est pas vérifié.`);
+    for (const s of answer.snaps) out.push(L(`${pointName(s.index, users)} à terre, à quai ou dans un port trop étroit pour la carte : le tracé ${s.index === 0 ? 'part de' : 'passe par'} l’eau navigable la plus proche, à ${metres(s.km)}. L’accès au point lui-même n’est pas vérifié.`, `${pointName(s.index, users)} on land, alongside a quay or in a harbour too narrow for the map: the track ${s.index === 0 ? 'starts from' : 'goes through'} the nearest navigable water, ${metres(s.km)} away. Access to the point itself is not checked.`));
   const straight = f.points.length === users && f.points.length !== answer.path.length;
   out.push(...clearanceSentences(straight ? answer.direct : answer.reduced, askedNm, pathLength(f.points), straight));
-  if (answer.marksUnread) out.push('Une partie des dangers et des balises n’a pas pu être lue : le contournement a été cherché sans tout ou partie d’entre eux.');
-  if (status === 'partial') out.push('Une partie du trait de côte n’a pas pu être lue : contrôlez le tracé vous-même.');
+  if (answer.marksUnread) out.push(L('Une partie des dangers et des balises n’a pas pu être lue : le contournement a été cherché sans tout ou partie d’entre eux.', 'Some of the dangers and marks could not be read: the way round was found without some or all of them.'));
+  if (status === 'partial') out.push(L('Une partie du trait de côte n’a pas pu être lue : contrôlez le tracé vous-même.', 'Part of the coastline could not be read: check the track yourself.'));
   return out;
 }
 
@@ -110,7 +111,7 @@ export const DEFAULT_CLEARANCE_NM = 0.25;
 const NEAR_END_KM = 1;
 /** Up to this length, such a stretch is told as « près du départ » or « près de l’arrivée », km. */
 const SHORT_KM = 2 * KM_PER_NM;
-const nm = (v: number, digits = 0) => v.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: 2 });
+const nm = (v: number, digits = 0) => v.toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: 2 });
 
 /** Where the clearance asked for was not kept, in one sentence; nothing when it was kept all along. */
 export function clearanceSentences(cuts: Reduced[], askedNm: number, totalKm: number, straight = false): string[] {
@@ -120,11 +121,11 @@ export function clearanceSentences(cuts: Reduced[], askedNm: number, totalKm: nu
     const start = c.fromKm <= NEAR_END_KM;
     const end = c.toKm >= totalKm - NEAR_END_KM;
     const short = c.toKm - c.fromKm <= SHORT_KM;
-    const place = start && end ? 'sur tout le trajet' : start ? (short ? 'près du départ' : `du départ jusqu’à ${along(c.toKm)} NM`) : end ? (short ? 'près de l’arrivée' : `de ${along(c.fromKm)} NM du départ jusqu’à l’arrivée`) : `de ${along(c.fromKm)} à ${along(c.toKm)} NM du départ`;
-    return `${place} (${c.minKm < 0.02 ? 'moins de 20 m' : metres(c.minKm)} au plus près)`;
+    const place = start && end ? L('sur tout le trajet', 'all along the way') : start ? (short ? L('près du départ', 'near the start') : L(`du départ jusqu’à ${along(c.toKm)} NM`, `from the start to ${along(c.toKm)} NM`)) : end ? (short ? L('près de l’arrivée', 'near the destination') : L(`de ${along(c.fromKm)} NM du départ jusqu’à l’arrivée`, `from ${along(c.fromKm)} NM after the start to the destination`)) : L(`de ${along(c.fromKm)} à ${along(c.toKm)} NM du départ`, `from ${along(c.fromKm)} to ${along(c.toKm)} NM after the start`);
+    return L(`${place} (${c.minKm < 0.02 ? 'moins de 20 m' : metres(c.minKm)} au plus près)`, `${place} (${c.minKm < 0.02 ? 'less than 20 m' : metres(c.minKm)} at the closest)`);
   });
-  const what = straight ? `Contournement désactivé : le tracé direct passe à moins de ${nm(askedNm)} NM de la côte` : `Distance à la côte réduite sous ${nm(askedNm)} NM (passage étroit, départ ou arrivée près du rivage)`;
-  return [`${what} : ${where.join(' ; ')}. S’écarter du trait de côte n’écarte pas des roches ni des hauts-fonds : vérifiez sur une carte marine.`];
+  const what = straight ? L(`Contournement désactivé : le tracé direct passe à moins de ${nm(askedNm)} NM de la côte`, `Way round the coast turned off: the direct track passes less than ${nm(askedNm)} NM from the coast`) : L(`Distance à la côte réduite sous ${nm(askedNm)} NM (passage étroit, départ ou arrivée près du rivage)`, `Distance off the coast reduced below ${nm(askedNm)} NM (narrow passage, or start or destination close to the shore)`);
+  return [L(`${what} : ${where.join(' ; ')}. S’écarter du trait de côte n’écarte pas des roches ni des hauts-fonds : vérifiez sur une carte marine.`, `${what}: ${where.join('; ')}. Keeping off the coastline does not keep you off rocks or shoals: check on a nautical chart.`)];
 }
 
 const CLEARANCE_KEY = 'kornog.route.clearance';

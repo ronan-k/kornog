@@ -77,6 +77,8 @@ test.describe('phone bottom sheet (390x844)', () => {
       await expect.poll(height).toBeGreaterThan(844 * 0.85);
       await handle.click();
       await expect(sheet).toHaveAttribute('data-snap', 'peek');
+      // Once the sheet is down: grabbed on its way, the handle is no longer where it was measured
+      await expect.poll(async () => Math.abs((await height()) - peek)).toBeLessThan(1);
       // Drag up with the pointer: settles on a higher snap
       const box = (await handle.boundingBox())!;
       const x = box.x + box.width / 2;

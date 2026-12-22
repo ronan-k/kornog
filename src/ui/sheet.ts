@@ -3,13 +3,14 @@
  * button: drag it, tap it to go one step up, or use the arrow keys. The sheet's own content scrolls
  * (never the page behind), and only once the sheet is full height.
  */
+import { L } from '../i18n';
 import { h } from './dom';
 
 export type Snap = 'peek' | 'half' | 'full';
 const ORDER: Snap[] = ['peek', 'half', 'full'];
 /** Share of the viewport height taken at each snap point (mirrored by --sheet-* in tokens.css). */
 export const SNAP_FRACTIONS: Record<Snap, number> = { peek: 0.3, half: 0.55, full: 0.92 };
-const LABELS: Record<Snap, string> = { peek: 'réduite', half: 'à moitié', full: 'en plein écran' };
+const LABELS: Record<Snap, string> = { peek: L('réduite', 'small'), half: L('à moitié', 'half height'), full: L('en plein écran', 'full height') };
 
 /** Nearest snap for a released drag. `velocity` is px/ms, positive when moving down. */
 export function settleSnap(heightPx: number, viewportPx: number, velocity: number): Snap {
@@ -43,7 +44,7 @@ export function attachSheet(el: HTMLElement, initial: Snap = 'half'): { handle: 
   const setSnap = (s: Snap) => {
     el.dataset.snap = s;
     el.style.removeProperty('--sheet-h');
-    handle.setAttribute('aria-label', `Taille du panneau : ${LABELS[s]}. Toucher pour agrandir, glisser pour ajuster`);
+    handle.setAttribute('aria-label', L(`Taille du panneau : ${LABELS[s]}. Toucher pour agrandir, glisser pour ajuster`, `Panel size: ${LABELS[s]}. Tap to enlarge, drag to adjust`));
   };
   el.classList.add('sheet');
   setSnap(initial);

@@ -3,6 +3,7 @@
  * Renders its own loading, error and empty states, a model selector and an hour stepper
  * that moves inside the fetched three-day window without refetching.
  */
+import { L, LOCALE } from '../../i18n';
 import '../../styles/skewt.css';
 import { scaleLinear, scaleLog } from 'd3-scale';
 import { area, line } from 'd3-shape';
@@ -128,7 +129,7 @@ const COST = estimateCost({ variables: VARIABLE_COUNT, days: 14 });
 const hosts = new WeakMap<HTMLElement, object>();
 let lastModel: string = DEFAULT_SOUNDING_MODEL;
 
-const timeFormat = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const timeFormat = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: { lat: number; lon: number; time: Date }): Promise<void> {
   // A later call on the same host wins: earlier requests finishing late must not draw.
@@ -156,8 +157,8 @@ export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: {
     },
     SOUNDING_MODELS.map((m) => h('option', { value: m.id, selected: m.id === model }, m.label))
   );
-  const prev = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Heure précédente', disabled: true, onclick: () => step(-1) }, icon(ICONS.prev));
-  const next = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Heure suivante', disabled: true, onclick: () => step(1) }, icon(ICONS.next));
+  const prev = h('button.btn.btn--icon', { type: 'button', 'aria-label': L('Heure précédente', 'Previous hour'), disabled: true, onclick: () => step(-1) }, icon(ICONS.prev));
+  const next = h('button.btn.btn--icon', { type: 'button', 'aria-label': L('Heure suivante', 'Next hour'), disabled: true, onclick: () => step(1) }, icon(ICONS.next));
   const timeLabel = h('output.skewt__time', { 'aria-live': 'polite' }, timeFormat.format(opts.time));
   const body = h('div.skewt__body');
 
@@ -165,8 +166,8 @@ export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: {
     h(
       'div.skewt__controls',
       null,
-      h('label.field.skewt__field', { for: select.id }, 'Modèle', select),
-      h('div.skewt__stepper', { role: 'group', 'aria-label': 'Heure du sondage' }, prev, timeLabel, next)
+      h('label.field.skewt__field', { for: select.id }, L('Modèle', 'Model'), select),
+      h('div.skewt__stepper', { role: 'group', 'aria-label': L('Heure du sondage', 'Sounding time') }, prev, timeLabel, next)
     ),
     body
   );
@@ -190,7 +191,7 @@ export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: {
     clear(body);
     const sounding = data ? extractSounding(data, index) : null;
     if (!sounding) {
-      body.append(h('div.state', { role: 'status' }, 'Ce modèle ne fournit pas de sondage pour cette heure. Essayez une autre heure ou un autre modèle.'));
+      body.append(h('div.state', { role: 'status' }, L('Ce modèle ne fournit pas de sondage pour cette heure. Essayez une autre heure ou un autre modèle.', 'This model gives no sounding for this time. Try another time or another model.')));
       return;
     }
     const label = SOUNDING_MODELS.find((m) => m.id === model)?.label ?? model;
@@ -203,7 +204,7 @@ export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: {
     updateStepper();
     body.append(
       h('div.skeleton.skewt__skeleton', { 'aria-hidden': 'true' }),
-      h('p.sr-only', { role: 'status' }, 'Chargement du sondage…')
+      h('p.sr-only', { role: 'status' }, L('Chargement du sondage…', 'Loading the sounding…'))
     );
     const requested = model;
     ctx.loading.begin('sounding');
@@ -227,7 +228,7 @@ export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: {
           'div.state.state--error',
           { role: 'alert' },
           h('p', null, errorText(err)),
-          h('button.btn', { type: 'button', onclick: () => void load() }, 'Réessayer')
+          h('button.btn', { type: 'button', onclick: () => void load() }, L('Réessayer', 'Try again'))
         )
       );
     } finally {
@@ -240,10 +241,10 @@ export async function renderSounding(ctx: AppContext, host: HTMLElement, opts: {
 }
 
 function errorText(err: unknown): string {
-  if (err instanceof RateLimitedError) return 'Le sondage n’a pas pu être chargé : limite de requêtes Open-Meteo atteinte.';
-  if (err instanceof NetworkError) return 'Le sondage n’a pas pu être chargé : connexion impossible.';
-  if (err instanceof UpstreamError) return `Open-Meteo n’a pas pu fournir le sondage (${err.message}).`;
-  return 'Le sondage n’a pas pu être chargé.';
+  if (err instanceof RateLimitedError) return L('Le sondage n’a pas pu être chargé : limite de requêtes Open-Meteo atteinte.', 'The sounding could not be loaded: Open-Meteo request limit reached.');
+  if (err instanceof NetworkError) return L('Le sondage n’a pas pu être chargé : connexion impossible.', 'The sounding could not be loaded: connection failed.');
+  if (err instanceof UpstreamError) return L(`Open-Meteo n’a pas pu fournir le sondage (${err.message}).`, `Open-Meteo could not provide the sounding (${err.message}).`);
+  return L('Le sondage n’a pas pu être chargé.', 'The sounding could not be loaded.');
 }
 
 /* ---------------------------------------------------------------- diagram */
@@ -364,7 +365,7 @@ function drawSounding(
   const titleId = root.getAttribute('aria-labelledby')!;
   const summaryId = uid('skewt-summary');
   root.setAttribute('aria-describedby', summaryId);
-  root.append(svg('title', { id: titleId }, `Diagramme Skew-T log-p, modèle ${modelLabel}`));
+  root.append(svg('title', { id: titleId }, L(`Diagramme Skew-T log-p, modèle ${modelLabel}`, `Skew-T log-p diagram, ${modelLabel} model`)));
 
   const clipId = uid('skewt-clip');
   const defs = svg('defs');
@@ -417,7 +418,7 @@ function drawSounding(
   for (const g of [0.4, 1, 2, 4, 7, 10, 16, 24]) {
     plot.append(stroke(curve(mixSweep.map((p) => ({ p, t: temperatureAtMixingRatio(g / 1000, p) }))), col.mixing, 0.8, { 'stroke-dasharray': '1 3' }));
     const tTop = temperatureAtMixingRatio(g / 1000, 600);
-    plot.append(svg('text', { x: X(tTop, 600), y: y(600) - 3, fill: col.mixing, 'text-anchor': 'middle', class: 'skewt__tiny' }, String(g).replace('.', ',')));
+    plot.append(svg('text', { x: X(tTop, 600), y: y(600) - 3, fill: col.mixing, 'text-anchor': 'middle', class: 'skewt__tiny' }, L(String(g).replace('.', ','), String(g))));
   }
 
   // CAPE and CIN shading between the parcel and the environment
@@ -493,10 +494,10 @@ function drawSounding(
   const lclHeight = zAt(lclP) - s.elevation;
   const freezingText =
     s.surface.t <= 0
-      ? 'Température négative dès la surface.'
+      ? L('Température négative dès la surface.', 'Temperature below zero from the surface up.')
       : freezing === null
-        ? 'Pas d’isotherme 0 °C dans le profil.'
-        : `Isotherme ${tempLabel(0)} vers ${formatValue(Math.round(zAt(freezing) / 10) * 10, 'length', units)} d’altitude (${Math.round(freezing)} hPa).`;
+        ? L('Pas d’isotherme 0 °C dans le profil.', 'No 0°C level in the profile.')
+        : L(`Isotherme ${tempLabel(0)} vers ${formatValue(Math.round(zAt(freezing) / 10) * 10, 'length', units)} d’altitude (${Math.round(freezing)} hPa).`, `${tempLabel(0)} level at about ${formatValue(Math.round(zAt(freezing) / 10) * 10, 'length', units)} altitude (${Math.round(freezing)} hPa).`);
 
   // Bulk shear between the lowest wind and 6 km above the ground, interpolated in height
   let shearText = '';
@@ -513,15 +514,15 @@ function drawSounding(
       const top = { u: wa.u + f * (wb.u - wa.u), v: wa.v + f * (wb.v - wa.v) };
       const low = wind(winds[0].ws!, winds[0].wd!);
       const shear = Math.hypot(top.u - low.u, top.v - low.v);
-      shearText = `Cisaillement du vent entre ${winds[0].p} hPa et 6 km au-dessus du sol : ${formatValue(shear, 'speed', units)}.`;
+      shearText = L(`Cisaillement du vent entre ${winds[0].p} hPa et 6 km au-dessus du sol : ${formatValue(shear, 'speed', units)}.`, `Wind shear between ${winds[0].p} hPa and 6 km above the ground: ${formatValue(shear, 'speed', units)}.`);
     }
   }
 
-  const modelCape = s.modelCape === null ? '' : ` Le modèle indique ${formatValue(Math.round(s.modelCape), 'energy', units)}.`;
+  const modelCape = s.modelCape === null ? '' : L(` Le modèle indique ${formatValue(Math.round(s.modelCape), 'energy', units)}.`, ` The model gives ${formatValue(Math.round(s.modelCape), 'energy', units)}.`);
   const summary = [
-    `Sondage ${modelLabel} du ${timeFormat.format(new Date(s.time))}.`,
-    `Niveau de condensation (LCL) vers ${Math.round(lclP)} hPa, soit ${formatValue(Math.max(0, Math.round(lclHeight / 10) * 10), 'length', units)} au-dessus du sol.`,
-    `CAPE calculée pour une particule de surface : ${capeText}, CIN : ${cinText}.${modelCape}`,
+    L(`Sondage ${modelLabel} du ${timeFormat.format(new Date(s.time))}.`, `${modelLabel} sounding for ${timeFormat.format(new Date(s.time))}.`),
+    L(`Niveau de condensation (LCL) vers ${Math.round(lclP)} hPa, soit ${formatValue(Math.max(0, Math.round(lclHeight / 10) * 10), 'length', units)} au-dessus du sol.`, `Condensation level (LCL) at about ${Math.round(lclP)} hPa, or ${formatValue(Math.max(0, Math.round(lclHeight / 10) * 10), 'length', units)} above the ground.`),
+    L(`CAPE calculée pour une particule de surface : ${capeText}, CIN : ${cinText}.${modelCape}`, `CAPE computed for a surface parcel: ${capeText}, CIN: ${cinText}.${modelCape}`),
     freezingText,
     shearText
   ]
@@ -533,9 +534,9 @@ function drawSounding(
   const legend = h(
     'ul.skewt__legend',
     { 'aria-hidden': 'true' },
-    h('li', null, h('span.skewt__swatch.skewt__swatch--temperature'), 'Température'),
-    h('li', null, h('span.skewt__swatch.skewt__swatch--dewpoint'), 'Point de rosée'),
-    h('li', null, h('span.skewt__swatch.skewt__swatch--parcel'), 'Particule de surface'),
+    h('li', null, h('span.skewt__swatch.skewt__swatch--temperature'), L('Température', 'Temperature')),
+    h('li', null, h('span.skewt__swatch.skewt__swatch--dewpoint'), L('Point de rosée', 'Dew point')),
+    h('li', null, h('span.skewt__swatch.skewt__swatch--parcel'), L('Particule de surface', 'Surface parcel')),
     h('li', null, h('span.skewt__swatch.skewt__swatch--cape'), 'CAPE'),
     h('li', null, h('span.skewt__swatch.skewt__swatch--cin'), 'CIN')
   );
@@ -544,12 +545,12 @@ function drawSounding(
     'dl.skewt__stats',
     null,
     h('dt', null, 'LCL'),
-    h('dd', null, `${Math.round(lclP)} hPa, ${formatValue(Math.max(0, Math.round(lclHeight / 10) * 10), 'length', units)} sol`),
+    h('dd', null, L(`${Math.round(lclP)} hPa, ${formatValue(Math.max(0, Math.round(lclHeight / 10) * 10), 'length', units)} sol`, `${Math.round(lclP)} hPa, ${formatValue(Math.max(0, Math.round(lclHeight / 10) * 10), 'length', units)} above ground`)),
     h('dt', null, 'CAPE'),
-    h('dd', null, s.modelCape === null ? capeText : `${capeText} (modèle ${formatValue(Math.round(s.modelCape), 'energy', units)})`),
+    h('dd', null, s.modelCape === null ? capeText : L(`${capeText} (modèle ${formatValue(Math.round(s.modelCape), 'energy', units)})`, `${capeText} (model ${formatValue(Math.round(s.modelCape), 'energy', units)})`)),
     h('dt', null, 'CIN'),
     h('dd', null, cinText),
-    h('dt', null, `Isotherme ${tempLabel(0)}`),
+    h('dt', null, L(`Isotherme ${tempLabel(0)}`, `${tempLabel(0)} level`)),
     h('dd', null, freezing === null ? '—' : `${formatValue(Math.round(zAt(freezing) / 10) * 10, 'length', units)}`)
   );
 
@@ -564,11 +565,11 @@ function drawSounding(
     h(
       'table.data-table',
       null,
-      h('caption.sr-only', null, `Niveaux du sondage ${modelLabel}`),
+      h('caption.sr-only', null, L(`Niveaux du sondage ${modelLabel}`, `Levels of the ${modelLabel} sounding`)),
       h(
         'thead',
         null,
-        h('tr', null, h('th', { scope: 'col' }, 'Niveau'), h('th', { scope: 'col' }, 'Altitude'), h('th', { scope: 'col' }, 'Température'), h('th', { scope: 'col' }, 'Point de rosée'), h('th', { scope: 'col' }, 'Vent'))
+        h('tr', null, h('th', { scope: 'col' }, L('Niveau', 'Level')), h('th', { scope: 'col' }, 'Altitude'), h('th', { scope: 'col' }, L('Température', 'Temperature')), h('th', { scope: 'col' }, L('Point de rosée', 'Dew point')), h('th', { scope: 'col' }, L('Vent', 'Wind')))
       ),
       h(
         'tbody',
@@ -597,11 +598,11 @@ function drawSounding(
         const open = Boolean(table.hidden);
         table.hidden = !open;
         toggle.setAttribute('aria-expanded', String(open));
-        toggle.textContent = open ? 'Masquer le tableau' : 'Voir le tableau';
+        toggle.textContent = open ? L('Masquer le tableau', 'Hide the table') : L('Voir le tableau', 'Show the table');
         onTable(open);
       }
     },
-    tableOpen ? 'Masquer le tableau' : 'Voir le tableau'
+    tableOpen ? L('Masquer le tableau', 'Hide the table') : L('Voir le tableau', 'Show the table')
   );
 
   return [figure, legend, stats, toggle, table];

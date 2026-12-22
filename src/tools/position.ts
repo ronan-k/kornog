@@ -4,6 +4,7 @@
  * follow mode. Everything stays in the browser: the position is never sent anywhere and never put
  * in the shared link.
  */
+import { L, LOCALE } from '../i18n';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { LOCATION_HELP } from './location-help';
@@ -70,13 +71,13 @@ export function motionFromFix(fix: Fix, prev: Fix | null): Motion {
 export function errorMessage(code: number): string {
   switch (code) {
     case 1:
-      return `Position refusée. ${LOCATION_HELP}`;
+      return L(`Position refusée. ${LOCATION_HELP}`, `Position refused. ${LOCATION_HELP}`);
     case 2:
-      return 'Position indisponible : pas de signal GPS ni de réseau pour le moment. Kornog réessaie tout seul.';
+      return L('Position indisponible : pas de signal GPS ni de réseau pour le moment. Kornog réessaie tout seul.', 'Position unavailable: no GPS or network signal at the moment. Kornog keeps trying by itself.');
     case 3:
-      return 'La position met trop de temps à arriver (délai dépassé). Kornog continue d’essayer ; sortez à l’air libre si vous êtes à l’intérieur.';
+      return L('La position met trop de temps à arriver (délai dépassé). Kornog continue d’essayer ; sortez à l’air libre si vous êtes à l’intérieur.', 'The position is taking too long to arrive (timed out). Kornog keeps trying; go out into the open if you are indoors.');
     default:
-      return 'La position n’a pas pu être lue. Relancez « Ma position ».';
+      return L('La position n’a pas pu être lue. Relancez « Ma position ».', 'The position could not be read. Start “My position” again.');
   }
 }
 
@@ -91,8 +92,8 @@ export interface LiveState {
   wakeLock: boolean;
 }
 
-const nf = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-export const formatSog = (m: Motion | null) => (m?.sogKt == null ? '—' : `${nf.format(m.sogKt)} nd`);
+const nf = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export const formatSog = (m: Motion | null) => (m?.sogKt == null ? '—' : L(`${nf.format(m.sogKt)} nd`, `${nf.format(m.sogKt)} kn`));
 export const formatCog = (m: Motion | null) => (m?.cogDeg == null ? '—' : `${String(Math.round(m.cogDeg) % 360).padStart(3, '0')}°`);
 
 /** Metres covered by one CSS pixel at a latitude and zoom (512 px tiles). */
@@ -209,7 +210,7 @@ export class LivePosition {
     this.map?.on('zoom', this.onZoom);
     this.map?.on('rotate', this.onRotate);
     document.addEventListener('visibilitychange', this.onVisible);
-    this.ctx.announce('Position en cours de recherche.');
+    this.ctx.announce(L('Position en cours de recherche.', 'Looking for your position.'));
   }
 
   /**
@@ -257,7 +258,7 @@ export class LivePosition {
     if (this.anchored && !byUser) return;
     this.teardown();
     this.set({ status: 'off', fix: null, motion: null, error: null, following: false, wakeLock: false });
-    this.ctx.announce('Position arrêtée.');
+    this.ctx.announce(L('Position arrêtée.', 'Position stopped.'));
   }
 
   private teardown() {
@@ -338,7 +339,7 @@ export class LivePosition {
     if (first) {
       this.map?.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(this.map.getZoom(), 10), offset: this.offset, duration: duration * 1.6 });
       this.set({ following: true });
-      this.ctx.announce('Position trouvée.');
+      this.ctx.announce(L('Position trouvée.', 'Position found.'));
     } else if (this.state.following) {
       this.map?.easeTo({ center: [fix.lon, fix.lat], offset: this.offset, duration, ...(this.mapBearing !== null ? { bearing: this.mapBearing } : {}) });
     }
@@ -369,7 +370,7 @@ export class LivePosition {
     svg.innerHTML = '<path d="M0 -13 L8 11 L0 6 L-8 11 Z"/>';
     this.arrow = svg;
     this.accuracyEl = h('span.boat__accuracy', { 'aria-hidden': 'true' });
-    this.boat = h('div.boat', { role: 'img', 'aria-label': 'Ma position' }, this.accuracyEl, h('span.boat__dot', { 'aria-hidden': 'true' }), svg);
+    this.boat = h('div.boat', { role: 'img', 'aria-label': L('Ma position', 'My position') }, this.accuracyEl, h('span.boat__dot', { 'aria-hidden': 'true' }), svg);
     this.marker = new maplibregl.Marker({ element: this.boat, anchor: 'center' }).setLngLat([0, 0]).addTo(this.map);
   }
 
@@ -408,13 +409,13 @@ const ANCHOR_ICON = '<circle cx="12" cy="5" r="2"/><path d="M12 7v13M8 11h8M4 14
  * only present while a position is wanted or an anchor is down.
  */
 export function createLiveControls(_ctx: AppContext, live: LivePosition): { button: DocumentFragment; readout: HTMLElement } {
-  const titled = (text: string) => (live.supported ? text : 'La localisation n’est pas disponible sur cet appareil');
+  const titled = (text: string) => (live.supported ? text : L('La localisation n’est pas disponible sur cet appareil', 'Location is not available on this device'));
   const button = h(
     'button.btn.btn--icon.surface',
     {
       type: 'button',
-      'aria-label': 'Suivre ma position',
-      title: titled('Suivre ma position'),
+      'aria-label': L('Suivre ma position', 'Follow my position'),
+      title: titled(L('Suivre ma position', 'Follow my position')),
       'aria-pressed': 'false',
       'data-testid': 'live-position',
       disabled: !live.supported,
@@ -430,8 +431,8 @@ export function createLiveControls(_ctx: AppContext, live: LivePosition): { butt
     'button.btn.btn--icon.surface',
     {
       type: 'button',
-      'aria-label': 'Alarme de mouillage',
-      title: titled('Alarme de mouillage'),
+      'aria-label': L('Alarme de mouillage', 'Anchor alarm'),
+      title: titled(L('Alarme de mouillage', 'Anchor alarm')),
       'aria-pressed': 'false',
       'data-testid': 'anchor-open',
       disabled: !live.supported,
@@ -445,20 +446,20 @@ export function createLiveControls(_ctx: AppContext, live: LivePosition): { butt
   const cog = h('span.live__value', { 'data-testid': 'live-cog' });
   const accuracy = h('span.live__sub');
   const error = h('p.live__error', { role: 'alert', hidden: true });
-  const follow = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', onclick: () => live.setFollowing(!live.state.following) }, 'Suivre');
-  const wake = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', hidden: !live.wakeLockSupported, onclick: () => void live.setWakeLock(!live.state.wakeLock, true) }, 'Écran allumé');
-  const stop = h('button.btn.live__btn', { type: 'button', onclick: () => live.stop(true) }, 'Arrêter');
-  const retry = h('button.btn.live__btn', { type: 'button', hidden: true, onclick: () => (live.stop(true), live.start()) }, 'Réessayer');
-  const anchorShortcut = h('button.btn.btn--icon.live__icon', { type: 'button', 'aria-label': 'Ouvrir le mouillage', title: 'Mouillage', onclick: () => live.openAnchor?.() }, icon(ANCHOR_ICON));
+  const follow = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', onclick: () => live.setFollowing(!live.state.following) }, L('Suivre', 'Follow'));
+  const wake = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', hidden: !live.wakeLockSupported, onclick: () => void live.setWakeLock(!live.state.wakeLock, true) }, L('Écran allumé', 'Screen on'));
+  const stop = h('button.btn.live__btn', { type: 'button', onclick: () => live.stop(true) }, L('Arrêter', 'Stop'));
+  const retry = h('button.btn.live__btn', { type: 'button', hidden: true, onclick: () => (live.stop(true), live.start()) }, L('Réessayer', 'Try again'));
+  const anchorShortcut = h('button.btn.btn--icon.live__icon', { type: 'button', 'aria-label': L('Ouvrir le mouillage', 'Open the anchor watch'), title: L('Mouillage', 'Anchor'), onclick: () => live.openAnchor?.() }, icon(ANCHOR_ICON));
   const toggle = h('button.btn.btn--icon.live__icon.live__toggle', { type: 'button', 'data-testid': 'live-toggle', onclick: () => setCollapsed(!readout.classList.contains('is-collapsed')) }, icon(ICONS.chevron));
 
   const readout = h(
     'section.live.surface',
-    { hidden: true, 'aria-label': 'Ma position' },
+    { hidden: true, 'aria-label': L('Ma position', 'My position') },
     h(
       'div.live__head',
       null,
-      h('dl.live__grid', null, h('div', null, h('dt', null, 'Vitesse fond'), h('dd', null, sog)), h('div', null, h('dt', null, 'Cap fond'), h('dd', null, cog))),
+      h('dl.live__grid', null, h('div', null, h('dt', null, L('Vitesse fond', 'Speed over ground')), h('dd', null, sog)), h('div', null, h('dt', null, L('Cap fond', 'Course over ground')), h('dd', null, cog))),
       status,
       anchorShortcut,
       toggle
@@ -466,12 +467,12 @@ export function createLiveControls(_ctx: AppContext, live: LivePosition): { butt
     accuracy,
     error,
     h('div.live__actions', null, follow, wake, retry, stop),
-    h('p.live__privacy', null, 'Votre position reste sur cet appareil : Kornog ne l’envoie nulle part.')
+    h('p.live__privacy', null, L('Votre position reste sur cet appareil : Kornog ne l’envoie nulle part.', 'Your position stays on this device: Kornog sends it nowhere.'))
   );
   function setCollapsed(on: boolean) {
     readout.classList.toggle('is-collapsed', on);
     toggle.setAttribute('aria-expanded', String(!on));
-    toggle.setAttribute('aria-label', on ? 'Afficher les détails de la position' : 'Réduire le panneau de position');
+    toggle.setAttribute('aria-label', on ? L('Afficher les détails de la position', 'Show the position details') : L('Réduire le panneau de position', 'Collapse the position panel'));
     // The free part of the map changed: bring the boat back into it
     if (live.state.following) live.setFollowing(true);
   }
@@ -485,10 +486,10 @@ export function createLiveControls(_ctx: AppContext, live: LivePosition): { butt
     readout.hidden = !on && !live.anchored;
     readout.dataset.gps = s.status;
     readout.classList.toggle('is-anchored', live.anchored);
-    status.textContent = s.status === 'locating' ? 'Recherche de la position…' : s.status === 'active' ? 'Position active' : s.status === 'error' ? 'Position non disponible' : 'Position arrêtée';
+    status.textContent = s.status === 'locating' ? L('Recherche de la position…', 'Looking for the position…') : s.status === 'active' ? L('Position active', 'Position on') : s.status === 'error' ? L('Position non disponible', 'Position not available') : L('Position arrêtée', 'Position stopped');
     sog.textContent = formatSog(s.motion);
     cog.textContent = s.motion?.cogDeg == null ? '—' : `${formatCog(s.motion)} ${compass(s.motion.cogDeg)}`;
-    accuracy.textContent = s.fix ? `Précision environ ${Math.round(s.fix.accuracy)} m` : '';
+    accuracy.textContent = s.fix ? L(`Précision environ ${Math.round(s.fix.accuracy)} m`, `Accuracy about ${Math.round(s.fix.accuracy)} m`) : '';
     error.hidden = !s.error;
     error.textContent = s.error ?? '';
     follow.setAttribute('aria-pressed', String(s.following));
@@ -497,7 +498,7 @@ export function createLiveControls(_ctx: AppContext, live: LivePosition): { butt
     wake.hidden = !live.wakeLockSupported || !s.fix;
     retry.hidden = s.status !== 'error';
     stop.hidden = s.status === 'error' || s.status === 'off';
-    stop.textContent = live.anchored ? 'Arrêter la position et l’alarme' : 'Arrêter';
+    stop.textContent = live.anchored ? L('Arrêter la position et l’alarme', 'Stop the position and the alarm') : L('Arrêter', 'Stop');
   });
   live.covers.add(readout);
   // Callers append « button » to their toolbar: both buttons land there

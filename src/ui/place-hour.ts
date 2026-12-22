@@ -3,6 +3,7 @@
  * timeline in sight, and this line says what the hour changes there. It sends the forecast panel's
  * own wind request, so both show the same numbers and share one call.
  */
+import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { estimateCost } from '../data/point-client';
 import { beaufort, compass, formatValue, type UnitPrefs } from '../data/units';
@@ -14,7 +15,7 @@ export interface PlaceWind {
   hourly: { time: number[]; wind_speed_10m?: Series; wind_gusts_10m?: Series; wind_direction_10m?: Series };
 }
 
-const UNKNOWN = 'vent inconnu à cette heure';
+const UNKNOWN = L('vent inconnu à cette heure', 'wind unknown at this time');
 
 /** « ONO 19 nd, raf. 29 » at `time`; an unknown wind is said, never shown as calm. */
 export function windAt(data: PlaceWind, time: Date, prefs: UnitPrefs): string {
@@ -27,7 +28,7 @@ export function windAt(data: PlaceWind, time: Date, prefs: UnitPrefs): string {
   const from = hourly.wind_direction_10m?.[i];
   const say = (v: number, unit: boolean) => (prefs.speed === 'bft' ? `F${beaufort(v)}` : unit ? formatValue(v, 'speed', prefs) : formatValue(v, 'speed', prefs).split(' ')[0]);
   const wind = `${typeof from === 'number' ? `${compass(from)} ` : ''}${say(speed, true)}`;
-  return typeof gust === 'number' ? `${wind}, raf. ${say(gust, false)}` : wind;
+  return typeof gust === 'number' ? L(`${wind}, raf. ${say(gust, false)}`, `${wind}, gusts ${say(gust, false)}`) : wind;
 }
 
 export class PlaceHour {
@@ -75,7 +76,7 @@ export class PlaceHour {
     const { data, time } = this;
     this.el.hidden = !data;
     if (!data) this.el.textContent = '';
-    else if (data === 'failed') this.el.textContent = 'vent non chargé';
-    else this.el.textContent = data === 'loading' || !time ? 'vent…' : windAt(data, time, this.ctx.settings.get().units);
+    else if (data === 'failed') this.el.textContent = L('vent non chargé', 'wind not loaded');
+    else this.el.textContent = data === 'loading' || !time ? L('vent…', 'wind…') : windAt(data, time, this.ctx.settings.get().units);
   }
 }

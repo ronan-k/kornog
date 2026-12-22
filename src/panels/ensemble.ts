@@ -3,6 +3,7 @@
  * the plumes of every member with the 10–90 % and 25–75 % bands and the median. Statistics are computed
  * here, in the browser, from the raw members.
  */
+import { L } from '../i18n';
 import type uPlot from 'uplot';
 import type { AppContext } from '../app';
 import { ENSEMBLE_MODELS, type EnsembleModel } from '../data/catalogue';
@@ -134,7 +135,7 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
   const select = h(
     'select.select',
     { id: selectId },
-    ENSEMBLE_MODELS.map((m) => h('option', { value: m.api }, `${m.label} (${m.members} membres)`))
+    ENSEMBLE_MODELS.map((m) => h('option', { value: m.api }, L(`${m.label} (${m.members} membres)`, `${m.label} (${m.members} members)`)))
   );
   const gustId = uid('ens-gust');
   const gustInput = h('input.input.input--number', { id: gustId, type: 'number', min: '0', step: '1', inputmode: 'decimal' });
@@ -189,9 +190,9 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
     'div.tab-controls',
     null,
     h('div.field', null, h('label', { for: selectId }, 'Ensemble'), select),
-    h('div.field', null, h('label', { for: gustId }, 'Seuil de rafales'), h('div.field__row', null, gustInput, gustUnit)),
-    h('div.field', null, h('label', { for: windId }, 'Seuil de vent'), h('div.field__row', null, windInput, windUnit)),
-    h('div.field', null, h('label', { for: rainId }, 'Seuil de pluie'), h('div.field__row', null, rainInput, rainUnit))
+    h('div.field', null, h('label', { for: gustId }, L('Seuil de rafales', 'Gust threshold')), h('div.field__row', null, gustInput, gustUnit)),
+    h('div.field', null, h('label', { for: windId }, L('Seuil de vent', 'Wind threshold')), h('div.field__row', null, windInput, windUnit)),
+    h('div.field', null, h('label', { for: rainId }, L('Seuil de pluie', 'Rain threshold')), h('div.field__row', null, rainInput, rainUnit))
   );
 
   const loader = new TabLoader<EnsembleResponse>(
@@ -204,7 +205,7 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
           cost: estimateCost({ variables: VARIABLES.length, members: model.members, days: model.days }),
           ttlMs: 60 * 60_000
         }),
-      empty: (d) => (!d.hourly?.time?.length || !membersFromHourly(d.hourly, 'temperature_2m').some((m) => m.some((v) => v !== null)) ? 'Pas de données d’ensemble pour ce point.' : null),
+      empty: (d) => (!d.hourly?.time?.length || !membersFromHourly(d.hourly, 'temperature_2m').some((m) => m.some((v) => v !== null)) ? L('Pas de données d’ensemble pour ce point.', 'No ensemble data for this point.') : null),
       onLoaded: (d) => reportZone(cb, d),
       draw: (d, body, charts) => drawEnsemble(ctx, model, d, body, charts, gustMs)
     },
@@ -251,7 +252,7 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
   const memberCount = raw.temperature.length;
 
   const last = Math.max(...raw.temperature.map(lastIndex));
-  const end = last >= 0 && last < time.length - 1 ? [{ t: time[last], label: 'fin des données' }] : [];
+  const end = last >= 0 && last < time.length - 1 ? [{ t: time[last], label: L('fin des données', 'end of data') }] : [];
   const plugins = [nowPlugin(), horizonPlugin(end)];
 
   const plume = async (title: string, members: Values[], kind: UnitKind, rate: boolean, colourToken: string, describe: (stats: Values[]) => string) => {
@@ -264,13 +265,13 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
       title,
       describe(stats),
       {
-        head: ['Heure', 'p10', 'p25', 'Médiane', 'p75', 'p90'].map((c, i) => (i === 0 ? c : `${c} (${unitLabel(kind, prefs, rate)})`)),
+        head: [L('Heure', 'Time'), 'p10', 'p25', L('Médiane', 'Median'), 'p75', 'p90'].map((c, i) => (i === 0 ? c : `${c} (${unitLabel(kind, prefs, rate)})`)),
         rows: () => timeRows(time.slice(0, last + 1), zone.tz, [(i) => f(p10[i]), (i) => f(p25[i]), (i) => f(med[i]), (i) => f(p75[i]), (i) => f(p90[i])], 3)
       },
       legendKey([
-        ['Membres', '--series-member'],
-        ['10–90 %', '--series-band'],
-        ['Médiane', colourToken]
+        [L('Membres', 'Members'), '--series-member'],
+        [L('10–90 %', '10–90%'), '--series-band'],
+        [L('Médiane', 'Median'), colourToken]
       ])
     );
     body.append(card.el);
@@ -285,7 +286,7 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
         o.series.push(
           { stroke: 'transparent', points: { show: false } },
           { stroke: 'transparent', points: { show: false } },
-          lineSeries({ label: 'Médiane', colour: token(colourToken), width: 2.5, format: f }),
+          lineSeries({ label: L('Médiane', 'Median'), colour: token(colourToken), width: 2.5, format: f }),
           { stroke: 'transparent', points: { show: false } },
           { stroke: 'transparent', points: { show: false } }
         );
@@ -311,28 +312,32 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
     const v = convert(ms, 'speed', prefs);
     return prefs.speed === 'bft' ? `${name} ≥ force ${v}` : `${name} > ${fmtConverted(v, 'speed', prefs)}`;
   };
-  const gustLabel = above('Rafales', gustMs);
-  const windLabel = above('Vent', settings.windThresholdMs);
-  const rainLabel = `Pluie > ${fmtConverted(convert(settings.rainThresholdMm, 'precipitation', prefs), 'precipitation', prefs, true)}`;
+  const gustLabel = above(L('Rafales', 'Gusts'), gustMs);
+  const windLabel = above(L('Vent', 'Wind'), settings.windThresholdMs);
+  const rainLabel = L(`Pluie > ${fmtConverted(convert(settings.rainThresholdMm, 'precipitation', prefs), 'precipitation', prefs, true)}`, `Rain > ${fmtConverted(convert(settings.rainThresholdMm, 'precipitation', prefs), 'precipitation', prefs, true)}`);
   // Only the hours ahead: the night before is in the data too
   const now = Date.now() / 1000 - 3600;
-  const pct = (v: number | null) => (v === null ? '—' : `${num(v, 0)} %`);
+  const pct = (v: number | null) => (v === null ? '—' : L(`${num(v, 0)} %`, `${num(v, 0)}%`));
   const phrase = (label: string, values: Values) => {
     // The period on screen: « 48 h » must not announce a gale of next week
     const span = charts.window?.span;
     const i = peakIndex(values, time, Math.max(now, span?.min ?? now), span?.max ?? Infinity);
-    return i < 0 ? `${label} : donnée manquante` : (values[i] ?? 0) === 0 ? `${label} : aucun membre` : `${label} : jusqu’à ${pct(values[i])} (${formatDayHour(time[i], zone.tz)})`;
+    return i < 0
+      ? L(`${label} : donnée manquante`, `${label}: no data`)
+      : (values[i] ?? 0) === 0
+        ? L(`${label} : aucun membre`, `${label}: no member`)
+        : L(`${label} : jusqu’à ${pct(values[i])} (${formatDayHour(time[i], zone.tz)})`, `${label}: up to ${pct(values[i])} (${formatDayHour(time[i], zone.tz)})`);
   };
   const summary = () =>
-    `Sur la période affichée : ${hasGusts ? `${phrase(gustLabel, gustP)} ; ` : ''}${phrase(windLabel, windP)} ; ${phrase(rainLabel, rainP)}. Une probabilité est la part des ${memberCount} membres au-dessus du seuil.`;
+    L(`Sur la période affichée : ${hasGusts ? `${phrase(gustLabel, gustP)} ; ` : ''}${phrase(windLabel, windP)} ; ${phrase(rainLabel, rainP)}. Une probabilité est la part des ${memberCount} membres au-dessus du seuil.`, `Over the period shown: ${hasGusts ? `${phrase(gustLabel, gustP)}; ` : ''}${phrase(windLabel, windP)}; ${phrase(rainLabel, rainP)}. A probability is the share of the ${memberCount} members above the threshold.`);
   if (!hasGusts) {
     const others = ENSEMBLE_MODELS.filter((m) => !WITHOUT_GUSTS.has(m.api) && m.api !== model.api).map((m) => m.label);
-    body.append(h('p.ensemble__nogust', { role: 'note' }, h('strong', null, `${model.label} ne donne pas de rafales ici. `), `Leur probabilité ne peut pas être calculée : le vent moyen seul ne dit rien des rafales. Ensembles avec rafales : ${others.join(', ')}.`));
+    body.append(h('p.ensemble__nogust', { role: 'note' }, h('strong', null, L(`${model.label} ne donne pas de rafales ici. `, `${model.label} gives no gusts here. `)), L(`Leur probabilité ne peut pas être calculée : le vent moyen seul ne dit rien des rafales. Ensembles avec rafales : ${others.join(', ')}.`, `Their probability cannot be computed: the mean wind alone says nothing about gusts. Ensembles with gusts: ${others.join(', ')}.`)));
   }
   const probCard = chartCard(
-    hasGusts ? 'Probabilité de rafales, de vent et de pluie au-dessus des seuils' : 'Probabilité de vent et de pluie au-dessus des seuils',
+    hasGusts ? L('Probabilité de rafales, de vent et de pluie au-dessus des seuils', 'Probability of gusts, wind and rain above the thresholds') : L('Probabilité de vent et de pluie au-dessus des seuils', 'Probability of wind and rain above the thresholds'),
     summary(),
-    { head: ['Heure', ...(hasGusts ? [`${gustLabel} (%)`] : []), `${windLabel} (%)`, `${rainLabel} (%)`], rows: () => timeRows(time.slice(0, last + 1), zone.tz, [...(hasGusts ? [(i: number) => pct(gustP[i])] : []), (i) => pct(windP[i]), (i) => pct(rainP[i])], 3) }
+    { head: [L('Heure', 'Time'), ...(hasGusts ? [`${gustLabel} (%)`] : []), `${windLabel} (%)`, `${rainLabel} (%)`], rows: () => timeRows(time.slice(0, last + 1), zone.tz, [...(hasGusts ? [(i: number) => pct(gustP[i])] : []), (i) => pct(windP[i]), (i) => pct(rainP[i])], 3) }
   );
   body.append(probCard.el);
   charts.onWindow(() => (probCard.el.querySelector('.chart__summary')!.textContent = summary()));
@@ -351,27 +356,27 @@ async function drawEnsemble(ctx: AppContext, model: EnsembleModel, d: EnsembleRe
     hasGusts ? [time, gustP, windP, rainP] : [time, windP, rainP]
   );
 
-  body.append(h('p.small.muted', null, `${model.label} : ${memberCount} membres${model.ai ? ', modèle IA' : ''}. Chaque trait fin est un membre ; la bande claire couvre 80 % des membres, la bande foncée 50 %, le trait épais est la médiane.`));
-  await plume('Rafales, panache des membres', raw.gust, 'speed', false, '--series-gust', ([, , med, , p90]) => {
+  body.append(h('p.small.muted', null, L(`${model.label} : ${memberCount} membres${model.ai ? ', modèle IA' : ''}. Chaque trait fin est un membre ; la bande claire couvre 80 % des membres, la bande foncée 50 %, le trait épais est la médiane.`, `${model.label}: ${memberCount} members${model.ai ? ', AI model' : ''}. Each thin line is a member; the light band covers 80% of the members, the dark band 50%, and the thick line is the median.`)));
+  await plume(L('Rafales, panache des membres', 'Gusts, plume of members'), raw.gust, 'speed', false, '--series-gust', ([, , med, , p90]) => {
     const hi = extent(p90);
     const m = extent(med);
-    return hi && m ? `Rafale médiane jusqu’à ${fmtConverted(m[1], 'speed', prefs)} ; 10 % des membres dépassent ${fmtConverted(hi[1], 'speed', prefs)} au plus fort.` : 'Pas de données.';
+    return hi && m ? L(`Rafale médiane jusqu’à ${fmtConverted(m[1], 'speed', prefs)} ; 10 % des membres dépassent ${fmtConverted(hi[1], 'speed', prefs)} au plus fort.`, `Median gust up to ${fmtConverted(m[1], 'speed', prefs)}; 10% of members exceed ${fmtConverted(hi[1], 'speed', prefs)} at the peak.`) : L('Pas de données.', 'No data.');
   });
-  await plume('Vent moyen, panache des membres', raw.wind, 'speed', false, '--series-wind', ([, , med, , p90]) => {
+  await plume(L('Vent moyen, panache des membres', 'Mean wind, plume of members'), raw.wind, 'speed', false, '--series-wind', ([, , med, , p90]) => {
     const hi = extent(p90);
     const m = extent(med);
-    return hi && m ? `Vent médian jusqu’à ${fmtConverted(m[1], 'speed', prefs)} ; 10 % des membres dépassent ${fmtConverted(hi[1], 'speed', prefs)} au plus fort.` : 'Pas de données.';
+    return hi && m ? L(`Vent médian jusqu’à ${fmtConverted(m[1], 'speed', prefs)} ; 10 % des membres dépassent ${fmtConverted(hi[1], 'speed', prefs)} au plus fort.`, `Median wind up to ${fmtConverted(m[1], 'speed', prefs)}; 10% of members exceed ${fmtConverted(hi[1], 'speed', prefs)} at the peak.`) : L('Pas de données.', 'No data.');
   });
-  await plume('Précipitations, panache des membres', raw.precipitation, 'precipitation', true, '--series-precip', ([, , med, , p90]) => {
+  await plume(L('Précipitations, panache des membres', 'Precipitation, plume of members'), raw.precipitation, 'precipitation', true, '--series-precip', ([, , med, , p90]) => {
     const hi = extent(p90);
     const m = extent(med);
-    return hi && m ? `Intensité médiane jusqu’à ${fmtConverted(m[1], 'precipitation', prefs, true)} ; les 10 % de membres les plus humides atteignent ${fmtConverted(hi[1], 'precipitation', prefs, true)}.` : 'Pas de données.';
+    return hi && m ? L(`Intensité médiane jusqu’à ${fmtConverted(m[1], 'precipitation', prefs, true)} ; les 10 % de membres les plus humides atteignent ${fmtConverted(hi[1], 'precipitation', prefs, true)}.`, `Median rate up to ${fmtConverted(m[1], 'precipitation', prefs, true)}; the wettest 10% of members reach ${fmtConverted(hi[1], 'precipitation', prefs, true)}.`) : L('Pas de données.', 'No data.');
   });
   const tf = (v: number | null) => fmtConverted(v, 'temperature', prefs);
-  await plume('Température, panache des membres', raw.temperature, 'temperature', false, '--series-temp', ([p10, , med, , p90]) => {
+  await plume(L('Température, panache des membres', 'Temperature, plume of members'), raw.temperature, 'temperature', false, '--series-temp', ([p10, , med, , p90]) => {
     const e = extent(med);
     const lo = extent(p10);
     const hi = extent(p90);
-    return e && lo && hi ? `Médiane de ${tf(e[0])} à ${tf(e[1])} ; 80 % des membres entre ${tf(lo[0])} et ${tf(hi[1])} sur la période.` : 'Pas de données.';
+    return e && lo && hi ? L(`Médiane de ${tf(e[0])} à ${tf(e[1])} ; 80 % des membres entre ${tf(lo[0])} et ${tf(hi[1])} sur la période.`, `Median from ${tf(e[0])} to ${tf(e[1])}; 80% of members between ${tf(lo[0])} and ${tf(hi[1])} over the period.`) : L('Pas de données.', 'No data.');
   });
 }

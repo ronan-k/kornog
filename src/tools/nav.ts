@@ -4,6 +4,7 @@
  * wind where the boat is, alerts, and the map following the boat (north up or course up).
  * Everything stays in the browser. An aid, never a replacement for the watch or the instruments.
  */
+import { L, LOCALE } from '../i18n';
 import type { GeoJSONSource } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { estimateCost } from '../data/point-client';
@@ -21,15 +22,15 @@ import { activeAlerts, loadNavSettings, saveNavSettings, type AlertKind, type Na
 import { loadPolarPrefs, resolvePolar, sailSettings, sailSpeed } from './polars';
 import { formatCog, formatSog, type LivePosition, type LiveState } from './position';
 
-export const NAV_DISCLAIMER = 'Aide à la navigation, ne remplace pas la veille ni les instruments du bord.';
-export const NAV_SCREEN_NOTE = 'L’écran reste allumé pendant la navigation : sur iPhone, le GPS s’arrête dès que l’écran s’éteint ou que Kornog passe en arrière-plan.';
+export const NAV_DISCLAIMER = L('Aide à la navigation, ne remplace pas la veille ni les instruments du bord.', 'An aid to navigation: it does not replace the lookout or the boat’s instruments.');
+export const NAV_SCREEN_NOTE = L('L’écran reste allumé pendant la navigation : sur iPhone, le GPS s’arrête dès que l’écran s’éteint ou que Kornog passe en arrière-plan.', 'The screen stays on while navigating: on iPhone, the GPS stops as soon as the screen turns off or Kornog goes into the background.');
 const SMOOTHING = 0.3;
 const WIND_RETRY_MS = 5 * 60_000;
 
-const nm2 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const nm1 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-const int = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+const nm2 = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nm1 = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
+const int = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 const deg3 = (d: number) => `${String(Math.round(d) % 360).padStart(3, '0')}°`;
 const nm = (v: number) => `${v < 10 ? nm2.format(v) : nm1.format(v)} NM`;
 const fmtEta = (ms: number | null) => (ms === null ? '—' : hm.format(ms));
@@ -178,13 +179,13 @@ export class Navigator {
     this.unsub = this.live.subscribe((s) => this.onLive(s));
     this.ticker = setInterval(() => this.render(), 1000);
     this.render();
-    this.ctx.announce(`Navigation démarrée ${this.aim()}. ${NAV_DISCLAIMER}`);
+    this.ctx.announce(L(`Navigation démarrée ${this.aim()}. ${NAV_DISCLAIMER}`, `Navigation started ${this.aim()}. ${NAV_DISCLAIMER}`));
   }
 
   stop(): void {
     if (!this.active) return;
     this.teardown(true);
-    this.ctx.announce('Navigation arrêtée.');
+    this.ctx.announce(L('Navigation arrêtée.', 'Navigation stopped.'));
   }
 
   private teardown(final: boolean): void {
@@ -236,7 +237,7 @@ export class Navigator {
     if (!this.placed) {
       this.placed = true;
       this.next = startLeg(this.points, boat);
-      if (this.next > 1) this.ctx.announce(`Vous êtes déjà sur la route : cap ${this.aim()}.`);
+      if (this.next > 1) this.ctx.announce(L(`Vous êtes déjà sur la route : cap ${this.aim()}.`, `You are already on the route: heading ${this.aim()}.`));
     }
     // Automatic advance
     if (!this.finished) {
@@ -265,7 +266,7 @@ export class Navigator {
   private reached(idx: number, last: boolean): void {
     const at = waypointAhead(this.points, idx);
     const course = last ? '' : deg3(bearingDeg(this.points[idx], this.points[idx + 1]));
-    const msg = last ? `Arrivée au point ${at.number} : navigation terminée.` : at.turn !== null ? `Virage ${at.turn} passé : cap au ${course}.` : `Point ${at.number} atteint. Cap au ${course} vers le point ${at.number + 1}.`;
+    const msg = last ? L(`Arrivée au point ${at.number} : navigation terminée.`, `Arrived at waypoint ${at.number}: navigation finished.`) : at.turn !== null ? L(`Virage ${at.turn} passé : cap au ${course}.`, `Turn ${at.turn} passed: steer ${course}.`) : L(`Point ${at.number} atteint. Cap au ${course} vers le point ${at.number + 1}.`, `Waypoint ${at.number} reached. Steer ${course} to waypoint ${at.number + 1}.`);
     this.event = msg;
     this.eventAt = Date.now();
     this.ctx.announce(msg);
@@ -275,7 +276,7 @@ export class Navigator {
   /** « vers le point 2 sur 3, virage 1 sur 4 ». */
   private aim(): string {
     const w = waypointAhead(this.points, this.next);
-    return `vers le point ${w.number} sur ${w.total}${w.turn === null ? '' : `, virage ${w.turn} sur ${w.turns}`}`;
+    return L(`vers le point ${w.number} sur ${w.total}${w.turn === null ? '' : `, virage ${w.turn} sur ${w.turns}`}`, `to waypoint ${w.number} of ${w.total}${w.turn === null ? '' : `, turn ${w.turn} of ${w.turns}`}`);
   }
 
   private manual(delta: 1 | -1): void {
@@ -292,7 +293,7 @@ export class Navigator {
       this.ignoreArmed = false;
     }
     this.event = '';
-    this.ctx.announce(`Cap ${this.aim()}.`);
+    this.ctx.announce(L(`Cap ${this.aim()}.`, `Heading ${this.aim()}.`));
     const fix = this.state?.fix;
     if (fix) this.updateMap({ lat: fix.lat, lon: fix.lon });
     this.render();
@@ -318,14 +319,14 @@ export class Navigator {
         const gust = hourly.wind_gusts_10m?.[i];
         const dir = hourly.wind_direction_10m?.[i];
         this.wind = { twsKn: speed * KN_PER_MS, gustKn: gust == null ? null : gust * KN_PER_MS, dirFrom: dir ?? null, atMs: time[i] * 1000 };
-        this.windNote = res.stale ? 'Prévision hors ligne : elle peut avoir changé.' : '';
+        this.windNote = res.stale ? L('Prévision hors ligne : elle peut avoir changé.', 'Offline forecast: it may have changed.') : '';
         this.render();
       })
       .catch(() => {
         if (seq !== this.windSeq || !this.active) return;
         // Try again in a few minutes rather than on every fix
         this.lastWind = { ...now, t: now.t - 30 * 60_000 + WIND_RETRY_MS };
-        this.windNote = this.wind ? 'Prévision du vent non actualisée.' : 'Vent prévu indisponible pour le moment.';
+        this.windNote = this.wind ? L('Prévision du vent non actualisée.', 'Wind forecast not updated.') : L('Vent prévu indisponible pour le moment.', 'Forecast wind not available at the moment.');
         this.render();
       });
   }
@@ -407,15 +408,15 @@ export class Navigator {
     };
     const w = waypointAhead(this.points, this.next);
     const turning = w.turn !== null && !this.finished;
-    text('wp', this.finished ? `Arrivée (point ${w.number})` : `Point ${w.number} sur ${w.total}`);
-    text('turn', turning ? `Virage ${w.turn} sur ${w.turns} avant ce point` : '');
-    text('bearingLabel', turning ? 'Cap au virage' : 'Relèvement');
-    text('distLabel', turning ? 'Au virage' : 'Distance');
+    text('wp', this.finished ? L(`Arrivée (point ${w.number})`, `Arrival (waypoint ${w.number})`) : L(`Point ${w.number} sur ${w.total}`, `Waypoint ${w.number} of ${w.total}`));
+    text('turn', turning ? L(`Virage ${w.turn} sur ${w.turns} avant ce point`, `Turn ${w.turn} of ${w.turns} before this waypoint`) : '');
+    text('bearingLabel', turning ? L('Cap au virage', 'Bearing to turn') : L('Relèvement', 'Bearing'));
+    text('distLabel', turning ? L('Au virage', 'To the turn') : L('Distance', 'Distance'));
     (r.prev as HTMLButtonElement).disabled = !this.finished && this.next <= 1;
     (r.nextBtn as HTMLButtonElement).disabled = !this.finished && this.next >= last;
     if (!c) {
       for (const k of ['bearing', 'dist', 'etaWp', 'etaEnd', 'sog', 'cog', 'vmg']) text(k, '—');
-      text('xte', silent ? `GPS muet depuis ${int.format(fixAge / 1000)} s` : 'En attente du GPS…');
+      text('xte', silent ? L(`GPS muet depuis ${int.format(fixAge / 1000)} s`, `GPS silent for ${int.format(fixAge / 1000)} s`) : L('En attente du GPS…', 'Waiting for the GPS…'));
       r.bar.dataset.over = 'false';
       text('polar', '');
       text('toEnd', '');
@@ -423,34 +424,34 @@ export class Navigator {
     } else {
       text('bearing', deg3(c.bearing));
       text('dist', nm(c.dist));
-      text('toWp', turning ? `${nm(c.toWp)} jusqu’au point ${w.number}` : '');
+      text('toWp', turning ? L(`${nm(c.toWp)} jusqu’au point ${w.number}`, `${nm(c.toWp)} to waypoint ${w.number}`) : '');
       text('etaWp', fmtEta(c.etaWp));
       text('etaEnd', fmtEta(c.etaEnd));
-      text('polar', c.polarEtaEnd ? `Aux polaires : ${fmtEta(c.polarEtaEnd)}` : '');
+      text('polar', c.polarEtaEnd ? L(`Aux polaires : ${fmtEta(c.polarEtaEnd)}`, `From the polars: ${fmtEta(c.polarEtaEnd)}`) : '');
       text('sog', formatSog(this.state?.motion ?? null));
       text('cog', formatCog(this.state?.motion ?? null));
-      text('vmg', c.vmg === null ? '—' : `${nm1.format(c.vmg)} nd`);
+      text('vmg', c.vmg === null ? '—' : L(`${nm1.format(c.vmg)} nd`, `${nm1.format(c.vmg)} kn`));
       const xte = this.finished ? 0 : c.xte;
       const side = xteSide(xte);
-      text('xte', this.finished ? 'Arrivé' : side === 'centre' ? 'Sur la route' : `${nm2.format(Math.abs(xte))} NM à ${side}`);
+      text('xte', this.finished ? L('Arrivé', 'Arrived') : side === 'centre' ? L('Sur la route', 'On track') : L(`${nm2.format(Math.abs(xte))} NM à ${side}`, `${nm2.format(Math.abs(xte))} NM to ${side}`));
       const span = Math.max(0.01, this.settings.xteNm * 2);
       r.marker.style.left = `${50 + Math.max(-1, Math.min(1, xte / span)) * 50}%`;
       r.bar.dataset.over = String(Math.abs(xte) > this.settings.xteNm);
-      text('toEnd', `Reste ${nm(c.toEnd)} jusqu’à l’arrivée`);
+      text('toEnd', L(`Reste ${nm(c.toEnd)} jusqu’à l’arrivée`, `${nm(c.toEnd)} to go to the destination`));
     }
     // Forecast wind where the boat is
     if (this.wind) {
       const w = this.wind;
       const f = beaufort(w.twsKn / KN_PER_MS);
-      const parts = [`${int.format(w.twsKn)} nd${w.gustKn !== null ? `, rafales ${int.format(w.gustKn)}` : ''}`, `force ${f} (${beaufortName(f)})`];
-      if (w.dirFrom !== null) parts.push(`du ${compass(w.dirFrom)} ${deg3(w.dirFrom)}`);
+      const parts = [L(`${int.format(w.twsKn)} nd${w.gustKn !== null ? `, rafales ${int.format(w.gustKn)}` : ''}`, `${int.format(w.twsKn)} kn${w.gustKn !== null ? `, gusts ${int.format(w.gustKn)}` : ''}`), `force ${f} (${beaufortName(f)})`];
+      if (w.dirFrom !== null) parts.push(L(`du ${compass(w.dirFrom)} ${deg3(w.dirFrom)}`, `from ${compass(w.dirFrom)} ${deg3(w.dirFrom)}`));
       const cog = this.state?.motion?.cogDeg ?? null;
       if (w.dirFrom !== null && cog !== null) {
         const twa = trueWindAngle(cog, w.dirFrom);
         parts.push(`TWA ${int.format(twa)}° (${POINT_OF_SAIL_LABEL[pointOfSail(twa)]})`);
       }
-      text('wind', `Vent prévu ici à ${hm.format(w.atMs)} : ${parts.join(' · ')}`);
-    } else text('wind', this.windNote || 'Vent prévu : en attente de la position…');
+      text('wind', L(`Vent prévu ici à ${hm.format(w.atMs)} : ${parts.join(' · ')}`, `Forecast wind here at ${hm.format(w.atMs)}: ${parts.join(' · ')}`));
+    } else text('wind', this.windNote || L('Vent prévu : en attente de la position…', 'Forecast wind: waiting for the position…'));
     text('windNote', this.wind ? this.windNote : '');
     // Alerts: a new condition signals once, a standing one stays displayed
     const now = new Set(activeAlerts({ xteNm: this.finished ? 0 : (c?.xte ?? 0), fixAgeMs: fixAge, wind: this.wind }, this.settings));
@@ -459,9 +460,9 @@ export class Navigator {
     if (fresh.length) this.signal();
     const msgs: string[] = [];
     if (this.event && Date.now() - this.eventAt > EVENT_MS) this.event = '';
-    if (now.has('gps')) msgs.push(`Position GPS perdue depuis ${int.format(Math.floor(fixAge / 10_000) * 10)} s.`);
-    if (now.has('xte') && c) msgs.push(`Écart de route de ${nm2.format(Math.abs(c.xte))} NM, au-delà de ${nm2.format(this.settings.xteNm)} NM.`);
-    if (now.has('wind') && this.wind) msgs.push(`Vent prévu de ${int.format(this.wind.twsKn)} nd (rafales ${this.wind.gustKn === null ? '—' : int.format(this.wind.gustKn)}) : au-dessus de ${int.format(this.settings.windKn)} nd.`);
+    if (now.has('gps')) msgs.push(L(`Position GPS perdue depuis ${int.format(Math.floor(fixAge / 10_000) * 10)} s.`, `GPS position lost for ${int.format(Math.floor(fixAge / 10_000) * 10)} s.`));
+    if (now.has('xte') && c) msgs.push(L(`Écart de route de ${nm2.format(Math.abs(c.xte))} NM, au-delà de ${nm2.format(this.settings.xteNm)} NM.`, `Cross-track error ${nm2.format(Math.abs(c.xte))} NM, over ${nm2.format(this.settings.xteNm)} NM.`));
+    if (now.has('wind') && this.wind) msgs.push(L(`Vent prévu de ${int.format(this.wind.twsKn)} nd (rafales ${this.wind.gustKn === null ? '—' : int.format(this.wind.gustKn)}) : au-dessus de ${int.format(this.settings.windKn)} nd.`, `Forecast wind ${int.format(this.wind.twsKn)} kn (gusts ${this.wind.gustKn === null ? '—' : int.format(this.wind.gustKn)}): above ${int.format(this.settings.windKn)} kn.`));
     if (this.event) msgs.push(this.event);
     const key = msgs.join('|');
     if (r.alerts.dataset.key !== key) {
@@ -536,10 +537,10 @@ export class Navigator {
     r.wp = h('h2.nav-hud__title', { 'data-testid': 'nav-wp' });
     r.turn = h('p.nav-hud__turn', { 'data-testid': 'nav-turn' });
     r.toWp = h('span.nav-hud__sub', { 'data-testid': 'nav-to-wp' });
-    r.prev = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-prev', onclick: () => this.manual(-1) }, icon(ICONS.prev), h('span', null, 'Précédent'));
-    r.nextBtn = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-next', onclick: () => this.manual(1) }, h('span', null, 'Suivant'), icon(ICONS.next));
-    const stopBtn = h('button.nav-hud__btn.nav-hud__btn--stop', { type: 'button', 'data-testid': 'nav-stop', onclick: () => this.stop() }, icon(ICONS.close), h('span', null, 'Arrêter', h('span.nav-hud__long', null, ' la navigation')));
-    r.collapse = h('button.nav-hud__btn', { type: 'button', 'aria-expanded': 'true', 'data-testid': 'nav-collapse', onclick: () => this.setCollapsed(!this.collapsed) }, icon(ICONS.chevron), h('span', null, 'Réduire'));
+    r.prev = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-prev', onclick: () => this.manual(-1) }, icon(ICONS.prev), h('span', null, L('Précédent', 'Previous')));
+    r.nextBtn = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-next', onclick: () => this.manual(1) }, h('span', null, L('Suivant', 'Next')), icon(ICONS.next));
+    const stopBtn = h('button.nav-hud__btn.nav-hud__btn--stop', { type: 'button', 'data-testid': 'nav-stop', onclick: () => this.stop() }, icon(ICONS.close), h('span', null, L('Arrêter', 'Stop'), h('span.nav-hud__long', null, L(' la navigation', ' navigation'))));
+    r.collapse = h('button.nav-hud__btn', { type: 'button', 'aria-expanded': 'true', 'data-testid': 'nav-collapse', onclick: () => this.setCollapsed(!this.collapsed) }, icon(ICONS.chevron), h('span', null, L('Réduire', 'Collapse')));
     r.polar = h('span.nav-hud__sub', { 'data-testid': 'nav-eta-polar' });
     r.toEnd = h('span.nav-hud__sub', { 'data-testid': 'nav-to-end' });
     r.xte = h('span.nav-hud__xte-text', { 'data-testid': 'nav-xte' });
@@ -569,46 +570,46 @@ export class Navigator {
       });
       return h('label.nav-hud__check', null, input, label);
     };
-    const headingLabel = h('span', null, this.settings.headingUp ? 'Cap en haut' : 'Nord en haut');
+    const headingLabel = h('span', null, this.settings.headingUp ? L('Cap en haut', 'Course up') : L('Nord en haut', 'North up'));
     const headingBtn = h('button.nav-hud__btn', { type: 'button', 'aria-pressed': String(this.settings.headingUp), 'data-testid': 'nav-heading-up', onclick: () => {
       this.setting('headingUp', !this.settings.headingUp);
       headingBtn.setAttribute('aria-pressed', String(this.settings.headingUp));
-      headingLabel.textContent = this.settings.headingUp ? 'Cap en haut' : 'Nord en haut';
+      headingLabel.textContent = this.settings.headingUp ? L('Cap en haut', 'Course up') : L('Nord en haut', 'North up');
       this.applyHeadingUp();
     } }, icon(ICONS.navigate), headingLabel);
     const nightBtn = h('button.nav-hud__btn', { type: 'button', 'aria-pressed': String(this.settings.night), onclick: () => {
       this.setting('night', !this.settings.night);
       nightBtn.setAttribute('aria-pressed', String(this.settings.night));
       this.el.dataset.night = String(this.settings.night);
-    } }, icon(ICONS.moon), 'Mode nuit');
-    const followBtn = h('button.nav-hud__btn', { type: 'button', 'aria-pressed': 'true', onclick: () => this.live.setFollowing(!this.live.state.following) }, icon(ICONS.locate), 'Suivre');
+    } }, icon(ICONS.moon), L('Mode nuit', 'Night mode'));
+    const followBtn = h('button.nav-hud__btn', { type: 'button', 'aria-pressed': 'true', onclick: () => this.live.setFollowing(!this.live.state.following) }, icon(ICONS.locate), L('Suivre', 'Follow'));
     this.live.subscribe((s) => followBtn.setAttribute('aria-pressed', String(s.following)));
 
     const settings = h(
       'details.nav-hud__settings',
       { 'data-testid': 'nav-settings' },
-      h('summary', null, 'Réglages et alertes'),
+      h('summary', null, L('Réglages et alertes', 'Settings and alerts')),
       h('div.nav-hud__fields', null,
-        num('Alerte écart de route', 'xteNm', 0.01, 10, 0.05, 'NM'),
-        num('Alerte vent prévu', 'windKn', 1, 100, 1, 'nd'),
-        num('Rayon d’arrivée', 'arrivalNm', 0.01, 1, 0.01, 'NM'),
-        check('Vibration', 'vibrate'),
-        check('Son (écran visible)', 'sound'),
-        check('Garder l’écran allumé', 'wakeLock', () => void this.live.setWakeLock(this.settings.wakeLock))),
-      h('p.nav-hud__note', null, 'Seuil de vent : 22 nd correspond à la force 6.')
+        num(L('Alerte écart de route', 'Cross-track error alert'), 'xteNm', 0.01, 10, 0.05, 'NM'),
+        num(L('Alerte vent prévu', 'Forecast wind alert'), 'windKn', 1, 100, 1, L('nd', 'kn')),
+        num(L('Rayon d’arrivée', 'Arrival radius'), 'arrivalNm', 0.01, 1, 0.01, 'NM'),
+        check(L('Vibration', 'Vibration'), 'vibrate'),
+        check(L('Son (écran visible)', 'Sound (screen on)'), 'sound'),
+        check(L('Garder l’écran allumé', 'Keep the screen on'), 'wakeLock', () => void this.live.setWakeLock(this.settings.wakeLock))),
+      h('p.nav-hud__note', null, L('Seuil de vent : 22 nd correspond à la force 6.', 'Wind threshold: 22 kn is the start of force 6.'))
     );
 
     const body = h(
       'div.nav-hud__body',
       null,
       r.alerts,
-      h('div.nav-hud__hero', null, tile('Relèvement', 'bearing', 'nav-bearing', true), tile('Distance', 'dist', 'nav-dist', true)),
-      h('div.nav-hud__xte', null, h('span.nav-hud__label', null, 'Écart de route'), r.xte, h('div.nav-hud__xte-row', null, h('span', null, 'Bâbord'), r.bar, h('span', null, 'Tribord'))),
+      h('div.nav-hud__hero', null, tile(L('Relèvement', 'Bearing'), 'bearing', 'nav-bearing', true), tile(L('Distance', 'Distance'), 'dist', 'nav-dist', true)),
+      h('div.nav-hud__xte', null, h('span.nav-hud__label', null, L('Écart de route', 'Cross-track error')), r.xte, h('div.nav-hud__xte-row', null, h('span', null, L('Bâbord', 'Port')), r.bar, h('span', null, L('Tribord', 'Starboard')))),
       h('div.nav-hud__grid', null,
-        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, 'Arrivée point'), r.etaWp, r.toWp),
-        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, 'Arrivée finale'), r.etaEnd, r.polar, r.toEnd),
-        tile('Vitesse fond', 'sog', 'nav-sog'),
-        tile('Cap fond', 'cog', 'nav-cog'),
+        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée point', 'ETA waypoint')), r.etaWp, r.toWp),
+        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée finale', 'ETA destination')), r.etaEnd, r.polar, r.toEnd),
+        tile(L('Vitesse fond', 'Speed over ground'), 'sog', 'nav-sog'),
+        tile(L('Cap fond', 'Course over ground'), 'cog', 'nav-cog'),
         tile('VMG', 'vmg', 'nav-vmg')),
       r.wind,
       r.windNote,
@@ -624,6 +625,6 @@ export class Navigator {
     this.collapsed = on;
     this.el.classList.toggle('is-collapsed', on);
     this.r.collapse.setAttribute('aria-expanded', String(!on));
-    this.r.collapse.lastElementChild!.textContent = on ? 'Agrandir' : 'Réduire';
+    this.r.collapse.lastElementChild!.textContent = on ? L('Agrandir', 'Expand') : L('Réduire', 'Collapse');
   }
 }

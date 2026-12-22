@@ -4,6 +4,7 @@
  * Seven tabs, each fetched only when first shown (the free quota is shared by every visitor's IP):
  * Prévision, Modèles, Ensembles, Sondage, Mer, Fenêtre, Air. Visible when `state.point` is set.
  */
+import { L } from '../i18n';
 import '../styles/forecast.css';
 import type { AppContext } from '../app';
 import { API, buildUrl } from '../data/point-client';
@@ -22,18 +23,18 @@ import { createForecastTab, num } from './meteogram';
 import { createWindowTab } from './window-tab';
 
 export const PANEL_TABS: { id: PanelTab; label: string }[] = [
-  { id: 'forecast', label: 'Prévision' },
-  { id: 'models', label: 'Modèles' },
+  { id: 'forecast', label: L('Prévision', 'Forecast') },
+  { id: 'models', label: L('Modèles', 'Models') },
   { id: 'ensembles', label: 'Ensembles' },
-  { id: 'sounding', label: 'Sondage' },
-  { id: 'sea', label: 'Mer' },
-  { id: 'window', label: 'Fenêtre' },
+  { id: 'sounding', label: L('Sondage', 'Sounding') },
+  { id: 'sea', label: L('Mer', 'Sea') },
+  { id: 'window', label: L('Fenêtre', 'Window') },
   { id: 'air', label: 'Air' }
 ];
 
 /** « 45,76° N, 4,84° E » */
 export function formatCoordinates(lat: number, lon: number): string {
-  return `${num(Math.abs(lat), 2)}° ${lat >= 0 ? 'N' : 'S'}, ${num(Math.abs(lon), 2)}° ${lon >= 0 ? 'E' : 'O'}`;
+  return `${num(Math.abs(lat), 2)}° ${lat >= 0 ? 'N' : 'S'}, ${num(Math.abs(lon), 2)}° ${lon >= 0 ? 'E' : L('O', 'W')}`;
 }
 
 interface Place {
@@ -90,17 +91,17 @@ export class PointPanel {
     // Phones: the two route buttons fold behind one, so the day itself fits in the half-height sheet
     this.routeToggle = h(
       'button.btn.btn--icon.point-panel__route-toggle',
-      { type: 'button', 'aria-label': 'Itinéraire', title: 'Itinéraire', 'aria-expanded': 'false', onclick: () => this.setRouteOpen(this.routeToggle.getAttribute('aria-expanded') !== 'true') },
+      { type: 'button', 'aria-label': L('Itinéraire', 'Route'), title: L('Itinéraire', 'Route'), 'aria-expanded': 'false', onclick: () => this.setRouteOpen(this.routeToggle.getAttribute('aria-expanded') !== 'true') },
       icon(ICONS.route)
     );
-    this.routeActions = h('div.point-panel__route', { role: 'group', 'aria-label': 'Itinéraire' });
+    this.routeActions = h('div.point-panel__route', { role: 'group', 'aria-label': L('Itinéraire', 'Route') });
     const close = h(
       'button.btn.btn--icon.point-panel__close',
-      { type: 'button', 'aria-label': 'Fermer la prévision', title: 'Fermer', onclick: () => this.close() },
+      { type: 'button', 'aria-label': L('Fermer la prévision', 'Close the forecast'), title: L('Fermer', 'Close'), onclick: () => this.close() },
       icon(ICONS.close)
     );
 
-    const tablist = h('div.tabs.point-panel__tabs', { role: 'tablist', 'aria-label': 'Vues de la prévision' });
+    const tablist = h('div.tabs.point-panel__tabs', { role: 'tablist', 'aria-label': L('Vues de la prévision', 'Forecast views') });
     const body = (this.body = h('div.point-panel__body'));
     for (const t of PANEL_TABS) {
       const tabId = uid(`tab-${t.id}`);
@@ -175,7 +176,7 @@ export class PointPanel {
   private setWide(wide: boolean, byUser: boolean): void {
     this.wide = wide;
     document.documentElement.toggleAttribute('data-panel-wide', wide);
-    const label = wide ? 'Réduire le panneau' : 'Élargir le panneau';
+    const label = wide ? L('Réduire le panneau', 'Narrow the panel') : L('Élargir le panneau', 'Widen the panel');
     this.wideButton.setAttribute('aria-label', label);
     this.wideButton.title = label;
     this.wideButton.setAttribute('aria-pressed', String(wide));
@@ -264,13 +265,13 @@ export class PointPanel {
     }
     this.renderHeader(point);
     this.show(point.tab);
-    if (wasHidden) this.ctx.announce(`Prévision ouverte pour ${point.name ?? formatCoordinates(point.lat, point.lon)}`);
+    if (wasHidden) this.ctx.announce(L(`Prévision ouverte pour ${point.name ?? formatCoordinates(point.lat, point.lon)}`, `Forecast open for ${point.name ?? formatCoordinates(point.lat, point.lon)}`));
   }
 
   private openAtSea(sea: Place): void {
     const point = this.ctx.store.get().point;
     if (!point) return;
-    this.ctx.store.update({ point: { ...sea, tab: point.tab, ...(point.name ? { name: `Sur l’eau, près de ${point.name}`, region: point.region } : {}) } });
+    this.ctx.store.update({ point: { ...sea, tab: point.tab, ...(point.name ? { name: L(`Sur l’eau, près de ${point.name}`, `On the water, near ${point.name}`), region: point.region } : {}) } });
     this.title.focus({ preventScroll: true });
   }
 
@@ -285,7 +286,7 @@ export class PointPanel {
   }
 
   private renderElevation(): void {
-    this.elevation.textContent = this.elevationM === null ? '' : `Altitude ${formatValue(this.elevationM, 'length', this.ctx.settings.get().units)}`;
+    this.elevation.textContent = this.elevationM === null ? '' : L(`Altitude ${formatValue(this.elevationM, 'length', this.ctx.settings.get().units)}`, `Elevation ${formatValue(this.elevationM, 'length', this.ctx.settings.get().units)}`);
     this.elevation.hidden = this.elevationM === null;
   }
 
@@ -306,7 +307,7 @@ export class PointPanel {
     return {
       onZone: (tz, abbreviation) => {
         if (this.place !== place) return;
-        this.zone.textContent = `Heure locale : ${tz.replace(/_/g, ' ')}${abbreviation && abbreviation !== tz ? ` (${abbreviation})` : ''}`;
+        this.zone.textContent = L(`Heure locale : ${tz.replace(/_/g, ' ')}${abbreviation && abbreviation !== tz ? ` (${abbreviation})` : ''}`, `Local time: ${tz.replace(/_/g, ' ')}${abbreviation && abbreviation !== tz ? ` (${abbreviation})` : ''}`);
       }
     };
   }
@@ -405,7 +406,7 @@ export function markScrollRegions(root: Element): void {
   for (const box of root.querySelectorAll<HTMLElement>('.chart__table-scroll:not([role])')) {
     const title = box.closest('section, figure')?.querySelector('h3, h2, .chart__title')?.textContent?.trim();
     box.setAttribute('role', 'region');
-    box.setAttribute('aria-label', `${title ?? 'Tableau'}, défilement horizontal`);
+    box.setAttribute('aria-label', L(`${title ?? 'Tableau'}, défilement horizontal`, `${title ?? 'Table'}, scrolls sideways`));
     box.tabIndex = 0;
   }
 }

@@ -2,6 +2,7 @@
  * The interactive map: MapLibre with the weather basemap, flat or globe projection, camera mirrored
  * to the app state, and the value picker under the cursor.
  */
+import { L } from '../i18n';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -49,7 +50,7 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
     attributionControl: false,
     // Our own keyboard handling announces moves; MapLibre's stays for arrows/+/-
     keyboard: true,
-    locale: { 'Map.Title': 'Carte', 'Marker.Title': 'Repère', 'AttributionControl.ToggleAttribution': 'Sources de la carte' },
+    locale: { 'Map.Title': L('Carte', 'Map'), 'Marker.Title': L('Repère', 'Marker'), 'AttributionControl.ToggleAttribution': L('Sources de la carte', 'Map sources') },
     dragRotate: true,
     renderWorldCopies: true,
     // High-DPR phones (3x) shade 2.25x more pixels than 2x for no visible gain on a weather field
@@ -59,7 +60,7 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
   });
   watchBasemapTiles(map);
   setWaterMap(map);
-  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Données météo <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>' }), 'bottom-left');
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: L('Données météo <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>', 'Weather data <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>') }), 'bottom-left');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
   // The style is enough to draw on. `load` also waits for every tile on screen, long on a weak network.
   await new Promise<void>((resolve) => map.once('style.load', () => resolve()));

@@ -2,6 +2,7 @@
  * What says « offline » outside the regions dialog: the badge of the top bar, and the notice that
  * tells why the map is empty (the legend line that carries the same reason is hidden on phones).
  */
+import { L } from '../i18n';
 import type { MapStatus } from '../layers/controller';
 import type { Connectivity } from '../offline/connectivity';
 import type { RegionStore } from '../offline/store';
@@ -36,8 +37,8 @@ export function createOfflineBadge({ connectivity, regions, centre, onOpen, anno
     'button.btn.offline-badge',
     { type: 'button', hidden: true, onclick: onOpen },
     icon(ICONS.offline),
-    h('span.offline-badge__text', null, h('span.offline-badge__state', null, 'Hors ligne'), name),
-    h('span.sr-only', null, ', ouvrir les zones hors ligne')
+    h('span.offline-badge__text', null, h('span.offline-badge__state', null, L('Hors ligne', 'Offline')), name),
+    h('span.sr-only', null, L(', ouvrir les zones hors ligne', ', open the offline areas'))
   );
   let shown = isOffline(connectivity);
   const refresh = () => {
@@ -52,7 +53,7 @@ export function createOfflineBadge({ connectivity, regions, centre, onOpen, anno
   connectivity.subscribe(() => {
     refresh();
     const offline = isOffline(connectivity);
-    if (offline !== shown) announce(offline ? 'Hors ligne' : 'De nouveau en ligne');
+    if (offline !== shown) announce(offline ? L('Hors ligne', 'Offline') : L('De nouveau en ligne', 'Back online'));
     shown = offline;
   });
   regions.subscribe(refresh);

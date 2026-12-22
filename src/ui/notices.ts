@@ -2,6 +2,7 @@
  * Notice centre: one place for errors, rate limits, invalid links, stale data and new runs.
  * Notices with the same id replace each other; a rate-limit notice counts down to its retry.
  */
+import { L } from '../i18n';
 import { RateLimitedError } from '../data/point-client';
 import { h, icon } from './dom';
 import { ICONS } from './icons';
@@ -49,7 +50,7 @@ export class Notices {
           }
         }, a.label)
       ),
-      h('button.btn.btn--icon.notice__close', { type: 'button', 'aria-label': 'Fermer la notification', onclick: () => this.dismiss(notice.id) }, icon(ICONS.close))
+      h('button.btn.btn--icon.notice__close', { type: 'button', 'aria-label': L('Fermer la notification', 'Close the notification'), onclick: () => this.dismiss(notice.id) }, icon(ICONS.close))
     );
     this.el.append(node);
     const entry: { notice: Notice; node: HTMLElement; timer?: ReturnType<typeof setTimeout>; tick?: ReturnType<typeof setInterval> } = { notice, node };
@@ -58,7 +59,7 @@ export class Notices {
     if (notice.until) {
       const update = () => {
         const left = Math.max(0, Math.ceil((notice.until! - Date.now()) / 1000));
-        text.textContent = left > 0 ? `${notice.text} Nouvel essai possible dans ${formatWait(left)}.` : `${notice.text} Vous pouvez réessayer.`;
+        text.textContent = left > 0 ? L(`${notice.text} Nouvel essai possible dans ${formatWait(left)}.`, `${notice.text} You can try again in ${formatWait(left)}.`) : L(`${notice.text} Vous pouvez réessayer.`, `${notice.text} You can try again.`);
         if (left === 0 && entry.tick) clearInterval(entry.tick);
       };
       update();
@@ -80,16 +81,16 @@ export class Notices {
     return this.items.has(id);
   }
 
-  /** Standard French message for a refused point request. */
+  /** Standard message for a refused point request. */
   rateLimited(err: RateLimitedError, retry?: () => void): void {
     this.show({
       id: 'rate-limit',
       kind: 'warning',
       text: err.local
-        ? 'Kornog a atteint la part de l’offre gratuite d’Open-Meteo qu’il s’autorise pour cet appareil.'
-        : 'Open-Meteo limite temporairement les requêtes depuis votre connexion.',
+        ? L('Kornog a atteint la part de l’offre gratuite d’Open-Meteo qu’il s’autorise pour cet appareil.', 'Kornog has reached the share of Open-Meteo’s free service that it allows itself for this device.')
+        : L('Open-Meteo limite temporairement les requêtes depuis votre connexion.', 'Open-Meteo is temporarily limiting requests from your connection.'),
       until: Date.now() + err.retryAfterSeconds * 1000,
-      actions: retry ? [{ label: 'Réessayer', run: retry }] : undefined
+      actions: retry ? [{ label: L('Réessayer', 'Try again'), run: retry }] : undefined
     });
   }
 }
@@ -98,5 +99,5 @@ export function formatWait(seconds: number): string {
   if (seconds < 60) return `${seconds} s`;
   const m = Math.ceil(seconds / 60);
   if (m < 60) return `${m} min`;
-  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  return L(`${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`, `${Math.floor(m / 60)} h ${m % 60} min`);
 }

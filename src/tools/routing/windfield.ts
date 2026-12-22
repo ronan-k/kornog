@@ -3,6 +3,7 @@
  * the route's bounding box (hourly 10 m wind and gusts in knots), its cost reserved by the client budget,
  * plus the limits that keep a routing request inside the free tier.
  */
+import { L } from '../../i18n';
 import { API, buildUrl, estimateCost, type PointClient } from '../../data/point-client';
 import { KM_PER_NM } from '../geo';
 import { seriesFromBlock, type HourlyBlockLike, type WindGridData } from './wind';
@@ -24,9 +25,9 @@ const dayStart = (ms: number) => Math.floor(ms / DAY) * DAY;
 
 /** A French refusal when the route is too long or too far ahead, else null. */
 export function routingLimitMessage(distKm: number, departureMs: number, nowMs: number): string | null {
-  if (distKm / KM_PER_NM > ROUTING_MAX_NM) return `Trajet trop long pour le routage optimisé : ${ROUTING_MAX_NM} NM au plus (ici ${Math.round(distKm / KM_PER_NM)} NM), afin de rester dans le quota gratuit des prévisions.`;
+  if (distKm / KM_PER_NM > ROUTING_MAX_NM) return L(`Trajet trop long pour le routage optimisé : ${ROUTING_MAX_NM} NM au plus (ici ${Math.round(distKm / KM_PER_NM)} NM), afin de rester dans le quota gratuit des prévisions.`, `Passage too long for optimised routing: ${ROUTING_MAX_NM} NM at most (here ${Math.round(distKm / KM_PER_NM)} NM), to stay within the free forecast quota.`);
   const endMs = departureMs + ROUTING_MAX_DAYS * DAY;
-  if (Math.round((dayStart(endMs) - dayStart(nowMs)) / DAY) + 1 > MAX_FORECAST_DAYS) return 'Départ trop éloigné : la prévision ne couvre pas assez de jours après cette date.';
+  if (Math.round((dayStart(endMs) - dayStart(nowMs)) / DAY) + 1 > MAX_FORECAST_DAYS) return L('Départ trop éloigné : la prévision ne couvre pas assez de jours après cette date.', 'Departure too far ahead: the forecast does not cover enough days after that date.');
   return null;
 }
 
@@ -64,6 +65,6 @@ export async function fetchWindGrid(client: PointClient, grid: { lats: number[];
   const res = await client.get<{ hourly?: HourlyBlockLike } | { hourly?: HourlyBlockLike }[]>(url, { cost, signal });
   const list = Array.isArray(res.data) ? res.data : [res.data];
   const series = list.map((l) => seriesFromBlock(l?.hourly, 1));
-  if (series.length !== grid.lats.length * grid.lons.length || series.some((s) => !s)) throw new RoutingDataError('La prévision de vent est incomplète sur la zone : le routage ne peut pas être calculé.');
+  if (series.length !== grid.lats.length * grid.lons.length || series.some((s) => !s)) throw new RoutingDataError(L('La prévision de vent est incomplète sur la zone : le routage ne peut pas être calculé.', 'The wind forecast is incomplete over the area: the routing cannot be calculated.'));
   return { data: { lats: grid.lats, lons: grid.lons, series }, stale: res.stale, fetchedAt: res.fetchedAt };
 }

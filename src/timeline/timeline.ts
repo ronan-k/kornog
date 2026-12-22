@@ -3,6 +3,7 @@
  * place at the map centre, the "now" mark and the seam where an older run takes over. Play is the
  * one emphasised control. The ruler is a slider: ←/→ one step, PageUp/PageDown one day, Home/End.
  */
+import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
 import { runSeams, type Step } from '../data/runs';
 import type { MapStatus, WeatherController } from '../layers/controller';
@@ -15,11 +16,11 @@ const PLAY_MS = 900;
 /** A drag or key repeat moves the thumb at once but loads the field only once it settles. */
 const COMMIT_MS = 150;
 
-const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric' });
-const longFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-const shortFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const runFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', timeZone: 'UTC' });
-const savedFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const dayFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric' });
+const longFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: L<'long' | 'short'>('long', 'short'), hour: '2-digit', minute: '2-digit' });
+const shortFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const runFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', timeZone: 'UTC' });
+const savedFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
   const el = document.createElementNS(SVG, tag);
@@ -42,10 +43,10 @@ export function stepHours(steps: readonly Step[], i: number): number | null {
 
 export function relativeLabel(time: Date, now = new Date()): string {
   const hours = Math.round((time.getTime() - now.getTime()) / 3_600_000);
-  if (hours === 0) return 'maintenant';
+  if (hours === 0) return L('maintenant', 'now');
   const abs = Math.abs(hours);
-  const span = abs < 48 ? `${abs} h` : `${Math.round(abs / 24)} jours`;
-  return hours > 0 ? `dans ${span}` : `il y a ${span}`;
+  const span = abs < 48 ? `${abs} h` : L(`${Math.round(abs / 24)} jours`, `${Math.round(abs / 24)} days`);
+  return hours > 0 ? L(`dans ${span}`, `in ${span}`) : L(`il y a ${span}`, `${span} ago`);
 }
 
 /**
@@ -100,9 +101,9 @@ export class Timeline {
   }, COMMIT_MS);
 
   constructor(private ctx: AppContext, controller: WeatherController) {
-    this.playBtn = h('button.btn.timeline__play', { type: 'button', 'aria-label': 'Lancer l’animation', onclick: () => this.toggle() }, icon(ICONS.play));
-    const prev = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Pas précédent', onclick: () => this.step(-1) }, icon(ICONS.prev));
-    const next = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Pas suivant', onclick: () => this.step(1) }, icon(ICONS.next));
+    this.playBtn = h('button.btn.timeline__play', { type: 'button', 'aria-label': L('Lancer l’animation', 'Play the animation'), onclick: () => this.toggle() }, icon(ICONS.play));
+    const prev = h('button.btn.btn--icon', { type: 'button', 'aria-label': L('Pas précédent', 'Previous step'), onclick: () => this.step(-1) }, icon(ICONS.prev));
+    const next = h('button.btn.btn--icon', { type: 'button', 'aria-label': L('Pas suivant', 'Next step'), onclick: () => this.step(1) }, icon(ICONS.next));
     this.timeLabel = h('span.timeline__time', null, '—');
     this.narrow.addEventListener('change', () => this.updateReadout());
     this.relLabel = h('span.timeline__rel', null, '');
@@ -113,7 +114,7 @@ export class Timeline {
       {
         role: 'slider',
         tabindex: 0,
-        'aria-label': 'Heure de la prévision',
+        'aria-label': L('Heure de la prévision', 'Forecast time'),
         'aria-valuemin': 0,
         'aria-valuemax': 0,
         'aria-valuenow': 0,
@@ -131,7 +132,7 @@ export class Timeline {
     );
     this.el = h(
       'section.timeline.surface',
-      { 'aria-label': 'Frise temporelle' },
+      { 'aria-label': L('Frise temporelle', 'Timeline') },
       h('div.timeline__controls', null, this.playBtn, prev, next),
       h('div.timeline__readout', null, this.timeLabel, h('span.timeline__sub', null, this.relLabel, this.stepLabel, this.runLabel)),
       this.ruler
@@ -158,7 +159,7 @@ export class Timeline {
     const stored = s.offline?.steps.join() ?? '';
     // The ruler spans the chosen model and, beyond its end, the models that take over
     const steps = s.timeline.length ? s.timeline : s.steps;
-    const horizon = s.horizonEnd === undefined ? null : { end: s.horizonEnd, label: `fin ${s.chosen.short}` };
+    const horizon = s.horizonEnd === undefined ? null : { end: s.horizonEnd, label: L(`fin ${s.chosen.short}`, `end of ${s.chosen.short}`) };
     const changed = steps !== this.steps || horizon?.end !== this.horizon?.end || horizon?.label !== this.horizon?.label || stored !== this.stored;
     this.stored = stored;
     this.steps = steps;
@@ -182,7 +183,7 @@ export class Timeline {
       this.relLabel.textContent = '';
       this.stepLabel.textContent = '';
       this.runLabel.textContent = '';
-      this.ruler.setAttribute('aria-valuetext', 'Aucune donnée');
+      this.ruler.setAttribute('aria-valuetext', L('Aucune donnée', 'No data'));
       return;
     }
     const text = longFmt.format(step.time);
@@ -190,11 +191,11 @@ export class Timeline {
     this.relLabel.textContent = relativeLabel(step.time);
     // The step comes from the model: said when it is not the hour one expects
     const hours = stepHours(this.steps, this.index);
-    this.stepLabel.textContent = hours !== null && hours > 1 ? `pas de ${hours} h` : '';
+    this.stepLabel.textContent = hours !== null && hours > 1 ? L(`pas de ${hours} h`, `${hours} h steps`) : '';
     // The download time only belongs to a step that is actually in the saved region
     const offline = this.status?.offline;
-    const saved = offline?.steps.includes(step.time.getTime()) ? ` · téléchargée le ${savedFmt.format(offline.savedAt)}` : '';
-    this.runLabel.textContent = `prévision du ${runFmt.format(step.run)} UTC${saved}`;
+    const saved = offline?.steps.includes(step.time.getTime()) ? L(` · téléchargée le ${savedFmt.format(offline.savedAt)}`, ` · downloaded ${savedFmt.format(offline.savedAt)}`) : '';
+    this.runLabel.textContent = L(`prévision du ${runFmt.format(step.run)} UTC${saved}`, `forecast of ${runFmt.format(step.run)} UTC${saved}`);
     this.ruler.setAttribute('aria-valuetext', `${text}, ${relativeLabel(step.time)}`);
   }
 
@@ -276,7 +277,7 @@ export class Timeline {
       const x = this.x(this.steps[i].time.getTime(), width);
       svgEl.append(svg('line', { class: 'tl-seam', x1: x, x2: x, y1: 2, y2: base }));
       // Label on the side with room; dropped when the ruler is too narrow for it
-      const text = `prévision du ${runFmt.format(this.steps[i].run)}`;
+      const text = L(`prévision du ${runFmt.format(this.steps[i].run)}`, `forecast of ${runFmt.format(this.steps[i].run)} UTC`);
       const room = text.length * 6;
       if (width < 360) continue;
       const left = x + 4 + room > width;
@@ -394,7 +395,7 @@ export class Timeline {
     this.playing = true;
     this.ctx.playing = true;
     this.playBtn.replaceChildren(icon(ICONS.pause));
-    this.playBtn.setAttribute('aria-label', 'Mettre l’animation en pause');
+    this.playBtn.setAttribute('aria-label', L('Mettre l’animation en pause', 'Pause the animation'));
     this.el.classList.add('is-playing');
     // Shorter cross-fade while playing keeps the motion readable
     if (this.index >= this.steps.length - 1) this.setIndex(0);
@@ -407,7 +408,7 @@ export class Timeline {
     this.ctx.playing = false;
     clearTimeout(this.timer);
     this.playBtn.replaceChildren(icon(ICONS.play));
-    this.playBtn.setAttribute('aria-label', 'Lancer l’animation');
+    this.playBtn.setAttribute('aria-label', L('Lancer l’animation', 'Play the animation'));
     this.el.classList.remove('is-playing');
   }
 

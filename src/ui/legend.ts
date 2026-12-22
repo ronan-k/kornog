@@ -3,6 +3,7 @@
  * which model and grid the colours come from. Clicking the unit cycles through the units of that
  * kind, as a shortcut to the settings.
  */
+import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { formatNumber, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import type { MapStatus, WeatherController } from '../layers/controller';
@@ -55,7 +56,7 @@ export class Legend {
     this.bar = h('div.legend__bar', { 'aria-hidden': 'true' });
     this.ticks = h('div.legend__ticks', { 'aria-hidden': 'true' });
     this.source = h('span.legend__source');
-    this.el = h('figure.legend.surface', { 'aria-label': 'Légende' }, h('figcaption.legend__head', null, this.title, this.unit), this.bar, this.ticks, this.source, this.moving);
+    this.el = h('figure.legend.surface', { 'aria-label': L('Légende', 'Legend') }, h('figcaption.legend__head', null, this.title, this.unit), this.bar, this.ticks, this.source, this.moving);
     controller.subscribe((s) => {
       this.status = s;
       this.render();
@@ -72,7 +73,7 @@ export class Legend {
     const i = spec.values.indexOf(units[spec.key] as string);
     const next = spec.values[(i + 1) % spec.values.length];
     this.ctx.settings.update({ units: { ...units, [spec.key]: next } as UnitPrefs });
-    this.ctx.announce(`Unité : ${unitLabel(kind, this.ctx.settings.get().units)}`);
+    this.ctx.announce(L(`Unité : ${unitLabel(kind, this.ctx.settings.get().units)}`, `Unit: ${unitLabel(kind, this.ctx.settings.get().units)}`));
   }
 
   private render() {
@@ -93,8 +94,8 @@ export class Legend {
     this.unit.textContent = label;
     const cyclable = Boolean(CYCLE[layer.unit]);
     this.unit.disabled = !cyclable;
-    this.unit.setAttribute('aria-label', cyclable ? `Unité ${label}, cliquer pour changer` : `Unité ${label}`);
-    const grid = s.source?.domain.endsWith('025') ? ', grille 0,25°' : s.source?.domain.endsWith('013') ? ', grille 0,13°' : '';
+    this.unit.setAttribute('aria-label', cyclable ? L(`Unité ${label}, cliquer pour changer`, `Unit ${label}, click to change`) : L(`Unité ${label}`, `Unit ${label}`));
+    const grid = s.source?.domain.endsWith('025') ? L(', grille 0,25°', ', 0.25° grid') : s.source?.domain.endsWith('013') ? L(', grille 0,13°', ', 0.13° grid') : '';
     this.source.textContent = s.kind === 'unavailable' ? (s.reason ?? '') : `${model.label}${grid}`;
     // What moves on the map is not always what is coloured
     const drawn = s.kind !== 'unavailable' && s.kind !== 'error';

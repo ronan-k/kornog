@@ -12,7 +12,7 @@ test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, serviceWorkers
 async function cutNetwork(page: Page, deepest: number, ownSite = true) {
   await page.route(
     // The app asks its own site, past every cache, whether the network is there
-    (url) => url.hostname !== 'localhost' || (!ownSite && url.pathname.endsWith('manifest.webmanifest')),
+    (url) => !['localhost', '127.0.0.1'].includes(url.hostname) || (!ownSite && url.pathname.endsWith('manifest.webmanifest')),
     (route) => {
       const url = route.request().url();
       if (!url.startsWith('https://tiles.openfreemap.org/')) return route.abort('internetdisconnected');

@@ -82,14 +82,15 @@
   right: auto;
   left: 0;
 }
-@media (max-width: 1019px) {
+@media (max-width: 1095px) {
   .top-right > .popover {
     top: 0;
     right: calc(100% + var(--space-2));
     left: auto;
   }
 }
-@media (min-width: 1100px) and (max-width: 1499px) {
+@media (min-width: 1096px) and (max-width: 1499px) {
+  :root[data-navigating='on'] .top-right > .popover,
   .has-point-panel .top-right > .popover {
     top: 0;
     right: calc(100% + var(--space-2));

@@ -3,6 +3,7 @@
  * the swell comes from. It reads the very request the Mer tab sends (shared client cache), and
  * is simply absent for inland points.
  */
+import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { estimateCost, type Result } from '../data/point-client';
 import { compass, convert, formatValue, unitLabel, type UnitPrefs } from '../data/units';
@@ -40,24 +41,24 @@ export async function drawSeaCard(ctx: AppContext, d: MarineResponse, body: HTML
   const dirKey = hasData(d.hourly.swell_wave_direction) ? 'swell_wave_direction' : 'wave_direction';
   const dirs = clean(d.hourly[dirKey]);
   const lines = [
-    { label: 'Mer totale', values: waves, colour: '--series-1', dash: undefined as number[] | undefined },
-    { label: 'Houle', values: swell, colour: '--series-3', dash: [6, 3] as number[] | undefined }
+    { label: L('Mer totale', 'Total sea'), values: waves, colour: '--series-1', dash: undefined as number[] | undefined },
+    { label: L('Houle', 'Swell'), values: swell, colour: '--series-3', dash: [6, 3] as number[] | undefined }
   ].filter((l) => l.values.some((v) => v !== null));
   if (!lines.length) return;
   const f = (v: number | null) => fmtConverted(v, 'waveHeight', prefs);
   const hExt = extent(waves);
   const pExt = extent(period);
   const summary = hExt
-    ? `Hauteur significative jusqu’à ${f(hExt[1])}${pExt ? `, houle de ${num(pExt[0], 0)} à ${num(pExt[1], 0)} s` : ''}. Flèches dans le sens où va la ${dirKey === 'swell_wave_direction' ? 'houle' : 'mer'} : une houle d’ouest (O) pointe vers l’est.`
-    : 'Pas de données de vagues.';
+    ? L(`Hauteur significative jusqu’à ${f(hExt[1])}${pExt ? `, houle de ${num(pExt[0], 0)} à ${num(pExt[1], 0)} s` : ''}. Flèches dans le sens où va la ${dirKey === 'swell_wave_direction' ? 'houle' : 'mer'} : une houle d’ouest (O) pointe vers l’est.`, `Significant height up to ${f(hExt[1])}${pExt ? `, swell of ${num(pExt[0], 0)} to ${num(pExt[1], 0)} s` : ''}. Arrows point where the ${dirKey === 'swell_wave_direction' ? 'swell' : 'sea'} is going: a swell from the west (W) points east.`)
+    : L('Pas de données de vagues.', 'No wave data.');
   const last = Math.max(...lines.map((l) => lastIndex(l.values)));
-  const card = chartCard('Mer : vagues et houle', summary, {
-    head: ['Heure', `Mer totale (${unitLabel('waveHeight', prefs)})`, `Houle (${unitLabel('waveHeight', prefs)})`, 'Période de houle (s)', 'Provenance'],
+  const card = chartCard(L('Mer : vagues et houle', 'Sea: waves and swell'), summary, {
+    head: [L('Heure', 'Time'), L(`Mer totale (${unitLabel('waveHeight', prefs)})`, `Total sea (${unitLabel('waveHeight', prefs)})`), L(`Houle (${unitLabel('waveHeight', prefs)})`, `Swell (${unitLabel('waveHeight', prefs)})`), L('Période de houle (s)', 'Swell period (s)'), L('Provenance', 'From')],
     rows: () => timeRows(time.slice(0, last + 1), zone.tz, [(i) => f(waves[i]), (i) => f(swell[i]), (i) => (period[i] === null ? '—' : num(period[i] as number, 0)), (i) => (dirs[i] === null ? '—' : `${compass(dirs[i] as number)} ${formatValue(dirs[i], 'direction', prefs)}`)], 3)
   });
   card.el.dataset.slot = 'sea';
   body.append(card.el);
-  const end = last >= 0 && last < time.length - 1 ? [{ t: time[last], label: 'fin des données du modèle' }] : [];
+  const end = last >= 0 && last < time.length - 1 ? [{ t: time[last], label: L('fin des données du modèle', 'end of model data') }] : [];
   await charts.add(
     card.plot,
     (width) => {

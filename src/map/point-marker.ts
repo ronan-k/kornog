@@ -4,6 +4,7 @@
  * marker, so a basemap swap (theme change) leaves it alone. When the open panel would hide it, the
  * map eases so the point lands in the free part of the screen.
  */
+import { L } from '../i18n';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
@@ -49,8 +50,8 @@ export function bindPointMarker(ctx: AppContext, map: MapLibreMap, panel: HTMLEl
       'button.point-marker',
       {
         type: 'button',
-        'aria-label': 'Point sélectionné',
-        title: 'Point sélectionné',
+        'aria-label': L('Point sélectionné', 'Selected point'),
+        title: L('Point sélectionné', 'Selected point'),
         // A click on the marker must not place a new point under it
         onclick: (e: MouseEvent) => {
           e.stopPropagation();

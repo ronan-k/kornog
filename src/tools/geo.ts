@@ -1,4 +1,5 @@
 /** Great-circle helpers on a spherical Earth (mean radius). Pure functions, no DOM. */
+import { L, LOCALE } from '../i18n';
 
 export interface LatLon {
   lat: number;
@@ -108,7 +109,7 @@ const formats = new Map<number, Intl.NumberFormat>();
 function fmt(decimals: number): Intl.NumberFormat {
   let f = formats.get(decimals);
   if (!f) {
-    f = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    f = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     formats.set(decimals, f);
   }
   return f;
@@ -134,5 +135,5 @@ export function formatDistance(km: number, imperial: boolean): string {
 
 /** "45,7640° N, 4,8357° E" in French notation (O for west). */
 export function formatLatLon(lat: number, lon: number): string {
-  return `${fmt(4).format(Math.abs(lat))}° ${lat < 0 ? 'S' : 'N'}, ${fmt(4).format(Math.abs(lon))}° ${lon < 0 ? 'O' : 'E'}`;
+  return `${fmt(4).format(Math.abs(lat))}° ${lat < 0 ? 'S' : 'N'}, ${fmt(4).format(Math.abs(lon))}° ${lon < 0 ? L('O', 'W') : 'E'}`;
 }

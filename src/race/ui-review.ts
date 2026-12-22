@@ -1,4 +1,5 @@
 /** After the race: replay, what each tack and gybe cost, speed against the polar, and a second boat. */
+import { L, LOCALE } from '../i18n';
 import { safeStorage } from '../state/storage';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
@@ -8,6 +9,7 @@ import { angleDiff } from '../tools/nav-math';
 import type { Polar, SailSettings } from '../tools/polars';
 import { analyse, compareAt, FREE_M, legAxis, positionAt, smoothTrack, type Analysis, type Maneuver, type Sample } from './analysis';
 import { parseGpx } from './gpx';
+import { eventName } from './store';
 import type { BoatAt } from './ui-map';
 import { block, button, choice, clockTime, distanceText, duration, holdButton, note, num, readout } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
@@ -31,7 +33,7 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
 
   /* ---------- sources ---------- */
   const status = h('p.race-note', { role: 'status', 'data-testid': 'race-import-status' });
-  const which = choice<Source>('Trace à analyser', [['race', 'Cette course'], ['log', 'Journal'], ['file', 'Fichier']], () => source, (v) => {
+  const which = choice<Source>(L('Trace à analyser', 'Track to review'), [['race', L('Cette course', 'This race')], ['log', L('Journal', 'Logbook')], ['file', L('Fichier', 'File')]], () => source, (v) => {
     source = v;
     if (v === 'file' && !file) pickFile('own');
     load();
@@ -48,10 +50,10 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
     if (!f) return;
     const r = parseGpx(await f.text().catch(() => ''));
     if (!r.ok) {
-      status.textContent = `${f.name} : ${r.error}`;
+      status.textContent = L(`${f.name} : ${r.error}`, `${f.name}: ${r.error}`);
       return;
     }
-    status.textContent = `${r.name} : ${r.points.length} points, de ${clockTime(r.points[0].t)} à ${clockTime(r.points[r.points.length - 1].t)}.`;
+    status.textContent = L(`${r.name} : ${r.points.length} points, de ${clockTime(r.points[0].t)} à ${clockTime(r.points[r.points.length - 1].t)}.`, `${r.name}: ${r.points.length} points, from ${clockTime(r.points[0].t)} to ${clockTime(r.points[r.points.length - 1].t)}.`);
     if (into === 'rival') rival = r;
     else {
       file = r;
@@ -60,15 +62,15 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
     }
     load();
   });
-  const compare = button('Comparer à un autre bateau', () => pickFile('rival'), { testId: 'race-compare' });
-  const dropRival = button('Retirer l’autre bateau', () => {
+  const compare = button(L('Comparer à un autre bateau', 'Compare with another boat'), () => pickFile('rival'), { testId: 'race-compare' });
+  const dropRival = button(L('Retirer l’autre bateau', 'Remove the other boat'), () => {
     rival = null;
     load();
   });
-  const save = button('Exporter en GPX', () => {
+  const save = button(L('Exporter en GPX', 'Export as GPX'), () => {
     const points = pointsOf(source);
-    const url = URL.createObjectURL(new Blob([toGpx(points, 'Régate Kornog')], { type: 'application/gpx+xml' }));
-    h('a', { href: url, download: gpxFileName(points, Date.now()).replace('trace', 'regate') }).click();
+    const url = URL.createObjectURL(new Blob([toGpx(points, L('Régate Kornog', 'Kornog race'))], { type: 'application/gpx+xml' }));
+    h('a', { href: url, download: gpxFileName(points, Date.now()).replace('trace', L('regate', 'race')) }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }, { testId: 'race-export' });
 
@@ -84,24 +86,24 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
   }
 
   /* ---------- replay ---------- */
-  const slider = h('input.race-slider', { type: 'range', min: '0', max: '1', step: '1', value: '0', 'aria-label': 'Instant de la course', 'data-testid': 'race-slider', oninput: () => seek(Number(slider.value)) });
+  const slider = h('input.race-slider', { type: 'range', min: '0', max: '1', step: '1', value: '0', 'aria-label': L('Instant de la course', 'Moment of the race'), 'data-testid': 'race-slider', oninput: () => seek(Number(slider.value)) });
   const time = h('output.race-replay__time', { 'data-testid': 'race-replay-time' });
-  const play = h('button.race-btn.race-replay__play', { type: 'button', 'aria-label': 'Lire', onclick: () => (playing ? pause() : start()) }, icon(ICONS.play));
-  const speed = readout('Vitesse', 'race-replay-speed');
-  const angle = readout('Angle au vent', 'race-replay-twa');
-  const gap = readout('Sur l’autre bateau', 'race-replay-gap', 'race-num--wide');
+  const play = h('button.race-btn.race-replay__play', { type: 'button', 'aria-label': L('Lire', 'Play'), onclick: () => (playing ? pause() : start()) }, icon(ICONS.play));
+  const speed = readout(L('Vitesse', 'Speed'), 'race-replay-speed');
+  const angle = readout(L('Angle au vent', 'Wind angle'), 'race-replay-twa');
+  const gap = readout(L('Sur l’autre bateau', 'Against the other boat'), 'race-replay-gap', 'race-num--wide');
   const replay = h('div.race-replay', null, h('div.race-replay__bar', null, play, slider, time), h('div.race-grid', null, speed.el, angle.el, gap.el));
 
   function pause(): void {
     clearInterval(playing);
     playing = undefined;
-    play.setAttribute('aria-label', 'Lire');
+    play.setAttribute('aria-label', L('Lire', 'Play'));
     play.replaceChildren(icon(ICONS.play));
   }
   function start(): void {
     if (own.length < 2) return;
     if (at >= own[own.length - 1].t) at = own[0].t;
-    play.setAttribute('aria-label', 'Pause');
+    play.setAttribute('aria-label', L('Pause', 'Pause'));
     play.replaceChildren(icon(ICONS.pause));
     // The whole race in about a minute, never slower than 10 times real time
     const step = Math.max(1000, (own[own.length - 1].t - own[0].t) / 600);
@@ -116,16 +118,16 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
     if (own.length < 2) return;
     at = Math.min(own[own.length - 1].t, Math.max(own[0].t, t));
     slider.value = String(at);
-    time.textContent = new Date(at).toLocaleTimeString('fr-FR');
+    time.textContent = new Date(at).toLocaleTimeString(LOCALE);
     slider.setAttribute('aria-valuetext', time.textContent);
     const s = own[nearest(own, at)];
     const wind = windAt(at);
     const twa = s.cog === null || !wind ? null : Math.abs(angleDiff(s.cog, wind.twd));
-    speed.set(num(s.sogKn, 1), 'nd', twa === null ? '' : `VMG ${num(Math.abs(s.sogKn * Math.cos(rad(twa))), 1)} nd`);
-    angle.set(twa === null ? '—' : num(twa), twa === null ? '' : '°', wind ? '' : 'vent inconnu');
+    speed.set(num(s.sogKn, 1), L('nd', 'kn'), twa === null ? '' : L(`VMG ${num(Math.abs(s.sogKn * Math.cos(rad(twa))), 1)} nd`, `VMG ${num(Math.abs(s.sogKn * Math.cos(rad(twa))), 1)} kn`));
+    angle.set(twa === null ? '—' : num(twa), twa === null ? '' : '°', wind ? '' : L('vent inconnu', 'wind unknown'));
     const c = other.length ? compareAt(own, other, at, axis(at)) : null;
     gap.el.hidden = !other.length;
-    gap.set(c ? distanceText(Math.abs(c.aheadM)) : '—', '', c ? `${c.aheadM >= 0 ? 'devant' : 'derrière'}, à ${distanceText(c.apartM)} de lui` : 'pas en route à cet instant', c ? (c.aheadM >= 0 ? 'good' : 'warn') : 'plain');
+    gap.set(c ? distanceText(Math.abs(c.aheadM)) : '—', '', c ? L(`${c.aheadM >= 0 ? 'devant' : 'derrière'}, à ${distanceText(c.apartM)} de lui`, `${c.aheadM >= 0 ? 'ahead' : 'behind'}, ${distanceText(c.apartM)} apart`) : L('pas en route à cet instant', 'not sailing at that moment'), c ? (c.aheadM >= 0 ? 'good' : 'warn') : 'plain');
     ui.map.drawBoats(boatAt(own), boatAt(other));
   }
 
@@ -156,24 +158,24 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
   const points = h('div', { 'data-testid': 'race-points' });
 
   function maneuverRow(m: Maneuver): HTMLElement {
-    return h('li', null, h('button.race-maneuver', { type: 'button', onclick: () => (pause(), seek(m.t)) }, h('span', null, new Date(m.t).toLocaleTimeString('fr-FR')), h('strong', null, `${m.kind === 'tack' ? 'Virement' : 'Empannage'} vers ${m.to === 'starboard' ? 'tribord' : 'bâbord'} amure`), h('span', null, m.lossM === null ? 'coût non mesurable' : m.lossM <= FREE_M ? 'sans perte' : `${num(m.lossM)} m, ${num(m.lossS!)} s perdus`)));
+    return h('li', null, h('button.race-maneuver', { type: 'button', onclick: () => (pause(), seek(m.t)) }, h('span', null, new Date(m.t).toLocaleTimeString(LOCALE)), h('strong', null, L(`${m.kind === 'tack' ? 'Virement' : 'Empannage'} vers ${m.to === 'starboard' ? 'tribord' : 'bâbord'} amure`, `${m.kind === 'tack' ? 'Tack' : 'Gybe'} onto ${m.to === 'starboard' ? 'starboard' : 'port'} tack`)), h('span', null, m.lossM === null ? L('coût non mesurable', 'cost cannot be measured') : m.lossM <= FREE_M ? L('sans perte', 'no loss') : L(`${num(m.lossM)} m, ${num(m.lossS!)} s perdus`, `${num(m.lossM)} m, ${num(m.lossS!)} s lost`))));
   }
 
   function mean(kind: Maneuver['kind']): string | null {
     const all = result!.maneuvers.filter((m) => m.kind === kind);
     if (!all.length) return null;
     const known = all.filter((m) => m.lossM !== null);
-    const name = kind === 'tack' ? 'virement' : 'empannage';
+    const name = kind === 'tack' ? L('virement', 'tack') : L('empannage', 'gybe');
     const plural = `${all.length} ${name}${all.length > 1 ? 's' : ''}`;
-    return known.length ? `${plural}, ${num(known.reduce((a, m) => a + m.lossM!, 0) / known.length)} m perdus en moyenne` : plural;
+    return known.length ? L(`${plural}, ${num(known.reduce((a, m) => a + m.lossM!, 0) / known.length)} m perdus en moyenne`, `${plural}, ${num(known.reduce((a, m) => a + m.lossM!, 0) / known.length)} m lost on average`) : plural;
   }
 
   const empty = h('p.race-note', null);
-  const body = h('div.race-review__body', null, summary, events, block('Virements et empannages', maneuvers), block('Allures et vitesse', points));
-  const wipe = holdButton('Nouvelle course', () => {
+  const body = h('div.race-review__body', null, summary, events, block(L('Virements et empannages', 'Tacks and gybes'), maneuvers), block(L('Allures et vitesse', 'Points of sail and speed'), points));
+  const wipe = holdButton(L('Nouvelle course', 'New race'), () => {
     session.newRace();
     load();
-    ui.say('Trace, vent et chrono effacés. La ligne et le parcours restent.');
+    ui.say(L('Trace, vent et chrono effacés. La ligne et le parcours restent.', 'Track, wind and timer cleared. The line and the course stay.'));
   }, 'race-new');
   const el = h(
     'div.race-view.race-view--review',
@@ -186,7 +188,7 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
     status,
     body,
     h('div.race-row', null, wipe),
-    note('Le coût d’une manœuvre compare le chemin gagné sur l’axe du vent, de 10 s avant à 30 s après, à celui des 25 s stables de chaque côté. Un GPS de téléphone donne ce coût à une dizaine de mètres près : comparez des moyennes, pas un virement isolé.')
+    note(L('Le coût d’une manœuvre compare le chemin gagné sur l’axe du vent, de 10 s avant à 30 s après, à celui des 25 s stables de chaque côté. Un GPS de téléphone donne ce coût à une dizaine de mètres près : comparez des moyennes, pas un virement isolé.', 'The cost of a manoeuvre compares the ground made along the wind axis, from 10 s before to 30 s after, with that of the 25 steady seconds on either side. A phone GPS gives this cost to within about ten metres: compare averages, not a single tack.'))
   );
 
   function load(): void {
@@ -199,7 +201,7 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
     compare.disabled = !ok;
     dropRival.hidden = !rival;
     empty.hidden = ok;
-    empty.textContent = source === 'race' ? 'Rien d’enregistré. Kornog garde la trace dès le lancement du compte à rebours, écran allumé.' : source === 'log' ? 'Le journal de bord est vide. Il s’enregistre depuis « Ma position ».' : 'Choisissez un fichier GPX.';
+    empty.textContent = source === 'race' ? L('Rien d’enregistré. Kornog garde la trace dès le lancement du compte à rebours, écran allumé.', 'Nothing recorded. Kornog keeps the track from the moment the countdown starts, with the screen on.') : source === 'log' ? L('Le journal de bord est vide. Il s’enregistre depuis « Ma position ».', 'The logbook is empty. It is recorded from “My position”.') : L('Choisissez un fichier GPX.', 'Choose a GPX file.');
     if (!ok) {
       ui.map.drawTracks([], []);
       ui.map.drawBoats(null, null);
@@ -207,18 +209,21 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
     }
     const wind = windAt(own[0].t);
     result = analyse(own, { ...boat(), windAt: (t) => windAt(t) ?? { twd: 0, twsKn: null } });
-    summary.textContent = `${distanceText(result.distanceM)} en ${duration(result.durationS)}, ${num(result.meanKn, 1)} nd de moyenne, ${num(result.maxKn, 1)} nd au plus.${wind ? '' : ' Donnez le vent (onglet Vent) pour lire les virements et les allures.'}`;
+    summary.textContent = L(`${distanceText(result.distanceM)} en ${duration(result.durationS)}, ${num(result.meanKn, 1)} nd de moyenne, ${num(result.maxKn, 1)} nd au plus.${wind ? '' : ' Donnez le vent (onglet Vent) pour lire les virements et les allures.'}`, `${distanceText(result.distanceM)} in ${duration(result.durationS)}, ${num(result.meanKn, 1)} kn on average, ${num(result.maxKn, 1)} kn at most.${wind ? '' : ' Enter the wind (Wind tab) to see tacks, gybes and points of sail.'}`);
     const gun = session.data.timer.gunAt;
     events.hidden = source !== 'race' || !session.data.events.length;
-    events.replaceChildren(...session.data.events.map((e) => h('li', null, `${e.label} : ${gun === null ? clockTime(e.t) : e.kind === 'start' ? `${num((e.t - gun) / 1000)} s après le signal` : duration((e.t - gun) / 1000)}`)));
+    events.replaceChildren(...session.data.events.map((e) => {
+      const when = gun === null ? clockTime(e.t) : e.kind === 'start' ? L(`${num((e.t - gun) / 1000)} s après le signal`, `${num((e.t - gun) / 1000)} s after the signal`) : duration((e.t - gun) / 1000);
+      return h('li', null, L(`${eventName(e)} : ${when}`, `${eventName(e)}: ${when}`));
+    }));
     const lines = wind ? [mean('tack'), mean('gybe')].filter((x): x is string => x !== null) : [];
-    maneuvers.replaceChildren(h('p.race-note', null, wind ? (lines.length ? `${cap(lines.join(' ; '))}.` : 'Aucune manœuvre repérée.') : 'Vent inconnu.'), h('ol.race-maneuvers', null, wind ? result.maneuvers.map(maneuverRow) : []));
+    maneuvers.replaceChildren(h('p.race-note', null, wind ? (lines.length ? `${cap(lines.join(L(' ; ', '; ')))}.` : L('Aucune manœuvre repérée.', 'No manoeuvre found.')) : L('Vent inconnu.', 'Wind unknown.')), h('ol.race-maneuvers', null, wind ? result.maneuvers.map(maneuverRow) : []));
     points.replaceChildren(
       ...(wind
         ? result.byPoint.map((b) =>
-            h('div.race-share', null, h('span.race-share__name', null, cap(b.point)), h('span.race-share__track', { 'aria-hidden': 'true' }, h('span.race-share__fill', { style: `width:${num(b.share * 100).replace(/\s/g, '')}%` })), h('span.race-share__value', null, `${num(b.share * 100)} % du temps, ${num(b.meanKn, 1)} nd${b.percent === null ? '' : `, ${num(b.percent)} % de la cible`}`))
+            h('div.race-share', null, h('span.race-share__name', null, cap(b.point)), h('span.race-share__track', { 'aria-hidden': 'true' }, h('span.race-share__fill', { style: `width:${num(b.share * 100).replace(/\s/g, '')}%` })), h('span.race-share__value', null, L(`${num(b.share * 100)} % du temps, ${num(b.meanKn, 1)} nd${b.percent === null ? '' : `, ${num(b.percent)} % de la cible`}`, `${num(b.share * 100)}% of the time, ${num(b.meanKn, 1)} kn${b.percent === null ? '' : `, ${num(b.percent)}% of target`}`)))
           )
-        : [h('p.race-note', null, 'Vent inconnu.')])
+        : [h('p.race-note', null, L('Vent inconnu.', 'Wind unknown.'))])
     );
     slider.min = String(own[0].t);
     slider.max = String(own[own.length - 1].t);

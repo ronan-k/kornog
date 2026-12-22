@@ -7,7 +7,7 @@ import { rad, type LatLon } from '../tools/geo';
 import type { TrackPoint } from '../tools/logbook';
 import { angleDiff } from '../tools/nav-math';
 import { adjustPolar, polarSpeed, totalEfficiency, type Polar, type SailSettings } from '../tools/polars';
-import { pointOfSail, type PointOfSail } from './course';
+import { pointOfSail, POINTS_OF_SAIL, type PointOfSail } from './course';
 import { bearingOf, distanceM, dot, MS_PER_KN, nearLon, norm, polar as vec, toLocal } from './plane';
 import { targetsFor } from './targets';
 import type { Tack } from './wind';
@@ -169,7 +169,7 @@ function cost(s: Sample[], m: Maneuver, o: AnalysisOptions): Pick<Maneuver, 'los
   return { lossM, lossS: lossM / ref };
 }
 
-const POINTS: PointOfSail[] = ['près', 'bon plein', 'travers', 'largue', 'grand largue', 'vent arrière'];
+const POINTS = Object.values(POINTS_OF_SAIL);
 
 function tally(s: Sample[], twa: (number | null)[], o: AnalysisOptions): Omit<Analysis, 'maneuvers'> {
   const by = new Map(POINTS.map((point) => [point, { seconds: 0, distanceM: 0, doneM: 0, targetM: 0 }]));
@@ -194,7 +194,7 @@ function tally(s: Sample[], twa: (number | null)[], o: AnalysisOptions): Omit<An
     const tws = o.windAt(s[i].t).twsKn;
     if (tws === null) continue;
     // Close-hauled and dead downwind the way made good counts, not the speed: a pinched boat is fast against a polar that stops there
-    const vmg = point === 'près' ? targetsFor(o.polar, o.sail, tws, 0).vmgKn : point === 'vent arrière' ? targetsFor(o.polar, o.sail, tws, 180).vmgKn : null;
+    const vmg = point === POINTS_OF_SAIL.upwind ? targetsFor(o.polar, o.sail, tws, 0).vmgKn : point === POINTS_OF_SAIL.running ? targetsFor(o.polar, o.sail, tws, 180).vmgKn : null;
     b.doneM += vmg === null ? d : d * Math.abs(Math.cos(rad(a)));
     b.targetM += (vmg ?? polarSpeed(table, a, tws) * totalEfficiency(a, tws, o.sail)) * MS_PER_KN * dt;
   }

@@ -4,6 +4,7 @@
  * with units in the header, and the list of assumptions behind it. On a narrow panel the
  * secondary columns fold into a detail line under the row.
  */
+import { L, LOCALE } from '../i18n';
 import { POINT_OF_SAIL_LABEL, type PointOfSail } from '../panels/sailing';
 import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
 import { h, uid } from '../ui/dom';
@@ -35,19 +36,19 @@ export interface PlanViewInput {
   onSelect: (leg: PlanLeg | null) => void;
 }
 
-const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-const dayHm = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const dayOnly = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric' });
-const kn1 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const int0 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
+const dayHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const dayOnly = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric' });
+const kn1 = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const int0 = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 
 export function formatDurationH(hours: number): string {
   const totalMin = Math.round(hours * 60);
   const d = Math.floor(totalMin / 1440);
   const hh = Math.floor((totalMin % 1440) / 60);
   const mm = totalMin % 60;
-  if (d > 0) return `${d} j ${hh} h`;
-  if (hh > 0) return `${hh} h ${String(mm).padStart(2, '0')}`;
+  if (d > 0) return L(`${d} j ${hh} h`, `${d} d ${hh} h`);
+  if (hh > 0) return L(`${hh} h ${String(mm).padStart(2, '0')}`, mm ? `${hh} h ${mm} min` : `${hh} h`);
   return `${mm} min`;
 }
 
@@ -55,15 +56,17 @@ const SAIL_ORDER: PointOfSail[] = ['debout', 'pres', 'travers', 'largue', 'arrie
 
 function distNumber(km: number, unit: PlanViewInput['distUnit']): string {
   const v = km / (unit === 'NM' ? KM_PER_NM : unit === 'mi' ? KM_PER_MILE : 1);
-  return new Intl.NumberFormat('fr-FR', { minimumFractionDigits: v < 10 ? 2 : 1, maximumFractionDigits: v < 10 ? 2 : 1 }).format(v);
+  return new Intl.NumberFormat(LOCALE, { minimumFractionDigits: v < 10 ? 2 : 1, maximumFractionDigits: v < 10 ? 2 : 1 }).format(v);
 }
+
+const ENGINE = L('moteur', 'engine');
 
 /** The flags of a leg in words: tacking, gybing, engine. */
 export function legFlags(l: PlanLeg): string[] {
   const out: string[] = [];
-  if (l.mode === 'tack' || l.maneuvers.tacks > 0) out.push(l.maneuvers.tacks > 1 ? `louvoyage (${l.maneuvers.tacks} virements)` : l.mode === 'tack' ? 'louvoyage' : 'virement');
-  if (l.mode === 'gybe' || l.maneuvers.gybes > 0) out.push(l.maneuvers.gybes > 1 ? `empannages (${l.maneuvers.gybes})` : 'empannage');
-  if (l.motor) out.push('moteur');
+  if (l.mode === 'tack' || l.maneuvers.tacks > 0) out.push(l.maneuvers.tacks > 1 ? L(`louvoyage (${l.maneuvers.tacks} virements)`, `tacking (${l.maneuvers.tacks} tacks)`) : l.mode === 'tack' ? L('louvoyage', 'tacking') : L('virement', 'tack'));
+  if (l.mode === 'gybe' || l.maneuvers.gybes > 0) out.push(l.maneuvers.gybes > 1 ? L(`empannages (${l.maneuvers.gybes})`, `gybes (${l.maneuvers.gybes})`) : L('empannage', 'gybe'));
+  if (l.motor) out.push(ENGINE);
   return out;
 }
 
@@ -75,7 +78,7 @@ function lightNode(legs: PlanLeg[], s: PlanSummary): HTMLElement | null {
   const light = passageLight(legNodes(legs));
   const late = !light.arrivalDark && s.marginPct > 0 && isDark(legs[legs.length - 1].to, s.etaMarginMs);
   const night = inTheDark(light) || late;
-  return h('p.plan__light', { class: night ? 'plan__light--night' : undefined }, `${lightSentence(light, hm)}${late ? ' Avec la marge, l’arrivée se ferait de nuit.' : ''}`);
+  return h('p.plan__light', { class: night ? 'plan__light--night' : undefined }, `${lightSentence(light, hm)}${late ? L(' Avec la marge, l’arrivée se ferait de nuit.', ' With the margin, you would arrive at night.') : ''}`);
 }
 
 export function renderPlan(input: PlanViewInput): HTMLElement {
@@ -86,27 +89,27 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   const stats = h(
     'dl.plan__stats',
     null,
-    statTile('Distance', `${distNumber(s.distKm, distUnit)} ${distUnit}`),
-    statTile('Départ', dayHm.format(s.departureMs)),
-    statTile('Arrivée (ETA)', dayHm.format(s.etaMs)),
-    s.marginPct > 0 ? statTile(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, dayHm.format(s.etaMarginMs)) : null,
-    statTile('Durée', formatDurationH(s.durationH), input.boat),
-    statTile('Vitesse moyenne', `${kn1.format(s.avgKn)} nd`),
-    statTile(s.maxGustKn !== null ? 'Vent / rafales max' : 'Vent max', s.maxGustKn !== null ? `${windNumber(s.maxTwsKn, units)} / ${windText(s.maxGustKn, units)}` : windText(s.maxTwsKn, units)),
-    s.worst ? statTile('Tronçon le plus dur', `n° ${s.worst.index + 1}`, `${s.worst.gust ? 'rafales ' : ''}${windText(s.worst.windKn, units)}, ${POINT_OF_SAIL_LABEL[s.worst.pointOfSail]}`) : null
+    statTile(L('Distance', 'Distance'), `${distNumber(s.distKm, distUnit)} ${distUnit}`),
+    statTile(L('Départ', 'Departure'), dayHm.format(s.departureMs)),
+    statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs)),
+    s.marginPct > 0 ? statTile(L(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, `Arrival with ${int0.format(s.marginPct)}% margin`), dayHm.format(s.etaMarginMs)) : null,
+    statTile(L('Durée', 'Duration'), formatDurationH(s.durationH), input.boat),
+    statTile(L('Vitesse moyenne', 'Average speed'), L(`${kn1.format(s.avgKn)} nd`, `${kn1.format(s.avgKn)} kn`)),
+    statTile(s.maxGustKn !== null ? L('Vent / rafales max', 'Max wind / gusts') : L('Vent max', 'Max wind'), s.maxGustKn !== null ? `${windNumber(s.maxTwsKn, units)} / ${windText(s.maxGustKn, units)}` : windText(s.maxTwsKn, units)),
+    s.worst ? statTile(L('Tronçon le plus dur', 'Hardest leg'), L(`n° ${s.worst.index + 1}`, `No. ${s.worst.index + 1}`), `${s.worst.gust ? L('rafales ', 'gusts ') : ''}${windText(s.worst.windKn, units)}, ${POINT_OF_SAIL_LABEL[s.worst.pointOfSail]}`) : null
   );
 
   const shares = SAIL_ORDER.map((pos) => s.shares.find((x) => x.pos === pos)).filter((x): x is NonNullable<typeof x> => !!x);
   const bar = h(
     'div.plan__bar',
-    { role: 'img', 'aria-label': `Répartition des allures : ${shares.map((x) => `${x.pct} % ${POINT_OF_SAIL_LABEL[x.pos]}`).join(', ')}` },
+    { role: 'img', 'aria-label': L(`Répartition des allures : ${shares.map((x) => `${x.pct} % ${POINT_OF_SAIL_LABEL[x.pos]}`).join(', ')}`, `Share of each point of sail: ${shares.map((x) => `${x.pct}% ${POINT_OF_SAIL_LABEL[x.pos]}`).join(', ')}`) },
     ...shares.map((x) => h('span', { class: `plan__seg plan__seg--${SAIL_ORDER.indexOf(x.pos) + 1}`, style: { flexGrow: String(x.pct) } }))
   );
-  const legend = h('ul.plan__legend', null, ...shares.map((x) => h('li', null, h('span', { class: `plan__swatch plan__seg--${SAIL_ORDER.indexOf(x.pos) + 1}`, 'aria-hidden': 'true' }), `${x.pct} % ${POINT_OF_SAIL_LABEL[x.pos]}`)));
+  const legend = h('ul.plan__legend', null, ...shares.map((x) => h('li', null, h('span', { class: `plan__swatch plan__seg--${SAIL_ORDER.indexOf(x.pos) + 1}`, 'aria-hidden': 'true' }), L(`${x.pct} % ${POINT_OF_SAIL_LABEL[x.pos]}`, `${x.pct}% ${POINT_OF_SAIL_LABEL[x.pos]}`))));
 
   const facts: string[] = [];
-  if (s.tacks + s.gybes > 0) facts.push(`${s.tacks} virement${s.tacks > 1 ? 's' : ''}, ${s.gybes} empannage${s.gybes > 1 ? 's' : ''}, ${Math.max(1, Math.round(s.lostS / 60))} min perdues`);
-  if (s.motorH > 0) facts.push(`${formatDurationH(s.motorH)} au moteur`);
+  if (s.tacks + s.gybes > 0) facts.push(L(`${s.tacks} virement${s.tacks > 1 ? 's' : ''}, ${s.gybes} empannage${s.gybes > 1 ? 's' : ''}, ${Math.max(1, Math.round(s.lostS / 60))} min perdues`, `${s.tacks} tack${s.tacks === 1 ? '' : 's'}, ${s.gybes} gybe${s.gybes === 1 ? '' : 's'}, ${Math.max(1, Math.round(s.lostS / 60))} min lost`));
+  if (s.motorH > 0) facts.push(L(`${formatDurationH(s.motorH)} au moteur`, `${formatDurationH(s.motorH)} under engine`));
 
   /* Legs */
   const tableId = uid('plan-table');
@@ -128,8 +131,8 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   const bodies = legs.map((l) => {
     const flags = legFlags(l);
     const detailId = uid('plan-detail');
-    const goBtn = h('button.plan__go', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Tronçon ${l.index + 1}, arrivée au point ${l.toName ?? l.index + 2} : afficher sur la carte et à l’heure de passage`, title: 'Afficher ce tronçon sur la carte et à son heure de passage' }, `→${l.toName ?? l.index + 2}`);
-    const more = h('button.plan__more', { type: 'button', 'aria-expanded': 'false', 'aria-controls': detailId, 'aria-label': `Détails du tronçon ${l.index + 1}` }, '+');
+    const goBtn = h('button.plan__go', { type: 'button', 'aria-pressed': 'false', 'aria-label': L(`Tronçon ${l.index + 1}, arrivée au point ${l.toName ?? l.index + 2} : afficher sur la carte et à l’heure de passage`, `Leg ${l.index + 1}, arrival at waypoint ${l.toName ?? l.index + 2}: show on the map at the time you pass`), title: L('Afficher ce tronçon sur la carte et à son heure de passage', 'Show this leg on the map at the time you pass') }, `→${l.toName ?? l.index + 2}`);
+    const more = h('button.plan__more', { type: 'button', 'aria-expanded': 'false', 'aria-controls': detailId, 'aria-label': L(`Détails du tronçon ${l.index + 1}`, `Details of leg ${l.index + 1}`) }, '+');
     const row = h(
       'tr.plan__row',
       null,
@@ -138,10 +141,10 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
       h('td', null, `${int0.format(l.headingDeg)}`),
       h('td', null, distNumber(l.distKm, distUnit)),
       h('td', null, l.gustKn !== null ? `${windNumber(l.twsKn, units)}/${windNumber(l.gustKn, units)}` : windNumber(l.twsKn, units)),
-      h('td', null, `${int0.format(l.twa)}`, h('span.plan__tack', { title: `${SIDE_LABEL[l.side]} amures` }, l.side === 'babord' ? 'Bb' : 'Tb', h('span.sr-only', null, ` (${SIDE_LABEL[l.side]} amures)`))),
+      h('td', null, `${int0.format(l.twa)}`, h('span.plan__tack', { title: L(`${SIDE_LABEL[l.side]} amures`, `${SIDE_LABEL[l.side]} tack`) }, l.side === 'babord' ? L('Bb', 'Port') : L('Tb', 'Stbd'), h('span.sr-only', null, L(` (${SIDE_LABEL[l.side]} amures)`, ` (${SIDE_LABEL[l.side]} tack)`)))),
       h('td.plan__sec.plan__sail', null, POINT_OF_SAIL_LABEL[l.pointOfSail]),
       h('td.plan__sec', null, kn1.format(l.boatKn)),
-      h('td.plan__sec.plan__flags', null, ...flags.map((f) => h('span', { class: `plan__flag plan__flag--${f.startsWith('moteur') ? 'motor' : 'sail'}` }, f)), flags.length ? null : '—'),
+      h('td.plan__sec.plan__flags', null, ...flags.map((f) => h('span', { class: `plan__flag plan__flag--${f === ENGINE ? 'motor' : 'sail'}` }, f)), flags.length ? null : '—'),
       h('td.plan__sec', null, formatDurationH(l.durationH)),
       h('td.plan__more-cell', null, more)
     );
@@ -154,10 +157,10 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
         h(
           'dl.plan__dl',
           null,
-          h('div', null, h('dt', null, 'Allure'), h('dd', null, `${POINT_OF_SAIL_LABEL[l.pointOfSail]}, ${SIDE_LABEL[l.side]} amures`)),
-          h('div', null, h('dt', null, 'Vitesse polaire (nd)'), h('dd', null, `${kn1.format(l.boatKn)}${l.mode !== 'direct' ? `, VMG ${kn1.format(l.alongKn)}` : ''}`)),
-          h('div', null, h('dt', null, 'Durée'), h('dd', null, formatDurationH(l.durationH))),
-          h('div', null, h('dt', null, 'Particularités'), h('dd', null, flags.length ? flags.join(', ') : 'aucune'))
+          h('div', null, h('dt', null, L('Allure', 'Point of sail')), h('dd', null, L(`${POINT_OF_SAIL_LABEL[l.pointOfSail]}, ${SIDE_LABEL[l.side]} amures`, `${POINT_OF_SAIL_LABEL[l.pointOfSail]}, ${SIDE_LABEL[l.side]} tack`))),
+          h('div', null, h('dt', null, L('Vitesse polaire (nd)', 'Polar speed (kn)')), h('dd', null, `${kn1.format(l.boatKn)}${l.mode !== 'direct' ? `, VMG ${kn1.format(l.alongKn)}` : ''}`)),
+          h('div', null, h('dt', null, L('Durée', 'Duration')), h('dd', null, formatDurationH(l.durationH))),
+          h('div', null, h('dt', null, L('Particularités', 'Notes')), h('dd', null, flags.length ? flags.join(', ') : L('aucune', 'none')))
         )
       )
     );
@@ -179,24 +182,24 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   const table = h(
     'table.plan__table',
     { id: tableId },
-    h('caption.sr-only', null, 'Plan de passage tronçon par tronçon'),
+    h('caption.sr-only', null, L('Plan de passage tronçon par tronçon', 'Passage plan, leg by leg')),
     h(
       'thead',
       null,
       h(
         'tr',
         null,
-        h('th', { scope: 'col' }, 'Vers'),
-        h('th', { scope: 'col' }, 'Passage'),
-        h('th', { scope: 'col' }, 'Cap vrai (°)'),
+        h('th', { scope: 'col' }, L('Vers', 'To')),
+        h('th', { scope: 'col' }, L('Passage', 'Time')),
+        h('th', { scope: 'col' }, L('Cap vrai (°)', 'True heading (°)')),
         h('th', { scope: 'col' }, `Dist. (${distUnit})`),
-        h('th', { scope: 'col' }, `Vent moy. / raf. (${windUnit(units)})`),
-        h('th', { scope: 'col' }, 'Angle (°) amures'),
-        h('th.plan__sec', { scope: 'col' }, 'Allure'),
-        h('th.plan__sec', { scope: 'col' }, 'Vit. polaire (nd)'),
-        h('th.plan__sec', { scope: 'col' }, 'Particularités'),
-        h('th.plan__sec', { scope: 'col' }, 'Durée'),
-        h('th.plan__more-cell', { scope: 'col' }, h('span.sr-only', null, 'Détails'))
+        h('th', { scope: 'col' }, L(`Vent moy. / raf. (${windUnit(units)})`, `Mean wind / gust (${windUnit(units)})`)),
+        h('th', { scope: 'col' }, L('Angle (°) amures', 'Angle (°), tack')),
+        h('th.plan__sec', { scope: 'col' }, L('Allure', 'Point of sail')),
+        h('th.plan__sec', { scope: 'col' }, L('Vit. polaire (nd)', 'Polar speed (kn)')),
+        h('th.plan__sec', { scope: 'col' }, L('Particularités', 'Notes')),
+        h('th.plan__sec', { scope: 'col' }, L('Durée', 'Duration')),
+        h('th.plan__more-cell', { scope: 'col' }, h('span.sr-only', null, L('Détails', 'Details')))
       )
     ),
     ...bodies
@@ -205,7 +208,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   const assumptionList = h(
     'details.plan__assumptions',
     null,
-    h('summary', null, 'Hypothèses de ce calcul'),
+    h('summary', null, L('Hypothèses de ce calcul', 'Assumptions behind this calculation')),
     h('dl.plan__dl.plan__dl--stack', null, ...input.assumptions.map((a) => h('div', null, h('dt', null, a.label), h('dd', null, a.value))))
   );
 
@@ -213,11 +216,11 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     'div.plan',
     null,
     lightNode(legs, s),
-    input.warnings?.length ? h('ul.plan__warnings', { 'aria-label': 'À savoir avant de partir' }, ...input.warnings.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null,
+    input.warnings?.length ? h('ul.plan__warnings', { 'aria-label': L('À savoir avant de partir', 'What to know before you leave') }, ...input.warnings.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null,
     stats,
-    h('div.plan__sail', null, h('p.plan__caption.small', null, 'Allures (part du temps de navigation)'), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
+    h('div.plan__sail', null, h('p.plan__caption.small', null, L('Allures (part du temps de navigation)', 'Points of sail (share of the time under way)')), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
     h('div.plan__scroll', null, table),
-    h('p.plan__key.muted.small', null, 'Cap vrai : cap par rapport au nord géographique. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.'),
+    h('p.plan__key.muted.small', null, L('Cap vrai : cap par rapport au nord géographique. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.', 'True heading: measured from true north. Port: port tack, Stbd: starboard tack. Wind: average over the leg, then the strongest gust; the strongest wind of the passage is at the top of the plan. “To”: tap a leg to see it on the map and set the timeline to the time you pass.')),
     assumptionList
   );
 }

@@ -4,6 +4,7 @@
  * route, and every wording here says so. Not judged: depths, the side of lateral marks (it depends on
  * the channel and its direction), the true extent of a danger mapped as an area (its centre is read).
  */
+import { L, LOCALE } from '../i18n';
 import type { Cardinal, Mark, MarkKind } from '../layers/marks/marks';
 import { markStore, type MarkBox, type MarkStore } from '../layers/marks/store';
 import { bearing, destination, haversine, type LatLon } from './geo';
@@ -139,32 +140,32 @@ export async function readRouteHazards(route: readonly LatLon[], store: Pick<Mar
 /* ------------------------------------------------------------------ words */
 
 const NAMES: Partial<Record<MarkKind, string>> = {
-  rock: 'roche',
-  wreck: 'épave',
-  obstruction: 'obstruction',
-  isolated: 'marque de danger isolé',
-  north: 'cardinale nord',
-  south: 'cardinale sud',
-  east: 'cardinale est',
-  west: 'cardinale ouest'
+  rock: L('roche', 'rock'),
+  wreck: L('épave', 'wreck'),
+  obstruction: L('obstruction', 'obstruction'),
+  isolated: L('marque de danger isolé', 'isolated danger mark'),
+  north: L('cardinale nord', 'north cardinal mark'),
+  south: L('cardinale sud', 'south cardinal mark'),
+  east: L('cardinale est', 'east cardinal mark'),
+  west: L('cardinale ouest', 'west cardinal mark')
 };
-const SIDES: Record<Cardinal, string> = { north: 'au nord', south: 'au sud', east: 'à l’est', west: 'à l’ouest' };
-const WATER: Record<string, string> = { awash: ' à fleur d’eau', covers: ' qui couvre et découvre', submerged: ' submergée', dry: ' toujours émergée' };
+const SIDES: Record<Cardinal, string> = { north: L('au nord', 'north'), south: L('au sud', 'south'), east: L('à l’est', 'east'), west: L('à l’ouest', 'west') };
+const WATER: Record<string, string> = { awash: L(' à fleur d’eau', ' awash'), covers: L(' qui couvre et découvre', ' that covers and uncovers'), submerged: L(' submergée', ', submerged'), dry: L(' toujours émergée', ', always above water') };
 
 function minutes(v: number, [plus, minus]: string): string {
   const tenths = Math.round(Math.abs(v) * 600);
-  return `${Math.floor(tenths / 600)}°${((tenths % 600) / 10).toLocaleString('fr-FR', { minimumIntegerDigits: 2, minimumFractionDigits: 1 })}′ ${v < 0 ? minus : plus}`;
+  return `${Math.floor(tenths / 600)}°${((tenths % 600) / 10).toLocaleString(LOCALE, { minimumIntegerDigits: 2, minimumFractionDigits: 1 })}′ ${v < 0 ? minus : plus}`;
 }
-const placeText = (p: LatLon) => `${minutes(p.lat, 'NS')} ${minutes(p.lon, 'EO')}`;
-const distanceText = (m: number) => (m < 10 ? 'moins de 10 m' : `${Math.round(m / 10) * 10} m`);
+const placeText = (p: LatLon) => `${minutes(p.lat, 'NS')} ${minutes(p.lon, L('EO', 'EW'))}`;
+const distanceText = (m: number) => (m < 10 ? L('moins de 10 m', 'less than 10 m') : `${Math.round(m / 10) * 10} m`);
 
 /** One hazard in words, without its leg. */
 export function hazardText({ mark, why, distanceM }: RouteHazard): string {
-  const what = `${mark.name || 'Sans nom'} (${NAMES[mark.kind]}${mark.kind === 'rock' ? (WATER[mark.info] ?? '') : ''})`;
+  const what = `${mark.name || L('Sans nom', 'Unnamed')} (${NAMES[mark.kind]}${mark.kind === 'rock' ? (WATER[mark.info] ?? '') : ''})`;
   const place = placeText(mark);
-  if (why === 'danger') return `${what} à ${distanceText(distanceM)}, ${place}`;
+  if (why === 'danger') return L(`${what} à ${distanceText(distanceM)}, ${place}`, `${what} ${distanceText(distanceM)} away, ${place}`);
   const side = SIDES[mark.kind as Cardinal];
-  return why === 'wrong-side' ? `${what} laissée du mauvais côté, à ${distanceText(distanceM)} : elle se passe ${side}, ${place}` : `${what} rasée à ${distanceText(distanceM)} : passez plus ${side}, ${place}`;
+  return why === 'wrong-side' ? L(`${what} laissée du mauvais côté, à ${distanceText(distanceM)} : elle se passe ${side}, ${place}`, `${what} left on the wrong side, ${distanceText(distanceM)} away: pass to the ${side} of it, ${place}`) : L(`${what} rasée à ${distanceText(distanceM)} : passez plus ${side}, ${place}`, `${what} passed very close, ${distanceText(distanceM)} away: pass further ${side}, ${place}`);
 }
 
 /** Hazards of one leg told in full. */
@@ -173,7 +174,7 @@ const TOLD = 4;
 function legText(here: RouteHazard[]): string {
   const worst = [...here].sort((a, b) => Number(b.why === 'wrong-side') - Number(a.why === 'wrong-side') || a.distanceM - b.distanceM);
   const more = here.length - TOLD;
-  return worst.slice(0, TOLD).map(hazardText).join(' ; ') + (more > 0 ? ` ; et ${more} autre${more > 1 ? 's' : ''}` : '');
+  return worst.slice(0, TOLD).map(hazardText).join(L(' ; ', '; ')) + (more > 0 ? L(` ; et ${more} autre${more > 1 ? 's' : ''}`, `; and ${more} other${more > 1 ? 's' : ''}`) : '');
 }
 
 /** What to tell under a route, by leg; `names` are the names of the route's points. Never empty: silence would read as « clear ». */
@@ -181,11 +182,11 @@ export function hazardSentences({ hazards, unread, outside }: HazardReport, name
   const out: string[] = [];
   for (const leg of [...new Set(hazards.map((h) => h.leg))].sort((a, b) => a - b)) {
     const here = hazards.filter((h) => h.leg === leg);
-    out.push(`Danger, tronçon ${names[leg]} → ${names[leg + 1]} : ${legText(here)}.`);
+    out.push(L(`Danger, tronçon ${names[leg]} → ${names[leg + 1]} : ${legText(here)}.`, `Danger, leg ${names[leg]} → ${names[leg + 1]}: ${legText(here)}.`));
   }
-  if (unread) out.push('Une partie des dangers et des balises n’a pas pu être lus : ce tracé n’est pas contrôlé partout.');
-  if (outside) out.push('Une partie du tracé est hors de la zone où Kornog connaît des dangers et des balises : elle n’est pas contrôlée.');
-  if (!hazards.length && !unread && !outside) out.push('Aucun danger connu d’OpenStreetMap à moins de 280 m du tracé, ni cardinale laissée du mauvais côté à moins de 550 m. Cela ne prouve pas qu’il est sûr : des roches et des balises manquent, les profondeurs ne sont pas contrôlées.');
-  else out.push('Des dangers et des balises manquent dans OpenStreetMap, et les profondeurs ne sont pas contrôlées : vérifiez le tracé sur une carte marine officielle.');
+  if (unread) out.push(L('Une partie des dangers et des balises n’a pas pu être lus : ce tracé n’est pas contrôlé partout.', 'Some of the dangers and marks could not be read: this track is not checked everywhere.'));
+  if (outside) out.push(L('Une partie du tracé est hors de la zone où Kornog connaît des dangers et des balises : elle n’est pas contrôlée.', 'Part of the track is outside the area where Kornog knows dangers and marks: that part is not checked.'));
+  if (!hazards.length && !unread && !outside) out.push(L('Aucun danger connu d’OpenStreetMap à moins de 280 m du tracé, ni cardinale laissée du mauvais côté à moins de 550 m. Cela ne prouve pas qu’il est sûr : des roches et des balises manquent, les profondeurs ne sont pas contrôlées.', 'No danger known to OpenStreetMap within 280 m of the track, and no cardinal mark left on the wrong side within 550 m. This does not prove that it is safe: some rocks and marks are missing, and depths are not checked.'));
+  else out.push(L('Des dangers et des balises manquent dans OpenStreetMap, et les profondeurs ne sont pas contrôlées : vérifiez le tracé sur une carte marine officielle.', 'Some dangers and marks are missing from OpenStreetMap, and depths are not checked: check the track on an official nautical chart.'));
   return out;
 }

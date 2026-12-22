@@ -2,6 +2,7 @@
  * Favourite places, kept on this device (localStorage), with JSON export and import.
  * The menu lists them to fly there; the star toggle sits in the point panel header.
  */
+import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { flyTo } from '../map/map';
 import { clear, h, icon } from '../ui/dom';
@@ -90,10 +91,10 @@ export class Favourites {
     try {
       data = JSON.parse(text);
     } catch {
-      throw new Error('Ce fichier n’est pas un fichier de favoris Kornog valide (JSON illisible).');
+      throw new Error(L('Ce fichier n’est pas un fichier de favoris Kornog valide (JSON illisible).', 'This file is not a valid Kornog favourites file (unreadable JSON).'));
     }
     const list = Array.isArray(data) ? data : (data as { favourites?: unknown } | null)?.favourites;
-    if (!Array.isArray(list)) throw new Error('Ce fichier ne contient pas de liste de favoris Kornog.');
+    if (!Array.isArray(list)) throw new Error(L('Ce fichier ne contient pas de liste de favoris Kornog.', 'This file does not contain a list of Kornog favourites.'));
     const incoming = parseList(list, true);
     let added = 0;
     const next = [...this.items];
@@ -127,7 +128,7 @@ export class Favourites {
 /** Validate a list of favourites; with `strict`, the first bad entry throws a French error. */
 function parseList(list: unknown, strict = false): Favourite[] {
   if (!Array.isArray(list)) {
-    if (strict) throw new Error('Ce fichier ne contient pas de liste de favoris Kornog.');
+    if (strict) throw new Error(L('Ce fichier ne contient pas de liste de favoris Kornog.', 'This file does not contain a list of Kornog favourites.'));
     return [];
   }
   const out: Favourite[] = [];
@@ -135,7 +136,7 @@ function parseList(list: unknown, strict = false): Favourite[] {
     const r = raw as Partial<Favourite> | null;
     const ok = r && typeof r === 'object' && typeof r.name === 'string' && r.name.trim() !== '' && r.name.length <= 200 && isLat(r.lat) && isLon(r.lon);
     if (!ok) {
-      if (strict) throw new Error(`Ce fichier de favoris est invalide : l’entrée ${i + 1} n’a pas de nom ou de coordonnées valides. Aucun favori n’a été importé.`);
+      if (strict) throw new Error(L(`Ce fichier de favoris est invalide : l’entrée ${i + 1} n’a pas de nom ou de coordonnées valides. Aucun favori n’a été importé.`, `This favourites file is not valid: entry ${i + 1} has no valid name or coordinates. No favourite was imported.`));
       return;
     }
     out.push({
@@ -168,9 +169,9 @@ function whenDetached(el: HTMLElement, cleanup: () => void): () => boolean {
 }
 
 export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLElement {
-  const list = h('ul.favs__list', { 'aria-label': 'Favoris' });
+  const list = h('ul.favs__list', { 'aria-label': L('Favoris', 'Favourites') });
   const fileInput = h('input.sr-only', { type: 'file', accept: '.json,application/json', tabindex: '-1', 'aria-hidden': 'true' });
-  const importBtn = h('button.btn', { type: 'button', onclick: () => fileInput.click() }, icon(ICONS.upload), 'Importer');
+  const importBtn = h('button.btn', { type: 'button', onclick: () => fileInput.click() }, icon(ICONS.upload), L('Importer', 'Import'));
   const exportBtn = h(
     'button.btn',
     {
@@ -178,7 +179,7 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
       onclick: () => {
         const blob = new Blob([favs.exportJson()], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
-        const a = h('a', { href: url, download: `kornog-favoris-${new Date().toISOString().slice(0, 10)}.json` });
+        const a = h('a', { href: url, download: L(`kornog-favoris-${new Date().toISOString().slice(0, 10)}.json`, `kornog-favourites-${new Date().toISOString().slice(0, 10)}.json`) });
         document.body.append(a);
         a.click();
         a.remove();
@@ -186,7 +187,7 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
       }
     },
     icon(ICONS.download),
-    'Exporter'
+    L('Exporter', 'Export')
   );
 
   fileInput.addEventListener('change', async () => {
@@ -195,7 +196,7 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
     if (!file) return;
     try {
       const added = favs.importJson(await file.text());
-      const text = added === 0 ? 'Aucun nouveau favori : tous étaient déjà enregistrés.' : added === 1 ? '1 favori importé.' : `${added} favoris importés.`;
+      const text = added === 0 ? L('Aucun nouveau favori : tous étaient déjà enregistrés.', 'No new favourite: all of them were already saved.') : added === 1 ? L('1 favori importé.', '1 favourite imported.') : L(`${added} favoris importés.`, `${added} favourites imported.`);
       ctx.notices.show({ id: 'favourites-import', kind: 'info', text });
       ctx.announce(text);
     } catch (e) {
@@ -208,7 +209,7 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
     const items = favs.list();
     exportBtn.disabled = items.length === 0;
     if (items.length === 0) {
-      list.append(h('li.favs__empty.muted.small', null, 'Aucun favori pour l’instant. Ouvrez un lieu puis touchez l’étoile pour l’ajouter.'));
+      list.append(h('li.favs__empty.muted.small', null, L('Aucun favori pour l’instant. Ouvrez un lieu puis touchez l’étoile pour l’ajouter.', 'No favourites yet. Open a place, then tap the star to add it.')));
       return;
     }
     for (const f of items) {
@@ -226,11 +227,11 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
             'button.btn.btn--icon',
             {
               type: 'button',
-              'aria-label': `Retirer ${f.name} des favoris`,
-              title: 'Retirer des favoris',
+              'aria-label': L(`Retirer ${f.name} des favoris`, `Remove ${f.name} from favourites`),
+              title: L('Retirer des favoris', 'Remove from favourites'),
               onclick: () => {
                 favs.remove(f.id);
-                ctx.announce(`${f.name} retiré des favoris.`);
+                ctx.announce(L(`${f.name} retiré des favoris.`, `${f.name} removed from favourites.`));
               }
             },
             icon(ICONS.trash)
@@ -240,7 +241,7 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
     }
   };
 
-  const el = h('section.favs', { 'aria-label': 'Favoris' }, list, h('div.favs__actions', null, exportBtn, importBtn, fileInput));
+  const el = h('section.favs', { 'aria-label': L('Favoris', 'Favourites') }, list, h('div.favs__actions', null, exportBtn, importBtn, fileInput));
   render();
   let unsubscribe = () => {};
   const detached = whenDetached(el, () => unsubscribe());
@@ -251,14 +252,14 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
 }
 
 export function createFavouriteToggle(ctx: AppContext, favs: Favourites): HTMLElement {
-  const btn = h('button.btn.btn--icon.fav-toggle', { type: 'button', 'aria-label': 'Favori', 'aria-pressed': 'false' }, icon(ICONS.star));
+  const btn = h('button.btn.btn--icon.fav-toggle', { type: 'button', 'aria-label': L('Favori', 'Favourite'), 'aria-pressed': 'false' }, icon(ICONS.star));
 
   const sync = () => {
     const p = ctx.store.get().point;
     btn.hidden = !p;
     const on = !!p && favs.has(p.lat, p.lon);
     btn.setAttribute('aria-pressed', String(on));
-    btn.title = on ? 'Retirer des favoris' : 'Ajouter aux favoris';
+    btn.title = on ? L('Retirer des favoris', 'Remove from favourites') : L('Ajouter aux favoris', 'Add to favourites');
   };
 
   btn.addEventListener('click', () => {
@@ -268,10 +269,10 @@ export function createFavouriteToggle(ctx: AppContext, favs: Favourites): HTMLEl
     const name = p.name ?? formatLatLon(p.lat, p.lon);
     if (existing) {
       favs.remove(existing.id);
-      ctx.announce(`${existing.name} retiré des favoris.`);
+      ctx.announce(L(`${existing.name} retiré des favoris.`, `${existing.name} removed from favourites.`));
     } else {
       favs.add(name, p.lat, p.lon);
-      ctx.announce(`${name} ajouté aux favoris.`);
+      ctx.announce(L(`${name} ajouté aux favoris.`, `${name} added to favourites.`));
     }
   });
 

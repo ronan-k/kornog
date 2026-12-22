@@ -4,6 +4,7 @@
  * the point forecasts, so that an interrupted download is as useful as possible. Everything already
  * stored is skipped, which makes resuming a second run of the same plan. One download at a time.
  */
+import { L } from '../i18n';
 import type { Resolution } from '../data/availability';
 import { getModel, type ModelInfo } from '../data/catalogue';
 import { estimateCost, UpstreamError, type PointClient } from '../data/point-client';
@@ -56,25 +57,25 @@ export type StopReason = 'cancelled' | 'basemap-budget' | 'weather-budget' | 're
 
 /** The wording of every refusal and stop, for the interface. */
 export const OFFLINE_REASONS: Readonly<Record<RefusalReason | StopReason, string>> = {
-  invalid: 'Cette zone n’est pas valide.',
-  antimeridian: 'Une zone à cheval sur l’antiméridien ne peut pas être enregistrée.',
-  'too-wide': 'Zone trop large : zoomez davantage.',
-  'too-tall': 'Zone trop haute : zoomez davantage.',
-  'basemap-budget': 'La carte de cette zone dépasse la limite par région : zoomez davantage.',
-  'weather-budget': 'La météo dépasse la limite par région : réduisez la durée ou les couches, ou changez de modèle.',
-  'places-budget': 'Trop de lieux pour une seule région.',
-  'regions-budget': 'La limite de stockage des zones hors ligne est atteinte : supprimez une région.',
-  'storage-quota': 'Pas assez d’espace libre sur cet appareil.',
-  'storage-full': 'Le stockage de l’appareil est plein.',
-  unsupported: 'Ce navigateur ne permet pas d’enregistrer des zones hors ligne.',
-  offline: 'Connexion nécessaire pour télécharger.',
-  network: 'Connexion impossible : réessayez.',
-  'model-unavailable': 'Le modèle choisi ne fournit pas ces données pour le moment.',
-  busy: 'Un téléchargement est déjà en cours.',
-  'unknown-region': 'Cette région n’existe plus.',
-  cancelled: 'Téléchargement annulé.',
-  'missing-items': 'Certains éléments n’ont pas pu être téléchargés.',
-  error: 'Le téléchargement a échoué.'
+  invalid: L('Cette zone n’est pas valide.', 'This area is not valid.'),
+  antimeridian: L('Une zone à cheval sur l’antiméridien ne peut pas être enregistrée.', 'An area across the antimeridian cannot be saved.'),
+  'too-wide': L('Zone trop large : zoomez davantage.', 'Area too wide: zoom in further.'),
+  'too-tall': L('Zone trop haute : zoomez davantage.', 'Area too tall: zoom in further.'),
+  'basemap-budget': L('La carte de cette zone dépasse la limite par région : zoomez davantage.', 'The map of this area is over the limit per area: zoom in further.'),
+  'weather-budget': L('La météo dépasse la limite par région : réduisez la durée ou les couches, ou changez de modèle.', 'The weather is over the limit per area: choose a shorter duration or fewer layers, or change model.'),
+  'places-budget': L('Trop de lieux pour une seule région.', 'Too many places for one area.'),
+  'regions-budget': L('La limite de stockage des zones hors ligne est atteinte : supprimez une région.', 'The storage limit for offline areas is reached: delete an area.'),
+  'storage-quota': L('Pas assez d’espace libre sur cet appareil.', 'Not enough free space on this device.'),
+  'storage-full': L('Le stockage de l’appareil est plein.', 'The device’s storage is full.'),
+  unsupported: L('Ce navigateur ne permet pas d’enregistrer des zones hors ligne.', 'This browser cannot save offline areas.'),
+  offline: L('Connexion nécessaire pour télécharger.', 'A connection is needed to download.'),
+  network: L('Connexion impossible : réessayez.', 'Cannot connect: try again.'),
+  'model-unavailable': L('Le modèle choisi ne fournit pas ces données pour le moment.', 'The chosen model does not provide this data at the moment.'),
+  busy: L('Un téléchargement est déjà en cours.', 'A download is already running.'),
+  'unknown-region': L('Cette région n’existe plus.', 'This area no longer exists.'),
+  cancelled: L('Téléchargement annulé.', 'Download cancelled.'),
+  'missing-items': L('Certains éléments n’ont pas pu être téléchargés.', 'Some items could not be downloaded.'),
+  error: L('Le téléchargement a échoué.', 'The download failed.')
 };
 
 export interface PlaceCandidate {

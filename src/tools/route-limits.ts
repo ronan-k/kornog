@@ -2,6 +2,7 @@
  * The sailor's limits inside the route panel: the very ones of the Fenêtre tab (same settings), so
  * that a departure is never judged on other limits than the ones the sailor set.
  */
+import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { convert, unitLabel, type UnitKind } from '../data/units';
 import type { WindowLimits } from '../panels/window';
@@ -12,9 +13,9 @@ import { departureLimits } from './routing/departures';
 
 type Key = 'windMax' | 'gustMax' | 'waveMax';
 const FIELDS: { key: Key; label: string; kind: UnitKind; step: string }[] = [
-  { key: 'windMax', label: 'Vent moyen max', kind: 'speed', step: '1' },
-  { key: 'gustMax', label: 'Rafales max', kind: 'speed', step: '1' },
-  { key: 'waveMax', label: 'Vagues max', kind: 'waveHeight', step: '0.1' }
+  { key: 'windMax', label: L('Vent moyen max', 'Max mean wind'), kind: 'speed', step: '1' },
+  { key: 'gustMax', label: L('Rafales max', 'Max gusts'), kind: 'speed', step: '1' },
+  { key: 'waveMax', label: L('Vagues max', 'Max waves'), kind: 'waveHeight', step: '0.1' }
 ];
 
 export interface LimitFields {
@@ -52,7 +53,7 @@ export function createLimitFields(ctx: Pick<AppContext, 'settings'>): LimitField
       unit.textContent = unitLabel(spec.kind, units);
     }
     day.checked = l.daylightOnly;
-    summary.textContent = `${windowChosen ? 'Vos limites' : 'Limites par défaut'} : ${limitsText(departureLimits(l), units)}`;
+    summary.textContent = L(`${windowChosen ? 'Vos limites' : 'Limites par défaut'} : ${limitsText(departureLimits(l), units)}`, `${windowChosen ? 'Your limits' : 'Default limits'}: ${limitsText(departureLimits(l), units)}`);
   }
 
   const root = h(
@@ -60,8 +61,8 @@ export function createLimitFields(ctx: Pick<AppContext, 'settings'>): LimitField
     null,
     summary,
     h('div.route__limit-grid', null, ...fields.map((f) => f.el)),
-    h('label.route__daylight', null, day, h('span', null, 'De jour uniquement')),
-    h('p.muted.small', null, 'Ce sont les limites de l’onglet « Fenêtre » d’un lieu : les changer ici les change aussi là-bas. À adapter au bateau, au plan d’eau et à l’équipage.')
+    h('label.route__daylight', null, day, h('span', null, L('De jour uniquement', 'Daylight only'))),
+    h('p.muted.small', null, L('Ce sont les limites de l’onglet « Fenêtre » d’un lieu : les changer ici les change aussi là-bas. À adapter au bateau, au plan d’eau et à l’équipage.', 'These are the limits of a place’s “Window” tab: changing them here changes them there too. Adapt them to the boat, the waters and the crew.'))
   );
   sync();
   return {

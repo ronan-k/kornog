@@ -2,6 +2,7 @@
  * How particles look on each layer, so that the motion alone tells wind from waves, current, rain
  * or snow. Counts, phones and light mode are the controller's business; this is only the look.
  */
+import { L } from '../i18n';
 import type { GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
 import type { LayerDef } from './registry';
 
@@ -46,15 +47,15 @@ const FAMILY: Record<string, ParticleFamily> = {
 };
 
 const LABELS: Record<ParticleFamily, string> = {
-  wind: 'Particules : le vent',
-  gust: 'Particules : le vent',
-  waves: 'Particules : les crêtes des vagues',
-  swell: 'Particules : les crêtes de la houle',
-  windsea: 'Particules : les crêtes de la mer du vent',
-  current: 'Particules : le courant',
-  rain: 'Particules : la pluie',
-  snow: 'Particules : la neige',
-  context: 'Particules : le vent'
+  wind: L('Particules : le vent', 'Particles: wind'),
+  gust: L('Particules : le vent', 'Particles: wind'),
+  waves: L('Particules : les crêtes des vagues', 'Particles: wave crests'),
+  swell: L('Particules : les crêtes de la houle', 'Particles: swell crests'),
+  windsea: L('Particules : les crêtes de la mer du vent', 'Particles: wind sea crests'),
+  current: L('Particules : le courant', 'Particles: current'),
+  rain: L('Particules : la pluie', 'Particles: rain'),
+  snow: L('Particules : la neige', 'Particles: snow'),
+  context: L('Particules : le vent', 'Particles: wind')
 };
 
 function familyOf(layer: LayerDef): ParticleFamily | null {

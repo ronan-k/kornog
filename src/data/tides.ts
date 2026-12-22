@@ -7,6 +7,7 @@
  * Checked against published 2026 values (Shom, via maree.info): coefficient within 4 points on the
  * whole year; times and heights over one week in 26 ports, see TidePort.minutes.
  */
+import { L } from '../i18n';
 import { TIDE_PORTS, type TidePort } from './tide-ports';
 import { tideExtremes, type TideExtreme } from './turning-points';
 
@@ -224,8 +225,8 @@ export function nearestPort(lat: number, lon: number): { port: TidePort; km: num
 
 /** Waters whose tide lags far behind the open coast: neither the gauge nor the model holds there. */
 const ENCLOSED: { south: number; west: number; north: number; east: number; why: string }[] = [
-  { south: 47.556, west: -2.985, north: 47.68, east: -2.68, why: 'Dans le golfe du Morbihan et la rivière d’Auray, la pleine mer arrive bien plus tard que sur la côte et la marée y est plus faible.' },
-  { south: 48.42, west: -2.06, north: 48.617, east: -1.9, why: 'Dans la Rance, le niveau dépend des manœuvres du barrage.' }
+  { south: 47.556, west: -2.985, north: 47.68, east: -2.68, why: L('Dans le golfe du Morbihan et la rivière d’Auray, la pleine mer arrive bien plus tard que sur la côte et la marée y est plus faible.', 'In the Gulf of Morbihan and the Auray river, high water comes much later than on the coast and the tide is weaker.') },
+  { south: 48.42, west: -2.06, north: 48.617, east: -1.9, why: L('Dans la Rance, le niveau dépend des manœuvres du barrage.', 'In the Rance, the level depends on how the tidal barrage is operated.') }
 ];
 
 export function enclosedWater(lat: number, lon: number): string | null {

@@ -3,6 +3,7 @@
  * (wind and gusts with Beaufort force, sea, swell). Pure functions, so they are unit-tested
  * apart from the charts.
  */
+import { L } from '../i18n';
 import { dayKey, type DayZone } from '../data/day';
 import { beaufort, compass } from '../data/units';
 
@@ -120,22 +121,22 @@ export interface BulletinFormat {
  * said to be unknown.
  */
 export function bulletinText(days: SeaDay[], f: BulletinFormat): string {
-  const list = (ds: string[]) => `${ds.length === 1 ? 'le' : 'les'} ${ds.map(f.day).join(', ')}`;
+  const list = (ds: string[]) => L(`${ds.length === 1 ? 'le' : 'les'} ${ds.map(f.day).join(', ')}`, `on ${ds.map(f.day).join(', ')}`);
   const v = bulletinVerdict(days);
   const windiest = days.reduce<SeaDay | null>((a, b) => (b.gustMax !== null && (a === null || b.gustMax > (a.gustMax as number)) ? b : a), null);
-  const gusts = windiest ? `rafales jusqu’à ${f.speed(windiest.gustMax as number)} (${f.day(windiest.day)})` : 'rafales inconnues';
+  const gusts = windiest ? L(`rafales jusqu’à ${f.speed(windiest.gustMax as number)} (${f.day(windiest.day)})`, `gusts up to ${f.speed(windiest.gustMax as number)} (${f.day(windiest.day)})`) : L('rafales inconnues', 'gusts unknown');
   const unknown = v.kind === 'strong' || v.kind === 'partial' ? v.unknown : [];
-  const unknownText = unknown.length ? ` Vent inconnu ${list(unknown)}.` : '';
-  if (v.kind === 'no-wind') return `Prévision de vent indisponible : impossible de dire si la force ${BMS_FORCE} sera atteinte.`;
-  if (v.kind === 'strong') return `Force ${BMS_FORCE} ou plus prévue ${list(v.days)} : seuil des bulletins météo spéciaux côtiers. R${gusts.slice(1)}.${unknownText}`;
-  if (windiest && (windiest.gustMax as number) >= STRONG_GUST) return `R${gusts.slice(1)}, alors que le vent moyen reste sous la force ${BMS_FORCE}.${unknownText}`;
-  return `Pas de force ${BMS_FORCE} prévue en vent moyen${v.kind === 'partial' ? ' les jours où le vent est connu' : ''} ; ${gusts}.${unknownText}`;
+  const unknownText = unknown.length ? L(` Vent inconnu ${list(unknown)}.`, ` Wind unknown ${list(unknown)}.`) : '';
+  if (v.kind === 'no-wind') return L(`Prévision de vent indisponible : impossible de dire si la force ${BMS_FORCE} sera atteinte.`, `Wind forecast unavailable: no way to tell whether force ${BMS_FORCE} will be reached.`);
+  if (v.kind === 'strong') return L(`Force ${BMS_FORCE} ou plus prévue ${list(v.days)} : seuil des bulletins météo spéciaux côtiers. R${gusts.slice(1)}.${unknownText}`, `Force ${BMS_FORCE} or more forecast ${list(v.days)}: the level at which France issues special coastal warnings (BMS). G${gusts.slice(1)}.${unknownText}`);
+  if (windiest && (windiest.gustMax as number) >= STRONG_GUST) return L(`R${gusts.slice(1)}, alors que le vent moyen reste sous la force ${BMS_FORCE}.${unknownText}`, `G${gusts.slice(1)}, although the mean wind stays below force ${BMS_FORCE}.${unknownText}`);
+  return L(`Pas de force ${BMS_FORCE} prévue en vent moyen${v.kind === 'partial' ? ' les jours où le vent est connu' : ''} ; ${gusts}.${unknownText}`, `No force ${BMS_FORCE} forecast in the mean wind${v.kind === 'partial' ? ' on the days when the wind is known' : ''}; ${gusts}.${unknownText}`);
 }
 
 /** « d’O », « de NO » */
 export function fromCompass(degrees: number): string {
   const c = compass(degrees);
-  return /^[OE]/.test(c) ? `d’${c}` : `de ${c}`;
+  return L(/^[OE]/.test(c) ? `d’${c}` : `de ${c}`, `from ${c}`);
 }
 
 /** Angle between the boat's heading and where the wind comes from, 0 (head to wind) to 180 (dead downwind). */
@@ -147,11 +148,11 @@ export function trueWindAngle(heading: number, windFrom: number): number {
 export type PointOfSail = 'debout' | 'pres' | 'travers' | 'largue' | 'arriere';
 
 export const POINT_OF_SAIL_LABEL: Record<PointOfSail, string> = {
-  debout: 'face au vent',
-  pres: 'au près',
-  travers: 'au travers',
-  largue: 'au largue',
-  arriere: 'vent arrière'
+  debout: L('face au vent', 'head to wind'),
+  pres: L('au près', 'upwind'),
+  travers: L('au travers', 'beam reach'),
+  largue: L('au largue', 'broad reach'),
+  arriere: L('vent arrière', 'running')
 };
 
 /** Usual French points of sail; below about 40° a sailing boat cannot hold the course and must tack. */

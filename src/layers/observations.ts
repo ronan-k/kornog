@@ -4,6 +4,7 @@
  * frames are added as raster layers (one per frame, toggled by opacity so the loop is preloaded).
  * The loop control lives in `el`; the orchestrator mounts it above the timeline.
  */
+import { L } from '../i18n';
 import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import type { AppState } from '../state/store';
@@ -110,16 +111,16 @@ export class Observations {
     this.select = h('select.select.obs__select', { id: selectId, onchange: () => this.pick(this.select.value) });
     this.summary = h('p.obs__summary');
     this.attribution = h('p.obs__attribution');
-    this.prevBtn = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Image précédente', onclick: () => this.step(-1) }, icon(ICONS.prev));
+    this.prevBtn = h('button.btn.btn--icon', { type: 'button', 'aria-label': L('Image précédente', 'Previous image'), onclick: () => this.step(-1) }, icon(ICONS.prev));
     this.playBtn = h('button.btn.btn--icon', { type: 'button', onclick: () => this.toggle() }, icon(ICONS.play));
-    this.nextBtn = h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Image suivante', onclick: () => this.step(1) }, icon(ICONS.next));
+    this.nextBtn = h('button.btn.btn--icon', { type: 'button', 'aria-label': L('Image suivante', 'Next image'), onclick: () => this.step(1) }, icon(ICONS.next));
     this.slider = h('input.obs__slider', {
       type: 'range',
       min: '0',
       max: '0',
       step: '1',
       value: '0',
-      'aria-label': 'Image affichée',
+      'aria-label': L('Image affichée', 'Image shown'),
       oninput: () => {
         this.pause();
         this.show(Number(this.slider.value), true);
@@ -127,13 +128,13 @@ export class Observations {
     });
     this.clock = h('span.obs__clock');
     this.age = h('span.obs__age');
-    this.forecastTag = h('span.obs__forecast', { hidden: true }, 'prévision');
+    this.forecastTag = h('span.obs__forecast', { hidden: true }, L('prévision', 'forecast'));
     this.message = h('p.obs__message', { role: 'status', hidden: true });
     this.live = h('p.sr-only', { 'aria-live': 'polite' });
 
     this.el = h(
       'section.obs.surface',
-      { 'aria-label': 'Observations radar et satellite', hidden: true },
+      { 'aria-label': L('Observations radar et satellite', 'Radar and satellite observations'), hidden: true },
       h(
         'div.obs__head',
         null,
@@ -266,8 +267,8 @@ export class Observations {
         this.renderTime();
         this.showMessage(
           this.offered.length
-            ? 'Aucune source ne répond pour cette zone pour le moment.'
-            : `Aucune source ${KIND_LABEL[this.kind]} ne couvre le centre de la carte.`,
+            ? L('Aucune source ne répond pour cette zone pour le moment.', 'No source is answering for this area at the moment.')
+            : L(`Aucune source ${KIND_LABEL[this.kind]} ne couvre le centre de la carte.`, `No ${KIND_LABEL[this.kind]} source covers the centre of the map.`),
           'error'
         );
       }
@@ -307,7 +308,7 @@ export class Observations {
     this.setEnabled(false);
     this.renderSelect();
     this.renderSource();
-    this.clock.textContent = 'Chargement…';
+    this.clock.textContent = L('Chargement…', 'Loading…');
     this.age.textContent = '';
     this.forecastTag.hidden = true;
     let frames: ObsFrame[];
@@ -315,13 +316,13 @@ export class Observations {
       frames = await framesFor(source);
     } catch {
       if (token !== this.token) return;
-      this.fail(source, `${source.name} ne répond pas pour le moment.`);
+      this.fail(source, L(`${source.name} ne répond pas pour le moment.`, `${source.name} is not answering at the moment.`));
       // A fallback source took over (and reports itself): only a dead end is a failure
       return this.source ? undefined : 'error';
     }
     if (token !== this.token) return;
     if (!frames.length) {
-      this.fail(source, `${source.name} n’annonce aucune image récente.`);
+      this.fail(source, L(`${source.name} n’annonce aucune image récente.`, `${source.name} lists no recent image.`));
       return this.source ? undefined : 'error';
     }
     this.applyFrames(source, frames);
@@ -351,13 +352,13 @@ export class Observations {
     this.source = null;
     const next = this.offered.find((s) => !this.failed.has(s.id));
     if (next) {
-      this.showMessage(`${reason} Images ${next.name} affichées à la place.`, 'warning');
+      this.showMessage(L(`${reason} Images ${next.name} affichées à la place.`, `${reason} Showing ${next.name} images instead.`), 'warning');
       void this.load(next);
     } else {
       this.setEnabled(false);
       this.renderSelect();
       this.renderTime();
-      this.showMessage(`${reason} Aucune autre source ne couvre cette zone.`, 'error');
+      this.showMessage(L(`${reason} Aucune autre source ne couvre cette zone.`, `${reason} No other source covers this area.`), 'error');
     }
   }
 
@@ -367,7 +368,7 @@ export class Observations {
     this.tileErrors++;
     if (this.tilesLoaded === 0 && this.tileErrors >= TILE_ERRORS_BEFORE_FALLBACK) {
       frameCache.delete(source.id);
-      this.fail(source, `Les images ${source.name} ne se chargent pas.`);
+      this.fail(source, L(`Les images ${source.name} ne se chargent pas.`, `The ${source.name} images are not loading.`));
     }
   }
 
@@ -467,14 +468,14 @@ export class Observations {
   private frameText(): string {
     const f = this.frames[this.index];
     if (!f) return '';
-    const kind = f.forecast ? 'Prévision' : 'Image';
-    return `${kind} de ${formatFrameTime(f.time)}, ${formatAge(f.time, new Date())}`;
+    const [at, age] = [formatFrameTime(f.time), formatAge(f.time, new Date())];
+    return f.forecast ? L(`Prévision de ${at}, ${age}`, `Forecast for ${at}, ${age}`) : L(`Image de ${at}, ${age}`, `Image from ${at}, ${age}`);
   }
 
   private renderTime() {
     const f = this.frames[this.index];
     if (!f) {
-      this.clock.textContent = this.source ? 'Chargement…' : 'Aucune image';
+      this.clock.textContent = this.source ? L('Chargement…', 'Loading…') : L('Aucune image', 'No image');
       this.age.textContent = '';
       this.forecastTag.hidden = true;
       this.slider.removeAttribute('aria-valuetext');
@@ -490,7 +491,7 @@ export class Observations {
     const current = this.source?.id ?? '';
     this.select.replaceChildren(
       ...this.offered.map((s) =>
-        h('option', { value: s.id, selected: s.id === current }, this.failed.has(s.id) ? `${s.name} (indisponible)` : s.name)
+        h('option', { value: s.id, selected: s.id === current }, this.failed.has(s.id) ? L(`${s.name} (indisponible)`, `${s.name} (unavailable)`) : s.name)
       )
     );
     this.select.value = current;
@@ -501,12 +502,12 @@ export class Observations {
     const s = this.source;
     this.summary.textContent = s?.summary ?? '';
     // Attribution strings are authored in observation-sources.ts, never taken from a response.
-    this.attribution.innerHTML = s ? `Source : ${s.attribution}` : '';
+    this.attribution.innerHTML = s ? L(`Source : ${s.attribution}`, `Source: ${s.attribution}`) : '';
   }
 
   private setPlayButton() {
     this.playBtn.replaceChildren(icon(this.playing ? ICONS.pause : ICONS.play));
-    this.playBtn.setAttribute('aria-label', this.playing ? 'Mettre l’animation en pause' : 'Lire l’animation');
+    this.playBtn.setAttribute('aria-label', this.playing ? L('Mettre l’animation en pause', 'Pause the animation') : L('Lire l’animation', 'Play the animation'));
   }
 
   private setEnabled(on: boolean) {

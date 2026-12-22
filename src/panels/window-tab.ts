@@ -7,6 +7,7 @@
  * 10 days: about one weighted request each. The ensemble API is not used: 30 members would cost
  * several times more than the rest of the tab.
  */
+import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
 import { parseStoredObject, safeStorage } from '../state/storage';
@@ -48,24 +49,24 @@ interface WindowData {
 }
 
 export const FACTOR_LABEL: Record<Factor, string> = {
-  windMin: 'vent trop faible',
-  windMax: 'vent trop fort',
-  gust: 'rafales',
-  wave: 'mer',
-  rain: 'pluie',
-  night: 'nuit',
-  missing: 'donnée manquante'
+  windMin: L('vent trop faible', 'too little wind'),
+  windMax: L('vent trop fort', 'too much wind'),
+  gust: L('rafales', 'gusts'),
+  wave: L('mer', 'sea'),
+  rain: L('pluie', 'rain'),
+  night: L('nuit', 'night'),
+  missing: L('donnée manquante', 'no data')
 };
 
-const STATUS_LABEL: Record<HourStatus, string> = { ok: 'Favorable', marginal: 'Limite', nogo: 'Hors limites' };
+const STATUS_LABEL: Record<HourStatus, string> = { ok: L('Favorable', 'Good'), marginal: L('Limite', 'Borderline'), nogo: L('Hors limites', 'Outside limits') };
 
 /** Why an hour is out: too much and too little wind must not look the same. */
 const KIND_LABEL: Record<NogoKind, string> = {
-  danger: 'Trop fort : vent, rafales ou mer',
-  calm: 'Trop peu de vent',
-  rain: 'Pluie',
-  night: 'Nuit',
-  missing: 'Donnée manquante'
+  danger: L('Trop fort : vent, rafales ou mer', 'Too strong: wind, gusts or sea'),
+  calm: L('Trop peu de vent', 'Too little wind'),
+  rain: L('Pluie', 'Rain'),
+  night: L('Nuit', 'Night'),
+  missing: L('Donnée manquante', 'No data')
 };
 
 const cellClass = (v: Pick<HourVerdict, 'status' | 'blockers'>) => (v.status === 'nogo' ? `is-nogo is-${nogoKind(v.blockers)}` : `is-${v.status}`);
@@ -85,9 +86,9 @@ function clock(t: number, tz: string): string {
   let f = clockFormats.get(tz);
   if (!f) {
     try {
-      f = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz });
+      f = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz });
     } catch {
-      f = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+      f = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
     }
     clockFormats.set(tz, f);
   }
@@ -115,11 +116,11 @@ function windowFacts(w: Window, prefs: UnitPrefs): string {
   if (wind.length) {
     const lo = Math.min(...wind);
     const hi = Math.max(...wind);
-    parts.push(`vent ${formatNumber(lo, 'speed', prefs)}–${formatValue(hi, 'speed', prefs)}`);
+    parts.push(L(`vent ${formatNumber(lo, 'speed', prefs)}–${formatValue(hi, 'speed', prefs)}`, `wind ${formatNumber(lo, 'speed', prefs)}–${formatValue(hi, 'speed', prefs)}`));
   }
-  if (gust.length) parts.push(`rafales ${formatValue(Math.max(...gust), 'speed', prefs)}`);
-  if (wave.length) parts.push(`mer ${formatValue(Math.max(...wave), 'waveHeight', prefs)}`);
-  if (rain.length && Math.max(...rain) > 0) parts.push(`pluie ${formatValue(Math.max(...rain), 'precipitation', prefs, true)}`);
+  if (gust.length) parts.push(L(`rafales ${formatValue(Math.max(...gust), 'speed', prefs)}`, `gusts ${formatValue(Math.max(...gust), 'speed', prefs)}`));
+  if (wave.length) parts.push(L(`mer ${formatValue(Math.max(...wave), 'waveHeight', prefs)}`, `sea ${formatValue(Math.max(...wave), 'waveHeight', prefs)}`));
+  if (rain.length && Math.max(...rain) > 0) parts.push(L(`pluie ${formatValue(Math.max(...rain), 'precipitation', prefs, true)}`, `rain ${formatValue(Math.max(...rain), 'precipitation', prefs, true)}`));
   return parts.join(' · ');
 }
 
@@ -166,7 +167,7 @@ export function createWindowTab(ctx: AppContext, place: { lat: number; lon: numb
           fetchedAt: Math.min(forecast.fetchedAt, marine?.fetchedAt ?? forecast.fetchedAt)
         };
       },
-      empty: (d) => (d.forecast?.hourly?.time?.length ? null : 'Pas de prévision pour ce point.'),
+      empty: (d) => (d.forecast?.hourly?.time?.length ? null : L('Pas de prévision pour ce point.', 'No forecast for this point.')),
       onLoaded: (d) => reportZone(cb, d.forecast),
       draw: (d, body) => drawWindows(ctx, d, limits(), body)
     },
@@ -193,11 +194,11 @@ interface FieldSpec {
 }
 
 const FIELDS: FieldSpec[] = [
-  { key: 'windMin', label: 'Vent moyen min', kind: 'speed', step: (p) => (p.speed === 'ms' ? '0.5' : '1') },
-  { key: 'windMax', label: 'Vent moyen max', kind: 'speed', step: (p) => (p.speed === 'ms' ? '0.5' : '1') },
-  { key: 'gustMax', label: 'Rafales max', kind: 'speed', step: (p) => (p.speed === 'ms' ? '0.5' : '1') },
-  { key: 'waveMax', label: 'Mer max', kind: 'waveHeight', step: () => '0.1' },
-  { key: 'rainMax', label: 'Pluie max', kind: 'precipitation', rate: true, step: (p) => (p.precipitation === 'in' ? '0.01' : '0.1') }
+  { key: 'windMin', label: L('Vent moyen min', 'Min mean wind'), kind: 'speed', step: (p) => (p.speed === 'ms' ? '0.5' : '1') },
+  { key: 'windMax', label: L('Vent moyen max', 'Max mean wind'), kind: 'speed', step: (p) => (p.speed === 'ms' ? '0.5' : '1') },
+  { key: 'gustMax', label: L('Rafales max', 'Max gusts'), kind: 'speed', step: (p) => (p.speed === 'ms' ? '0.5' : '1') },
+  { key: 'waveMax', label: L('Mer max', 'Max sea'), kind: 'waveHeight', step: () => '0.1' },
+  { key: 'rainMax', label: L('Pluie max', 'Max rain'), kind: 'precipitation', rate: true, step: (p) => (p.precipitation === 'in' ? '0.01' : '0.1') }
 ];
 
 /**
@@ -241,9 +242,9 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     onChange();
   };
   const profiles: { label: string; get: () => WindowLimits | null }[] = [
-    { label: 'Débutant, prudent', get: () => CAUTIOUS_LIMITS },
+    { label: L('Débutant, prudent', 'Beginner, cautious'), get: () => CAUTIOUS_LIMITS },
     { label: 'Standard', get: () => DEFAULT_WINDOW_LIMITS },
-    { label: 'Les miennes', get: () => own }
+    { label: L('Les miennes', 'Mine'), get: () => own }
   ];
   const chips = profiles.map((p) =>
     h('button.chip', {
@@ -291,7 +292,7 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
 
   const checkRange = () => {
     const l = limits();
-    note.textContent = l.windMin > l.windMax ? 'Le vent minimum dépasse le maximum : aucun créneau n’est possible.' : '';
+    note.textContent = l.windMin > l.windMax ? L('Le vent minimum dépasse le maximum : aucun créneau n’est possible.', 'The minimum wind is above the maximum: no window is possible.') : '';
   };
 
   const sync = () => {
@@ -313,11 +314,11 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
 
   const el = h(
     'form.window-limits',
-    { 'aria-label': 'Limites de la sortie', onsubmit: (e: Event) => e.preventDefault() },
-    h('div.window-profiles', { role: 'group', 'aria-label': 'Limites toutes prêtes' }, chips),
-    h('p.window-limits__hint', null, 'Ces limites sont des repères à adapter au bateau, au plan d’eau et à l’équipage, pas une règle de sécurité.'),
-    h('div.window-limits__grid', null, ...fields, h('div.field', null, h('label', { for: durationId }, 'Durée de sortie'), h('div.field__row', null, duration, h('span.field__unit', null, 'h')))),
-    h('label.switch', null, day, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, 'Heures de jour uniquement')),
+    { 'aria-label': L('Limites de la sortie', 'Limits for the outing'), onsubmit: (e: Event) => e.preventDefault() },
+    h('div.window-profiles', { role: 'group', 'aria-label': L('Limites toutes prêtes', 'Ready-made limits') }, chips),
+    h('p.window-limits__hint', null, L('Ces limites sont des repères à adapter au bateau, au plan d’eau et à l’équipage, pas une règle de sécurité.', 'These limits are starting points to adapt to the boat, the waters and the crew, not a safety rule.')),
+    h('div.window-limits__grid', null, ...fields, h('div.field', null, h('label', { for: durationId }, L('Durée de sortie', 'Length of outing')), h('div.field__row', null, duration, h('span.field__unit', null, 'h')))),
+    h('label.switch', null, day, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, L('Heures de jour uniquement', 'Daylight hours only'))),
     note
   );
   return { el, sync };
@@ -328,7 +329,7 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
   const tz = d.forecast.timezone || 'UTC';
   const samples = samplesFromResponses(d.forecast, d.marine, Date.now() / 1000);
   if (!samples.length) {
-    body.append(h('div.state', { role: 'status' }, h('p', null, 'Pas de prévision à venir pour ce point.')));
+    body.append(h('div.state', { role: 'status' }, h('p', null, L('Pas de prévision à venir pour ce point.', 'No forecast ahead for this point.'))));
     return;
   }
   const { windows, blockers } = findWindows(samples, l);
@@ -337,17 +338,17 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
   for (const s of samples) status.set(s.t, { ...classifyHour(s, l), sample: s });
 
   const seaMissing = samples.every((s) => s.wave === null);
-  const cards = h('ol.window-cards', { 'aria-label': 'Meilleurs créneaux' });
+  const cards = h('ol.window-cards', { 'aria-label': L('Meilleurs créneaux', 'Best windows') });
   const strip = createStrip(ctx, samples, status, tz);
 
   if (windows.length) {
     windows.slice(0, TOP).forEach((w, i) => {
       const card = h(
         'button.window-card',
-        { type: 'button', 'aria-pressed': 'false', 'aria-label': `${i + 1}. ${windowTitle(w, tz)}, ${windowFacts(w, prefs)}. Montrer sur la frise.` },
+        { type: 'button', 'aria-pressed': 'false', 'aria-label': L(`${i + 1}. ${windowTitle(w, tz)}, ${windowFacts(w, prefs)}. Montrer sur la frise.`, `${i + 1}. ${windowTitle(w, tz)}, ${windowFacts(w, prefs)}. Show on the timeline.`) },
         h('span.window-card__title', null, windowTitle(w, tz)),
         h('span.window-card__facts', null, windowFacts(w, prefs)),
-        h('span.window-card__meta', null, `${Math.round((w.end - w.start) / 3600)} h · qualité ${Math.round(w.score * 100)} %${w.hours.some((x) => x.status === 'marginal') ? ' · avec des heures limites' : ''}`)
+        h('span.window-card__meta', null, L(`${Math.round((w.end - w.start) / 3600)} h · qualité ${Math.round(w.score * 100)} %${w.hours.some((x) => x.status === 'marginal') ? ' · avec des heures limites' : ''}`, `${Math.round((w.end - w.start) / 3600)} h · quality ${Math.round(w.score * 100)}%${w.hours.some((x) => x.status === 'marginal') ? ' · with borderline hours' : ''}`))
       );
       card.addEventListener('click', () => {
         const on = card.getAttribute('aria-pressed') !== 'true';
@@ -357,7 +358,7 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
       });
       cards.append(h('li', null, card));
     });
-    body.append(h('h3.window-heading', null, windows.length > TOP ? `Les ${TOP} meilleurs créneaux sur ${windows.length}` : windows.length === 1 ? 'Un créneau' : `${windows.length} créneaux`), cards);
+    body.append(h('h3.window-heading', null, windows.length > TOP ? L(`Les ${TOP} meilleurs créneaux sur ${windows.length}`, `The ${TOP} best windows out of ${windows.length}`) : windows.length === 1 ? L('Un créneau', 'One window') : L(`${windows.length} créneaux`, `${windows.length} windows`)), cards);
   } else {
     const fmt = {
       speed: (v: number) => formatValue(v, 'speed', prefs),
@@ -369,7 +370,7 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
         'div.state.window-none',
         { role: 'status' },
         h('p', null, limitingFactorSummary(blockers, l, samples.length, fmt)),
-        h('p.small.muted', null, 'Élargissez une limite ci-dessus pour voir apparaître des créneaux.')
+        h('p.small.muted', null, L('Élargissez une limite ci-dessus pour voir apparaître des créneaux.', 'Widen a limit above to see windows appear.'))
       )
     );
   }
@@ -377,19 +378,19 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
   const place = ctx.store.get().point;
   const stream = place ? streamSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs) : null;
   if (place && stream)
-    body.append(h('p.window-stream', { role: 'note' }, h('strong', null, 'Le courant n’est pas dans ces créneaux. '), `${stream} ${slackSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs) ?? ''} Voir l’onglet Mer.`));
-  if (seaMissing) body.append(h('p.small.muted', null, 'Pas de données de mer pour ce point : l’état de la mer ne peut pas être vérifié, ces heures sont donc écartées.'));
-  body.append(h('h3.window-heading', null, `Les ${DAYS} prochains jours, heure par heure`), strip.el, legend(), officialNote('Un créneau « favorable » ne tient compte que de vos limites. Avant de sortir, lisez le'), table(ctx, samples, status, tz));
+    body.append(h('p.window-stream', { role: 'note' }, h('strong', null, L('Le courant n’est pas dans ces créneaux. ', 'These windows leave out the tidal stream. ')), L(`${stream} ${slackSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs) ?? ''} Voir l’onglet Mer.`, `${stream} ${slackSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs) ?? ''} See the Sea tab.`)));
+  if (seaMissing) body.append(h('p.small.muted', null, L('Pas de données de mer pour ce point : l’état de la mer ne peut pas être vérifié, ces heures sont donc écartées.', 'No sea data for this point: the sea state cannot be checked, so these hours are ruled out.')));
+  body.append(h('h3.window-heading', null, L(`Les ${DAYS} prochains jours, heure par heure`, `The next ${DAYS} days, hour by hour`)), strip.el, legend(), officialNote(L('Un créneau « favorable » ne tient compte que de vos limites. Avant de sortir, lisez le', 'A “good” window only takes your limits into account. Before you go out, read the')), table(ctx, samples, status, tz));
 }
 
 function legend(): HTMLElement {
   const item = (cls: string, text: string) => h('li', null, h('span', { class: `window-swatch ${cls}`, 'aria-hidden': 'true' }), text);
-  return h('ul.window-legend', { 'aria-label': 'Légende' }, item('is-ok', 'Favorable'), item('is-marginal', 'Limite (à moins de 10 % d’un seuil)'), ...(['danger', 'calm', 'rain', 'night', 'missing'] as NogoKind[]).map((k) => item(`is-nogo is-${k}`, KIND_LABEL[k])));
+  return h('ul.window-legend', { 'aria-label': L('Légende', 'Key') }, item('is-ok', L('Favorable', 'Good')), item('is-marginal', L('Limite (à moins de 10 % d’un seuil)', 'Borderline (within 10% of a limit)')), ...(['danger', 'calm', 'rain', 'night', 'missing'] as NogoKind[]).map((k) => item(`is-nogo is-${k}`, KIND_LABEL[k])));
 }
 
 function summaryOfDay(cells: Pick<HourVerdict, 'status' | 'blockers'>[]): string {
   const n = (s: HourStatus) => cells.filter((c) => c.status === s).length;
-  return `${n('ok')} h favorables, ${n('marginal')} h limites, ${n('nogo')} h hors limites (${dayReason(cells)})`;
+  return L(`${n('ok')} h favorables, ${n('marginal')} h limites, ${n('nogo')} h hors limites (${dayReason(cells)})`, `${n('ok')} h good, ${n('marginal')} h borderline, ${n('nogo')} h outside limits (${dayReason(cells)})`);
 }
 
 function createStrip(
@@ -411,12 +412,12 @@ function createStrip(
     const lead = localHour(day[0].t, tz);
     const row = h(
       'div.window-strip__row',
-      { role: 'img', 'aria-label': `${capital(formatDay(day[0].t, tz))} : ${summaryOfDay(verdicts)}` },
+      { role: 'img', 'aria-label': L(`${capital(formatDay(day[0].t, tz))} : ${summaryOfDay(verdicts)}`, `${capital(formatDay(day[0].t, tz))}: ${summaryOfDay(verdicts)}`) },
       h('span.window-strip__day', { 'aria-hidden': 'true' }, capital(formatDay(day[0].t, tz))),
       h('span.window-strip__cells', { 'aria-hidden': 'true' }, lead > 0 ? h('span.window-strip__gap', { style: { flexGrow: String(lead) } }) : null, ...day.map((s) => {
         const v = status.get(s.t)!;
         const reason = v.status === 'ok' ? '' : ` (${v.status === 'nogo' ? v.blockers.map((f) => FACTOR_LABEL[f]).join(', ') : FACTOR_LABEL[v.limiting!]})`;
-        const cell = h('span', { class: `window-strip__cell ${cellClass(v)}`, title: `${clock(s.t, tz)} : ${STATUS_LABEL[v.status]}${reason}${s.wind === null ? '' : ` · vent ${formatValue(s.wind, 'speed', prefs)}`}` });
+        const cell = h('span', { class: `window-strip__cell ${cellClass(v)}`, title: L(`${clock(s.t, tz)} : ${STATUS_LABEL[v.status]}${reason}${s.wind === null ? '' : ` · vent ${formatValue(s.wind, 'speed', prefs)}`}`, `${clock(s.t, tz)}: ${STATUS_LABEL[v.status]}${reason}${s.wind === null ? '' : ` · wind ${formatValue(s.wind, 'speed', prefs)}`}`) });
         cells.set(s.t, cell);
         return cell;
       })),
@@ -424,8 +425,8 @@ function createStrip(
     );
     return row;
   });
-  const hours = h('div.window-strip__scale', { 'aria-hidden': 'true' }, h('span.window-strip__day'), h('span.window-strip__ticks', null, ...[0, 6, 12, 18].map((x) => h('span', { style: { left: `${(x / 24) * 100}%` } }, `${x} h`))));
-  const el = h('div.window-strip', { role: 'group', 'aria-label': 'Aptitude à naviguer heure par heure : le tableau ci-dessous donne les mêmes informations en texte' }, hours, ...rows);
+  const hours = h('div.window-strip__scale', { 'aria-hidden': 'true' }, h('span.window-strip__day'), h('span.window-strip__ticks', null, ...[0, 6, 12, 18].map((x) => h('span', { style: { left: `${(x / 24) * 100}%` } }, L(`${x} h`, `${String(x).padStart(2, '0')}:00`)))));
+  const el = h('div.window-strip', { role: 'group', 'aria-label': L('Aptitude à naviguer heure par heure : le tableau ci-dessous donne les mêmes informations en texte', 'Fit for sailing hour by hour: the table below gives the same information as text') }, hours, ...rows);
   return {
     el,
     highlight: (w) => {
@@ -440,13 +441,13 @@ function createStrip(
 function table(ctx: AppContext, samples: HourSample[], status: Map<number, HourVerdict & { sample: HourSample }>, tz: string): HTMLElement {
   const prefs = ctx.settings.get().units;
   const holder = h('div.chart__table-scroll');
-  const details = h('details.window-table', null, h('summary', null, 'Voir le détail heure par heure'), holder);
+  const details = h('details.window-table', null, h('summary', null, L('Voir le détail heure par heure', 'Show the detail hour by hour')), holder);
   details.addEventListener('toggle', () => {
     if (!details.open || holder.childElementCount) return;
     const v = (x: number | null, kind: UnitKind, rate = false) => (x === null ? '—' : formatValue(x, kind, prefs, rate));
     const rows = samples.map((s) => {
       const r = status.get(s.t)!;
-      const why = r.status === 'ok' ? '' : ` : ${(r.status === 'nogo' ? r.blockers : [r.limiting!]).map((f) => FACTOR_LABEL[f]).join(', ')}`;
+      const why = r.status === 'ok' ? '' : `${L(' : ', ': ')}${(r.status === 'nogo' ? r.blockers : [r.limiting!]).map((f) => FACTOR_LABEL[f]).join(', ')}`;
       return h(
         'tr',
         { class: cellClass(r) },
@@ -462,8 +463,8 @@ function table(ctx: AppContext, samples: HourSample[], status: Map<number, HourV
       h(
         'table.sea-bulletin__table',
         null,
-        h('caption.sr-only', null, 'Vent, rafales, mer, pluie et verdict pour chaque heure'),
-        h('thead', null, h('tr', null, ...['Heure', 'Vent', 'Rafales', 'Mer', 'Pluie', 'Verdict'].map((c) => h('th', { scope: 'col' }, c)))),
+        h('caption.sr-only', null, L('Vent, rafales, mer, pluie et verdict pour chaque heure', 'Wind, gusts, sea, rain and verdict for each hour')),
+        h('thead', null, h('tr', null, ...L(['Heure', 'Vent', 'Rafales', 'Mer', 'Pluie', 'Verdict'], ['Time', 'Wind', 'Gusts', 'Sea', 'Rain', 'Verdict']).map((c) => h('th', { scope: 'col' }, c)))),
         h('tbody', null, ...rows)
       )
     );

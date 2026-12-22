@@ -7,7 +7,7 @@ import type { LatLon } from '../tools/geo';
 import { angleDiff, smoothAngle } from '../tools/nav-math';
 import type { Polar, SailSettings } from '../tools/polars';
 import type { Fix, Motion } from '../tools/position';
-import { courseOptions, hasTwoEnds, MARK_KINDS, markTarget, midpoint, trackRounding, type Course, type CourseMark, type Rounding } from './course';
+import { courseOptions, hasTwoEnds, markTarget, midpoint, trackRounding, type Course, type CourseMark, type Rounding } from './course';
 import { timeToLayline, solveLaylines, type LaylineInput, type LaylineSolution, type ToLayline } from './laylines';
 import { behindM, crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
 import { OwnSailing, type Steady } from './own-sailing';
@@ -323,7 +323,7 @@ export class RaceSession {
   notRecalled(): void {
     if (!this.over) return;
     const t = this.data.timer.gunAt!;
-    this.set({ atGun: { ...this.data.atGun!, back: true }, startedAt: t, events: [...this.data.events, { t, kind: 'start', label: 'Départ' }] });
+    this.set({ atGun: { ...this.data.atGun!, back: true }, startedAt: t, events: [...this.data.events, { t, kind: 'start', label: 'start' }] });
   }
 
   dismissMissedLine(): void {
@@ -332,7 +332,7 @@ export class RaceSession {
 
   finish(): void {
     const t = this.deps.now();
-    if (this.phase === 'racing') this.set({ finishedAt: t, events: [...this.data.events, { t, kind: 'finish', label: 'Arrivée' }] });
+    if (this.phase === 'racing') this.set({ finishedAt: t, events: [...this.data.events, { t, kind: 'finish', label: 'finish' }] });
     this.track.save();
   }
 
@@ -566,12 +566,12 @@ export class RaceSession {
       // On the line at the gun, within the GPS error: she never crosses it after
       const g = this.data.atGun;
       if (f === null && g && !this.over && !g.back && g.distM <= 0 && bowM < -fix.accuracy && !this.toLine()?.beyond) {
-        this.set({ startedAt: gun, missedLine: null, events: [...this.data.events, { t: gun, kind: 'start', label: 'Départ' }] });
+        this.set({ startedAt: gun, missedLine: null, events: [...this.data.events, { t: gun, kind: 'start', label: 'start' }] });
         return;
       }
       if (f !== null && prev && bowM <= 0) {
         const t = Math.max(gun, prev.t + (fix.t - prev.t) * f);
-        this.set({ startedAt: t, missedLine: null, events: [...this.data.events, { t, kind: 'start', label: 'Départ' }] });
+        this.set({ startedAt: t, missedLine: null, events: [...this.data.events, { t, kind: 'start', label: 'start' }] });
         return;
       }
     }
@@ -630,7 +630,7 @@ export class RaceSession {
   private passed(mark: CourseMark, t: number, last: boolean): void {
     this.newLeg();
     const kind = mark.kind === 'finish' || last ? 'finish' : 'mark';
-    const events = [...this.data.events, { t, kind, label: MARK_KINDS[mark.kind] } as const];
+    const events = [...this.data.events, { t, kind, label: mark.kind } as const];
     if (kind === 'finish') {
       this.set({ events, finishedAt: t });
       this.track.save();

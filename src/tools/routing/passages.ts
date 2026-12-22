@@ -4,6 +4,7 @@
  * to say what the boat will meet at worst, wrong as a current over the whole approach. It is
  * therefore told and judged, and never enters the time of arrival.
  */
+import { L } from '../../i18n';
 import { narrowsNear, streamAt } from '../../data/streams';
 import { DEFAULT_UNITS, KN_PER_MS, type UnitPrefs } from '../../data/units';
 import { streamSpeed } from '../../panels/tide-view';
@@ -157,24 +158,24 @@ export function crossings(nodes: RouteNode[], wind: PassageWind): PassageCrossin
 }
 
 const speed = (kn: number, units: UnitPrefs) => streamSpeed(kn / KN_PER_MS, units).replace(/\s/g, '\u00a0');
-const WAY = { against: 'contre', with: 'portant', across: 'de travers' } as const;
+const WAY = { against: L('contre', 'foul'), with: L('portant', 'fair'), across: L('de travers', 'cross') } as const;
 
 /** « 3,1 nd contre » */
 export function streamWords(s: PassageCrossing['stream'], units: UnitPrefs = DEFAULT_UNITS): string {
-  if (!s) return 'courant non connu';
-  return s.way === 'slack' ? 'courant faible' : `${speed(s.kn, units)} ${WAY[s.way]}`;
+  if (!s) return L('courant non connu', 'stream not known');
+  return s.way === 'slack' ? L('courant faible', 'weak stream') : `${speed(s.kn, units)} ${WAY[s.way]}`;
 }
 
 /** « Raz de Sein de 14:39 à 15:23 : courant 3,1 nd contre, renverse vers 15:30. » */
 export function crossingText(c: PassageCrossing, fmt: Intl.DateTimeFormat, units: UnitPrefs = DEFAULT_UNITS): string {
-  const when = `${c.name} de ${fmt.format(c.fromMs)} à ${fmt.format(c.toMs)}`;
-  if (!c.stream) return `${when} : courant fort possible, non connu de Kornog. Consultez l’atlas du Shom.`;
+  const when = L(`${c.name} de ${fmt.format(c.fromMs)} à ${fmt.format(c.toMs)}`, `${c.name} from ${fmt.format(c.fromMs)} to ${fmt.format(c.toMs)}`);
+  if (!c.stream) return L(`${when} : courant fort possible, non connu de Kornog. Consultez l’atlas du Shom.`, `${when}: strong stream possible, not known to Kornog. See the Shom tidal stream atlas.`);
   const s = c.stream;
-  return `${when} : ${s.way === 'slack' ? '' : 'courant '}${streamWords(s, units)}${s.turnMs !== null ? `, renverse vers ${fmt.format(s.turnMs)}` : ''}${c.windAgainst ? ', vent contre courant : mer dure' : ''}.`;
+  return L(`${when} : ${s.way === 'slack' ? '' : 'courant '}${streamWords(s, units)}${s.turnMs !== null ? `, renverse vers ${fmt.format(s.turnMs)}` : ''}${c.windAgainst ? ', vent contre courant : mer dure' : ''}.`, `${when}: ${streamWords(s, units)}${s.way === 'slack' ? '' : ' stream'}${s.turnMs !== null ? `, turn of the stream around ${fmt.format(s.turnMs)}` : ''}${c.windAgainst ? ', wind against stream: rough sea' : ''}.`);
 }
 
-const SOURCE = 'Shom, atlas de courants de marée 2D, Licence Ouverte 2.0';
-export const STREAMS_IGNORED = `L’heure d’arrivée ne tient pas compte de ces courants, donnés au plus fort du passage (${SOURCE}).`;
+const SOURCE = L('Shom, atlas de courants de marée 2D, Licence Ouverte 2.0', 'Shom, 2D tidal stream atlas, Licence Ouverte 2.0');
+export const STREAMS_IGNORED = L(`L’heure d’arrivée ne tient pas compte de ces courants, donnés au plus fort du passage (${SOURCE}).`, `The arrival time does not allow for these streams, given at the strongest point of the passage (${SOURCE}).`);
 /** With the optimiser, which sails in the ocean model's current. */
-export const STREAMS_UNDERSTATED = `L’heure d’arrivée compte le courant du modèle, bien plus faible que ces courants, donnés au plus fort du passage (${SOURCE}).`;
-export const streamRule = (units: UnitPrefs): string => `Un passage est déconseillé avec plus de ${speed(STREAM_AGAINST_KN, units)} de courant contraire, un courant contraire ou de travers de plus de la moitié de la vitesse du bateau, ou au moins ${windText(ROUGH_WIND_KN, units)} de vent contre au moins ${speed(ROUGH_STREAM_KN, units)} de courant. Le courant n’entre pas dans la durée ; il n’est vérifié que dans les passages connus (${SOURCE}).`;
+export const STREAMS_UNDERSTATED = L(`L’heure d’arrivée compte le courant du modèle, bien plus faible que ces courants, donnés au plus fort du passage (${SOURCE}).`, `The arrival time counts the model’s current, much weaker than these streams, given at the strongest point of the passage (${SOURCE}).`);
+export const streamRule = (units: UnitPrefs): string => L(`Un passage est déconseillé avec plus de ${speed(STREAM_AGAINST_KN, units)} de courant contraire, un courant contraire ou de travers de plus de la moitié de la vitesse du bateau, ou au moins ${windText(ROUGH_WIND_KN, units)} de vent contre au moins ${speed(ROUGH_STREAM_KN, units)} de courant. Le courant n’entre pas dans la durée ; il n’est vérifié que dans les passages connus (${SOURCE}).`, `A narrow passage is not advised with more than ${speed(STREAM_AGAINST_KN, units)} of foul stream, a foul or cross stream of more than half the boat’s speed, or at least ${windText(ROUGH_WIND_KN, units)} of wind against at least ${speed(ROUGH_STREAM_KN, units)} of stream. The stream is not counted in the duration; it is only checked in the passages Kornog knows (${SOURCE}).`);

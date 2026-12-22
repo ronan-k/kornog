@@ -6,6 +6,7 @@
  * built-in profiles and the user's persisted choices. Speeds and wind are in knots, angles in
  * degrees; the TWA is the angle between the heading and where the wind comes from.
  */
+import { L } from '../i18n';
 import { rad } from './geo';
 
 export interface Polar {
@@ -203,11 +204,11 @@ function profile(id: string, label: string, rows: [number, number[]][], scale = 
 
 /** Generic profiles. They are approximations, not measured polars of any boat. */
 export const BUILTIN_POLARS: Polar[] = [
-  profile('croiseur-30', 'Croiseur 30 pieds', CRUISER_36, 0.92),
-  profile('croiseur-36', 'Croiseur 36 pieds', CRUISER_36),
-  profile('sport-25', 'Voilier de sport 25 pieds', SPORT_25),
+  profile('croiseur-30', L('Croiseur 30 pieds', '30-foot cruiser'), CRUISER_36, 0.92),
+  profile('croiseur-36', L('Croiseur 36 pieds', '36-foot cruiser'), CRUISER_36),
+  profile('sport-25', L('Voilier de sport 25 pieds', '25-foot sports boat'), SPORT_25),
   // Shorter on the waterline and less close to the wind: the cruiser's shape scaled down, without its 40° row
-  profile('petit-6m', 'Petit voilier de 6 m environ (générique)', CRUISER_36.slice(1), 0.7)
+  profile('petit-6m', L('Petit voilier de 6 m environ (générique)', 'Small sailing boat, about 6 m (generic)'), CRUISER_36.slice(1), 0.7)
 ];
 
 /* ------------------------------------------------------------------ file parsing */
@@ -236,7 +237,7 @@ export function parsePolar(text: string, label: string): ParseResult {
     .split(/\r\n|\r|\n/)
     .map((raw, i) => ({ n: i + 1, raw }))
     .filter((l) => l.raw.trim() !== '');
-  if (lines.length === 0) return fail('Le fichier est vide.');
+  if (lines.length === 0) return fail(L('Le fichier est vide.', 'The file is empty.'));
   const commaSeparated = !/[\t;]/.test(lines[0].raw) && lines[0].raw.includes(',');
   const num = (c: string) => (NUMBER.test(c) && !(commaSeparated && c.includes(',')) ? Number(c.replace(',', '.')) : NaN);
 
@@ -244,34 +245,34 @@ export function parsePolar(text: string, label: string): ParseResult {
   const tws: number[] = [];
   for (const c of header.slice(1)) {
     const v = num(c);
-    if (!Number.isFinite(v) || v < 0) return fail(`Ligne ${lines[0].n} : « ${c} » n’est pas une vitesse de vent valide.`);
+    if (!Number.isFinite(v) || v < 0) return fail(L(`Ligne ${lines[0].n} : « ${c} » n’est pas une vitesse de vent valide.`, `Line ${lines[0].n}: “${c}” is not a valid wind speed.`));
     tws.push(v);
   }
-  if (tws.length < 2) return fail('Le tableau doit contenir au moins deux vitesses de vent (première ligne).');
-  if (tws.some((v, i) => i > 0 && v <= tws[i - 1])) return fail('Les vitesses de vent (première ligne) doivent être strictement croissantes.');
+  if (tws.length < 2) return fail(L('Le tableau doit contenir au moins deux vitesses de vent (première ligne).', 'The table must have at least two wind speeds (first row).'));
+  if (tws.some((v, i) => i > 0 && v <= tws[i - 1])) return fail(L('Les vitesses de vent (première ligne) doivent être strictement croissantes.', 'The wind speeds (first row) must be strictly increasing.'));
 
   const twa: number[] = [];
   const speeds: number[][] = [];
   for (const { n, raw } of lines.slice(1)) {
     const cells = splitCells(raw);
-    if (cells.length !== tws.length + 1) return fail(`Ligne ${n} : ${cells.length} colonnes au lieu de ${tws.length + 1}.`);
+    if (cells.length !== tws.length + 1) return fail(L(`Ligne ${n} : ${cells.length} colonnes au lieu de ${tws.length + 1}.`, `Line ${n}: ${cells.length} columns instead of ${tws.length + 1}.`));
     const angle = num(cells[0]);
-    if (!Number.isFinite(angle)) return fail(`Ligne ${n} : « ${cells[0]} » n’est pas un angle de vent valide.`);
-    if (angle < 0 || angle > 180) return fail(`Ligne ${n} : angle ${angle}° hors de l’intervalle entre 0 et 180°.`);
+    if (!Number.isFinite(angle)) return fail(L(`Ligne ${n} : « ${cells[0]} » n’est pas un angle de vent valide.`, `Line ${n}: “${cells[0]}” is not a valid wind angle.`));
+    if (angle < 0 || angle > 180) return fail(L(`Ligne ${n} : angle ${angle}° hors de l’intervalle entre 0 et 180°.`, `Line ${n}: angle ${angle}° is outside the range 0 to 180°.`));
     const row: number[] = [];
     for (const c of cells.slice(1)) {
       const v = num(c);
-      if (!Number.isFinite(v)) return fail(`Ligne ${n} : « ${c} » n’est pas un nombre.`);
-      if (v < 0) return fail(`Ligne ${n} : vitesse négative (${c}).`);
-      if (v > MAX_BOAT_KNOTS) return fail(`Ligne ${n} : vitesse invraisemblable (${v} nœuds).`);
+      if (!Number.isFinite(v)) return fail(L(`Ligne ${n} : « ${c} » n’est pas un nombre.`, `Line ${n}: “${c}” is not a number.`));
+      if (v < 0) return fail(L(`Ligne ${n} : vitesse négative (${c}).`, `Line ${n}: negative speed (${c}).`));
+      if (v > MAX_BOAT_KNOTS) return fail(L(`Ligne ${n} : vitesse invraisemblable (${v} nœuds).`, `Line ${n}: unlikely speed (${v} knots).`));
       row.push(v);
     }
     twa.push(angle);
     speeds.push(row);
   }
-  if (twa.length < 2) return fail('Le tableau doit contenir au moins deux angles de vent (première colonne).');
-  if (twa.some((v, i) => i > 0 && v <= twa[i - 1])) return fail('Les angles (première colonne) doivent être strictement croissants.');
-  if (!speeds.some((r) => r.some((v) => v > 0))) return fail('Le tableau ne contient aucune vitesse positive.');
+  if (twa.length < 2) return fail(L('Le tableau doit contenir au moins deux angles de vent (première colonne).', 'The table must have at least two wind angles (first column).'));
+  if (twa.some((v, i) => i > 0 && v <= twa[i - 1])) return fail(L('Les angles (première colonne) doivent être strictement croissants.', 'The angles (first column) must be strictly increasing.'));
+  if (!speeds.some((r) => r.some((v) => v > 0))) return fail(L('Le tableau ne contient aucune vitesse positive.', 'The table has no speed above zero.'));
   return { ok: true, polar: { id: 'custom', label, twa, tws, speeds } };
 }
 
@@ -362,7 +363,7 @@ export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultSto
     const raw = storage?.getItem(POLAR_STORAGE_KEY);
     if (!raw) return base;
     const s = JSON.parse(raw) as Partial<PolarPrefs>;
-    const custom = isPolar(s.custom) ? { ...s.custom, id: 'custom', label: String(s.custom.label ?? 'Polaire importée') } : null;
+    const custom = isPolar(s.custom) ? { ...s.custom, id: 'custom', label: String(s.custom.label ?? L('Polaire importée', 'Imported polar')) } : null;
     const knownProfile = typeof s.profile === 'string' && (BUILTIN_POLARS.some((p) => p.id === s.profile) || (s.profile === 'custom' && custom));
     const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
     const opt = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
@@ -419,7 +420,7 @@ export function resolvePolar(prefs: PolarPrefs): Polar {
   const base = profilePolar(prefs);
   const grid = prefs.edits?.[prefs.profile];
   if (!sameShape(base, grid)) return base;
-  return { ...base, label: `${base.label} (modifiée)`, speeds: grid.map((r) => r.slice()) };
+  return { ...base, label: L(`${base.label} (modifiée)`, `${base.label} (edited)`), speeds: grid.map((r) => r.slice()) };
 }
 
 export function isEdited(prefs: PolarPrefs): boolean {

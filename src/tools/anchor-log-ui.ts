@@ -5,6 +5,7 @@
  * page. With an anchor down one line, always visible, says whether it is watched right now, and a
  * spell without watch is reported afterwards.
  */
+import { L, LOCALE } from '../i18n';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
@@ -16,37 +17,37 @@ import { KM_PER_NM } from './geo';
 import { gpxFileName, Logbook, toGpx } from './logbook';
 import { metersPerPixel, type LivePosition } from './position';
 
-const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
-const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-const dayTimeFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const nf = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
+const dayTimeFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 /** The time last watched is stored this often, ms. */
 const SEEN_SAVE_MS = 10_000;
 
 function duration(ms: number): string {
   const min = Math.round(ms / 60_000);
   const hh = Math.floor(min / 60);
-  return hh > 0 ? `${hh} h ${String(min % 60).padStart(2, '0')}` : `${min} min`;
+  return hh > 0 ? L(`${hh} h ${String(min % 60).padStart(2, '0')}`, `${hh} h ${min % 60} min`) : `${min} min`;
 }
 
 /** French line for the anchor state. */
 export function anchorLine(s: AnchorState, radiusM: number): string {
-  const d = s.distM === null ? 'distance inconnue' : `${Math.round(s.distM)} m de l’ancre`;
+  const d = s.distM === null ? L('distance inconnue', 'distance unknown') : L(`${Math.round(s.distM)} m de l’ancre`, `${Math.round(s.distM)} m from the anchor`);
   switch (s.status) {
     case 'no-signal':
-      return 'Plus de position GPS depuis plus d’une minute : la surveillance est aveugle.';
+      return L('Plus de position GPS depuis plus d’une minute : la surveillance est aveugle.', 'No GPS position for more than a minute: the anchor watch is blind.');
     case 'dragging':
-      return `Chasse ! ${d}, hors du cercle de ${radiusM} m.`;
+      return L(`Chasse ! ${d}, hors du cercle de ${radiusM} m.`, `Dragging! ${d}, outside the ${radiusM} m circle.`);
     case 'outside':
-      return `Hors du cercle (${d}) : vérification à la prochaine position.`;
+      return L(`Hors du cercle (${d}) : vérification à la prochaine position.`, `Outside the circle (${d}): checking at the next position.`);
     default:
-      return s.distM === null ? `Mouillage enregistré, cercle de ${radiusM} m : attente de la position.` : `Au mouillage, ${d} (cercle de ${radiusM} m).`;
+      return s.distM === null ? L(`Mouillage enregistré, cercle de ${radiusM} m : attente de la position.`, `Anchor position saved, ${radiusM} m circle: waiting for the position.`) : L(`Au mouillage, ${d} (cercle de ${radiusM} m).`, `At anchor, ${d} (${radiusM} m circle).`);
   }
 }
 
 /** What to say after a spell without watch. */
 export function interruptionLine(i: Interruption): string {
   const sameDay = new Date(i.fromMs).toDateString() === new Date(i.toMs).toDateString();
-  return `Surveillance interrompue de ${(sameDay ? timeFmt : dayTimeFmt).format(i.fromMs)} à ${timeFmt.format(i.toMs)} (écran éteint, autre app ou GPS perdu) : vérifiez la position du bateau.`;
+  return L(`Surveillance interrompue de ${(sameDay ? timeFmt : dayTimeFmt).format(i.fromMs)} à ${timeFmt.format(i.toMs)} (écran éteint, autre app ou GPS perdu) : vérifiez la position du bateau.`, `Anchor watch interrupted from ${(sameDay ? timeFmt : dayTimeFmt).format(i.fromMs)} to ${timeFmt.format(i.toMs)} (screen off, another app or GPS lost): check the boat’s position.`);
 }
 
 /** A short repeating beep through Web Audio; created on a click so browsers let it play. */
@@ -137,7 +138,7 @@ class AnchorMarker {
     this.radiusM = radiusM;
     if (!this.marker) {
       this.circle = h('span.anchor-mark__circle', { 'aria-hidden': 'true' });
-      const el = h('div.anchor-mark', { role: 'img', 'aria-label': 'Ancre et cercle d’évitage' }, this.circle, h('span.anchor-mark__glyph', { 'aria-hidden': 'true' }, '⚓'));
+      const el = h('div.anchor-mark', { role: 'img', 'aria-label': L('Ancre et cercle d’évitage', 'Anchor and swinging circle') }, this.circle, h('span.anchor-mark__glyph', { 'aria-hidden': 'true' }, '⚓'));
       this.marker = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([lon, lat]).addTo(this.map);
       this.map.on('zoom', this.onZoom);
     }
@@ -183,7 +184,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     // The button disappears with the banner: keep the focus in the panel
     health.tabIndex = -1;
     health.focus();
-  } }, 'Couper l’alarme');
+  } }, L('Couper l’alarme', 'Silence the alarm'));
   const alarm = h('div.anchor-alarm', { role: 'alert', hidden: true, 'data-testid': 'anchor-alarm' }, icon(ICONS.alert), alarmText, silence);
   document.body.append(alarm);
 
@@ -198,19 +199,19 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   const healthText = h('span');
   // Apart from the announced text: it changes at every fix
   const healthDist = h('span.anchor-health__dist', { 'aria-hidden': 'true' });
-  const resume = h('button.btn', { type: 'button', 'data-testid': 'anchor-resume', onclick: resumeWatch }, 'Reprendre la surveillance');
+  const resume = h('button.btn', { type: 'button', 'data-testid': 'anchor-resume', onclick: resumeWatch }, L('Reprendre la surveillance', 'Resume the watch'));
   const health = h('div.anchor-health', { role: 'status', hidden: true, 'data-testid': 'anchor-health' }, icon(ICONS.alert), healthText, healthDist, resume);
   const gapText = h('span');
   const gapSeen = h('button.btn', { type: 'button', onclick: () => {
     watch.acknowledge();
     render();
-  } }, 'C’est vu');
+  } }, L('C’est vu', 'Got it'));
   const gap = h('div.anchor-gap', { role: 'status', hidden: true, 'data-testid': 'anchor-gap' }, gapText, gapSeen);
 
   /* ---------- Mouillage ---------- */
   const radius = h(
     'select.anchor__radius',
-    { 'aria-label': 'Rayon du cercle d’évitage', onchange: () => {
+    { 'aria-label': L('Rayon du cercle d’évitage', 'Radius of the swinging circle'), onchange: () => {
       radiusM = Number(radius.value);
       watch.setRadius(radiusM);
       if (watch.anchor) saveAnchor(storage, watch.anchor);
@@ -222,7 +223,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   const drop = h('button.btn.live__btn', { type: 'button', 'data-testid': 'anchor-drop', onclick: () => {
     const fix = live.state.fix;
     if (!fix || !fresh(fix.t)) {
-      dropNote = 'Position trop ancienne pour mouiller : attendez la prochaine, puis touchez à nouveau « Mouiller ici ».';
+      dropNote = L('Position trop ancienne pour mouiller : attendez la prochaine, puis touchez à nouveau « Mouiller ici ».', 'Position too old to drop the anchor: wait for the next one, then tap “Drop anchor here” again.');
       ctx.announce(dropNote);
       return render();
     }
@@ -233,25 +234,25 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     watch.update(fix, Date.now());
     // The watch needs the screen on: browsers stop the GPS of a sleeping page
     if (live.wakeLockSupported && !live.state.wakeLock) void live.setWakeLock(true);
-    ctx.announce(`Mouillage enregistré, cercle de ${radiusM} mètres.`);
+    ctx.announce(L(`Mouillage enregistré, cercle de ${radiusM} mètres.`, `Anchor position saved, ${radiusM} metre circle.`));
     refresh();
-  } }, icon(ICONS.check), 'Mouiller ici');
+  } }, icon(ICONS.check), L('Mouiller ici', 'Drop anchor here'));
   const weigh = h('button.btn.live__btn', { type: 'button', 'data-testid': 'anchor-weigh', onclick: () => {
     watch.clear();
     saveAnchor(storage, null);
     siren.stop();
     mark.hide();
-    ctx.announce('Ancre levée : surveillance arrêtée.');
+    ctx.announce(L('Ancre levée : surveillance arrêtée.', 'Anchor weighed: the watch is stopped.'));
     refresh();
-  } }, 'Lever l’ancre');
-  const testSound = h('button.btn.live__btn', { type: 'button', onclick: () => siren.test() }, 'Tester le son');
+  } }, L('Lever l’ancre', 'Weigh anchor'));
+  const testSound = h('button.btn.live__btn', { type: 'button', onclick: () => siren.test() }, L('Tester le son', 'Test the sound'));
   const anchorSection = h(
     'details.live__more',
     { open: Boolean(stored) },
-    h('summary', null, 'Mouillage'),
-    h('div.anchor__row', null, h('label.small', null, 'Rayon ', radius), drop, weigh, testSound),
+    h('summary', null, L('Mouillage', 'Anchor')),
+    h('div.anchor__row', null, h('label.small', null, L('Rayon ', 'Radius '), radius), drop, weigh, testSound),
     anchorStatus,
-    h('p.live__sub', null, 'Gardez Kornog ouvert, écran allumé et téléphone branché : verrouillé, ou avec une autre app au premier plan, le téléphone coupe le GPS de la page et l’alarme NE SONNE PLUS. Ne remplace pas une veille.')
+    h('p.live__sub', null, L('Gardez Kornog ouvert, écran allumé et téléphone branché : verrouillé, ou avec une autre app au premier plan, le téléphone coupe le GPS de la page et l’alarme NE SONNE PLUS. Ne remplace pas une veille.', 'Keep Kornog open, the screen on and the phone plugged in: when it is locked, or with another app in front, the phone cuts off the page’s GPS and the alarm NO LONGER SOUNDS. It does not replace an anchor watch.'))
   );
 
   /* ---------- Journal de bord ---------- */
@@ -259,39 +260,39 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   const record = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', 'data-testid': 'log-record', onclick: () => {
     if (log.recording) {
       log.stop();
-      ctx.announce('Enregistrement de la trace arrêté.');
+      ctx.announce(L('Enregistrement de la trace arrêté.', 'Track recording stopped.'));
     } else {
       log.start();
       const fix = live.state.fix;
       if (fix) log.add(fix);
-      ctx.announce(log.recording ? 'Enregistrement de la trace démarré.' : 'Journal plein : exportez puis effacez la trace.');
+      ctx.announce(log.recording ? L('Enregistrement de la trace démarré.', 'Track recording started.') : L('Journal plein : exportez puis effacez la trace.', 'Logbook full: export the track, then delete it.'));
     }
     refresh();
-  } }, 'Enregistrer la trace');
+  } }, L('Enregistrer la trace', 'Record the track'));
   const exportLink = h('a.btn.live__btn', { href: '#', 'data-testid': 'log-export', onclick: (e: Event) => {
     if (!log.points.length) {
       e.preventDefault();
       return;
     }
-    const url = URL.createObjectURL(new Blob([toGpx(log.points, 'Trace Kornog')], { type: 'application/gpx+xml' }));
+    const url = URL.createObjectURL(new Blob([toGpx(log.points, L('Trace Kornog', 'Kornog track'))], { type: 'application/gpx+xml' }));
     exportLink.setAttribute('href', url);
     exportLink.setAttribute('download', gpxFileName(log.points, Date.now()));
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  } }, icon(ICONS.download), 'Exporter GPX');
+  } }, icon(ICONS.download), L('Exporter GPX', 'Export GPX'));
   const wipe = h('button.btn.live__btn', { type: 'button', 'data-testid': 'log-clear', onclick: () => {
     if (!log.points.length) return;
-    if (!window.confirm('Effacer la trace enregistrée sur cet appareil ? Exportez-la d’abord pour la garder.')) return;
+    if (!window.confirm(L('Effacer la trace enregistrée sur cet appareil ? Exportez-la d’abord pour la garder.', 'Delete the track saved on this device? Export it first if you want to keep it.'))) return;
     log.clear();
-    ctx.announce('Trace effacée.');
+    ctx.announce(L('Trace effacée.', 'Track deleted.'));
     refresh();
-  } }, icon(ICONS.trash), 'Effacer');
+  } }, icon(ICONS.trash), L('Effacer', 'Delete'));
   const logSection = h(
     'details.live__more',
     { open: log.recording },
-    h('summary', null, 'Journal de bord'),
+    h('summary', null, L('Journal de bord', 'Logbook')),
     logStatus,
     h('div.live__actions', null, record, exportLink, wipe),
-    h('p.live__sub', null, 'La trace reste sur cet appareil (un point par minute ou tous les 15 m) ; l’export GPX s’ouvre dans les traceurs et les autres apps de navigation.')
+    h('p.live__sub', null, L('La trace reste sur cet appareil (un point par minute ou tous les 15 m) ; l’export GPX s’ouvre dans les traceurs et les autres apps de navigation.', 'The track stays on this device (one point a minute or every 15 m); the GPX export opens in chartplotters and other navigation apps.'))
   );
 
   const root = h('div.anchor-log', null, health, gap, anchorSection, logSection);
@@ -313,12 +314,12 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     drop.disabled = !live.state.fix;
     testSound.hidden = !a;
     weigh.hidden = !a;
-    anchorStatus.textContent = a ? (watching ? anchorLine(s, a.radiusM) : 'Mouillage enregistré.') : dropNote || (live.state.fix ? 'À l’aplomb de l’ancre, touchez « Mouiller ici ».' : 'Attente de la position GPS…');
-    if (watching && s.imprecise) anchorStatus.textContent += ` Position imprécise (±${Math.round(s.accuracyM ?? 0)} m) : agrandissez le cercle.`;
+    anchorStatus.textContent = a ? (watching ? anchorLine(s, a.radiusM) : L('Mouillage enregistré.', 'Anchor position saved.')) : dropNote || (live.state.fix ? L('À l’aplomb de l’ancre, touchez « Mouiller ici ».', 'When you are right above the anchor, tap “Drop anchor here”.') : L('Attente de la position GPS…', 'Waiting for the GPS position…'));
+    if (watching && s.imprecise) anchorStatus.textContent += L(` Position imprécise (±${Math.round(s.accuracyM ?? 0)} m) : agrandissez le cercle.`, ` Position not accurate (±${Math.round(s.accuracyM ?? 0)} m): make the circle larger.`);
     anchorStatus.classList.toggle('anchor__status--alarm', Boolean(a) && (s.status === 'dragging' || s.status === 'no-signal'));
     const sounding = watching && s.alarm;
     // The alert text changes with the state only, so screen readers do not repeat it at every fix
-    const alarmLine = a ? (s.status === 'no-signal' ? anchorLine(s, a.radiusM) : `Chasse ! Le bateau est sorti du cercle de ${a.radiusM} m.`) : '';
+    const alarmLine = a ? (s.status === 'no-signal' ? anchorLine(s, a.radiusM) : L(`Chasse ! Le bateau est sorti du cercle de ${a.radiusM} m.`, `Dragging! The boat has left the ${a.radiusM} m circle.`)) : '';
     if (alarmText.textContent !== alarmLine) alarmText.textContent = alarmLine;
     alarm.hidden = !sounding;
 
@@ -329,7 +330,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     if (healthText.textContent !== now.text) healthText.textContent = now.text;
     healthDist.textContent = a && gps && s.distM !== null ? `${Math.round(s.distM)} / ${a.radiusM} m` : '';
     resume.hidden = gps && siren.ready;
-    resume.textContent = gps ? 'Activer le son' : 'Reprendre la surveillance';
+    resume.textContent = gps ? L('Activer le son', 'Turn on the sound') : L('Reprendre la surveillance', 'Resume the watch');
     gap.hidden = !a || !watch.interruption;
     const gapLine = watch.interruption ? interruptionLine(watch.interruption) : '';
     if (gapText.textContent !== gapLine) gapText.textContent = gapLine;
@@ -344,14 +345,14 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
 
     const st = log.stats;
     record.setAttribute('aria-pressed', String(log.recording));
-    record.textContent = log.recording ? 'Arrêter l’enregistrement' : log.points.length ? 'Reprendre l’enregistrement' : 'Enregistrer la trace';
+    record.textContent = log.recording ? L('Arrêter l’enregistrement', 'Stop recording') : log.points.length ? L('Reprendre l’enregistrement', 'Resume recording') : L('Enregistrer la trace', 'Record the track');
     record.disabled = !log.recording && !live.state.fix;
     const gpsOn = live.state.status === 'active' || live.state.status === 'locating';
     exportLink.hidden = wipe.hidden = log.points.length === 0;
-    const since = log.points.length ? ` depuis ${timeFmt.format(log.points[0].t)}` : '';
+    const since = log.points.length ? L(` depuis ${timeFmt.format(log.points[0].t)}`, ` since ${timeFmt.format(log.points[0].t)}`) : '';
     logStatus.textContent = log.points.length
-      ? `${log.recording ? (gpsOn ? 'Enregistrement en cours' : 'Enregistrement en pause (GPS arrêté)') : 'Trace enregistrée'}${since} : ${nf.format(st.distanceKm / KM_PER_NM)} NM en ${duration(st.durationMs)}, ${log.points.length} point${log.points.length > 1 ? 's' : ''}.${log.full ? ' Journal plein : exportez puis effacez.' : ''}${log.saved ? '' : ' Mémoire de l’appareil pleine : la trace n’est plus sauvegardée, exportez-la.'}`
-      : 'Aucune trace enregistrée.';
+      ? L(`${log.recording ? (gpsOn ? 'Enregistrement en cours' : 'Enregistrement en pause (GPS arrêté)') : 'Trace enregistrée'}${since} : ${nf.format(st.distanceKm / KM_PER_NM)} NM en ${duration(st.durationMs)}, ${log.points.length} point${log.points.length > 1 ? 's' : ''}.${log.full ? ' Journal plein : exportez puis effacez.' : ''}${log.saved ? '' : ' Mémoire de l’appareil pleine : la trace n’est plus sauvegardée, exportez-la.'}`, `${log.recording ? (gpsOn ? 'Recording' : 'Recording paused (GPS stopped)') : 'Track saved'}${since}: ${nf.format(st.distanceKm / KM_PER_NM)} NM in ${duration(st.durationMs)}, ${log.points.length} point${log.points.length > 1 ? 's' : ''}.${log.full ? ' Logbook full: export, then delete.' : ''}${log.saved ? '' : ' The device’s storage is full: the track is no longer being saved, export it.'}`)
+      : L('Aucune trace enregistrée.', 'No track saved.');
   }
 
   function fresh(t: number): boolean {

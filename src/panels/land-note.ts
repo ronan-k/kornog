@@ -1,4 +1,5 @@
 /** « Prévision à terre » : the wind told is the land's, and the way to the forecast on the water nearby. */
+import { L } from '../i18n';
 import type { IsWater, SeaSearch } from '../data/nearest-sea';
 import { h } from '../ui/dom';
 
@@ -13,8 +14,8 @@ export function createLandNote(place: Place, search: (lat: number, lon: number) 
     .then((r) => {
       if (!r?.land) return;
       const { sea } = r;
-      el.append(sea ? 'Prévision à terre : souvent moins de vent.' : 'Prévision à terre.');
-      if (sea) el.append(' ', h('button.land-note__go', { type: 'button', onclick: () => open({ lat: sea.lat, lon: sea.lon }) }, `Voir en mer, à ${String(sea.km).replace('.', ',')} km`));
+      el.append(sea ? L('Prévision à terre : souvent moins de vent.', 'Forecast on land: often less wind.') : L('Prévision à terre.', 'Forecast on land.'));
+      if (sea) el.append(' ', h('button.land-note__go', { type: 'button', onclick: () => open({ lat: sea.lat, lon: sea.lon }) }, L(`Voir en mer, à ${String(sea.km).replace('.', ',')} km`, `See it at sea, ${sea.km} km away`)));
       el.hidden = false;
     })
     // No coastline, no claim

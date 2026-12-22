@@ -4,6 +4,7 @@
  * On small screens the rail folds into one "Couches" button and the drawer becomes a bottom sheet,
  * with the categories in a row at its top.
  */
+import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { CATEGORY_LABELS, CATEGORY_ORDER, LAYERS, LEVELS, getLayer, isChart, type Category } from '../layers/registry';
 import { particleLabel } from '../layers/particle-look';
@@ -83,10 +84,10 @@ export class LayerDrawer {
       );
       this.railButtons.set(c, b);
     }
-    this.rail = h('nav.rail.surface', { 'aria-label': 'Catégories de couches' }, [...this.railButtons.values()]);
+    this.rail = h('nav.rail.surface', { 'aria-label': L('Catégories de couches', 'Layer categories') }, [...this.railButtons.values()]);
 
     for (const c of CATEGORY_ORDER) this.chips.set(c, h('button.drawer__cat', { type: 'button', onclick: () => this.showCategory(c) }, icon(ICONS[CATEGORY_ICONS[c]]), h('span', null, CATEGORY_LABELS[c])));
-    const categories = h('div.drawer__cats', { role: 'group', 'aria-label': 'Catégories de couches' }, [...this.chips.values()]);
+    const categories = h('div.drawer__cats', { role: 'group', 'aria-label': L('Catégories de couches', 'Layer categories') }, [...this.chips.values()]);
 
     this.heading = h('h2.drawer__title', { id: uid('drawer') });
     this.list = h('div.drawer__list', { role: 'radiogroup', 'aria-labelledby': this.heading.id });
@@ -96,17 +97,17 @@ export class LayerDrawer {
     this.levelField = h('label.field', null, 'Altitude', this.levelSelect);
 
     const s = () => ctx.store.get();
-    const particles = toggle('Particules', () => s().particles, (v) => ctx.store.update({ particles: v }));
-    const arrows = toggle('Flèches de vent', () => s().arrows, (v) => ctx.store.update({ arrows: v }));
-    const globe = toggle('Globe 3D', () => s().projection === 'globe', (v) => ctx.store.update({ projection: v ? 'globe' : 'mercator' }));
-    const cvd = toggle('Couleurs adaptées aux daltoniens', () => s().palette === 'cvd', (v) => ctx.store.update({ palette: v ? 'cvd' : 'default' }));
+    const particles = toggle(L('Particules', 'Particles'), () => s().particles, (v) => ctx.store.update({ particles: v }));
+    const arrows = toggle(L('Flèches de vent', 'Wind arrows'), () => s().arrows, (v) => ctx.store.update({ arrows: v }));
+    const globe = toggle(L('Globe 3D', '3D globe'), () => s().projection === 'globe', (v) => ctx.store.update({ projection: v ? 'globe' : 'mercator' }));
+    const cvd = toggle(L('Couleurs adaptées aux daltoniens', 'Colour-blind friendly colours'), () => s().palette === 'cvd', (v) => ctx.store.update({ palette: v ? 'cvd' : 'default' }));
     const iso = segmented<Isolines>(
-      'Isolignes',
+      L('Isolignes', 'Isolines'),
       [
-        ['none', 'Aucune'],
-        ['pressure', 'Pression'],
-        ['temperature', 'Température'],
-        ['geopotential', 'Géopotentiel']
+        ['none', L('Aucune', 'None')],
+        ['pressure', L('Pression', 'Pressure')],
+        ['temperature', L('Température', 'Temperature')],
+        ['geopotential', L('Géopotentiel', 'Geopotential')]
       ],
       () => s().isolines,
       (v) => ctx.store.update({ isolines: v })
@@ -114,37 +115,37 @@ export class LayerDrawer {
     const obs = segmented<Observation>(
       'Observations',
       [
-        ['none', 'Aucune'],
+        ['none', L('Aucune', 'None')],
         ['radar', 'Radar'],
         ['satellite', 'Satellite']
       ],
       () => s().obs,
       (v) => ctx.store.update({ obs: v })
     );
-    const seamarks = toggle('Balises et phares (OpenSeaMap)', () => seamarksShown(s()), (v) => ctx.store.update(isChart(s().layer) ? { chartSeamarks: v } : { seamarks: v }));
-    const depths = toggle('Profondeurs (EMODnet)', () => s().depths, (v) => ctx.store.update({ depths: v }));
-    const seaNote = h('p.drawer__hint.small.muted', null, 'Visibles à partir du zoom 9.');
+    const seamarks = toggle(L('Balises et phares (OpenSeaMap)', 'Marks and lights (OpenSeaMap)'), () => seamarksShown(s()), (v) => ctx.store.update(isChart(s().layer) ? { chartSeamarks: v } : { seamarks: v }));
+    const depths = toggle(L('Profondeurs (EMODnet)', 'Depths (EMODnet)'), () => s().depths, (v) => ctx.store.update({ depths: v }));
+    const seaNote = h('p.drawer__hint.small.muted', null, L('Visibles à partir du zoom 9.', 'Visible from zoom 9.'));
     // Each view shows only the options that change something in it
     const perView = () => {
       const chart = isChart(s().layer);
       depths.el.hidden = !chart;
       const layer = getLayer(s().layer)!;
-      particles.el.lastElementChild!.textContent = particleLabel(layer) ?? 'Particules (aucune sur cette couche)';
+      particles.el.lastElementChild!.textContent = particleLabel(layer) ?? L('Particules (aucune sur cette couche)', 'Particles (none on this layer)');
       for (const el of [particles.el, iso.el, cvd.el]) el.hidden = chart;
     };
     this.syncers.push(perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync);
 
-    const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': 'Fermer le choix des couches', onclick: () => this.setOpen(false) }, icon(ICONS.close));
+    const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': L('Fermer le choix des couches', 'Close the layer list'), onclick: () => this.setOpen(false) }, icon(ICONS.close));
     this.drawer = h(
       'aside.drawer.surface',
-      { 'aria-label': 'Couches', hidden: true, onkeydown: (e: KeyboardEvent) => e.key === 'Escape' && this.setOpen(false, true) },
+      { 'aria-label': L('Couches', 'Layers'), hidden: true, onkeydown: (e: KeyboardEvent) => e.key === 'Escape' && this.setOpen(false, true) },
       h('div.drawer__head', null, this.heading, close),
       categories,
       this.list,
       this.levelField,
-      h('div.drawer__section', null, h('h3.drawer__subtitle', null, 'Sur la carte'), depths.el, particles.el, arrows.el, iso.el, obs.el, seamarks.el, seaNote, h('h3.drawer__subtitle', null, 'Affichage'), cvd.el, globe.el)
+      h('div.drawer__section', null, h('h3.drawer__subtitle', null, L('Sur la carte', 'On the map')), depths.el, particles.el, arrows.el, iso.el, obs.el, seamarks.el, seaNote, h('h3.drawer__subtitle', null, L('Affichage', 'Display')), cvd.el, globe.el)
     );
-    this.mobileButton = h('button.btn.layers-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.setOpen(!this.open) }, icon(ICONS.layers), 'Couches');
+    this.mobileButton = h('button.btn.layers-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.setOpen(!this.open) }, icon(ICONS.layers), L('Couches', 'Layers'));
 
     ctx.store.on(['layer', 'level'], (st) => {
       // The layer can change from elsewhere (navigation opens the chart): show its category
@@ -202,7 +203,7 @@ export class LayerDrawer {
           dataset: { layer: l.id },
           onclick: () => {
             this.ctx.store.update({ layer: l.id, ...(l.levels?.includes(s.level) ? {} : { level: 'surface' }) });
-            this.ctx.announce(`Couche : ${l.label}`);
+            this.ctx.announce(L(`Couche : ${l.label}`, `Layer: ${l.label}`));
             if (matchMedia('(max-width: 767px)').matches) this.setOpen(false);
           }
         },

@@ -2,6 +2,8 @@
  * Place search: an ARIA 1.2 combobox over the Open-Meteo geocoding API (French names), which
  * also accepts typed coordinates, plus a « Ma position » button.
  */
+import { L } from '../i18n';
+import { LANG } from '../i18n';
 import type { AppContext } from '../app';
 import { API, buildUrl } from '../data/point-client';
 import { NARROWS } from '../data/stream-atlas';
@@ -70,13 +72,13 @@ export function fallbackQueries(text: string): string[] {
 
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’'-]/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
 /** Words that begin several passages, and towns that are places of their own. */
-const COMMON = new Set(['de', 'chenal', 'passage', 'abords', 'entree', 'pertuis', 'passes', 'goulet', 'saint', 'malo', 'saint malo', 'brest', 'arcachon', 'golfe', 'du golfe', 'ile', 'barfleur', 'morbihan', 'du morbihan']);
+const COMMON = /^(?:de|chenal|passage|abords|entree|pertuis|passes|goulet|saint|malo|saint malo|brest|arcachon|golfe|du golfe|ile|barfleur|morbihan|du morbihan)$/;
 
 /** Narrows known to sailors that the place names service does not have: « Raz de Sein ». */
 export function passagesNamed(text: string): Option[] {
   const q = plain(text);
-  if (q.length < 3 || COMMON.has(q)) return [];
-  return NARROWS.filter((n) => ` ${plain(n.name)}`.includes(` ${q}`)).map((n) => ({ name: n.name, lat: n.lat, lon: n.lon, detail: 'Passage à fort courant' }));
+  if (q.length < 3 || COMMON.test(q)) return [];
+  return NARROWS.filter((n) => ` ${plain(n.name)}`.includes(` ${q}`)).map((n) => ({ name: n.name, lat: n.lat, lon: n.lon, detail: L('Passage à fort courant', 'Passage with a strong stream') }));
 }
 
 export function createSearch(ctx: AppContext): HTMLElement {
@@ -85,8 +87,8 @@ export function createSearch(ctx: AppContext): HTMLElement {
   const input = h('input.input.search__input', {
     type: 'search',
     role: 'combobox',
-    placeholder: 'Rechercher un lieu',
-    'aria-label': 'Rechercher un lieu',
+    placeholder: L('Rechercher un lieu', 'Search for a place'),
+    'aria-label': L('Rechercher un lieu', 'Search for a place'),
     'aria-autocomplete': 'list',
     'aria-expanded': 'false',
     'aria-controls': listId,
@@ -95,9 +97,9 @@ export function createSearch(ctx: AppContext): HTMLElement {
     spellcheck: 'false',
     enterkeyhint: 'search'
   });
-  const listbox = h('ul.search__list.surface', { id: listId, role: 'listbox', 'aria-label': 'Lieux trouvés', hidden: true });
+  const listbox = h('ul.search__list.surface', { id: listId, role: 'listbox', 'aria-label': L('Lieux trouvés', 'Places found'), hidden: true });
   const status = h('div.sr-only', { id: statusId, role: 'status' });
-  const locate = h('button.btn.btn--icon.search__locate', { type: 'button', 'aria-label': 'Météo à ma position', title: 'Météo à ma position' }, icon(ICONS.locate));
+  const locate = h('button.btn.btn--icon.search__locate', { type: 'button', 'aria-label': L('Météo à ma position', 'Weather at my position'), title: L('Météo à ma position', 'Weather at my position') }, icon(ICONS.locate));
 
   let options: Option[] = [];
   let active = -1;
@@ -149,7 +151,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
     const open = options.length > 0 || !!message;
     listbox.hidden = !open;
     input.setAttribute('aria-expanded', String(open));
-    status.textContent = message ?? (options.length === 1 ? '1 lieu trouvé.' : `${options.length} lieux trouvés.`);
+    status.textContent = message ?? (options.length === 1 ? L('1 lieu trouvé.', '1 place found.') : L(`${options.length} lieux trouvés.`, `${options.length} places found.`));
   };
 
   const pick = (o: Option) => {
@@ -162,7 +164,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
     close();
     flyTo(ctx, o.lon, o.lat, 9);
     ctx.store.update({ point: { lat: o.lat, lon: o.lon, tab: 'forecast', name: o.name, region: o.region } });
-    ctx.announce(`${o.name} : prévisions ouvertes.`);
+    ctx.announce(L(`${o.name} : prévisions ouvertes.`, `${o.name}: forecast open.`));
     // Keyboard users land on the forecast: the panel renders after the store update
     setTimeout(() => document.querySelector<HTMLElement>('.point-panel__title')?.focus(), 0);
   };
@@ -172,7 +174,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
     abort?.abort();
     abort = null;
     const coords = parseCoordinates(text);
-    const coordOption: Option[] = coords ? [{ name: formatLatLon(coords.lat, coords.lon), lat: coords.lat, lon: coords.lon, detail: 'Coordonnées' }] : [];
+    const coordOption: Option[] = coords ? [{ name: formatLatLon(coords.lat, coords.lon), lat: coords.lat, lon: coords.lon, detail: L('Coordonnées', 'Coordinates') }] : [];
     if (coords || text.trim().length < 2) {
       options = coordOption;
       if (options.length) render();
@@ -186,7 +188,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
       let found: GeoResult[] = [];
       let other: string | undefined;
       for (const name of [text.trim(), ...fallbackQueries(text)]) {
-        const url = buildUrl(API.geocoding, { name, count: 10, language: 'fr', format: 'json' });
+        const url = buildUrl(API.geocoding, { name, count: 10, language: LANG, format: 'json' });
         const res = await ctx.client.get<{ results?: GeoResult[] }>(url, { cost: 0, signal: ctrl.signal, ttlMs: 7 * 86_400_000 });
         if (mySeq !== seq) return;
         found = res.data.results ?? [];
@@ -203,13 +205,13 @@ export function createSearch(ctx: AppContext): HTMLElement {
         lat: r.latitude,
         lon: r.longitude,
         region: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? ''].filter(Boolean).join(', ') || undefined,
-        detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? '', typeof r.elevation === 'number' && r.elevation > -500 ? `altitude ${formatValue(r.elevation, 'length', units)}` : ''].filter(Boolean).join(', ')
+        detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? '', typeof r.elevation === 'number' && r.elevation > -500 ? L(`altitude ${formatValue(r.elevation, 'length', units)}`, `altitude ${formatValue(r.elevation, 'length', units)}`) : ''].filter(Boolean).join(', ')
       })));
-      render(!options.length ? 'Aucun lieu trouvé.' : other && !passages.length ? `Rien pour « ${text.trim()} ». Lieux proches :` : undefined);
+      render(!options.length ? L('Aucun lieu trouvé.', 'No place found.') : other && !passages.length ? L(`Rien pour « ${text.trim()} ». Lieux proches :`, `Nothing for “${text.trim()}”. Similar places:`) : undefined);
     } catch (e) {
       if (mySeq !== seq || (e as { name?: string })?.name === 'AbortError') return;
       options = passages;
-      render('La recherche n’a pas abouti. Vérifiez la connexion puis réessayez.');
+      render(L('La recherche n’a pas abouti. Vérifiez la connexion puis réessayez.', 'The search failed. Check the connection, then try again.'));
     }
   };
 
@@ -271,24 +273,24 @@ export function createSearch(ctx: AppContext): HTMLElement {
 
   locate.addEventListener('click', () => {
     if (!('geolocation' in navigator)) {
-      ctx.notices.show({ id: 'geolocation', kind: 'warning', text: 'Votre navigateur ne permet pas de vous localiser. Recherchez un lieu à la place.' });
+      ctx.notices.show({ id: 'geolocation', kind: 'warning', text: L('Votre navigateur ne permet pas de vous localiser. Recherchez un lieu à la place.', 'Your browser cannot locate you. Search for a place instead.') });
       return;
     }
     locate.setAttribute('aria-busy', 'true');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         locate.removeAttribute('aria-busy');
-        pick({ name: 'Ma position', lat: pos.coords.latitude, lon: pos.coords.longitude, detail: '' });
+        pick({ name: L('Ma position', 'My position'), lat: pos.coords.latitude, lon: pos.coords.longitude, detail: '' });
         input.value = '';
       },
       (err) => {
         locate.removeAttribute('aria-busy');
         const text =
           err.code === err.PERMISSION_DENIED
-            ? `Localisation refusée. ${LOCATION_HELP}`
+            ? L(`Localisation refusée. ${LOCATION_HELP}`, `Location refused. ${LOCATION_HELP}`)
             : err.code === err.TIMEOUT
-              ? 'La localisation a pris trop de temps. Réessayez ou recherchez un lieu.'
-              : 'Votre position n’a pas pu être déterminée. Recherchez un lieu à la place.';
+              ? L('La localisation a pris trop de temps. Réessayez ou recherchez un lieu.', 'Finding your location took too long. Try again or search for a place.')
+              : L('Votre position n’a pas pu être déterminée. Recherchez un lieu à la place.', 'Your position could not be found. Search for a place instead.');
         ctx.notices.show({ id: 'geolocation', kind: 'warning', text });
       },
       { enableHighAccuracy: false, timeout: 15_000, maximumAge: 300_000 }

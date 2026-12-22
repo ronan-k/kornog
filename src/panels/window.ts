@@ -5,6 +5,7 @@
  * All values are in base units (m/s, m, mm/h). A missing value never counts as within limits:
  * an hour with a gap is a no-go, whatever the other values say.
  */
+import { L } from '../i18n';
 import { KN_PER_MS } from '../data/units';
 
 /** What can stop (or nearly stop) an hour. */
@@ -137,12 +138,12 @@ export function nogoKind(blockers: Factor[]): NogoKind {
   return 'calm';
 }
 
-const DANGER_WORD: Partial<Record<Factor, string>> = { windMax: 'vent', gust: 'rafales', wave: 'mer' };
+const DANGER_WORD: Partial<Record<Factor, string>> = L({ windMax: 'vent', gust: 'rafales', wave: 'mer' }, { windMax: 'wind', gust: 'gusts', wave: 'sea' });
 
 /** The day in a few words, from its daylight hours when it has any: « trop peu de vent ». */
 export function dayReason(day: Pick<HourVerdict, 'status' | 'blockers'>[]): string {
   const light = day.filter((v) => !v.blockers.includes('night'));
-  if (!light.length) return day.some((v) => nogoKind(v.blockers) === 'danger') ? 'nuit, et trop fort' : 'nuit';
+  if (!light.length) return day.some((v) => nogoKind(v.blockers) === 'danger') ? L('nuit, et trop fort', 'night, and too strong') : L('nuit', 'night');
   const good = light.filter((v) => v.status === 'ok').length;
   const near = light.filter((v) => v.status === 'marginal').length;
   const bad = light.filter((v) => v.status === 'nogo');
@@ -154,14 +155,14 @@ export function dayReason(day: Pick<HourVerdict, 'status' | 'blockers'>[]): stri
   if (bad.length) {
     if (top === 'danger') {
       const words = (['windMax', 'gust', 'wave'] as const).filter((f) => bad.some((v) => v.blockers.includes(f))).map((f) => DANGER_WORD[f]);
-      why = `trop fort : ${words.join(', ')}`;
-    } else why = { missing: 'données manquantes', rain: 'pluie', calm: 'trop peu de vent' }[top as 'missing' | 'rain' | 'calm'];
+      why = L(`trop fort : ${words.join(', ')}`, `too strong: ${words.join(', ')}`);
+    } else why = L({ missing: 'données manquantes', rain: 'pluie', calm: 'trop peu de vent' }, { missing: 'missing data', rain: 'rain', calm: 'too little wind' })[top as 'missing' | 'rain' | 'calm'];
     // Danger is told even when it is not the main reason
-    if (top !== 'danger' && count('danger')) why += `, et trop fort ${count('danger')} h`;
+    if (top !== 'danger' && count('danger')) why += L(`, et trop fort ${count('danger')} h`, `, and too strong for ${count('danger')} h`);
   }
-  const some = [good ? `${good} h favorable${good > 1 ? 's' : ''}` : '', near ? `${near} h limite${near > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+  const some = [good ? L(`${good} h favorable${good > 1 ? 's' : ''}`, `${good} h good`) : '', near ? L(`${near} h limite${near > 1 ? 's' : ''}`, `${near} h borderline`) : ''].filter(Boolean).join(', ');
   if (!some) return why;
-  return `${some}${why ? `, sinon ${why}` : ''}`;
+  return `${some}${why ? L(`, sinon ${why}`, `, otherwise ${why}`) : ''}`;
 }
 
 function sortFactors(f: Factor[]): Factor[] {
@@ -208,23 +209,23 @@ export interface LimitFormatters {
 /** « Aucun créneau : les rafales dépassent 25 nd la plupart du temps. » */
 export function limitingFactorSummary(blockers: Blocker[], l: WindowLimits, totalHours: number, fmt: LimitFormatters): string {
   const top = blockers[0];
-  if (!totalHours) return 'Aucun créneau : pas de prévision disponible.';
-  if (!top) return `Aucun créneau : les bonnes heures ne font jamais ${l.durationH} h d’affilée.`;
+  if (!totalHours) return L('Aucun créneau : pas de prévision disponible.', 'No window: no forecast available.');
+  if (!top) return L(`Aucun créneau : les bonnes heures ne font jamais ${l.durationH} h d’affilée.`, `No window: the good hours never last ${l.durationH} h in a row.`);
   const what: Record<Factor, string> = {
-    windMin: `le vent moyen reste sous ${fmt.speed(l.windMin)}`,
-    windMax: `le vent moyen dépasse ${fmt.speed(l.windMax)}`,
-    gust: `les rafales dépassent ${fmt.speed(l.gustMax)}`,
-    wave: `la mer dépasse ${fmt.wave(l.waveMax)}`,
-    rain: `la pluie dépasse ${fmt.rain(l.rainMax)}`,
-    night: 'il fait nuit',
-    missing: 'des données manquent'
+    windMin: L(`le vent moyen reste sous ${fmt.speed(l.windMin)}`, `the mean wind stays below ${fmt.speed(l.windMin)}`),
+    windMax: L(`le vent moyen dépasse ${fmt.speed(l.windMax)}`, `the mean wind exceeds ${fmt.speed(l.windMax)}`),
+    gust: L(`les rafales dépassent ${fmt.speed(l.gustMax)}`, `gusts exceed ${fmt.speed(l.gustMax)}`),
+    wave: L(`la mer dépasse ${fmt.wave(l.waveMax)}`, `the sea exceeds ${fmt.wave(l.waveMax)}`),
+    rain: L(`la pluie dépasse ${fmt.rain(l.rainMax)}`, `the rain exceeds ${fmt.rain(l.rainMax)}`),
+    night: L('il fait nuit', 'it is dark'),
+    missing: L('des données manquent', 'data is missing')
   };
-  const often = `${what[top.factor]} ${top.hours / totalHours > 0.5 ? 'la plupart du temps' : 'le plus souvent'}`;
+  const often = `${what[top.factor]} ${top.hours / totalHours > 0.5 ? L('la plupart du temps', 'most of the time') : L('le plus souvent', 'most often')}`;
   // A limit crossed by too much is always told, and before the rest, even when it is not the most frequent reason
   const danger = (b: Blocker) => b.factor === 'windMax' || b.factor === 'gust' || b.factor === 'wave';
   const others = blockers.filter((b) => b !== top && danger(b)).map((b) => `${what[b.factor]} (${b.hours} h)`);
   const parts = danger(top) ? [often, ...others] : [...others, often];
-  return `Aucun créneau : ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')}, et ${parts[parts.length - 1]}` : parts[0]}.`;
+  return L(`Aucun créneau : ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')}, et ${parts[parts.length - 1]}` : parts[0]}.`, `No window: ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}` : parts[0]}.`);
 }
 
 /** Limits read back from storage: any missing or nonsensical field falls back to its default. */

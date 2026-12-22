@@ -4,6 +4,7 @@
  * one (ECMWF 06Z/18Z stop at +144 h), the previous complete 00Z/12Z run extends the horizon.
  */
 
+import { L } from '../i18n';
 import type { RegionManifest, RunDescription } from '../offline/regions';
 import { withTimeout } from './timeout';
 
@@ -67,19 +68,19 @@ function isDefinitiveMiss(e: unknown): boolean {
 }
 
 function parseDate(s: unknown): Date {
-  if (typeof s !== 'string') throw new RunMetaError('date manquante');
+  if (typeof s !== 'string') throw new RunMetaError(L('date manquante', 'date missing'));
   // S3 times come as "2026-12-19T06:00Z" or "2026-12-19T06:00:00Z"
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) throw new RunMetaError(`date invalide: ${s}`);
+  if (Number.isNaN(d.getTime())) throw new RunMetaError(L(`date invalide: ${s}`, `invalid date: ${s}`));
   return d;
 }
 
 /** Validates a latest.json / meta.json document; throws RunMetaError on anything unexpected. */
 export function parseRunMeta(json: unknown): RunMeta {
-  if (!json || typeof json !== 'object') throw new RunMetaError('document vide');
+  if (!json || typeof json !== 'object') throw new RunMetaError(L('document vide', 'empty document'));
   const j = json as Record<string, unknown>;
-  if (!Array.isArray(j.valid_times) || j.valid_times.length === 0) throw new RunMetaError('valid_times manquant');
-  if (!Array.isArray(j.variables)) throw new RunMetaError('variables manquant');
+  if (!Array.isArray(j.valid_times) || j.valid_times.length === 0) throw new RunMetaError(L('valid_times manquant', 'valid_times missing'));
+  if (!Array.isArray(j.variables)) throw new RunMetaError(L('variables manquant', 'variables missing'));
   const validTimes = j.valid_times.map(parseDate).sort((a, b) => a.getTime() - b.getTime());
   return {
     reference: parseDate(j.reference_time),

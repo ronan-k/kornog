@@ -7,6 +7,7 @@
  * Cross-track error is positive to starboard (the boat is to the right of the track, looking
  * from the leg start to the leg end) and negative to port.
  */
+import { L } from '../i18n';
 import { bearing, EARTH_RADIUS_KM, haversine, KM_PER_NM, rad, type LatLon } from './geo';
 
 const R_NM = EARTH_RADIUS_KM / KM_PER_NM;
@@ -73,9 +74,10 @@ export function startLeg(points: LatLon[], boat: LatLon): number {
   return off(best) <= ON_ROUTE_NM ? best : 1;
 }
 
-export function xteSide(xteNm: number, centreNm = 0.005): 'bâbord' | 'tribord' | 'centre' {
+/** Side of the route the boat is on, in words; 'centre' is a key that code compares. */
+export function xteSide(xteNm: number, centreNm = 0.005): string {
   if (Math.abs(xteNm) < centreNm) return 'centre';
-  return xteNm > 0 ? 'tribord' : 'bâbord';
+  return xteNm > 0 ? L('tribord', 'starboard') : L('bâbord', 'port');
 }
 
 /** Velocity made good toward a bearing, knots (negative when moving away); null without a course. */

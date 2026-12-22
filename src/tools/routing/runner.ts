@@ -2,9 +2,10 @@
  * Runs the isochrone search in a Web Worker (the front grows to hundreds of points over dozens of
  * steps: well over 100 ms), with progress and cancellation; inline where Workers do not exist.
  */
+import { L } from '../../i18n';
 import type { LatLon } from '../geo';
 import type { Polar, SailSettings } from '../polars';
-import { isochroneRoute, type IsochroneProgress, type IsochroneResult, type LandInput } from './isochrone';
+import { isochroneErrorText, isochroneRoute, type IsochroneProgress, type IsochroneResult, type LandInput } from './isochrone';
 import { CurrentGrid, type CurrentGridData } from './current';
 import { WindGrid, type WindGridData } from './wind';
 
@@ -32,7 +33,7 @@ export interface RunOptions {
   signal?: AbortSignal;
 }
 
-const abortError = () => Object.assign(new Error('Calcul annulé.'), { name: 'AbortError' });
+const abortError = () => Object.assign(new Error(L('Calcul annulé.', 'Calculation cancelled.')), { name: 'AbortError' });
 
 export function runIsochroneInline(req: RunRequest, onProgress?: (p: IsochroneProgress) => void, isCancelled?: () => boolean): IsochroneResult {
   const grid = new WindGrid(req.grid);
@@ -80,12 +81,14 @@ export function runIsochrone(req: RunRequest, opts: RunOptions = {}): Promise<Is
       if (e.data.type === 'progress') onProgress?.(e.data.progress);
       else {
         finish();
-        resolve(e.data.result);
+        const { result } = e.data;
+        // The worker may speak another language than the page
+        resolve(result.ok ? result : { ...result, error: { ...result.error, message: isochroneErrorText(result.error) } });
       }
     };
     worker.onerror = (e) => {
       finish();
-      reject(new Error(e.message || 'Le calcul du routage a échoué.'));
+      reject(new Error(e.message || L('Le calcul du routage a échoué.', 'The routing calculation failed.')));
     };
     worker.postMessage(req);
   });

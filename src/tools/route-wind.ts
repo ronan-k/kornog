@@ -2,6 +2,7 @@
  * Winds of the route tools, computed in knots and shown in the user's unit. Boat speeds and
  * currents stay in knots, as polars are written.
  */
+import { L } from '../i18n';
 import { convert, DEFAULT_UNITS, formatNumber, formatValue, KN_PER_MS, toBase, unitLabel, type UnitPrefs } from '../data/units';
 import { clampMaxWind, MAX_MAX_WIND_KN } from './routing/departures';
 
@@ -9,7 +10,7 @@ export const windNumber = (kn: number, units: UnitPrefs) => formatNumber(kn / KN
 export const windUnit = (units: UnitPrefs) => unitLabel('speed', units);
 export const windText = (kn: number, units: UnitPrefs) => formatValue(kn / KN_PER_MS, 'speed', units);
 /** In a sentence: « 25 nœuds » rather than « 25 nd ». */
-export const windWords = (kn: number, units: UnitPrefs) => (units.speed === 'kt' ? `${windNumber(kn, units)} nœuds` : windText(kn, units));
+export const windWords = (kn: number, units: UnitPrefs) => (units.speed === 'kt' ? L(`${windNumber(kn, units)} nœuds`, `${windNumber(kn, units)} knots`) : windText(kn, units));
 
 const BFT: UnitPrefs = { ...DEFAULT_UNITS, speed: 'bft' };
 /** Top of a Beaufort force, knots. */

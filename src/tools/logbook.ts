@@ -3,6 +3,7 @@
  * distance and duration, exported as GPX 1.1 for chart plotters and other apps. Nothing leaves the
  * device unless the user downloads the file.
  */
+import { L } from '../i18n';
 import type { KeyValueStorage } from '../state/storage';
 import { haversine } from './geo';
 import type { Fix } from './position';
@@ -145,5 +146,5 @@ export function toGpx(points: TrackPoint[], name: string): string {
 export function gpxFileName(points: TrackPoint[], nowMs: number): string {
   const d = new Date(points[0]?.t ?? nowMs);
   const p = (n: number) => String(n).padStart(2, '0');
-  return `kornog-trace-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.gpx`;
+  return L(`kornog-trace-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.gpx`, `kornog-track-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.gpx`);
 }

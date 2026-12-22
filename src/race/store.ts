@@ -1,8 +1,9 @@
 /** What the race module keeps in this browser, read back field by field so one bad value never costs the rest. */
+import { L } from '../i18n';
 import { parseStoredObject, type KeyValueStorage } from '../state/storage';
 import { MAX_ACCURACY_M, type TrackPoint } from '../tools/logbook';
 import type { Fix } from '../tools/position';
-import { parseCourse, type Course } from './course';
+import { MARK_KINDS, parseCourse, type Course, type MarkKind } from './course';
 import type { Current } from './laylines';
 import type { LineEnd, LineEndId } from './line';
 import type { RaceTimer, SequenceId } from './timer';
@@ -34,7 +35,16 @@ export interface WindEntry {
 export interface RaceEvent {
   t: number;
   kind: 'start' | 'mark' | 'finish';
+  /** What was passed: a kind of mark, or « start ». Races kept by older versions hold a French text. */
   label: string;
+}
+
+/** An event in the language of the moment, whatever the one it was kept in. */
+export function eventName(e: RaceEvent): string {
+  if (Object.hasOwn(MARK_KINDS, e.label)) return MARK_KINDS[e.label as MarkKind];
+  if (e.kind === 'start') return L('Départ', 'Start');
+  const plain = MARK_KINDS[e.kind === 'finish' ? 'finish' : 'waypoint'];
+  return L(e.label || plain, plain);
 }
 
 export interface RaceSettings {

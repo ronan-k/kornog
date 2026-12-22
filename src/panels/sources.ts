@@ -3,6 +3,7 @@
  * and does not say which. One light request asks the likely ones for the same wind: hours where a
  * model's value is exactly the forecast's are that model's. Nothing is named without that match.
  */
+import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost } from '../data/point-client';
 import { formatDayHour, type Values } from './charts';
@@ -105,7 +106,7 @@ export function withRun(label: string, runs: Runs): string {
 
 /** « AROME (run 22/12, 03 UTC) jusqu’à jeu. 24, 02 h, puis ARPEGE Europe » */
 export function sourceText(segments: Segment[], runs: Runs, tz: string): string {
-  return segments.map((s, i) => `${withRun(s.label, runs)}${i < segments.length - 1 ? ` jusqu’à ${formatDayHour(s.to, tz)}` : ''}`).join(', puis ');
+  return segments.map((s, i) => L(`${withRun(s.label, runs)}${i < segments.length - 1 ? ` jusqu’à ${formatDayHour(s.to, tz)}` : ''}`, `${withRun(s.label, runs)}${i < segments.length - 1 ? ` until ${formatDayHour(s.to, tz)}` : ''}`)).join(L(', puis ', ', then '));
 }
 
 /** Latest run of a data set, unless it came out after the forecast in hand was fetched. */

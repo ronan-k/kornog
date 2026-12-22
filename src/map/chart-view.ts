@@ -1,4 +1,5 @@
 /** The chart view as a state: when seamarks show, and opening it for a navigation. */
+import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { isChart } from '../layers/registry';
 import type { AppState } from '../state/store';
@@ -58,7 +59,7 @@ export function offerChartAtSea(
     asked = true;
     void overWater(fix.lat, fix.lon).then((sea) => {
       if (!sea || isChart(store.get().layer)) return;
-      notices.show({ id: 'chart-offer', kind: 'info', timeout: 15_000, text: 'Vous êtes sur l’eau.', actions: [{ label: 'Voir la carte', run: () => store.update({ layer: 'chart', level: 'surface' }) }] });
+      notices.show({ id: 'chart-offer', kind: 'info', timeout: 15_000, text: L('Vous êtes sur l’eau.', 'You are on the water.'), actions: [{ label: L('Voir la carte', 'Show the chart'), run: () => store.update({ layer: 'chart', level: 'surface' }) }] });
     }, () => undefined);
   });
 }

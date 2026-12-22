@@ -3,6 +3,7 @@
  * roads without colour. This note says so when over a quarter of the water on screen is empty, and offers the
  * finest model of the same kind.
  */
+import { L } from '../i18n';
 import { getValueFromLatLong } from '@openmeteo/weather-map-layer';
 import type { AppContext } from '../app';
 import { MODELS, type ModelInfo } from '../data/catalogue';
@@ -76,8 +77,8 @@ export class SeaGapNote {
     this.el.hidden = !empty;
     if (!empty || !s) return;
     const finer = finerModel(s.model);
-    const why = `Pas de valeur ici : la grille de ${s.model.short} (${s.model.resolution}) est trop large près des côtes.`;
-    this.el.replaceChildren(why, ...(finer ? [' ', h('button.btn', { type: 'button', onclick: () => this.use(finer) }, `Essayer ${finer.short}`)] : []));
+    const why = L(`Pas de valeur ici : la grille de ${s.model.short} (${s.model.resolution}) est trop large près des côtes.`, `No value here: the ${s.model.short} grid (${s.model.resolution}) is too coarse near the coast.`);
+    this.el.replaceChildren(why, ...(finer ? [' ', h('button.btn', { type: 'button', onclick: () => this.use(finer) }, L(`Essayer ${finer.short}`, `Try ${finer.short}`))] : []));
   }
 
   private use(m: ModelInfo): void {

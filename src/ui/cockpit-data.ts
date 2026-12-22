@@ -2,6 +2,7 @@
  * Pure helpers of the cockpit view: which hour to show, the 3-hour pressure trend, the next hours
  * of wind, the Beaufort name, and the grid cell a moving position is snapped to for requests.
  */
+import { L } from '../i18n';
 import type { Values } from '../panels/charts';
 import { segmentAt, withRun, type Sources } from '../panels/sources';
 
@@ -17,15 +18,21 @@ export function indexAt(time: number[], at: number): number {
 
 /** The model behind the hour `t` (UNIX seconds). `undefined`: not known yet; `null`: cannot be told. */
 export function modelText(sources: Sources | null | undefined, t: number): string {
-  if (sources === undefined) return 'en cours d’identification';
+  if (sources === undefined) return L('en cours d’identification', 'being identified');
   const seg = sources && segmentAt(sources.segments, t);
-  return seg ? withRun(seg.label, sources.runs) : 'mélange automatique d’Open-Meteo';
+  return seg ? withRun(seg.label, sources.runs) : L('mélange automatique d’Open-Meteo', 'automatic Open-Meteo mix');
 }
 
 export interface Trend {
   /** Change over the last 3 h, in the series' unit, or null when unknown. */
   delta: number | null;
   label: 'en hausse' | 'en baisse' | 'stable' | 'en hausse rapide' | 'en baisse rapide' | 'tendance inconnue';
+}
+
+/** The label is a key that code compares; this is what the screen shows. */
+export function trendText(label: Trend['label']): string {
+  const english: Record<Trend['label'], string> = { 'en hausse': 'rising', 'en baisse': 'falling', stable: 'steady', 'en hausse rapide': 'rising fast', 'en baisse rapide': 'falling fast', 'tendance inconnue': 'trend unknown' };
+  return L<string>(label, english[label]);
 }
 
 /** Pressure now against 3 h earlier: stable under 1 hPa, rapid from 4 hPa. */
@@ -68,7 +75,10 @@ export function windStrip(w: WindSeries, at: number, count = 6): StripCell[] {
   return out;
 }
 
-const BEAUFORT = ['Calme', 'Très légère brise', 'Légère brise', 'Petite brise', 'Jolie brise', 'Bonne brise', 'Vent frais', 'Grand frais', 'Coup de vent', 'Fort coup de vent', 'Tempête', 'Violente tempête', 'Ouragan'];
+const BEAUFORT = L(
+  ['Calme', 'Très légère brise', 'Légère brise', 'Petite brise', 'Jolie brise', 'Bonne brise', 'Vent frais', 'Grand frais', 'Coup de vent', 'Fort coup de vent', 'Tempête', 'Violente tempête', 'Ouragan'],
+  ['Calm', 'Light air', 'Light breeze', 'Gentle breeze', 'Moderate breeze', 'Fresh breeze', 'Strong breeze', 'Near gale', 'Gale', 'Severe gale', 'Storm', 'Violent storm', 'Hurricane force']
+);
 
 export function beaufortName(force: number): string {
   return BEAUFORT[Math.max(0, Math.min(12, Math.round(force)))];

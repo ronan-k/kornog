@@ -3,6 +3,7 @@
  * the download and the list of saved regions. A native <dialog>, like Réglages and À propos; a
  * download goes on when it is closed, and notices then report it.
  */
+import { L, LOCALE } from '../i18n';
 import { getModel, MODELS, type BBox } from '../data/catalogue';
 import {
   OFFLINE_REASONS,
@@ -65,27 +66,27 @@ const PROGRESS_NOTICE = 'offline-download';
 const NOTICE_STEP = 10;
 
 const PARTS: readonly [Part, string][] = [
-  ['basemap', 'Carte'],
-  ['weather', 'Météo'],
-  ['points', 'Points']
+  ['basemap', L('Carte', 'Map')],
+  ['weather', L('Météo', 'Weather')],
+  ['points', L('Points', 'Places')]
 ];
 
-const oneDecimal = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const whole = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
-const dateTime = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-const dayName = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long' });
-const dataDay = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' });
-const runTime = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+const oneDecimal = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const whole = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
+const dateTime = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const dayName = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long' });
+const dataDay = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'long', timeZone: 'UTC' });
+const runTime = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 
 /** Megabytes, with one decimal under 10. */
 export function formatMo(bytes: number): string {
   const mo = bytes / 1_000_000;
-  return `${(mo < 10 ? oneDecimal : whole).format(mo)}\u00a0Mo`;
+  return L(`${(mo < 10 ? oneDecimal : whole).format(mo)}\u00a0Mo`, `${(mo < 10 ? oneDecimal : whole).format(mo)}\u00a0MB`);
 }
 
-const formatFree = (bytes: number): string => (bytes >= 1e9 ? `${oneDecimal.format(bytes / 1e9)}\u00a0Go` : formatMo(bytes));
+const formatFree = (bytes: number): string => (bytes >= 1e9 ? L(`${oneDecimal.format(bytes / 1e9)}\u00a0Go`, `${oneDecimal.format(bytes / 1e9)}\u00a0GB`) : formatMo(bytes));
 const modelName = (id: string): string => getModel(id)?.short ?? id;
-const zone = (name: string): string => `Zone «\u00a0${name}\u00a0»`;
+const zone = (name: string): string => L(`Zone «\u00a0${name}\u00a0»`, `Area “${name}”`);
 
 /** One line per model: a model can read two grids, and the forecast ends with the shorter one. */
 function byModel(coverage: DownloadPlan['coverage']): DownloadPlan['coverage'] {
@@ -108,7 +109,7 @@ interface Active {
 }
 
 type RowAction = 'resume' | 'update' | 'again' | 'delete';
-const ACTION_LABELS: Record<RowAction, string> = { resume: 'Reprendre', update: 'Mettre à jour', again: 'Télécharger à nouveau', delete: 'Supprimer' };
+const ACTION_LABELS: Record<RowAction, string> = { resume: L('Reprendre', 'Resume'), update: L('Mettre à jour', 'Update'), again: L('Télécharger à nouveau', 'Download again'), delete: L('Supprimer', 'Delete') };
 
 interface Row {
   id: string;
@@ -121,18 +122,18 @@ interface Row {
 function describe(r: RegionManifest, now: Date, downloading: boolean): Row {
   const state = regionState(r, now);
   const end = forecastEnd(r);
-  const lines = [...new Set(r.sources.map((s) => `${modelName(s.modelId)}\u00a0: calcul du ${runTime.format(new Date(s.latest.reference))} UTC`))];
+  const lines = [...new Set(r.sources.map((s) => L(`${modelName(s.modelId)}\u00a0: calcul du ${runTime.format(new Date(s.latest.reference))} UTC`, `${modelName(s.modelId)}: run of ${runTime.format(new Date(s.latest.reference))} UTC`)))];
   if (state !== 'erased') {
-    lines.push(`${r.complete ? 'Téléchargée le' : 'Commencée le'} ${dateTime.format(r.savedAt)}`);
-    if (end !== null) lines.push(`${state === 'expired' ? 'Prévision terminée le' : 'Prévision jusqu’au'} ${dateTime.format(end)}`);
-    lines.push(`Taille\u00a0: ${formatMo(regionBytes(r))}`);
+    lines.push(`${r.complete ? L('Téléchargée le', 'Downloaded on') : L('Commencée le', 'Started on')} ${dateTime.format(r.savedAt)}`);
+    if (end !== null) lines.push(`${state === 'expired' ? L('Prévision terminée le', 'Forecast ended on') : L('Prévision jusqu’au', 'Forecast until')} ${dateTime.format(end)}`);
+    lines.push(L(`Taille\u00a0: ${formatMo(regionBytes(r))}`, `Size: ${formatMo(regionBytes(r))}`));
     if (r.stopReason && !downloading) lines.push(OFFLINE_REASONS[r.stopReason as keyof typeof OFFLINE_REASONS] ?? r.stopReason);
   }
-  const labels = { complete: 'Complète', incomplete: 'Incomplète', expired: 'Périmée', erased: 'Effacée par le navigateur' };
+  const labels = { complete: L('Complète', 'Complete'), incomplete: L('Incomplète', 'Incomplete'), expired: L('Périmée', 'Out of date'), erased: L('Effacée par le navigateur', 'Erased by the browser') };
   // A failed update leaves the region complete, with the reason and the sources still to fetch
   const unfinished = state === 'incomplete' || (state !== 'erased' && (r.nextSources !== undefined || r.stopReason !== undefined));
   const actions: RowAction[] = state === 'erased' ? ['again', 'delete'] : unfinished ? ['resume', 'update', 'delete'] : ['update', 'delete'];
-  return { id: r.id, name: r.name, state: downloading ? 'Téléchargement en cours' : labels[state], lines, actions: downloading ? ['delete'] : actions };
+  return { id: r.id, name: r.name, state: downloading ? L('Téléchargement en cours', 'Downloading') : labels[state], lines, actions: downloading ? ['delete'] : actions };
 }
 
 export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
@@ -144,7 +145,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
   const dialog: HTMLDialogElement = h(
     'dialog.dialog.offline-dialog',
     { 'aria-labelledby': titleId },
-    h('div.dialog__head', null, h('h2', { id: titleId }, 'Zones hors ligne'), h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Fermer', onclick: () => dialog.close() }, icon(ICONS.close))),
+    h('div.dialog__head', null, h('h2', { id: titleId }, L('Zones hors ligne', 'Offline areas')), h('button.btn.btn--icon', { type: 'button', 'aria-label': L('Fermer', 'Close'), onclick: () => dialog.close() }, icon(ICONS.close))),
     body
   );
   dialog.addEventListener('click', (e) => {
@@ -177,7 +178,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     const input = h('input.sr-only', { type: 'radio', name: windowName, value: String(hours), checked: hours === 48, onchange: choose });
     return h('label.segmented__opt', null, input, h('span', null, `${hours} h`));
   };
-  const windowField = h('fieldset.settings__row', null, h('legend', null, 'Durée de prévision'), h('div.segmented', null, windowRadio(24), windowRadio(48)));
+  const windowField = h('fieldset.settings__row', null, h('legend', null, L('Durée de prévision', 'Forecast length')), h('div.segmented', null, windowRadio(24), windowRadio(48)));
   const modelSelect = h('select.select', {
     onchange: () => {
       // Another model, another size: the first choice is tried again whole
@@ -195,40 +196,40 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
   };
   // Gusts start unticked: several models publish them only on their finest hourly grid (ECMWF:
   // about 117 MB a step), which alone exceeds the weather budget of a region
-  const gusts = check('Rafales', false);
-  const waves = check('Vagues', true);
+  const gusts = check(L('Rafales', 'Gusts'), false);
+  const waves = check(L('Vagues', 'Waves'), true);
 
   const estimateBox = h('div.offline-dialog__estimate', { role: 'status' });
-  const download = h('button.btn.btn--primary', { type: 'button', disabled: true, onclick: () => startDownload() }, icon(ICONS.download), 'Télécharger');
+  const download = h('button.btn.btn--primary', { type: 'button', disabled: true, onclick: () => startDownload() }, icon(ICONS.download), L('Télécharger', 'Download'));
   const hint = h(
     'p.small.offline-dialog__hint',
     { role: 'note' },
-    'Sur iPhone, ajoutez d’abord Kornog à l’écran d’accueil et téléchargez depuis l’app installée : une zone enregistrée dans Safari n’y est pas reprise. Sans cela, Safari peut effacer la zone après 7 jours sans visite.'
+    L('Sur iPhone, ajoutez d’abord Kornog à l’écran d’accueil et téléchargez depuis l’app installée : une zone enregistrée dans Safari n’y est pas reprise. Sans cela, Safari peut effacer la zone après 7 jours sans visite.', 'On iPhone, first add Kornog to the home screen and download from the installed app: an area saved in Safari is not carried over to it. Otherwise Safari can erase the area after 7 days without a visit.')
   );
   const contents = h('p.small.offline-dialog__contents');
   const form = h(
     'section.offline-dialog__section',
     null,
-    h('h3', null, 'Nouvelle zone'),
-    h('p.small.muted', null, 'La zone enregistrée est celle que montre la carte.'),
-    h('label.field', null, 'Nom', nameInput),
+    h('h3', null, L('Nouvelle zone', 'New area')),
+    h('p.small.muted', null, L('La zone enregistrée est celle que montre la carte.', 'The area saved is the one the map shows.')),
+    h('label.field', null, L('Nom', 'Name'), nameInput),
     windowField,
-    h('label.field', null, 'Modèle météo', modelSelect),
-    h('fieldset.settings__row', null, h('legend', null, 'Couches, en plus du vent'), h('div.offline-dialog__checks', null, gusts.el, waves.el)),
+    h('label.field', null, L('Modèle météo', 'Weather model'), modelSelect),
+    h('fieldset.settings__row', null, h('legend', null, L('Couches, en plus du vent', 'Layers, besides the wind')), h('div.offline-dialog__checks', null, gusts.el, waves.el)),
     contents,
     estimateBox,
     hint,
     download
   );
-  const noMapNote = h('p', null, 'La carte est nécessaire pour choisir une nouvelle zone.');
+  const noMapNote = h('p', null, L('La carte est nécessaire pour choisir une nouvelle zone.', 'The map is needed to choose a new area.'));
 
   /* Progress */
 
   const progressTitle = h('h3', { tabindex: '-1' });
-  const bar = h('progress.offline-dialog__bar', { max: '100', value: '0', 'aria-label': 'Avancement du téléchargement', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' });
+  const bar = h('progress.offline-dialog__bar', { max: '100', value: '0', 'aria-label': L('Avancement du téléchargement', 'Download progress'), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' });
   const counters = new Map(PARTS.map(([part]) => [part, h('dd', { dataset: { part } })]));
   const progressStatus = h('p.small', { role: 'status' });
-  const cancel = h('button.btn', { type: 'button', onclick: () => cancelDownload() }, 'Annuler');
+  const cancel = h('button.btn', { type: 'button', onclick: () => cancelDownload() }, L('Annuler', 'Cancel'));
   const progress = h(
     'section.offline-dialog__section',
     null,
@@ -236,16 +237,16 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     bar,
     h('dl.offline-dialog__parts', null, PARTS.flatMap(([part, label]) => [h('dt', null, label), counters.get(part)!])),
     progressStatus,
-    h('p.small.muted', null, 'Vous pouvez fermer cette fenêtre : le téléchargement continue tant que Kornog reste à l’écran.'),
+    h('p.small.muted', null, L('Vous pouvez fermer cette fenêtre : le téléchargement continue tant que Kornog reste à l’écran.', 'You can close this window: the download goes on as long as Kornog stays on screen.')),
     cancel
   );
 
   /* Offline, result, list */
 
-  const retryOnline = h('button.btn', { type: 'button', onclick: () => void refreshEstimate(true) }, 'Réessayer');
-  const offlineLine = h('div.offline-dialog__section', null, h('p', null, 'Connexion nécessaire pour télécharger.'), retryOnline);
+  const retryOnline = h('button.btn', { type: 'button', onclick: () => void refreshEstimate(true) }, L('Réessayer', 'Try again'));
+  const offlineLine = h('div.offline-dialog__section', null, h('p', null, L('Connexion nécessaire pour télécharger.', 'A connection is needed to download.')), retryOnline);
   const result = h('p.offline-dialog__result', { role: 'status' });
-  const listTitle = h('h3', { tabindex: '-1' }, 'Zones enregistrées');
+  const listTitle = h('h3', { tabindex: '-1' }, L('Zones enregistrées', 'Saved areas'));
   const list = h('ul.offline-dialog__list');
   const listSection = h('section.offline-dialog__section', null, listTitle, list);
 
@@ -291,18 +292,18 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     const files = markStore.cellsIn(box).length > 0;
     const all = markStore.covers(box);
     const date = dataDay.format(new Date(markStore.date));
-    const marks = `balises, phares et dangers connus d’OpenStreetMap (données du ${date}, incomplètes)`;
-    contents.textContent = files || all ? `Compris\u00a0: ${marks}${all ? '' : ', sur une partie de la zone seulement'}. Non compris\u00a0: les profondeurs.` : 'Non compris\u00a0: les profondeurs, les balises, les phares et les dangers.';
+    const marks = L(`balises, phares et dangers connus d’OpenStreetMap (données du ${date}, incomplètes)`, `marks, lights and dangers known to OpenStreetMap (data of ${date}, incomplete)`);
+    contents.textContent = files || all ? L(`Compris\u00a0: ${marks}${all ? '' : ', sur une partie de la zone seulement'}. Non compris\u00a0: les profondeurs.`, `Included: ${marks}${all ? '' : ', over part of the area only'}. Not included: depths.`) : L('Non compris\u00a0: les profondeurs, les balises, les phares et les dangers.', 'Not included: depths, marks, lights and dangers.');
   }
 
   /** Take something off a first choice over the weather limit; false when nothing is left to take off. */
   function lighten(): boolean {
     if (selectedWindow() === 48) {
       form.querySelector<HTMLInputElement>('input[type="radio"][value="24"]')!.checked = true;
-      fitted = 'Durée ramenée à 24 h';
+      fitted = L('Durée ramenée à 24 h', 'Shortened to 24 h');
     } else if (waves.input.checked) {
       waves.input.checked = false;
-      fitted = fitted ? `${fitted}, sans les vagues` : 'Zone préparée sans les vagues';
+      fitted = fitted ? L(`${fitted}, sans les vagues`, `${fitted}, without waves`) : L('Zone préparée sans les vagues', 'Area prepared without waves');
     } else return false;
     return true;
   }
@@ -316,7 +317,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     return layers;
   }
 
-  const zoneName = () => nameInput.value.trim() || `Zone du ${dayName.format(now())}`;
+  const zoneName = () => nameInput.value.trim() || L(`Zone du ${dayName.format(now())}`, `Area, ${dayName.format(now())}`);
 
   async function refreshEstimate(forced = false) {
     const area = deps.area();
@@ -354,11 +355,11 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     const refused = estimate.status === 'ready' && estimate.plan.refusal !== null;
     download.disabled = estimate.status !== 'ready' || refused || active !== null;
     if (estimate.status === 'idle') return clear(estimateBox);
-    if (estimate.status === 'pending') return estimateBox.replaceChildren(h('p.muted', null, 'Estimation en cours…'));
+    if (estimate.status === 'pending') return estimateBox.replaceChildren(h('p.muted', null, L('Estimation en cours…', 'Estimating…')));
     if (estimate.status === 'failed') {
       return estimateBox.replaceChildren(
-        h('p', null, `L’estimation a échoué. ${estimate.message}`),
-        h('button.btn', { type: 'button', onclick: () => void refreshEstimate(true) }, 'Réessayer')
+        h('p', null, L(`L’estimation a échoué. ${estimate.message}`, `The estimate failed. ${estimate.message}`)),
+        h('button.btn', { type: 'button', onclick: () => void refreshEstimate(true) }, L('Réessayer', 'Try again'))
       );
     }
     const { plan } = estimate;
@@ -366,15 +367,16 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     if (plan.estimate.total > 0) {
       parts.push(
         h('p.offline-dialog__sizes', null, PARTS.map(([part, label]) => `${label} ${formatMo(plan.estimate[part])}`).join(' · ')),
-        h('p.offline-dialog__total', null, `Total estimé\u00a0: ${formatMo(plan.estimate.total)}`)
+        h('p.offline-dialog__total', null, L(`Total estimé\u00a0: ${formatMo(plan.estimate.total)}`, `Estimated total: ${formatMo(plan.estimate.total)}`))
       );
     }
     for (const c of byModel(plan.coverage)) {
-      const short = c.shortened ? ' (le modèle ne va pas plus loin)' : '';
-      parts.push(h('p.small', null, `${c.kind === 'waves' ? 'Vagues' : 'Météo'}, ${modelName(c.modelId)}\u00a0: prévision jusqu’au ${dateTime.format(new Date(c.end))}${short}`));
+      const short = c.shortened ? L(' (le modèle ne va pas plus loin)', ' (the model goes no further)') : '';
+      const [what, end] = [c.kind === 'waves' ? L('Vagues', 'Waves') : L('Météo', 'Weather'), dateTime.format(new Date(c.end))];
+      parts.push(h('p.small', null, L(`${what}, ${modelName(c.modelId)}\u00a0: prévision jusqu’au ${end}${short}`, `${what}, ${modelName(c.modelId)}: forecast until ${end}${short}`)));
     }
-    if (freeSpace !== undefined) parts.push(h('p.small.muted', null, `Espace disponible sur cet appareil\u00a0: ${formatFree(freeSpace)}`));
-    if (fitted && !plan.refusal) parts.push(h('p.small', null, `${fitted}\u00a0: au-delà, la météo dépasse la limite par région (${formatMo(REGION_LIMITS.maxWeatherBytes)}).`));
+    if (freeSpace !== undefined) parts.push(h('p.small.muted', null, L(`Espace disponible sur cet appareil\u00a0: ${formatFree(freeSpace)}`, `Space available on this device: ${formatFree(freeSpace)}`)));
+    if (fitted && !plan.refusal) parts.push(h('p.small', null, L(`${fitted}\u00a0: au-delà, la météo dépasse la limite par région (${formatMo(REGION_LIMITS.maxWeatherBytes)}).`, `${fitted}: beyond that, the weather is over the limit per area (${formatMo(REGION_LIMITS.maxWeatherBytes)}).`)));
     if (plan.refusal) parts.push(h('p.offline-dialog__refusal', null, OFFLINE_REASONS[plan.refusal]));
     estimateBox.replaceChildren(...parts.filter((p): p is HTMLElement => p !== null));
   }
@@ -395,19 +397,19 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     if (!active) return;
     const { state, name } = active;
     const percent = state ? percentOf(state) : 0;
-    progressTitle.textContent = `Téléchargement de «\u00a0${name}\u00a0»`;
+    progressTitle.textContent = L(`Téléchargement de «\u00a0${name}\u00a0»`, `Downloading “${name}”`);
     bar.value = percent;
     bar.setAttribute('aria-valuenow', String(percent));
     for (const [part] of PARTS) {
       const p = state?.progress[part];
-      counters.get(part)!.textContent = p && p.total > 0 ? `${p.done} sur ${p.total} · ${formatMo(p.bytes)}` : 'en attente';
+      counters.get(part)!.textContent = p && p.total > 0 ? L(`${p.done} sur ${p.total} · ${formatMo(p.bytes)}`, `${p.done} of ${p.total} · ${formatMo(p.bytes)}`) : L('en attente', 'waiting');
     }
-    const text = active.cancelled ? 'Annulation…' : state?.status === 'paused' ? 'En pause\u00a0: revenez sur Kornog pour reprendre.' : state ? '' : 'Préparation…';
+    const text = active.cancelled ? L('Annulation…', 'Cancelling…') : state?.status === 'paused' ? L('En pause\u00a0: revenez sur Kornog pour reprendre.', 'Paused: come back to Kornog to resume.') : state ? '' : L('Préparation…', 'Preparing…');
     if (progressStatus.textContent !== text) progressStatus.textContent = text;
     cancel.disabled = active.cancelled;
   }
 
-  const openAction = { label: 'Ouvrir', run: () => open() };
+  const openAction = { label: L('Ouvrir', 'Open'), run: () => open() };
 
   function showProgressNotice(force: boolean) {
     if (!active || dialog.open) return;
@@ -416,7 +418,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     // A notice the user closed stays closed
     if (!force && (step === noticeAt || !notices.has(PROGRESS_NOTICE))) return;
     noticeAt = step;
-    notices.show({ id: PROGRESS_NOTICE, kind: 'info', timeout: 0, text: `Téléchargement de «\u00a0${active.name}\u00a0»\u00a0: ${step}\u00a0%`, actions: [openAction] });
+    notices.show({ id: PROGRESS_NOTICE, kind: 'info', timeout: 0, text: L(`Téléchargement de «\u00a0${active.name}\u00a0»\u00a0: ${step}\u00a0%`, `Downloading “${active.name}”: ${step}%`), actions: [openAction] });
   }
 
   function cancelDownload() {
@@ -434,10 +436,10 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
   }
 
   function outcome(name: string, r: DownloadResult): [string, boolean] {
-    if (r.status === 'complete') return [`${zone(name)} enregistrée.`, false];
-    if (r.status === 'refused') return [`${zone(name)}\u00a0: ${OFFLINE_REASONS[r.refusal]}`, true];
-    if (r.stopReason === 'cancelled') return [`${zone(name)}\u00a0: téléchargement annulé.`, false];
-    return [`${zone(name)}\u00a0: téléchargement interrompu. ${OFFLINE_REASONS[r.stopReason]}`, true];
+    if (r.status === 'complete') return [L(`${zone(name)} enregistrée.`, `${zone(name)} saved.`), false];
+    if (r.status === 'refused') return [L(`${zone(name)}\u00a0: ${OFFLINE_REASONS[r.refusal]}`, `${zone(name)}: ${OFFLINE_REASONS[r.refusal]}`), true];
+    if (r.stopReason === 'cancelled') return [L(`${zone(name)}\u00a0: téléchargement annulé.`, `${zone(name)}: download cancelled.`), false];
+    return [L(`${zone(name)}\u00a0: téléchargement interrompu. ${OFFLINE_REASONS[r.stopReason]}`, `${zone(name)}: download interrupted. ${OFFLINE_REASONS[r.stopReason]}`), true];
   }
 
   /** Follow one download from the click to its end. */
@@ -448,7 +450,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     confirming = null;
     noticeAt = -1;
     result.textContent = '';
-    announce(`Téléchargement de «\u00a0${name}\u00a0» commencé.`);
+    announce(L(`Téléchargement de «\u00a0${name}\u00a0» commencé.`, `Download of “${name}” started.`));
     const done = job(run);
     refresh();
     if (dialog.open) progressTitle.focus();
@@ -510,9 +512,9 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     if (active?.id === id) active.cancelled = true;
     try {
       await downloader!.remove(id);
-      result.textContent = `${zone(name)} supprimée.`;
+      result.textContent = L(`${zone(name)} supprimée.`, `${zone(name)} deleted.`);
     } catch {
-      result.textContent = `${zone(name)}\u00a0: la suppression a échoué.`;
+      result.textContent = L(`${zone(name)}\u00a0: la suppression a échoué.`, `${zone(name)}: could not be deleted.`);
     }
     announce(result.textContent);
     refresh();
@@ -544,13 +546,13 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     clear(list);
     for (const row of rows) {
       const button = (key: string, label: string, disabled: boolean, onclick: () => void, cls = '') =>
-        h(`button.btn${cls}`, { type: 'button', disabled, onclick, dataset: { key: `${row.id}:${key}` }, 'aria-label': `${label}\u00a0: ${row.name}` }, label);
+        h(`button.btn${cls}`, { type: 'button', disabled, onclick, dataset: { key: `${row.id}:${key}` }, 'aria-label': L(`${label}\u00a0: ${row.name}`, `${label}: ${row.name}`) }, label);
       const actions =
         confirming === row.id
           ? [
-              h('p.offline-dialog__confirm', null, `Supprimer «\u00a0${row.name}\u00a0»\u00a0? Il faudra la télécharger à nouveau.`),
-              button('confirm', 'Supprimer définitivement', false, () => void remove(row.id, row.name), '.offline-dialog__danger'),
-              button('keep', 'Conserver', false, () => {
+              h('p.offline-dialog__confirm', null, L(`Supprimer «\u00a0${row.name}\u00a0»\u00a0? Il faudra la télécharger à nouveau.`, `Delete “${row.name}”? You will have to download it again.`)),
+              button('confirm', L('Supprimer définitivement', 'Delete permanently'), false, () => void remove(row.id, row.name), '.offline-dialog__danger'),
+              button('keep', L('Conserver', 'Keep'), false, () => {
                 confirming = null;
                 drawList();
                 list.querySelector<HTMLButtonElement>(`[data-key="${row.id}:delete"]`)?.focus();
@@ -568,7 +570,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
         )
       );
     }
-    if (!rows.length) list.append(h('li.muted', null, 'Aucune zone enregistrée.'));
+    if (!rows.length) list.append(h('li.muted', null, L('Aucune zone enregistrée.', 'No area saved.')));
     if (focused) list.querySelector<HTMLButtonElement>(`[data-key="${focused}"]`)?.focus();
   }
 
@@ -587,7 +589,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
       fillModels(area);
       drawContents(area);
     }
-    if (!nameEdited) nameInput.value = `Zone du ${dayName.format(now())}`;
+    if (!nameEdited) nameInput.value = L(`Zone du ${dayName.format(now())}`, `Area, ${dayName.format(now())}`);
     void deps.persisted().then(
       (p) => {
         persisted = p;

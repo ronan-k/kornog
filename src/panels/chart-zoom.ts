@@ -3,6 +3,7 @@
  * click) and the bar of presets and zoom buttons above the charts. Vertical swipes are never
  * taken: on a phone the finger that lands on a chart must still scroll the page.
  */
+import { L } from '../i18n';
 import { h } from '../ui/dom';
 import { panSpan, pinchSpan, ZOOM_STEP, type Fingers, type Preset, type Span, type TimeWindow } from './time-window';
 
@@ -106,9 +107,9 @@ export function attachGestures(over: HTMLElement, win: TimeWindow): () => void {
 }
 
 const PRESETS: { id: Preset; label: string }[] = [
-  { id: 'today', label: 'Aujourd’hui' },
+  { id: 'today', label: L('Aujourd’hui', 'Today') },
   { id: '48h', label: '48 h' },
-  { id: 'all', label: 'Tout' }
+  { id: 'all', label: L('Tout', 'All') }
 ];
 
 export interface ZoomBar {
@@ -122,13 +123,13 @@ export function createZoomBar(win: TimeWindow): ZoomBar {
   // aria-disabled, not disabled: a button that vanishes from the tab order would drop the focus
   const zoomButton = (label: string, sign: string, factor: number) =>
     h('button.zoombar__step', { type: 'button', 'aria-label': label, title: label, onclick: () => win.zoom(factor) }, h('span', { 'aria-hidden': 'true' }, sign));
-  const out = zoomButton('Dézoomer', '−', 1 / ZOOM_STEP);
-  const closer = zoomButton('Zoomer', '+', ZOOM_STEP);
+  const out = zoomButton(L('Dézoomer', 'Zoom out'), '−', 1 / ZOOM_STEP);
+  const closer = zoomButton(L('Zoomer', 'Zoom in'), '+', ZOOM_STEP);
   const el = h(
     'div.zoombar',
-    { role: 'group', 'aria-label': 'Période affichée par les graphiques. Flèches gauche et droite pour se déplacer.' },
+    { role: 'group', 'aria-label': L('Période affichée par les graphiques. Flèches gauche et droite pour se déplacer.', 'Period shown by the graphs. Left and right arrows to move.') },
     h('div.zoombar__presets', null, presets.map((p) => p.el)),
-    h('span.zoombar__hint', null, 'Glisser pour se déplacer. Cliquer puis molette, ou Ctrl + molette, pour zoomer.'),
+    h('span.zoombar__hint', null, L('Glisser pour se déplacer. Cliquer puis molette, ou Ctrl + molette, pour zoomer.', 'Drag to move. Click then scroll, or Ctrl + scroll, to zoom.')),
     h('div.zoombar__steps', null, out, closer)
   );
   el.addEventListener('keydown', (e) => {

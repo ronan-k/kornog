@@ -1,13 +1,14 @@
 /** Controls made for a wet thumb on a moving deck: big steppers, buttons to hold, plain readouts. */
+import { L, LOCALE } from '../i18n';
 import { h } from '../ui/dom';
 import { KM_PER_NM } from '../tools/geo';
 import { norm360 } from './plane';
 
 const formats = new Map<number, Intl.NumberFormat>();
-/** French number with a fixed count of decimals. */
+/** Number with a fixed count of decimals. */
 export function num(v: number, decimals = 0): string {
   let f = formats.get(decimals);
-  if (!f) formats.set(decimals, (f = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })));
+  if (!f) formats.set(decimals, (f = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })));
   // No « -0 »
   return f.format(Math.abs(v) < 0.5 / 10 ** decimals ? 0 : v);
 }
@@ -28,23 +29,23 @@ export function duration(s: number): string {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
 }
 
-const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
 export const clockTime = (ms: number): string => timeFmt.format(ms);
 
 /** « 14:30 » today, « mer. 11:00 » another day. */
 export function dayTime(ms: number, now = Date.now()): string {
-  const day = new Date(ms).toDateString() === new Date(now).toDateString() ? '' : `${new Date(ms).toLocaleDateString('fr-FR', { weekday: 'short' })} `;
+  const day = new Date(ms).toDateString() === new Date(now).toDateString() ? '' : `${new Date(ms).toLocaleDateString(LOCALE, { weekday: 'short' })} `;
   return `${day}${clockTime(ms)}`;
 }
 
-const dayFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
+const dayFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
 /** « à 14:05, il y a 25 min », with the date when it is not from today. */
 export function since(ms: number, now: number): string {
   const min = Math.max(0, Math.floor((now - ms) / 60_000));
   const days = Math.floor(min / 1440);
-  const age = min < 1 ? 'à l’instant' : min < 60 ? `il y a ${min} min` : min < 1440 ? `il y a ${Math.floor(min / 60)} h` : `il y a ${days} jour${days > 1 ? 's' : ''}`;
+  const age = min < 1 ? L('à l’instant', 'just now') : min < 60 ? L(`il y a ${min} min`, `${min} min ago`) : min < 1440 ? L(`il y a ${Math.floor(min / 60)} h`, `${Math.floor(min / 60)} h ago`) : L(`il y a ${days} jour${days > 1 ? 's' : ''}`, `${days} day${days > 1 ? 's' : ''} ago`);
   const today = new Date(ms).toDateString() === new Date(now).toDateString();
-  return `${today ? '' : `le ${dayFmt.format(ms)} `}à ${clockTime(ms)}, ${age}`;
+  return L(`${today ? '' : `le ${dayFmt.format(ms)} `}à ${clockTime(ms)}, ${age}`, `${today ? '' : `on ${dayFmt.format(ms)} `}at ${clockTime(ms)}, ${age}`);
 }
 
 export type Tone = 'plain' | 'good' | 'warn' | 'bad';
@@ -126,7 +127,7 @@ export function stepper(o: StepperOptions): { el: HTMLElement; refresh: () => vo
       'button.race-step__btn',
       {
         type: 'button',
-        'aria-label': `${o.label} : ${by > 0 ? 'plus' : 'moins'} ${stepText(Math.abs(by))}`,
+        'aria-label': L(`${o.label} : ${by > 0 ? 'plus' : 'moins'} ${stepText(Math.abs(by))}`, `${o.label}: ${by > 0 ? 'up' : 'down'} ${stepText(Math.abs(by))}`),
         onpointerdown: () => {
           repeated = false;
           again(450);
@@ -170,7 +171,7 @@ export function holdButton(label: string, run: () => void, testId?: string): HTM
     {
       type: 'button',
       'data-testid': testId,
-      'aria-description': 'Maintenir appuyé',
+      'aria-description': L('Maintenir appuyé', 'Press and hold'),
       onpointerdown: () => {
         b.classList.add('is-holding');
         timer = setTimeout(() => {
@@ -188,7 +189,7 @@ export function holdButton(label: string, run: () => void, testId?: string): HTM
       }
     },
     h('span.race-btn__text', null, label),
-    h('span.race-btn__hint', { 'aria-hidden': 'true' }, 'maintenir')
+    h('span.race-btn__hint', { 'aria-hidden': 'true' }, L('maintenir', 'hold'))
   );
   return b;
 }

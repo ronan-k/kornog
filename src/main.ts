@@ -2,6 +2,7 @@
  * Kornog entry point: reads the shared view from the URL, builds the shell around the map and
  * wires every part to the one state store.
  */
+import { L, LANG } from './i18n';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
@@ -74,6 +75,8 @@ function cacheStorage(): CacheStorage | undefined {
 }
 
 async function boot() {
+  document.documentElement.lang = LANG;
+  document.title = L('Kornog, carte météo libre', 'Kornog, free weather map');
   const settings = new SettingsStore();
   applyTheme(settings);
   const compactMq = matchMedia(COMPACT_QUERY);
@@ -102,11 +105,11 @@ async function boot() {
       kind: 'info',
       timeout: 12_000,
       text: boot.crashed
-        ? 'La page s’est fermée toute seule, sans doute par manque de mémoire. Kornog passe en mode allégé : carte moins fine, sans particules.'
-        : 'Mode allégé actif : carte moins fine, sans particules.',
+        ? L('La page s’est fermée toute seule, sans doute par manque de mémoire. Kornog passe en mode allégé : carte moins fine, sans particules.', 'The page closed by itself, probably for lack of memory. Kornog switches to light mode: coarser map, no particles.')
+        : L('Mode allégé actif : carte moins fine, sans particules.', 'Light mode is on: coarser map, no particles.'),
       actions: [
         {
-          label: 'Mode complet',
+          label: L('Mode complet', 'Full mode'),
           run: () => {
             leaveLightMode(storage);
             location.reload();
@@ -146,12 +149,12 @@ async function boot() {
   // Development only: lets the browser checks inspect the running app
   if (import.meta.env.DEV) (window as unknown as { __kornog: AppContext }).__kornog = ctx;
   if (invalid.length) {
-    notices.show({ id: 'invalid-link', kind: 'warning', text: `Une partie du lien partagé n’a pas pu être lue (${invalid.join(', ')}) : les réglages par défaut sont utilisés à la place.` });
+    notices.show({ id: 'invalid-link', kind: 'warning', text: L(`Une partie du lien partagé n’a pas pu être lue (${invalid.join(', ')}) : les réglages par défaut sont utilisés à la place.`, `Part of the shared link could not be read (${invalid.join(', ')}): the default settings are used instead.`) });
   }
 
   const app = document.getElementById('app')!;
-  const mapHost = h('main.map', { id: 'map', 'aria-label': 'Carte météo' });
-  const chrome = h('div.chrome', { role: 'region', 'aria-label': 'Commandes de la carte' });
+  const mapHost = h('main.map', { id: 'map', 'aria-label': L('Carte météo', 'Weather map') });
+  const chrome = h('div.chrome', { role: 'region', 'aria-label': L('Commandes de la carte', 'Map controls') });
   const loadingBar = new LoadingBar(ctx.loading, mapHost);
   // Chrome first: the keyboard meets the search before the map and its credits (z-index does the stacking)
   app.replaceChildren(chrome, mapHost, ...loadingBar.nodes, notices.el, live);
@@ -185,7 +188,7 @@ async function boot() {
   // which the tools clear and rebuild and which the observer below watches for being empty.
   const toolSheet = h('div.tool-sheet', null, toolHost);
   const toolSheetSnap = attachSheet(toolSheet, 'peek');
-  toolSheet.append(h('button.btn.btn--icon.tool-sheet__close', { type: 'button', 'aria-label': 'Fermer l’outil', onclick: () => stopTool?.() }, icon(ICONS.close)));
+  toolSheet.append(h('button.btn.btn--icon.tool-sheet__close', { type: 'button', 'aria-label': L('Fermer l’outil', 'Close the tool'), onclick: () => stopTool?.() }, icon(ICONS.close)));
   // A tool can end from its own panel: when its panel is gone, release the toolbar buttons
   new MutationObserver(() => {
     toolSheet.toggleAttribute('data-open', toolHost.childElementCount > 0);
@@ -198,7 +201,7 @@ async function boot() {
   const settingsDialog = createSettingsDialog(ctx);
   const aboutDialog = createAboutDialog();
   const helpDialog = createHelpDialog(() => aboutDialog.showModal());
-  const helpButton = () => h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Aide', title: 'Aide', onclick: () => helpDialog.showModal() }, icon(ICONS.help));
+  const helpButton = () => h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Aide', 'Help'), title: L('Aide', 'Help'), onclick: () => helpDialog.showModal() }, icon(ICONS.help));
   const favMenu = createFavouritesMenu(ctx, favourites);
   // What browser Back closes, from the top one down (see ui/back-guard.ts)
   const closables: Closable[] = [
@@ -218,7 +221,7 @@ async function boot() {
   const offlineBadge = createOfflineBadge({ connectivity, regions, centre: viewCentre, onOpen: openOffline, announce: ctx.announce });
   store.on(['lat', 'lon'], offlineBadge.refresh);
   const offlineButton = () =>
-    h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Zones hors ligne', title: 'Zones hors ligne', onclick: openOffline }, icon(ICONS.offline));
+    h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Zones hors ligne', 'Offline areas'), title: L('Zones hors ligne', 'Offline areas'), onclick: openOffline }, icon(ICONS.offline));
 
   const toolButton = (name: 'measure' | 'route', label: string, ic: keyof typeof ICONS, start: (ctx: AppContext, host: HTMLElement) => () => void) => {
     const b = h('button.btn.btn--icon.surface', {
@@ -251,7 +254,7 @@ async function boot() {
       if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Kornog', url });
       else {
         await navigator.clipboard.writeText(url);
-        notices.show({ id: 'share', kind: 'info', text: 'Lien de cette vue copié.' });
+        notices.show({ id: 'share', kind: 'info', text: L('Lien de cette vue copié.', 'Link to this view copied.') });
       }
     } catch {
       // user cancelled the share sheet
@@ -260,8 +263,8 @@ async function boot() {
 
   const favButton = h('button.btn.btn--icon.surface', {
     type: 'button',
-    'aria-label': 'Favoris',
-    title: 'Favoris',
+    'aria-label': L('Favoris', 'Favourites'),
+    title: L('Favoris', 'Favourites'),
     'aria-expanded': 'false',
     'aria-controls': 'favourites-menu',
     onclick: () => {
@@ -273,7 +276,7 @@ async function boot() {
   }, icon(ICONS.star));
 
   const search = createSearch(ctx);
-  const brand = h('a.brand', { href: './', 'aria-label': 'Kornog, revenir à la vue par défaut' }, brandMarkElement(), h('span.brand__name', null, 'Kornog'));
+  const brand = h('a.brand', { href: './', 'aria-label': L('Kornog, revenir à la vue par défaut', 'Kornog, back to the default view') }, brandMarkElement(), h('span.brand__name', null, 'Kornog'));
 
   const topLeft = h('div.top-left', null, brand, offlineBadge.el, search);
   const startNote = new StartNote();
@@ -306,7 +309,7 @@ async function boot() {
     const busy = () => live.anchored || navigating();
     closables.push(
       holdWhile(busy, () => {
-        notices.show({ id: 'leave', kind: 'warning', timeout: LEAVE_MS, text: live.anchored ? 'Le mouillage est surveillé. Quitter Kornog arrête l’alarme : appuyez encore sur Retour pour quitter.' : 'La navigation est en cours. Appuyez encore sur Retour pour quitter Kornog.' });
+        notices.show({ id: 'leave', kind: 'warning', timeout: LEAVE_MS, text: live.anchored ? L('Le mouillage est surveillé. Quitter Kornog arrête l’alarme : appuyez encore sur Retour pour quitter.', 'The anchor watch is on. Leaving Kornog stops the alarm: press Back again to leave.') : L('La navigation est en cours. Appuyez encore sur Retour pour quitter Kornog.', 'Navigation is running. Press Back again to leave Kornog.') });
         setTimeout(() => back.check(), LEAVE_MS + 100);
       })
     );
@@ -329,7 +332,7 @@ async function boot() {
     // Said once, here: a new version online looks the same from this side
     notices.dismiss('sw-update');
     // A reload rather than a second import: browsers may remember that a module failed
-    notices.show({ id: 'map-part', kind: 'error', timeout: 0, text: 'La carte n’a pas pu être chargée. La recherche et les prévisions d’un lieu fonctionnent.', actions: [{ label: 'Réessayer', run: () => location.reload() }] });
+    notices.show({ id: 'map-part', kind: 'error', timeout: 0, text: L('La carte n’a pas pu être chargée. La recherche et les prévisions d’un lieu fonctionnent.', 'The map could not be loaded. Search and place forecasts still work.'), actions: [{ label: L('Réessayer', 'Try again'), run: () => location.reload() }] });
     registerServiceWorker(notices);
     return;
   }
@@ -406,7 +409,7 @@ async function boot() {
       return [bounds.getWest() - turn, bounds.getSouth(), bounds.getEast() - turn, bounds.getNorth()];
     },
     models: () => store.get().models,
-    places: () => ({ waypoints: lastNavRoute().map((p, i) => ({ name: `Étape ${i + 1}`, lat: p.lat, lon: p.lon })), favourites: favourites.list() }),
+    places: () => ({ waypoints: lastNavRoute().map((p, i) => ({ name: L(`Étape ${i + 1}`, `Waypoint ${i + 1}`), lat: p.lat, lon: p.lon })), favourites: favourites.list() }),
     refreshRuns: async (domains) => {
       for (const d of domains) runs.retry(d);
       await Promise.all(domains.map((d) => runs.resolve(d)));
@@ -433,7 +436,7 @@ async function boot() {
       ctx.map = await createMap(mapHost, store, settings.dark());
     } catch (e) {
       console.error(e);
-      notices.show({ id: 'basemap', kind: 'error', text: 'Le fond de carte n’a pas pu être chargé. Vérifiez la connexion puis rechargez la page.', actions: [{ label: 'Recharger', run: () => location.reload() }] });
+      notices.show({ id: 'basemap', kind: 'error', text: L('Le fond de carte n’a pas pu être chargé. Vérifiez la connexion puis rechargez la page.', 'The base map could not be loaded. Check the connection, then reload the page.'), actions: [{ label: L('Recharger', 'Reload'), run: () => location.reload() }] });
     }
   }
 
@@ -460,20 +463,20 @@ async function boot() {
     dimForObs(store.get().obs);
     store.on(['obs'], (s) => dimForObs(s.obs));
 
-    startNote.say('Chargement de la couche météo…');
+    startNote.say(L('Chargement de la couche météo…', 'Loading the weather layer…'));
     const offlineNotice = createOfflineNotice(notices, connectivity);
     controller.subscribe((s) => {
       offlineNotice(s);
       if (s.kind !== 'loading' && s.kind !== 'resolving') startNote.done();
-      if (s.kind === 'error') notices.show({ id: 'layer-error', kind: 'error', text: s.reason ?? 'Erreur de chargement.', actions: [{ label: 'Réessayer', run: () => controller.retry() }] });
+      if (s.kind === 'error') notices.show({ id: 'layer-error', kind: 'error', text: s.reason ?? L('Erreur de chargement.', 'Loading error.'), actions: [{ label: L('Réessayer', 'Try again'), run: () => controller.retry() }] });
       else notices.dismiss('layer-error');
-      if (s.clamped) notices.show({ id: 'clamped', kind: 'info', text: `L’heure demandée dépasse la prévision de ${s.model.short} : la plus proche est affichée.` });
+      if (s.clamped) notices.show({ id: 'clamped', kind: 'info', text: L(`L’heure demandée dépasse la prévision de ${s.model.short} : la plus proche est affichée.`, `The time you asked for is past the end of the ${s.model.short} forecast: the nearest one is shown.`) });
     });
 
     const splitButton = h('button.btn.btn--icon.surface', {
       type: 'button',
-      'aria-label': 'Comparer deux modèles',
-      title: 'Comparer deux modèles',
+      'aria-label': L('Comparer deux modèles', 'Compare two models'),
+      title: L('Comparer deux modèles', 'Compare two models'),
       'aria-pressed': String(Boolean(store.get().split)),
       onclick: () => store.update({ split: store.get().split ? null : { model: SplitView.defaultModel(ctx), time: null } })
     }, icon(ICONS.split));
@@ -493,15 +496,15 @@ async function boot() {
     // Toolbar entry (the Outils sheet on phones): navigates the route being built, else asks for one
     const navButton = h('button.btn.btn--icon.surface', {
       type: 'button',
-      'aria-label': 'Démarrer la navigation',
-      title: 'Démarrer la navigation',
+      'aria-label': L('Démarrer la navigation', 'Start navigation'),
+      title: L('Démarrer la navigation', 'Start navigation'),
       'aria-pressed': 'false',
       'data-testid': 'nav-start',
       onclick: () => {
         if (nav.active) return nav.el.scrollIntoView?.({ block: 'nearest' });
         if (requestNavigation(lastNavRoute())) return;
-        ctx.announce('Posez au moins deux étapes sur la carte, puis touchez Naviguer.');
-        notices.show({ id: 'nav-need-route', kind: 'info', text: 'Posez au moins deux étapes sur la carte (outil Météo sur un itinéraire), puis touchez « Naviguer ».' });
+        ctx.announce(L('Posez au moins deux étapes sur la carte, puis touchez Naviguer.', 'Place at least two waypoints on the map, then tap Navigate.'));
+        notices.show({ id: 'nav-need-route', kind: 'info', text: L('Posez au moins deux étapes sur la carte (outil Météo sur un itinéraire), puis touchez « Naviguer ».', 'Place at least two waypoints on the map (Weather along a route tool), then tap “Navigate”.') });
         toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
       }
     }, icon(ICONS.navigate));
@@ -522,31 +525,31 @@ async function boot() {
       if (ctx.activeTool !== 'route') toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
     };
     panel.routeActions.append(
-      h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-to', onclick: () => routeFromPlace('to') }, icon(ICONS.route), 'Itinéraire vers ce lieu'),
-      h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-from', onclick: () => routeFromPlace('from') }, icon(ICONS.route), 'Partir d’ici')
+      h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-to', onclick: () => routeFromPlace('to') }, icon(ICONS.route), L('Itinéraire vers ce lieu', 'Route to this place')),
+      h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-from', onclick: () => routeFromPlace('from') }, icon(ICONS.route), L('Partir d’ici', 'Leave from here'))
     );
-    const toolbar = h('div.toolbar', { role: 'toolbar', 'aria-label': 'Outils' },
+    const toolbar = h('div.toolbar', { role: 'toolbar', 'aria-label': L('Outils', 'Tools') },
       favButton,
       liveControls.button,
       cockpit.button,
       navButton,
       race.button,
       toolGap(),
-      toolButton('measure', 'Mesurer une distance', 'ruler', startMeasure),
-      toolButton('route', 'Météo sur un itinéraire', 'route', startRoute),
+      toolButton('measure', L('Mesurer une distance', 'Measure a distance'), 'ruler', startMeasure),
+      toolButton('route', L('Météo sur un itinéraire', 'Weather along a route'), 'route', startRoute),
       splitButton,
       toolGap(),
       offlineButton(),
-      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
-      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Partager cette vue', 'Share this view'), title: L('Partager cette vue', 'Share this view'), onclick: share }, icon(ICONS.share)),
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Réglages', 'Settings'), title: L('Réglages', 'Settings'), onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
       helpButton()
     );
     // Phones: the toolbar folds into one "Outils" bottom sheet; every button keeps its name as a visible label
     toolbar.querySelectorAll<HTMLElement>('button').forEach((b) => (b.dataset.label = b.getAttribute('aria-label') ?? ''));
     const toolsTop = h('div.top-right');
-    const toolsClose = h('button.btn.btn--icon.tools-sheet__close', { type: 'button', 'aria-label': 'Fermer les outils', onclick: () => setToolsOpen(false, true) }, icon(ICONS.close));
+    const toolsClose = h('button.btn.btn--icon.tools-sheet__close', { type: 'button', 'aria-label': L('Fermer les outils', 'Close the tools'), onclick: () => setToolsOpen(false, true) }, icon(ICONS.close));
     const toolsSheet = attachSheet(toolsTop, 'half');
-    const toolsButton = h('button.btn.tools-btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'tools-sheet', onclick: () => setToolsOpen(!toolsTop.classList.contains('is-open')) }, icon(ICONS.tools), 'Outils');
+    const toolsButton = h('button.btn.tools-btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'tools-sheet', onclick: () => setToolsOpen(!toolsTop.classList.contains('is-open')) }, icon(ICONS.tools), L('Outils', 'Tools'));
     toolsTop.id = 'tools-sheet';
     const setToolsOpen = (open: boolean, restoreFocus = false) => {
       toolsTop.classList.toggle('is-open', open);
@@ -575,7 +578,7 @@ async function boot() {
       if (s.point) setToolsOpen(false);
     });
     // Details toggle: the model chip and the legend stay out of the way until asked for
-    const detailsButton = h('button.btn.btn--icon.details-btn', { type: 'button', 'aria-label': 'Modèle et légende', 'aria-expanded': 'false', onclick: () => {
+    const detailsButton = h('button.btn.btn--icon.details-btn', { type: 'button', 'aria-label': L('Modèle et légende', 'Model and legend'), 'aria-expanded': 'false', onclick: () => {
       const open = bottom.classList.toggle('is-expanded');
       detailsButton.setAttribute('aria-expanded', String(open));
     } }, icon(ICONS.chevron));
@@ -596,7 +599,7 @@ async function boot() {
     coveredByPanel.addEventListener('change', syncToolbar);
     syncToolbar();
 
-    toolsTop.append(h('div.tools-sheet__head', null, h('h2.tools-sheet__title', null, 'Outils'), toolsClose), toolbar, favPopover);
+    toolsTop.append(h('div.tools-sheet__head', null, h('h2.tools-sheet__title', null, L('Outils', 'Tools')), toolsClose), toolbar, favPopover);
     // The panel stays where it is: moving it would drop the focus of someone already reading it
     panel.el.before(toolsTop, drawer.rail, drawer.drawer, bottom, toolSheet);
     chrome.append(picker.dialog);
@@ -625,7 +628,7 @@ async function boot() {
         notices.dismiss('map-stopped');
         rebuildOverlays();
       },
-      () => notices.show({ id: 'map-stopped', kind: 'error', text: 'La carte s’est arrêtée (mémoire graphique reprise par le téléphone).', actions: [{ label: 'Recharger', run: () => location.reload() }] })
+      () => notices.show({ id: 'map-stopped', kind: 'error', text: L('La carte s’est arrêtée (mémoire graphique reprise par le téléphone).', 'The map stopped (the phone took back its graphics memory).'), actions: [{ label: L('Recharger', 'Reload'), run: () => location.reload() }] })
     );
     const swapTheme = async (target: boolean) => {
       const mine = ++swapSeq;
@@ -648,7 +651,7 @@ async function boot() {
         if (mine !== swapSeq) return;
         console.warn('[kornog] basemap swap failed', e);
         requested = shown;
-        notices.show({ id: 'basemap-swap', kind: 'warning', text: 'Le fond de carte n’a pas pu être changé : l’ancien reste affiché.' });
+        notices.show({ id: 'basemap-swap', kind: 'warning', text: L('Le fond de carte n’a pas pu être changé : l’ancien reste affiché.', 'The base map could not be changed: the old one stays on screen.') });
         failed = true;
       } finally {
         // Superseded swaps end their key here too
@@ -697,10 +700,10 @@ async function boot() {
     // "Ma position" has no map to show: the first fix opens that place's forecast instead
     let hadFix = false;
     live.subscribe((st) => {
-      if (st.fix && !hadFix) store.update({ point: { lat: st.fix.lat, lon: st.fix.lon, tab: 'forecast', name: 'Ma position' } });
+      if (st.fix && !hadFix) store.update({ point: { lat: st.fix.lat, lon: st.fix.lon, tab: 'forecast', name: L('Ma position', 'My position') } });
       hadFix = Boolean(st.fix);
     });
-    const home = h('section.nomap__home', null, h('h2', null, 'Prévisions pour un lieu'), h('p.muted', null, 'Cherchez un port, une plage ou une ville, ou touchez « Ma position ». Vos favoris sont dans l’étoile.'));
+    const home = h('section.nomap__home', null, h('h2', null, L('Prévisions pour un lieu', 'Forecast for a place')), h('p.muted', null, L('Cherchez un port, une plage ou une ville, ou touchez « Ma position ». Vos favoris sont dans l’étoile.', 'Search for a port, a beach or a town, or tap “My position”. Your favourites are under the star.')));
     const syncHome = () => {
       home.hidden = Boolean(store.get().point);
       page.classList.toggle('has-point', Boolean(store.get().point));
@@ -713,14 +716,14 @@ async function boot() {
     const bar = h('div.nomap__bar', null, brand, offlineBadge.el, search);
     const tools = h(
       'div.nomap__tools',
-      { role: 'toolbar', 'aria-label': 'Outils' },
+      { role: 'toolbar', 'aria-label': L('Outils', 'Tools') },
       favButton,
       liveControls.button,
       cockpit.button,
       race.button,
       offlineButton(),
-      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Partager cette vue', title: 'Partager cette vue', onclick: share }, icon(ICONS.share)),
-      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': 'Réglages', title: 'Réglages', onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Partager cette vue', 'Share this view'), title: L('Partager cette vue', 'Share this view'), onclick: share }, icon(ICONS.share)),
+      h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Réglages', 'Settings'), title: L('Réglages', 'Settings'), onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
       helpButton()
     );
     tools.querySelectorAll<HTMLElement>('button').forEach((b) => (b.dataset.label = b.getAttribute('aria-label') ?? ''));

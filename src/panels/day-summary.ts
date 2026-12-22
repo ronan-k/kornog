@@ -3,6 +3,7 @@
  * sun and the tides, all computed from the hourly data. Pure functions in base units (m/s, mm, m,
  * UNIX seconds). A missing value is said to be missing: it never reads as calm or dry.
  */
+import { L } from '../i18n';
 import { dayKey, type DayZone } from '../data/day';
 import type { TideExtreme } from '../data/turning-points';
 import { compass } from '../data/units';
@@ -36,8 +37,8 @@ const EVENING_H = 6;
 export function summaryScope(now: number, zone: DayZone): Scope {
   const start = Math.floor(now / HOUR) * HOUR;
   const midnight = nextDayStart(now, zone);
-  if (midnight - now >= EVENING_H * HOUR) return { start, end: midnight, label: 'Aujourd’hui' };
-  return { start, end: nextDayStart(midnight, zone), label: 'Ce soir et demain' };
+  if (midnight - now >= EVENING_H * HOUR) return { start, end: midnight, label: L('Aujourd’hui', 'Today') };
+  return { start, end: nextDayStart(midnight, zone), label: L('Ce soir et demain', 'Tonight and tomorrow') };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -140,9 +141,13 @@ export interface DaySeries {
 
 /** « 15 h », « minuit », « demain 6 h ». */
 export function whenLabel(t: number, now: number, tz: string): string {
-  if (t === nextDayStart(now, tz)) return 'minuit';
+  if (t === nextDayStart(now, tz)) return L('minuit', 'midnight');
   const hour = localHour(t, tz);
-  return `${dayKey(t, tz) === dayKey(now, tz) ? '' : 'demain '}${hour === 0 ? 'minuit' : `${hour} h`}`;
+  const today = dayKey(t, tz) === dayKey(now, tz);
+  return L(
+    `${today ? '' : 'demain '}${hour === 0 ? 'minuit' : `${hour} h`}`,
+    `${today ? '' : 'tomorrow '}${hour === 0 ? 'midnight' : `${String(hour).padStart(2, '0')}:00`}`
+  );
 }
 
 export function daySentence(s: DaySeries, now: number, tz: string, f: SummaryFormat): string {
@@ -157,51 +162,51 @@ export function daySentence(s: DaySeries, now: number, tz: string, f: SummaryFor
 function windPart(s: DaySeries, idx: number[], when: (t: number) => string, f: SummaryFormat): string {
   const known = idx.filter((i) => ok(s.wind[i]));
   const t = windTrend(known.map((i) => ({ t: s.time[i], v: s.wind[i] as number })));
-  if (!t) return 'Vent : données manquantes.';
-  if (t.kind === 'calm') return `Presque pas de vent, ${f.speed(t.max)} au plus.`;
+  if (!t) return L('Vent : données manquantes.', 'Wind: data missing.');
+  if (t.kind === 'calm') return L(`Presque pas de vent, ${f.speed(t.max)} au plus.`, `Hardly any wind, ${f.speed(t.max)} at most.`);
   const dirs = known.filter((i) => ok(s.dir[i])).map((i) => s.dir[i] as number);
   const a = dirs[0];
   const b = dirs[dirs.length - 1];
-  const from = dirs.length ? ` de ${compass(a)}${turn(a, b) >= 45 ? ` tournant ${compass(b)}` : ''}` : '';
-  const at = t.extreme ? ` vers ${when(t.extreme.t)}` : '';
+  const from = dirs.length ? L(` de ${compass(a)}${turn(a, b) >= 45 ? ` tournant ${compass(b)}` : ''}`, ` from ${compass(a)}${turn(a, b) >= 45 ? ` turning ${compass(b)}` : ''}`) : '';
+  const at = t.extreme ? L(` vers ${when(t.extreme.t)}`, ` around ${when(t.extreme.t)}`) : '';
   const last = when(s.time[known[known.length - 1]]);
   const told: Record<Exclude<Trend['kind'], 'calm'>, string> = {
-    steady: ` stable autour de ${f.speed(t.mean)}`,
-    variable: `, entre ${f.speed(t.min)} et ${f.speed(t.max)}, au plus fort${at}`,
-    rising: `, de ${f.speed(t.from)} fraîchissant à ${f.speed(t.to)} d’ici ${last}`,
-    falling: `, de ${f.speed(t.from)} mollissant à ${f.speed(t.to)} d’ici ${last}`,
-    peak: `, de ${f.speed(t.from)} fraîchissant à ${f.speed(t.extreme?.v ?? t.max)}${at}, puis mollissant à ${f.speed(t.to)}`,
-    dip: `, de ${f.speed(t.from)} mollissant à ${f.speed(t.extreme?.v ?? t.min)}${at}, puis fraîchissant à ${f.speed(t.to)}`
+    steady: L(` stable autour de ${f.speed(t.mean)}`, `${from ? ',' : ''} steady around ${f.speed(t.mean)}`),
+    variable: L(`, entre ${f.speed(t.min)} et ${f.speed(t.max)}, au plus fort${at}`, `, between ${f.speed(t.min)} and ${f.speed(t.max)}, strongest${at}`),
+    rising: L(`, de ${f.speed(t.from)} fraîchissant à ${f.speed(t.to)} d’ici ${last}`, `, ${f.speed(t.from)} increasing to ${f.speed(t.to)} by ${last}`),
+    falling: L(`, de ${f.speed(t.from)} mollissant à ${f.speed(t.to)} d’ici ${last}`, `, ${f.speed(t.from)} easing to ${f.speed(t.to)} by ${last}`),
+    peak: L(`, de ${f.speed(t.from)} fraîchissant à ${f.speed(t.extreme?.v ?? t.max)}${at}, puis mollissant à ${f.speed(t.to)}`, `, ${f.speed(t.from)} increasing to ${f.speed(t.extreme?.v ?? t.max)}${at}, then easing to ${f.speed(t.to)}`),
+    dip: L(`, de ${f.speed(t.from)} mollissant à ${f.speed(t.extreme?.v ?? t.min)}${at}, puis fraîchissant à ${f.speed(t.to)}`, `, ${f.speed(t.from)} easing to ${f.speed(t.extreme?.v ?? t.min)}${at}, then increasing to ${f.speed(t.to)}`)
   };
-  return `Vent${from}${told[t.kind]}${known.length < idx.length ? ' (données incomplètes)' : ''}.`;
+  return L(`Vent${from}${told[t.kind]}${known.length < idx.length ? ' (données incomplètes)' : ''}.`, `Wind${from}${told[t.kind]}${known.length < idx.length ? ' (incomplete data)' : ''}.`);
 }
 
 function gustPart(s: DaySeries, idx: number[], when: (t: number) => string, f: SummaryFormat): string {
   const known = idx.filter((i) => ok(s.gust[i]));
-  if (!known.length) return 'Rafales : données manquantes.';
+  if (!known.length) return L('Rafales : données manquantes.', 'Gusts: data missing.');
   const top = known.reduce((a, b) => ((s.gust[b] as number) > (s.gust[a] as number) ? b : a));
   const low = Math.min(...known.map((i) => s.gust[i] as number));
   const max = s.gust[top] as number;
-  return `Rafales jusqu’à ${f.speed(max)}${max - low >= NOTABLE_MS ? ` vers ${when(s.time[top])}` : ''}.`;
+  return L(`Rafales jusqu’à ${f.speed(max)}${max - low >= NOTABLE_MS ? ` vers ${when(s.time[top])}` : ''}.`, `Gusts up to ${f.speed(max)}${max - low >= NOTABLE_MS ? ` around ${when(s.time[top])}` : ''}.`);
 }
 
 function rainPart(time: number[], rain: Values, start: number, end: number, when: (t: number) => string, f: SummaryFormat): string {
   const inside = time.map((t, i) => ({ t, v: rain[i] })).filter((x) => x.t > start && x.t <= end);
   const holes = inside.filter((x) => !ok(x.v)).length;
-  if (!inside.length || holes === inside.length) return 'Pluie : données manquantes.';
+  if (!inside.length || holes === inside.length) return L('Pluie : données manquantes.', 'Rain: data missing.');
   const spells = rainSpells(time, rain, start, end);
-  if (!spells.length) return holes ? 'Pluie : données incomplètes, rien de prévu aux heures connues.' : 'Pas de pluie prévue.';
+  if (!spells.length) return holes ? L('Pluie : données incomplètes, rien de prévu aux heures connues.', 'Rain: incomplete data, none forecast in the known hours.') : L('Pas de pluie prévue.', 'No rain forecast.');
   const total = f.rain(spells.reduce((a, x) => a + x.total, 0));
-  const tail = holes ? ', données incomplètes' : '';
+  const tail = holes ? L(', données incomplètes', ', incomplete data') : '';
   const span = (x: RainSpell) => {
-    if (x.start <= start && x.end >= end) return 'sans arrêt';
-    if (x.start <= start) return `jusqu’à ${when(x.end)}`;
-    if (x.end >= end) return `à partir de ${when(x.start)}`;
-    return `de ${when(x.start)} à ${when(x.end)}`;
+    if (x.start <= start && x.end >= end) return L('sans arrêt', 'throughout');
+    if (x.start <= start) return L(`jusqu’à ${when(x.end)}`, `until ${when(x.end)}`);
+    if (x.end >= end) return L(`à partir de ${when(x.start)}`, `from ${when(x.start)}`);
+    return L(`de ${when(x.start)} à ${when(x.end)}`, `from ${when(x.start)} to ${when(x.end)}`);
   };
-  if (spells.length <= 2) return `Pluie ${spells.map(span).join(' et ')} (${total}${tail}).`;
+  if (spells.length <= 2) return L(`Pluie ${spells.map(span).join(' et ')} (${total}${tail}).`, `Rain ${spells.map(span).join(' and ')} (${total}${tail}).`);
   const until = when(spells[spells.length - 1].end);
-  return `Pluie par moments ${spells[0].start <= start ? `jusqu’à ${until}` : `entre ${when(spells[0].start)} et ${until}`} (${total}${tail}).`;
+  return L(`Pluie par moments ${spells[0].start <= start ? `jusqu’à ${until}` : `entre ${when(spells[0].start)} et ${until}`} (${total}${tail}).`, `Rain at times ${spells[0].start <= start ? `until ${until}` : `between ${when(spells[0].start)} and ${until}`} (${total}${tail}).`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -244,17 +249,17 @@ export function nextTides(extremes: TideExtreme[], now: number): { high: TideExt
 }
 
 const SEA_STATES: [number, string][] = [
-  [0.1, 'calme'],
-  [0.5, 'belle'],
-  [1.25, 'peu agitée'],
-  [2.5, 'agitée'],
-  [4, 'forte'],
-  [6, 'très forte'],
-  [9, 'grosse'],
-  [14, 'très grosse']
+  [0.1, L('calme', 'calm')],
+  [0.5, L('belle', 'smooth')],
+  [1.25, L('peu agitée', 'slight')],
+  [2.5, L('agitée', 'moderate')],
+  [4, L('forte', 'rough')],
+  [6, L('très forte', 'very rough')],
+  [9, L('grosse', 'high')],
+  [14, L('très grosse', 'very high')]
 ];
 
-/** Douglas scale in its French wording, from the significant wave height in metres. */
+/** Douglas scale, from the significant wave height in metres. */
 export function seaState(height: number): string {
-  return SEA_STATES.find(([max]) => height < max)?.[1] ?? 'énorme';
+  return SEA_STATES.find(([max]) => height < max)?.[1] ?? L('énorme', 'phenomenal');
 }

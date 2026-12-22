@@ -2,6 +2,7 @@
  * « Aide »: what Kornog must not be used for, then the gestures, the units, the layers and how far
  * to trust a forecast. Sections fold so the page stays short on a phone.
  */
+import { L } from '../i18n';
 import { officialLink } from '../panels/official';
 import { beaufortName } from './cockpit-data';
 import { dialogShell } from './dialogs';
@@ -14,14 +15,14 @@ const STARTS = [0, 1, 4, 7, 11, 17, 22, 28, 34, 41, 48, 56, 64];
 export const BEAUFORT_ROWS: { force: number; from: number; to: number | null }[] = STARTS.map((from, force) => ({ force, from, to: force < 12 ? STARTS[force + 1] - 1 : null }));
 
 const kmh = (kt: number) => Math.round(kt * 1.852);
-const range = (from: number, to: number | null, below: string) => (to === null ? `${from} et plus` : to === 0 ? below : `${from} à ${to}`);
+const range = (from: number, to: number | null, below: string) => (to === null ? L(`${from} et plus`, `${from} and over`) : to === 0 ? below : L(`${from} à ${to}`, `${from} to ${to}`));
 
 function beaufortTable(): HTMLElement {
   return h(
     'table.data-table.help__beaufort',
     null,
-    h('caption.sr-only', null, 'Échelle de Beaufort : vent moyen en nœuds et en km/h'),
-    h('thead', null, h('tr', null, ['Force', 'Nœuds', 'km/h'].map((t) => h('th', { scope: 'col' }, t)))),
+    h('caption.sr-only', null, L('Échelle de Beaufort : vent moyen en nœuds et en km/h', 'Beaufort scale: mean wind in knots and in km/h')),
+    h('thead', null, h('tr', null, ['Force', L('Nœuds', 'Knots'), 'km/h'].map((t) => h('th', { scope: 'col' }, t)))),
     h(
       'tbody',
       null,
@@ -30,8 +31,8 @@ function beaufortTable(): HTMLElement {
           'tr',
           null,
           h('th', { scope: 'row' }, `F${force} `, h('span.muted', null, beaufortName(force))),
-          h('td', null, range(from, to, 'moins de 1')),
-          h('td', null, range(kmh(from), to === null ? null : kmh(to), 'moins de 2'))
+          h('td', null, range(from, to, L('moins de 1', 'under 1'))),
+          h('td', null, range(kmh(from), to === null ? null : kmh(to), L('moins de 2', 'under 2')))
         )
       )
     )
@@ -51,70 +52,70 @@ export function createHelpDialog(openAbout: () => void): HTMLDialogElement {
     openAbout();
   };
   const dialog: HTMLDialogElement = dialogShell(
-    'Aide',
+    L('Aide', 'Help'),
     h(
       'section.help__safety',
       { 'aria-labelledby': 'help-safety' },
-      h('h3', { id: 'help-safety' }, 'Avant de partir en mer'),
+      h('h3', { id: 'help-safety' }, L('Avant de partir en mer', 'Before you put to sea')),
       list(
-        ['Lisez le ', officialLink('bulletin marine officiel'), '. Kornog montre des calculs de modèles que personne n’a relus, et n’émet aucune alerte.'],
-        'Naviguez avec une carte marine officielle à jour. Dans Kornog, une profondeur peut être fausse, une roche ou une balise peut manquer.',
-        'Pour les marées, prenez l’annuaire officiel (SHOM en France). Les heures et hauteurs affichées ici sont indicatives.',
-        'En cas de danger en France : VHF canal 16, ou le 196 par téléphone.'
+        [L('Lisez le ', 'Read the '), officialLink(L('bulletin marine officiel', 'official shipping forecast')), L('. Kornog montre des calculs de modèles que personne n’a relus, et n’émet aucune alerte.', '. Kornog shows model output that nobody has checked, and issues no warnings.')],
+        L('Naviguez avec une carte marine officielle à jour. Dans Kornog, une profondeur peut être fausse, une roche ou une balise peut manquer.', 'Navigate with an up-to-date official nautical chart. In Kornog a depth can be wrong, and a rock or a mark can be missing.'),
+        L('Pour les marées, prenez l’annuaire officiel (SHOM en France). Les heures et hauteurs affichées ici sont indicatives.', 'For tides, use the official tide tables (SHOM in France). The times and heights shown here are only a guide.'),
+        L('En cas de danger en France : VHF canal 16, ou le 196 par téléphone.', 'In danger in France: VHF channel 16, or 196 by phone.')
       )
     ),
     section(
-      'Les gestes',
+      L('Les gestes', 'Gestures'),
       list(
-        [b('Voir un lieu : '), 'cherchez son nom, ou touchez la carte.'],
-        [b('Changer d’heure : '), 'faites glisser la frise du bas, ou touchez ses flèches. Avec un lieu ouvert, la frise reste sous sa prévision.'],
-        [b('Agrandir ou réduire un panneau : '), 'glissez ou touchez la barre en haut du panneau.'],
-        [b('Changer ce que montre la carte : '), 'bouton Couches sur téléphone, colonne de gauche sur ordinateur.'],
-        [b('Garder un lieu : '), 'touchez l’étoile de sa prévision. Il est ensuite dans les favoris.'],
-        [b('Revenir en arrière : '), 'le bouton Retour ferme ce qui est ouvert, sans quitter Kornog.']
+        [b(L('Voir un lieu : ', 'See a place: ')), L('cherchez son nom, ou touchez la carte.', 'search for its name, or tap the map.')],
+        [b(L('Changer d’heure : ', 'Change the time: ')), L('faites glisser la frise du bas, ou touchez ses flèches. Avec un lieu ouvert, la frise reste sous sa prévision.', 'drag the timeline at the bottom, or tap its arrows. With a place open, the timeline stays below its forecast.')],
+        [b(L('Agrandir ou réduire un panneau : ', 'Make a panel larger or smaller: ')), L('glissez ou touchez la barre en haut du panneau.', 'drag or tap the bar at the top of the panel.')],
+        [b(L('Changer ce que montre la carte : ', 'Change what the map shows: ')), L('bouton Couches sur téléphone, colonne de gauche sur ordinateur.', 'Layers button on a phone, left-hand column on a computer.')],
+        [b(L('Garder un lieu : ', 'Keep a place: ')), L('touchez l’étoile de sa prévision. Il est ensuite dans les favoris.', 'tap the star of its forecast. It is then in your favourites.')],
+        [b(L('Revenir en arrière : ', 'Go back: ')), L('le bouton Retour ferme ce qui est ouvert, sans quitter Kornog.', 'the Back button closes what is open, without leaving Kornog.')]
       )
     ),
     section(
-      'Nœuds et Beaufort',
-      h('p', null, 'Un nœud (nd) est un mille marin par heure, soit 1,85 km/h. La force Beaufort (F) range le vent moyen de 0 à 12. L’unité se change dans les Réglages.'),
-      h('p', null, 'La direction dit d’où vient le vent : un vent de NO vient du nord-ouest. Les rafales peuvent dépasser le vent moyen de 40 %, parfois plus.'),
+      L('Nœuds et Beaufort', 'Knots and Beaufort'),
+      h('p', null, L('Un nœud (nd) est un mille marin par heure, soit 1,85 km/h. La force Beaufort (F) range le vent moyen de 0 à 12. L’unité se change dans les Réglages.', 'One knot (kn) is one nautical mile per hour, or 1.85 km/h. Beaufort force (F) ranks the mean wind from 0 to 12. You can change the unit in Settings.')),
+      h('p', null, L('La direction dit d’où vient le vent : un vent de NO vient du nord-ouest. Les rafales peuvent dépasser le vent moyen de 40 %, parfois plus.', 'The direction says where the wind comes from: a NW wind blows from the north-west. Gusts can be 40% stronger than the mean wind, sometimes more.')),
       beaufortTable()
     ),
     section(
-      'Les couches',
+      L('Les couches', 'Layers'),
       list(
-        [b('Vent, rafales : '), 'la couleur donne la force, les traits qui bougent donnent la direction.'],
-        [b('Mer : '), 'vagues, houle, mer du vent, courants, température de l’eau. La hauteur est la moyenne des plus hautes vagues : certaines peuvent être deux fois plus hautes.'],
-        [b('Carte : '), 'terre, mer, profondeurs et balises, sans couleur météo. C’est une aide, pas une carte marine officielle.'],
-        [b('Ensembles : '), 'la probabilité de précipitations, tirée de plusieurs calculs du même modèle.'],
-        [b('Radar et satellite : '), 'des observations récentes, pas une prévision.']
+        [b(L('Vent, rafales : ', 'Wind, gusts: ')), L('la couleur donne la force, les traits qui bougent donnent la direction.', 'the colour gives the strength, the moving streaks give the direction.')],
+        [b(L('Mer : ', 'Sea: ')), L('vagues, houle, mer du vent, courants, température de l’eau. La hauteur est la moyenne des plus hautes vagues : certaines peuvent être deux fois plus hautes.', 'waves, swell, wind sea, currents, water temperature. The height is the average of the highest waves: some can be twice as high.')],
+        [b(L('Carte : ', 'Chart: ')), L('terre, mer, profondeurs et balises, sans couleur météo. C’est une aide, pas une carte marine officielle.', 'land, sea, depths and marks, without weather colours. It is an aid, not an official nautical chart.')],
+        [b(L('Ensembles : ', 'Ensembles: ')), L('la probabilité de précipitations, tirée de plusieurs calculs du même modèle.', 'the chance of precipitation, taken from several runs of the same model.')],
+        [b(L('Radar et satellite : ', 'Radar and satellite: ')), L('des observations récentes, pas une prévision.', 'recent observations, not a forecast.')]
       ),
-      h('p', null, 'La légende, près de la frise, donne l’échelle des couleurs. Sur téléphone, la flèche à côté d’Outils ouvre aussi le choix du modèle.')
+      h('p', null, L('La légende, près de la frise, donne l’échelle des couleurs. Sur téléphone, la flèche à côté d’Outils ouvre aussi le choix du modèle.', 'The legend, near the timeline, gives the colour scale. On a phone, the arrow next to Tools also opens the choice of model.'))
     ),
     section(
-      'Jusqu’où croire une prévision',
+      L('Jusqu’où croire une prévision', 'How far to trust a forecast'),
       list(
-        [b('Aujourd’hui et demain : '), 'le plus fiable. Près des côtes, le relief et la brise peuvent changer la force et la direction.'],
-        [b('De 3 à 5 jours : '), 'une tendance. L’arrivée du vent peut se décaler de plusieurs heures.'],
-        [b('Au-delà : '), 'une idée générale, qui ne suffit pas pour décider d’une sortie.']
+        [b(L('Aujourd’hui et demain : ', 'Today and tomorrow: ')), L('le plus fiable. Près des côtes, le relief et la brise peuvent changer la force et la direction.', 'the most reliable. Near the coast, high ground and sea breezes can change the strength and the direction.')],
+        [b(L('De 3 à 5 jours : ', '3 to 5 days: ')), L('une tendance. L’arrivée du vent peut se décaler de plusieurs heures.', 'a trend. The wind can arrive several hours earlier or later.')],
+        [b(L('Au-delà : ', 'Beyond that: ')), L('une idée générale, qui ne suffit pas pour décider d’une sortie.', 'a general idea, not enough to decide on a trip.')]
       ),
-      h('p', null, 'Comparez les modèles (onglet Modèles d’un lieu). S’ils disent la même chose, la prévision est plus sûre. S’ils se contredisent, préparez-vous au vent le plus fort.')
+      h('p', null, L('Comparez les modèles (onglet Modèles d’un lieu). S’ils disent la même chose, la prévision est plus sûre. S’ils se contredisent, préparez-vous au vent le plus fort.', 'Compare the models (Models tab of a place). If they agree, the forecast is more certain. If they disagree, prepare for the strongest wind.'))
     ),
     section(
-      'Pour naviguer et régater',
+      L('Pour naviguer et régater', 'For cruising and racing'),
       list(
-        [b('Fenêtre'), ' (onglet d’un lieu) : les heures qui respectent vos limites de vent, de mer et de pluie.'],
-        [b('Météo sur un itinéraire : '), 'l’heure de passage et le vent à chaque étape.'],
-        [b('Régate : '), 'procédure de départ, ligne, parcours, puis analyse de la course.'],
-        [b('Zones hors ligne : '), 'enregistrez la zone au port, avant de perdre le réseau.']
+        [b(L('Fenêtre', 'Window')), L(' (onglet d’un lieu) : les heures qui respectent vos limites de vent, de mer et de pluie.', ' (tab of a place): the hours that stay within your limits for wind, sea and rain.')],
+        [b(L('Météo sur un itinéraire : ', 'Weather along a route: ')), L('l’heure de passage et le vent à chaque étape.', 'the time you pass each waypoint, and the wind there.')],
+        [b(L('Régate : ', 'Race: ')), L('procédure de départ, ligne, parcours, puis analyse de la course.', 'starting sequence, line, course, then analysis of the race.')],
+        [b(L('Zones hors ligne : ', 'Offline areas: ')), L('enregistrez la zone au port, avant de perdre le réseau.', 'save the area in harbour, before you lose the network.')]
       )
     ),
     section(
-      'Kornog sur l’écran d’accueil',
-      h('p', null, 'Sur iPhone, dans Safari : touchez Partager, puis « Sur l’écran d’accueil ». Sur Android, dans Chrome : menu, puis « Ajouter à l’écran d’accueil ».'),
-      h('p', null, 'Une zone hors ligne enregistrée dans Safari n’est pas dans l’app de l’écran d’accueil : enregistrez-la depuis l’app.')
+      L('Kornog sur l’écran d’accueil', 'Kornog on the home screen'),
+      h('p', null, L('Sur iPhone, dans Safari : touchez Partager, puis « Sur l’écran d’accueil ». Sur Android, dans Chrome : menu, puis « Ajouter à l’écran d’accueil ».', 'On iPhone, in Safari: tap Share, then “Add to Home Screen”. On Android, in Chrome: menu, then “Add to Home screen”.')),
+      h('p', null, L('Une zone hors ligne enregistrée dans Safari n’est pas dans l’app de l’écran d’accueil : enregistrez-la depuis l’app.', 'An offline area saved in Safari is not in the home screen app: save it from the app.'))
     ),
-    h('button.btn.help__about', { type: 'button', onclick: toAbout }, 'Sources, licences et vie privée')
+    h('button.btn.help__about', { type: 'button', onclick: toAbout }, L('Sources, licences et vie privée', 'Sources, licences and privacy'))
   );
   return dialog;
 }

@@ -16,6 +16,7 @@
  * the wind felt over moving water; a tack or gybe costs the time set in the pro settings (a minute
  * and half a minute by default).
  */
+import { L, LOCALE } from '../../i18n';
 import { trueWindAngle } from '../../panels/sailing';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
 import { adjustPolar, bestVmg, DEFAULT_SAIL, directSpeed, sailSpeed, type Polar, type SailSettings } from '../polars';
@@ -98,6 +99,26 @@ export interface RoutePoint extends LatLon {
 export interface IsochroneError {
   kind: 'no-wind' | 'no-way' | 'no-progress' | 'horizon' | 'cancelled';
   message: string;
+  /** Where the search stopped, when the message names it. */
+  atMs?: number;
+  /** The longest passage searched, days. */
+  days?: number;
+}
+
+/** Why the search stopped, in words. The page asks for them: a worker does not know the language set there. */
+export function isochroneErrorText({ kind, atMs = 0, days = 0 }: Omit<IsochroneError, 'message'>): string {
+  switch (kind) {
+    case 'no-way':
+      return L('Aucun passage par l’eau entre le départ et l’arrivée sur le trait de côte de la carte.', 'No way by water between the start and the destination on the map’s coastline.');
+    case 'cancelled':
+      return L('Calcul annulé.', 'Calculation cancelled.');
+    case 'no-wind':
+      return L(`Pas de données de vent le ${clock.format(atMs)} : calcul arrêté, aucune vitesse n’est supposée.`, `No wind data on ${clock.format(atMs)}: calculation stopped, no speed is assumed.`);
+    case 'no-progress':
+      return L('Aucune route possible : le vent est trop faible ou le but est hors de portée.', 'No route possible: the wind is too light or the destination is out of reach.');
+    case 'horizon':
+      return L(`Le but n’est pas atteint en ${days} jours : calcul arrêté.`, `The destination is not reached within ${days} days: calculation stopped.`);
+  }
 }
 
 export type IsochroneResult =
@@ -152,7 +173,7 @@ interface Expansion {
 const norm180 = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
 const norm360 = (d: number) => ((d % 360) + 360) % 360;
 const sideOf = (twd: number, heading: number): 1 | -1 => (norm180(twd - heading) >= 0 ? 1 : -1);
-const clock = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const clock = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function isochroneRoute(input: IsochroneInput): IsochroneResult {
   const { start, end, departureMs, efficiency, wind, land } = input;
@@ -165,14 +186,14 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
   const rhumb = bearing(start, end);
   const isochrones: LatLon[][] = [];
   const isochroneLines: LatLon[][] = [];
-  const fail = (kind: IsochroneError['kind'], message: string): IsochroneResult => ({ ok: false, error: { kind, message }, isochrones });
+  const fail = (kind: IsochroneError['kind'], detail: { atMs?: number; days?: number } = {}): IsochroneResult => ({ ok: false, error: { kind, message: isochroneErrorText({ kind, ...detail }), ...detail }, isochrones });
 
   const field = land ? distanceField(land.grid, land.passable, end) : null;
   const down = land && field ? downhillOnce(land.grid, land.passable, field) : null;
   const clear: Clear = (a, b) => !land || segmentClear(land.grid, land.passable, a, b);
   const toGo = (p: LatLon) => (land && field ? (fieldAt(land.grid, field, p) ?? Infinity) : haversine(p, end));
   const totalKm = toGo(start);
-  if (!Number.isFinite(totalKm)) return fail('no-way', 'Aucun passage par l’eau entre le départ et l’arrivée sur le trait de côte de la carte.');
+  if (!Number.isFinite(totalKm)) return fail('no-way');
 
   // On the very line that was checked: the least deviation would graze the banks of a narrow passage
   const partway = (a: LatLon, b: LatLon, share: number): LatLon | null => {
@@ -295,7 +316,7 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
   let halvings = 0;
   let elapsed = 0;
   for (let step = 1; elapsed < maxMs; step++) {
-    if (input.isCancelled?.()) return fail('cancelled', 'Calcul annulé.');
+    if (input.isCancelled?.()) return fail('cancelled');
     let r = expand(stepMs / 2 ** halvings);
     while (land && halvings < MAX_HALVINGS && (r.cramped || r.best.size === 0)) {
       halvings++;
@@ -309,10 +330,9 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
     }
     if (r.arrival) return finish(r.arrival, { isochrones, isochroneLines }, start, sail, land ? clear : null);
     if (r.best.size === 0) {
-      const when = clock.format(front[0].tMs);
       return r.gap
-        ? fail('no-wind', `Pas de données de vent le ${when} : calcul arrêté, aucune vitesse n’est supposée.`)
-        : fail('no-progress', 'Aucune route possible : le vent est trop faible ou le but est hors de portée.');
+        ? fail('no-wind', { atMs: front[0].tMs })
+        : fail('no-progress');
     }
     front = [...r.best.values()];
     const lead = Math.min(...front.map((n) => n.remaining));
@@ -327,7 +347,7 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
     if (halvings > 0 && !r.cramped && elapsed % (stepMs / 2 ** (halvings - 1)) === 0) halvings--;
     input.onProgress?.({ step, tMs: front[0].tMs, frontSize: front.length, remainingKm: lead, totalKm });
   }
-  return fail('horizon', `Le but n’est pas atteint en ${Math.round(maxMs / (24 * HOUR))} jours : calcul arrêté.`);
+  return fail('horizon', { days: Math.round(maxMs / (24 * HOUR)) });
 }
 
 /** A front as lines: the best point of each sector, in order round the start, cut where land lies between two. */

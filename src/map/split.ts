@@ -2,6 +2,7 @@
  * Split view: a second map on the right showing the same layer from another model (or another
  * time), with both cameras locked together. The divider can be dragged, or moved with ←/→.
  */
+import { L } from '../i18n';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
@@ -41,12 +42,12 @@ export class SplitView {
     this.pickerA = new ModelPicker(ctx, null, 'a');
     this.pickerB = new ModelPicker(ctx, null, 'b');
     this.label = h('span.split__status.small');
-    this.retryBtn = h('button.btn.btn--small', { type: 'button', hidden: true, onclick: () => this.controllerB?.retry() }, 'Réessayer') as HTMLButtonElement;
+    this.retryBtn = h('button.btn.btn--small', { type: 'button', hidden: true, onclick: () => this.controllerB?.retry() }, L('Réessayer', 'Try again')) as HTMLButtonElement;
     this.divider = h('div.split__divider', {
       role: 'separator',
       tabindex: 0,
       'aria-orientation': 'vertical',
-      'aria-label': 'Séparation entre les deux cartes',
+      'aria-label': L('Séparation entre les deux cartes', 'Divider between the two maps'),
       'aria-valuemin': 10,
       'aria-valuemax': 90,
       onkeydown: (e: KeyboardEvent) => {
@@ -79,10 +80,10 @@ export class SplitView {
       h(
         'div.split__bar.surface',
         null,
-        h('span.small', null, 'Comparaison'),
+        h('span.small', null, L('Comparaison', 'Comparison')),
         this.label,
         this.retryBtn,
-        h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Fermer la comparaison', onclick: () => ctx.store.update({ split: null }) }, icon(ICONS.close))
+        h('button.btn.btn--icon', { type: 'button', 'aria-label': L('Fermer la comparaison', 'Close the comparison'), onclick: () => ctx.store.update({ split: null }) }, icon(ICONS.close))
       )
     );
     ctx.store.on(['split', 'layer'], () => void this.sync());
@@ -184,7 +185,7 @@ export class SplitView {
     );
     this.controllerB.subscribe((s) => {
       const failed = s.kind === 'unavailable' || s.kind === 'error';
-      this.label.textContent = failed ? (s.reason ?? 'Données indisponibles') : s.kind === 'ready' ? `${s.model.resolution}` : 'chargement…';
+      this.label.textContent = failed ? (s.reason ?? L('Données indisponibles', 'Data unavailable')) : s.kind === 'ready' ? `${s.model.resolution}` : L('chargement…', 'loading…');
       this.retryBtn.hidden = !failed || typeof this.controllerB?.retry !== 'function';
     });
     this.setRatio(this.ratio);

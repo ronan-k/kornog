@@ -3,6 +3,7 @@
  * for the header, the list of assumptions behind the numbers, CSV and GPX export and GPX import.
  * Pure functions (GPX parsing uses DOMParser), unit-tested.
  */
+import { L, LOCALE } from '../../i18n';
 import { POINT_OF_SAIL_LABEL, pointOfSail, type PointOfSail } from '../../panels/sailing';
 import { convert, DEFAULT_UNITS, KN_PER_MS, type UnitPrefs } from '../../data/units';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
@@ -16,7 +17,7 @@ import type { WindFn } from './wind';
 const HOUR = 3_600_000;
 
 /** « bâbord » / « tribord », for display. */
-export const SIDE_LABEL: Record<'babord' | 'tribord', string> = { babord: 'bâbord', tribord: 'tribord' };
+export const SIDE_LABEL: Record<'babord' | 'tribord', string> = { babord: L('bâbord', 'port'), tribord: L('tribord', 'starboard') };
 
 export interface PlanLeg {
   index: number;
@@ -219,17 +220,19 @@ export function summarize(legs: PlanLeg[], departureMs: number, marginPct: numbe
 
 /* ------------------------------------------------------------------ CSV */
 
-const dec = (v: number, d: number) => v.toFixed(d).replace('.', ',');
-const csvCell = (s: string) => (/[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+const dec = (v: number, d: number) => v.toFixed(d).replace('.', L(',', '.'));
+/** What spreadsheets of that language open without a question. */
+const CSV_SEPARATOR = L(';', ',');
+const csvCell = (s: string) => (L(/[;"\n\r]/, /[,"\n\r]/).test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 const isoZ = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** Semicolon CSV with decimal commas (what French spreadsheets open), UTF-8 with BOM, units in the header. */
+/** Semicolon CSV with decimal commas in French, comma CSV with decimal points in English, UTF-8 with BOM, units in the header. */
 export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi'; units?: UnitPrefs }): string {
   const units = opts.units ?? DEFAULT_UNITS;
   // One decimal, except for a Beaufort force
   const wind = (kn: number) => (units.speed === 'bft' ? windNumber(kn, units) : dec(convert(kn / KN_PER_MS, 'speed', units), 1));
   const perUnit = opts.distUnit === 'NM' ? KM_PER_NM : opts.distUnit === 'mi' ? 1.609344 : 1;
-  const head = ['Tronçon', 'Passage (UTC)', 'Cap vrai (°)', `Distance (${opts.distUnit})`, `Vent moyen (${windUnit(units)})`, `Rafales (${windUnit(units)})`, 'Angle au vent (°)', 'Amures', 'Allure', 'Vitesse polaire (nd)', 'VMG (nd)', 'Virements', 'Empannages', 'Moteur', 'Durée (min)', 'Latitude arrivée', 'Longitude arrivée'];
+  const head = [L('Tronçon', 'Leg'), L('Passage (UTC)', 'Time (UTC)'), L('Cap vrai (°)', 'True heading (°)'), `Distance (${opts.distUnit})`, L(`Vent moyen (${windUnit(units)})`, `Mean wind (${windUnit(units)})`), L(`Rafales (${windUnit(units)})`, `Gusts (${windUnit(units)})`), L('Angle au vent (°)', 'Wind angle (°)'), L('Amures', 'Tack'), L('Allure', 'Point of sail'), L('Vitesse polaire (nd)', 'Polar speed (kn)'), L('VMG (nd)', 'VMG (kn)'), L('Virements', 'Tacks'), L('Empannages', 'Gybes'), L('Moteur', 'Engine'), L('Durée (min)', 'Duration (min)'), L('Latitude arrivée', 'Arrival latitude'), L('Longitude arrivée', 'Arrival longitude')];
   const rows = legs.map((l) =>
     [
       String(l.index + 1),
@@ -245,15 +248,15 @@ export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi'; 
       dec(l.alongKn, 1),
       String(l.maneuvers.tacks),
       String(l.maneuvers.gybes),
-      l.motor ? 'oui' : '',
+      l.motor ? L('oui', 'yes') : '',
       String(Math.round(l.durationH * 60)),
       dec(l.to.lat, 5),
       dec(l.to.lon, 5)
     ]
       .map(csvCell)
-      .join(';')
+      .join(CSV_SEPARATOR)
   );
-  return `﻿${[head.map(csvCell).join(';'), ...rows].join('\r\n')}\r\n`;
+  return `﻿${[head.map(csvCell).join(CSV_SEPARATOR), ...rows].join('\r\n')}\r\n`;
 }
 
 /* ------------------------------------------------------------------ GPX */
@@ -267,7 +270,7 @@ const isTurnName = (name: string | undefined) => /^\d+[a-z]+$/.test(name ?? '');
 /** A GPX 1.1 file: the points as waypoints and as one route, with the passage time of each in <time> when known. */
 export function buildGpx(plan: { name: string; points: LatLon[]; etasMs?: number[]; names?: string[] }): string {
   const pt = (tag: 'wpt' | 'rtept', p: LatLon, i: number, indent: string) =>
-    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}  <name>${i === 0 ? 'Départ' : `Point ${plan.names?.[i] ?? i + 1}`}</name>\n${isTurnName(plan.names?.[i]) ? `${indent}  <type>${COAST_TURN}</type>\n` : ''}${indent}</${tag}>`;
+    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}  <name>${i === 0 ? L('Départ', 'Start') : `Point ${plan.names?.[i] ?? i + 1}`}</name>\n${isTurnName(plan.names?.[i]) ? `${indent}  <type>${COAST_TURN}</type>\n` : ''}${indent}</${tag}>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Kornog" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata><name>${xml(plan.name)}</name></metadata>
@@ -295,9 +298,9 @@ export function thin(points: LatLon[], max: number): LatLon[] {
 /** Route points, else track points, else waypoints of a GPX file. */
 export function parseGpx(text: string): GpxResult {
   const fail = (error: string): GpxResult => ({ ok: false, error });
-  if (!text.trim()) return fail('Le fichier est vide.');
+  if (!text.trim()) return fail(L('Le fichier est vide.', 'The file is empty.'));
   const doc = new DOMParser().parseFromString(text, 'application/xml');
-  if (doc.querySelector('parsererror') || !doc.documentElement) return fail('Ce fichier n’est pas un GPX lisible (XML invalide).');
+  if (doc.querySelector('parsererror') || !doc.documentElement) return fail(L('Ce fichier n’est pas un GPX lisible (XML invalide).', 'This file is not a readable GPX (invalid XML).'));
   const tags = (root: Document | Element, tag: string) => Array.from(root.getElementsByTagNameNS('*', tag));
   const read = (els: Element[]): LatLon[] | string => {
     const out: LatLon[] = [];
@@ -306,7 +309,7 @@ export function parseGpx(text: string): GpxResult {
       const rawLon = el.getAttribute('lon');
       const lat = rawLat === null || rawLat.trim() === '' ? NaN : Number(rawLat);
       const lon = rawLon === null || rawLon.trim() === '' ? NaN : Number(rawLon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return `Coordonnées absentes ou hors limites dans le GPX (« ${rawLat ?? 'manquant'} ; ${rawLon ?? 'manquant'} »).`;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return L(`Coordonnées absentes ou hors limites dans le GPX (« ${rawLat ?? 'manquant'} ; ${rawLon ?? 'manquant'} »).`, `Coordinates missing or out of range in the GPX (“${rawLat ?? 'missing'}; ${rawLon ?? 'missing'}”).`);
       out.push({ lat, lon });
     }
     return out;
@@ -323,12 +326,12 @@ export function parseGpx(text: string): GpxResult {
     const pts = read(els);
     if (typeof pts === 'string') return fail(pts);
     if (pts.length === 0) continue;
-    if (pts.length < 2) return fail('Le GPX ne contient qu’un seul point : il en faut au moins deux pour un itinéraire.');
+    if (pts.length < 2) return fail(L('Le GPX ne contient qu’un seul point : il en faut au moins deux pour un itinéraire.', 'The GPX contains only one point: a route needs at least two.'));
     const nameEl = container ? tags(container, 'name')[0] : undefined;
     const thinned = thin(pts, GPX_MAX_POINTS);
     return { ok: true, points: thinned, kind, name: nameEl?.textContent?.trim() || null, ...(thinned.length < pts.length ? { thinnedFrom: pts.length } : {}), ...(ignored > 0 ? { ignored } : {}) };
   }
-  return fail('Aucun point d’itinéraire, de trace ou de repère dans ce GPX.');
+  return fail(L('Aucun point d’itinéraire, de trace ou de repère dans ce GPX.', 'No route, track or waypoint in this GPX.'));
 }
 
 /* ------------------------------------------------------------------ assumptions */
@@ -356,44 +359,44 @@ export interface AssumptionInput {
   coast?: { status: CoastStatus; cellKm?: number; clearanceNm?: number };
 }
 
-const pctFmt = (v: number) => `${Math.round(v * 100)} %`;
-const numFr = (v: number, d = 1) => v.toLocaleString('fr-FR', { maximumFractionDigits: d });
-const stamp = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const pctFmt = (v: number) => L(`${Math.round(v * 100)} %`, `${Math.round(v * 100)}%`);
+const numFr = (v: number, d = 1) => v.toLocaleString(LOCALE, { maximumFractionDigits: d });
+const stamp = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /** Every assumption behind the result, so it can be audited: label and plain value. */
 export function assumptions(a: AssumptionInput): { label: string; value: string }[] {
   const s = a.settings;
-  const eff = [`global ${pctFmt(s.efficiency)}`];
-  if (s.effUpwind !== 1) eff.push(`près ${pctFmt(s.effUpwind)}`);
-  if (s.effDownwind !== 1) eff.push(`portant ${pctFmt(s.effDownwind)}`);
+  const eff = [L(`global ${pctFmt(s.efficiency)}`, `overall ${pctFmt(s.efficiency)}`)];
+  if (s.effUpwind !== 1) eff.push(L(`près ${pctFmt(s.effUpwind)}`, `upwind ${pctFmt(s.effUpwind)}`));
+  if (s.effDownwind !== 1) eff.push(L(`portant ${pctFmt(s.effDownwind)}`, `downwind ${pctFmt(s.effDownwind)}`));
   const rows: { label: string; value: string }[] = [
-    { label: 'Polaire', value: `${a.profileLabel}${a.imported ? ' (importée, non vérifiée)' : ' (profil générique)'}${a.edited ? ', valeurs modifiées' : ''}` },
-    { label: 'Rendement', value: eff.join(', ') },
-    { label: 'Ris', value: s.reefTws === null ? 'aucune règle (vitesse polaire à tout vent)' : `au-delà de ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} nd`}, vitesse × ${numFr(s.reefFactor, 2)}` },
-    { label: 'Angle de virement mini', value: s.minTwa === null ? 'celui de la polaire' : `${Math.round(s.minTwa)}° (zone interdite élargie si la polaire descend plus bas)` },
-    { label: 'Virement', value: `${Math.round(s.tackLossS)} s perdues par virement` },
-    { label: 'Empannage', value: `${Math.round(s.gybeLossS)} s perdues par empannage` },
-    { label: 'Moteur', value: s.motorBelowKn === null ? 'non utilisé' : `si la vitesse sur le fond tombe sous ${numFr(s.motorBelowKn)} nd, moteur à ${numFr(s.motorKn)} nd (tronçon marqué « moteur »)` },
-    { label: 'Vitesse mini', value: `${numFr(s.minAlongKn, 2)} nd : en dessous, le calcul s’arrête (calme)` },
-    { label: 'Marge de sécurité', value: a.marginPct > 0 ? `${numFr(a.marginPct)} % ajoutés à la durée pour l’ETA affichée en marge` : 'aucune' },
-    { label: 'Vent', value: `prévision Open-Meteo, modèle automatique, vent à 10 m (pas en tête de mât), récupérée le ${stamp.format(a.fetchedAt)}${a.stale ? ' (copie hors ligne)' : ''}` }
+    { label: L('Polaire', 'Polar'), value: `${a.profileLabel}${a.imported ? L(' (importée, non vérifiée)', ' (imported, not verified)') : L(' (profil générique)', ' (generic profile)')}${a.edited ? L(', valeurs modifiées', ', values edited') : ''}` },
+    { label: L('Rendement', 'Efficiency'), value: eff.join(', ') },
+    { label: L('Ris', 'Reef'), value: s.reefTws === null ? L('aucune règle (vitesse polaire à tout vent)', 'no rule (polar speed in any wind)') : L(`au-delà de ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} nd`}, vitesse × ${numFr(s.reefFactor, 2)}`, `above ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} kn`}, speed × ${numFr(s.reefFactor, 2)}`) },
+    { label: L('Angle de virement mini', 'Min. tacking angle'), value: s.minTwa === null ? L('celui de la polaire', 'that of the polar') : L(`${Math.round(s.minTwa)}° (zone interdite élargie si la polaire descend plus bas)`, `${Math.round(s.minTwa)}° (no-go zone widened if the polar goes closer to the wind)`) },
+    { label: L('Virement', 'Tack'), value: L(`${Math.round(s.tackLossS)} s perdues par virement`, `${Math.round(s.tackLossS)} s lost per tack`) },
+    { label: L('Empannage', 'Gybe'), value: L(`${Math.round(s.gybeLossS)} s perdues par empannage`, `${Math.round(s.gybeLossS)} s lost per gybe`) },
+    { label: L('Moteur', 'Engine'), value: s.motorBelowKn === null ? L('non utilisé', 'not used') : L(`si la vitesse sur le fond tombe sous ${numFr(s.motorBelowKn)} nd, moteur à ${numFr(s.motorKn)} nd (tronçon marqué « moteur »)`, `if the speed over the ground drops below ${numFr(s.motorBelowKn)} kn, engine at ${numFr(s.motorKn)} kn (leg marked “engine”)`) },
+    { label: L('Vitesse mini', 'Min. speed'), value: L(`${numFr(s.minAlongKn, 2)} nd : en dessous, le calcul s’arrête (calme)`, `${numFr(s.minAlongKn, 2)} kn: below it, the calculation stops (calm)`) },
+    { label: L('Marge de sécurité', 'Safety margin'), value: a.marginPct > 0 ? L(`${numFr(a.marginPct)} % ajoutés à la durée pour l’ETA affichée en marge`, `${numFr(a.marginPct)}% added to the duration for the ETA shown with margin`) : L('aucune', 'none') },
+    { label: L('Vent', 'Wind'), value: L(`prévision Open-Meteo, modèle automatique, vent à 10 m (pas en tête de mât), récupérée le ${stamp.format(a.fetchedAt)}${a.stale ? ' (copie hors ligne)' : ''}`, `Open-Meteo forecast, automatic model, wind at 10 m (not at the masthead), fetched on ${stamp.format(a.fetchedAt)}${a.stale ? ' (offline copy)' : ''}`) }
   ];
-  if (a.calc === 'isochrone') rows.push({ label: 'Pas de calcul', value: a.stepMin < 60 ? `${a.stepMin} min entre isochrones` : `${a.stepMin / 60} h entre isochrones` });
-  if (a.current === null) rows.push({ label: 'Courant', value: 'prévision de courant indisponible : non pris en compte dans ce calcul' });
+  if (a.calc === 'isochrone') rows.push({ label: L('Pas de calcul', 'Calculation step'), value: a.stepMin < 60 ? L(`${a.stepMin} min entre isochrones`, `${a.stepMin} min between isochrones`) : L(`${a.stepMin / 60} h entre isochrones`, `${a.stepMin / 60} h between isochrones`) });
+  if (a.current === null) rows.push({ label: L('Courant', 'Current'), value: L('prévision de courant indisponible : non pris en compte dans ce calcul', 'current forecast unavailable: not taken into account in this calculation') });
   else if (a.current) {
-    const end = a.current.endMs !== null ? `, prévu jusqu’au ${stamp.format(a.current.endMs)} (nul au-delà)` : '';
-    rows.push({ label: 'Courant', value: `courant de surface Open-Meteo Marine (modèle océanique, maille de quelques km), ajouté à la marche du bateau, nul à terre et hors modèle ; jusqu’à ${numFr(a.current.maxKn)} nd sur la route${end}. Ce n’est pas un atlas de courants de marée : vérifiez les passages et estuaires` });
+    const end = a.current.endMs !== null ? L(`, prévu jusqu’au ${stamp.format(a.current.endMs)} (nul au-delà)`, `, forecast until ${stamp.format(a.current.endMs)} (none after that)`) : '';
+    rows.push({ label: L('Courant', 'Current'), value: L(`courant de surface Open-Meteo Marine (modèle océanique, maille de quelques km), ajouté à la marche du bateau, nul à terre et hors modèle ; jusqu’à ${numFr(a.current.maxKn)} nd sur la route${end}. Ce n’est pas un atlas de courants de marée : vérifiez les passages et estuaires`, `Open-Meteo Marine surface current (ocean model, grid of a few km), added to the boat’s own speed, none on land and outside the model; up to ${numFr(a.current.maxKn)} kn along the route${end}. This is not a tidal stream atlas: check narrow passages and estuaries`) });
   }
   const coast = a.coast ?? { status: 'unchecked' as const };
-  const detail = coast.cellKm ? `, au détail de ${coast.cellKm < 1 ? `${Math.max(10, Math.round(coast.cellKm * 100) * 10)} m` : `${numFr(coast.cellKm)} km`}` : '';
+  const detail = coast.cellKm ? L(`, au détail de ${coast.cellKm < 1 ? `${Math.max(10, Math.round(coast.cellKm * 100) * 10)} m` : `${numFr(coast.cellKm)} km`}`, `, at a detail of ${coast.cellKm < 1 ? `${Math.max(10, Math.round(coast.cellKm * 100) * 10)} m` : `${numFr(coast.cellKm)} km`}`) : '';
   const COAST: Record<CoastStatus, string> = {
-    avoided: `trait de côte du fond de carte (OpenStreetMap)${detail} : le tracé ne le touche pas${coast.clearanceNm ? ` et s’en écarte de ${numFr(coast.clearanceNm, 2)} NM, sauf aux endroits signalés` : ''}. S’écarter du trait de côte n’écarte pas des roches. Ponts, écluses et barrages ne sont pas connus, et une digue plus fine que ce détail peut manquer`,
-    partial: `trait de côte du fond de carte (OpenStreetMap)${detail}, incomplet : une partie du tracé n’a pas pu être vérifiée`,
-    crossing: 'contournement désactivé : le tracé direct traverse la terre ou part d’un point à terre',
-    unchecked: 'non vérifié : le tracé peut traverser la terre',
-    'no-way': 'aucun passage par l’eau trouvé : le tracé direct peut traverser la terre'
+    avoided: L(`trait de côte du fond de carte (OpenStreetMap)${detail} : le tracé ne le touche pas${coast.clearanceNm ? ` et s’en écarte de ${numFr(coast.clearanceNm, 2)} NM, sauf aux endroits signalés` : ''}. S’écarter du trait de côte n’écarte pas des roches. Ponts, écluses et barrages ne sont pas connus, et une digue plus fine que ce détail peut manquer`, `coastline of the base map (OpenStreetMap)${detail}: the track does not touch it${coast.clearanceNm ? ` and keeps ${numFr(coast.clearanceNm, 2)} NM off it, except where stated` : ''}. Keeping off the coastline does not keep you off rocks. Bridges, locks and barrages are not known, and a breakwater thinner than this detail may be missing`),
+    partial: L(`trait de côte du fond de carte (OpenStreetMap)${detail}, incomplet : une partie du tracé n’a pas pu être vérifiée`, `coastline of the base map (OpenStreetMap)${detail}, incomplete: part of the track could not be checked`),
+    crossing: L('contournement désactivé : le tracé direct traverse la terre ou part d’un point à terre', 'way round the coast turned off: the direct track crosses land or starts from a point on land'),
+    unchecked: L('non vérifié : le tracé peut traverser la terre', 'not checked: the track may cross land'),
+    'no-way': L('aucun passage par l’eau trouvé : le tracé direct peut traverser la terre', 'no way by water found: the direct track may cross land')
   };
-  rows.push({ label: 'Côte', value: COAST[coast.status] });
-  rows.push({ label: 'Non modélisé', value: `${a.current ? '' : 'courant, '}profondeurs, roches et bancs, balisage, ponts, écluses et barrages, rails de trafic, hauteurs de marée, zones réglementées, vagues, bords tirés dans un tronçon face au vent (non vérifiés contre la côte), évolution des polaires avec l’état de la mer${a.current ? ', vent ressenti sur l’eau en mouvement' : ''}` });
+  rows.push({ label: L('Côte', 'Coast'), value: COAST[coast.status] });
+  rows.push({ label: L('Non modélisé', 'Not modelled'), value: L(`${a.current ? '' : 'courant, '}profondeurs, roches et bancs, balisage, ponts, écluses et barrages, rails de trafic, hauteurs de marée, zones réglementées, vagues, bords tirés dans un tronçon face au vent (non vérifiés contre la côte), évolution des polaires avec l’état de la mer${a.current ? ', vent ressenti sur l’eau en mouvement' : ''}`, `${a.current ? '' : 'current, '}depths, rocks and banks, marks, bridges, locks and barrages, traffic separation schemes, tide heights, restricted areas, waves, tacks within a leg into the wind (not checked against the coast), change of the polars with the sea state${a.current ? ', wind felt on the moving water' : ''}`) });
   return rows;
 }

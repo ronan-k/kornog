@@ -1,6 +1,7 @@
 /**
  * Settings and About dialogs (native <dialog>: focus stays inside, Escape closes).
  */
+import { L, LANG, setLang, type Lang } from '../i18n';
 import type { AppContext } from '../app';
 import { CEILINGS } from '../data/point-client';
 import type { UnitPrefs } from '../data/units';
@@ -13,7 +14,7 @@ export function dialogShell(title: string, ...content: (Node | null)[]): HTMLDia
   const dialog: HTMLDialogElement = h(
     'dialog.dialog',
     { 'aria-labelledby': id },
-    h('div.dialog__head', null, h('h2', { id }, title), h('button.btn.btn--icon', { type: 'button', 'aria-label': 'Fermer', onclick: () => dialog.close() }, icon(ICONS.close))),
+    h('div.dialog__head', null, h('h2', { id }, title), h('button.btn.btn--icon', { type: 'button', 'aria-label': L('Fermer', 'Close'), onclick: () => dialog.close() }, icon(ICONS.close))),
     h('div.dialog__body', null, content)
   );
   dialog.addEventListener('click', (e) => {
@@ -53,21 +54,26 @@ export function createSettingsDialog(ctx: AppContext): HTMLDialogElement {
   const usage = h('p.small.muted');
   const refreshUsage = () => {
     const u = ctx.client.budget.usage();
-    usage.textContent = `Requêtes de prévision détaillée utilisées sur cet appareil : ${Math.round(u.hour)} sur ${CEILINGS.hour} cette heure, ${Math.round(u.day)} sur ${CEILINGS.day} aujourd’hui. Les cartes ne comptent pas.`;
+    const [hour, day] = [Math.round(u.hour), Math.round(u.day)];
+    usage.textContent = L(
+      `Requêtes de prévision détaillée utilisées sur cet appareil : ${hour} sur ${CEILINGS.hour} cette heure, ${day} sur ${CEILINGS.day} aujourd’hui. Les cartes ne comptent pas.`,
+      `Detailed forecast requests used on this device: ${hour} of ${CEILINGS.hour} this hour, ${day} of ${CEILINGS.day} today. Maps do not count.`
+    );
   };
   const dialog = dialogShell(
-    'Réglages',
-    h('h3', null, 'Unités'),
-    radioRow('t', 'Température', [['C', '°C'], ['F', '°F']], () => s().units.temperature, unit('temperature')),
-    radioRow('w', 'Vent', [['kmh', 'km/h'], ['ms', 'm/s'], ['kt', 'nœuds'], ['bft', 'Beaufort'], ['mph', 'mph']], () => s().units.speed, unit('speed')),
-    radioRow('p', 'Pression', [['hPa', 'hPa'], ['inHg', 'inHg'], ['mmHg', 'mmHg']], () => s().units.pressure, unit('pressure')),
-    radioRow('r', 'Précipitations', [['mm', 'mm'], ['in', 'pouces']], () => s().units.precipitation, unit('precipitation')),
-    radioRow('l', 'Hauteurs et distances', [['m', 'mètres, km'], ['ft', 'pieds, miles']], () => s().units.length, unit('length')),
-    h('h3', null, 'Affichage'),
-    radioRow<ThemePref>('th', 'Thème', [['auto', 'Comme le système'], ['light', 'Clair'], ['dark', 'Sombre']], () => s().theme, (v) => ctx.settings.update({ theme: v })),
-    radioRow<MotionPref>('mo', 'Animations', [['auto', 'Comme le système'], ['reduce', 'Réduites'], ['full', 'Complètes']], () => s().motion, (v) => ctx.settings.update({ motion: v })),
-    h('label.field', null, 'Densité des particules', density),
-    h('h3', null, 'Données'),
+    L('Réglages', 'Settings'),
+    h('h3', null, L('Unités', 'Units')),
+    radioRow('t', L('Température', 'Temperature'), [['C', '°C'], ['F', '°F']], () => s().units.temperature, unit('temperature')),
+    radioRow('w', L('Vent', 'Wind'), [['kmh', 'km/h'], ['ms', 'm/s'], ['kt', L('nœuds', 'knots')], ['bft', 'Beaufort'], ['mph', 'mph']], () => s().units.speed, unit('speed')),
+    radioRow('p', L('Pression', 'Pressure'), [['hPa', 'hPa'], ['inHg', 'inHg'], ['mmHg', 'mmHg']], () => s().units.pressure, unit('pressure')),
+    radioRow('r', L('Précipitations', 'Precipitation'), [['mm', 'mm'], ['in', L('pouces', 'inches')]], () => s().units.precipitation, unit('precipitation')),
+    radioRow('l', L('Hauteurs et distances', 'Heights and distances'), [['m', L('mètres, km', 'metres, km')], ['ft', L('pieds, miles', 'feet, miles')]], () => s().units.length, unit('length')),
+    h('h3', null, L('Affichage', 'Display')),
+    radioRow<Lang>('lang', L('Langue', 'Language'), [['fr', 'Français'], ['en', 'English']], () => LANG, (v) => setLang(v)),
+    radioRow<ThemePref>('th', L('Thème', 'Theme'), [['auto', L('Comme le système', 'Same as system')], ['light', L('Clair', 'Light')], ['dark', L('Sombre', 'Dark')]], () => s().theme, (v) => ctx.settings.update({ theme: v })),
+    radioRow<MotionPref>('mo', 'Animations', [['auto', L('Comme le système', 'Same as system')], ['reduce', L('Réduites', 'Reduced')], ['full', L('Complètes', 'Full')]], () => s().motion, (v) => ctx.settings.update({ motion: v })),
+    h('label.field', null, L('Densité des particules', 'Particle density'), density),
+    h('h3', null, L('Données', 'Data')),
     usage
   );
   dialog.addEventListener('toggle', refreshUsage);
@@ -78,49 +84,49 @@ export function createSettingsDialog(ctx: AppContext): HTMLDialogElement {
 export function createAboutDialog(): HTMLDialogElement {
   const a = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   return dialogShell(
-    'À propos de Kornog',
+    L('À propos de Kornog', 'About Kornog'),
     h('div.brand-lockup', { 'aria-hidden': 'true' }, brandMarkElement(), h('span.brand__name', null, 'Kornog')),
-    h('p', null, 'Kornog est une carte météo libre et gratuite qui fonctionne entièrement dans votre navigateur : pas de compte, pas de publicité, pas de serveur à nous. Les données viennent directement de sources ouvertes.'),
-    h('p', null, 'Kornog, c’est le vent d’ouest en breton : celui qui amène la météo sur la Bretagne.'),
-    h('h3', null, 'Jusqu’où s’y fier'),
-    h('p', null, 'Une prévision peut se tromper, surtout au-delà de trois jours et près des côtes. Avant de partir, lisez aussi le bulletin marine officiel.'),
-    h('p', null, 'La vue Carte est une aide, pas une carte marine officielle. Des balises et des profondeurs peuvent manquer ou être mal placées. Les profondeurs viennent d’une grille européenne d’un point tous les 115 m : une roche ou un seuil entre deux points n’apparaît pas, et la carte peut indiquer de l’eau là où ça découvre. Son producteur indique de ne pas l’utiliser pour la navigation. Elles sont comptées depuis la plus basse mer astronomique, marée non comprise. Pour naviguer, gardez à bord les cartes officielles à jour.'),
-    h('h3', null, 'Sources de données'),
+    h('p', null, L('Kornog est une carte météo libre et gratuite qui fonctionne entièrement dans votre navigateur : pas de compte, pas de publicité, pas de serveur à nous. Les données viennent directement de sources ouvertes.', 'Kornog is a free, open-source weather map that runs entirely in your browser: no account, no ads, no server of ours. The data comes straight from open sources.')),
+    h('p', null, L('Kornog, c’est le vent d’ouest en breton : celui qui amène la météo sur la Bretagne.', 'Kornog is the west wind in Breton: the one that brings Brittany its weather.')),
+    h('h3', null, L('Jusqu’où s’y fier', 'How far to trust it')),
+    h('p', null, L('Une prévision peut se tromper, surtout au-delà de trois jours et près des côtes. Avant de partir, lisez aussi le bulletin marine officiel.', 'A forecast can be wrong, especially beyond three days and near the coast. Before you leave, also read the official shipping forecast.')),
+    h('p', null, L('La vue Carte est une aide, pas une carte marine officielle. Des balises et des profondeurs peuvent manquer ou être mal placées. Les profondeurs viennent d’une grille européenne d’un point tous les 115 m : une roche ou un seuil entre deux points n’apparaît pas, et la carte peut indiquer de l’eau là où ça découvre. Son producteur indique de ne pas l’utiliser pour la navigation. Elles sont comptées depuis la plus basse mer astronomique, marée non comprise. Pour naviguer, gardez à bord les cartes officielles à jour.', 'The Chart view is an aid, not an official nautical chart. Marks and depths may be missing or in the wrong place. The depths come from a European grid with one point every 115 m: a rock or a sill between two points does not appear, and the chart may show water where it dries. The producer of the grid says not to use it for navigation. Depths are measured from lowest astronomical tide, tide not included. To navigate, keep up-to-date official charts on board.')),
+    h('h3', null, L('Sources de données', 'Data sources')),
     h(
       'ul.about__list',
       null,
-      h('li', null, a('https://open-meteo.com/', 'Open-Meteo'), ' : cartes et prévisions de ECMWF, NOAA (GFS), Météo-France, DWD, Met Office, ECCC, JMA, KNMI, DMI, MeteoSwiss et d’autres services nationaux, sous licence CC BY 4.0. L’accès gratuit est réservé à un usage non commercial.'),
-      h('li', null, a('https://www.rainviewer.com/', 'RainViewer'), ', DWD, NOAA et EUMETSAT pour le radar ; NASA GIBS et EUMETSAT pour le satellite.'),
-      h('li', null, a('https://openfreemap.org/', 'OpenFreeMap'), ' et les contributeurs ', a('https://www.openstreetmap.org/copyright', 'OpenStreetMap'), ' pour le fond de carte.'),
-      h('li', null, a('https://www.openseamap.org/', 'OpenSeaMap'), ' (© OpenSeaMap contributors) pour les balises, phares et marques de navigation.'),
-      h('li', null, a('https://emodnet.ec.europa.eu/en/bathymetry', 'EMODnet Bathymetry Consortium'), ' (2024), EMODnet Digital Bathymetry, pour les profondeurs, sous licence CC BY 4.0 ; couleurs, lignes et arrondis par Kornog.'),
-      h('li', null, a('https://doi.org/10.17882/109129', 'TICON-4'), ' (Hart-Davis et al., 2025), constantes harmoniques de marée, sous licence CC BY 4.0, via openwatersio/tide-database.'),
-      h('li', null, 'Shom : ', a('https://doi.org/10.17183/MAREE_COURANTS_RAM', 'Références altimétriques maritimes'), ' et ', a('https://doi.org/10.17183/ATLASCOURANTS2D_NETCDF', 'Atlas de courants de marée 2D'), ' (2026), sous Licence Ouverte 2.0. Produits non certifiés pour la navigation.'),
-      h('li', null, 'Zones hors ligne : les copies du fond de carte (OpenFreeMap, contributeurs OpenStreetMap) et des prévisions (Open-Meteo, CC BY 4.0) restent sur votre appareil, sous les mêmes attributions ; vous seul lancez leur téléchargement.'),
-      h('li', null, 'Couleurs : combinaison n° 2 du Dictionary of Color Combinations de Sanzo Wada (via ', a('https://colors.elwyn.co/', 'colors.elwyn.co'), ').')
+      h('li', null, a('https://open-meteo.com/', 'Open-Meteo'), L(' : cartes et prévisions de ECMWF, NOAA (GFS), Météo-France, DWD, Met Office, ECCC, JMA, KNMI, DMI, MeteoSwiss et d’autres services nationaux, sous licence CC BY 4.0. L’accès gratuit est réservé à un usage non commercial.', ': maps and forecasts from ECMWF, NOAA (GFS), Météo-France, DWD, Met Office, ECCC, JMA, KNMI, DMI, MeteoSwiss and other national services, under the CC BY 4.0 licence. Free access is for non-commercial use only.')),
+      h('li', null, a('https://www.rainviewer.com/', 'RainViewer'), L(', DWD, NOAA et EUMETSAT pour le radar ; NASA GIBS et EUMETSAT pour le satellite.', ', DWD, NOAA and EUMETSAT for radar; NASA GIBS and EUMETSAT for satellite.')),
+      h('li', null, a('https://openfreemap.org/', 'OpenFreeMap'), L(' et les contributeurs ', ' and '), a('https://www.openstreetmap.org/copyright', 'OpenStreetMap'), L(' pour le fond de carte.', ' contributors for the base map.')),
+      h('li', null, a('https://www.openseamap.org/', 'OpenSeaMap'), L(' (© OpenSeaMap contributors) pour les balises, phares et marques de navigation.', ' (© OpenSeaMap contributors) for buoys, lights and other navigation marks.')),
+      h('li', null, a('https://emodnet.ec.europa.eu/en/bathymetry', 'EMODnet Bathymetry Consortium'), L(' (2024), EMODnet Digital Bathymetry, pour les profondeurs, sous licence CC BY 4.0 ; couleurs, lignes et arrondis par Kornog.', ' (2024), EMODnet Digital Bathymetry, for the depths, under the CC BY 4.0 licence; colours, lines and rounding by Kornog.')),
+      h('li', null, a('https://doi.org/10.17882/109129', 'TICON-4'), L(' (Hart-Davis et al., 2025), constantes harmoniques de marée, sous licence CC BY 4.0, via openwatersio/tide-database.', ' (Hart-Davis and others, 2025), tidal harmonic constants, under the CC BY 4.0 licence, via openwatersio/tide-database.')),
+      h('li', null, L('Shom : ', 'Shom: '), a('https://doi.org/10.17183/MAREE_COURANTS_RAM', 'Références altimétriques maritimes'), L(' et ', ' and '), a('https://doi.org/10.17183/ATLASCOURANTS2D_NETCDF', 'Atlas de courants de marée 2D'), L(' (2026), sous Licence Ouverte 2.0. Produits non certifiés pour la navigation.', ' (2026), under Licence Ouverte 2.0. Products not certified for navigation.')),
+      h('li', null, L('Zones hors ligne : les copies du fond de carte (OpenFreeMap, contributeurs OpenStreetMap) et des prévisions (Open-Meteo, CC BY 4.0) restent sur votre appareil, sous les mêmes attributions ; vous seul lancez leur téléchargement.', 'Offline areas: the copies of the base map (OpenFreeMap, OpenStreetMap contributors) and of the forecasts (Open-Meteo, CC BY 4.0) stay on your device, under the same attributions; only you start their download.')),
+      h('li', null, L('Couleurs : combinaison n° 2 du Dictionary of Color Combinations de Sanzo Wada (via ', 'Colours: combination no. 2 of Sanzo Wada’s Dictionary of Color Combinations (via '), a('https://colors.elwyn.co/', 'colors.elwyn.co'), ').')
     ),
-    h('h3', null, 'Ce que Kornog ne propose pas'),
-    h('p', null, 'Les webcams, la foudre en direct et le suivi des avions n’ont pas de source ouverte utilisable depuis un navigateur. Les cartes du modèle ICON ne sont pas publiées : ICON reste disponible en prévision détaillée et en comparaison.'),
-    h('h3', null, 'Votre position'),
-    h('p', null, 'Le bouton « Ma position » lit le GPS de votre appareil pour afficher votre bateau, votre vitesse et votre cap sur la carte. Cette position n’est jamais envoyée : ni à Kornog, ni à Open-Meteo, ni à personne. Elle n’est ni enregistrée ni placée dans le lien de partage. Pour la prévision à votre position, Kornog n’envoie à Open-Meteo qu’un point arrondi à environ 5 km, comme pour n’importe quel lieu choisi sur la carte.'),
-    h('h3', null, 'Raccourcis clavier'),
+    h('h3', null, L('Ce que Kornog ne propose pas', 'What Kornog does not offer')),
+    h('p', null, L('Les webcams, la foudre en direct et le suivi des avions n’ont pas de source ouverte utilisable depuis un navigateur. Les cartes du modèle ICON ne sont pas publiées : ICON reste disponible en prévision détaillée et en comparaison.', 'Webcams, live lightning and aircraft tracking have no open source that a browser can use. Maps of the ICON model are not published: ICON is still available in the detailed forecast and in comparisons.')),
+    h('h3', null, L('Votre position', 'Your position')),
+    h('p', null, L('Le bouton « Ma position » lit le GPS de votre appareil pour afficher votre bateau, votre vitesse et votre cap sur la carte. Cette position n’est jamais envoyée : ni à Kornog, ni à Open-Meteo, ni à personne. Elle n’est ni enregistrée ni placée dans le lien de partage. Pour la prévision à votre position, Kornog n’envoie à Open-Meteo qu’un point arrondi à environ 5 km, comme pour n’importe quel lieu choisi sur la carte.', 'The “My position” button reads your device’s GPS to show your boat, your speed and your course on the map. This position is never sent: not to Kornog, not to Open-Meteo, not to anyone. It is neither saved nor put in the share link. For the forecast at your position, Kornog only sends Open-Meteo a point rounded to about 5 km, as for any place chosen on the map.')),
+    h('h3', null, L('Raccourcis clavier', 'Keyboard shortcuts')),
     h(
       'dl.about__keys',
       null,
-      h('dt', null, 'Espace'),
-      h('dd', null, 'lancer ou arrêter l’animation'),
+      h('dt', null, L('Espace', 'Space')),
+      h('dd', null, L('lancer ou arrêter l’animation', 'start or stop the animation')),
       h('dt', null, '← →'),
-      h('dd', null, 'pas précédent ou suivant (sur la frise)'),
-      h('dt', null, 'Page précédente, Page suivante'),
-      h('dd', null, 'un jour plus tôt ou plus tard (sur la frise)'),
+      h('dd', null, L('pas précédent ou suivant (sur la frise)', 'previous or next step (on the timeline)')),
+      h('dt', null, L('Page précédente, Page suivante', 'Page Up, Page Down')),
+      h('dd', null, L('un jour plus tôt ou plus tard (sur la frise)', 'one day earlier or later (on the timeline)')),
       h('dt', null, '/'),
-      h('dd', null, 'rechercher un lieu'),
+      h('dd', null, L('rechercher un lieu', 'search for a place')),
       h('dt', null, 'C'),
-      h('dd', null, 'ouvrir ou fermer la vue cockpit'),
-      h('dt', null, 'Échap'),
-      h('dd', null, 'fermer le panneau ou l’outil ouvert')
+      h('dd', null, L('ouvrir ou fermer la vue cockpit', 'open or close the cockpit view')),
+      h('dt', null, L('Échap', 'Esc')),
+      h('dd', null, L('fermer le panneau ou l’outil ouvert', 'close the open panel or tool'))
     ),
     h('h3', null, 'Licence'),
-    h('p', null, 'Code source sous licence GPL-2.0. Police Atkinson Hyperlegible Next (SIL Open Font License).')
+    h('p', null, L('Code source sous licence GPL-2.0. Police Atkinson Hyperlegible Next (SIL Open Font License).', 'Source code under the GPL-2.0 licence. Typeface: Atkinson Hyperlegible Next (SIL Open Font License).'))
   );
 }

@@ -5,6 +5,7 @@
  * Normand-Breton), https://dx.doi.org/10.17183/ATLASCOURANTS2D_NETCDF, Licence Ouverte 2.0.
  * Changes: one cell kept per narrows, one value an hour, rounded to 1 cm/s.
  */
+import { L } from '../i18n';
 export interface Narrows {
   name: string;
   lat: number;
@@ -79,7 +80,7 @@ export const NARROWS: Narrows[] = [
     }
   },
   {
-    name: 'Abords de Bréhat',
+    name: L('Abords de Bréhat', 'Approaches to Bréhat'),
     lat: 48.869,
     lon: -2.959,
     reachKm: 8,
@@ -90,7 +91,7 @@ export const NARROWS: Narrows[] = [
     }
   },
   {
-    name: 'Abords de Saint-Malo',
+    name: L('Abords de Saint-Malo', 'Approaches to Saint-Malo'),
     lat: 48.694,
     lon: -2.077,
     reachKm: 8,
@@ -101,7 +102,7 @@ export const NARROWS: Narrows[] = [
     }
   },
   {
-    name: 'Raz Blanchard',
+    name: L('Raz Blanchard', 'Alderney Race (Raz Blanchard)'),
     lat: 49.710,
     lon: -2.036,
     reachKm: 12,
@@ -111,9 +112,9 @@ export const NARROWS: Narrows[] = [
       spring: [[-142, -378], [-141, -387], [-113, -322], [-60, -179], [17, 27], [84, 238], [112, 361], [112, 374], [91, 311], [52, 187], [-5, 19], [-84, -203], [-136, -356]]
     }
   },
-  { name: 'Entrée du golfe du Morbihan', lat: 47.548, lon: -2.918, reachKm: 10 },
+  { name: L('Entrée du golfe du Morbihan', 'Gulf of Morbihan entrance'), lat: 47.548, lon: -2.918, reachKm: 10 },
   { name: 'Passage de la Teignouse', lat: 47.46, lon: -3.08, reachKm: 6 },
   { name: 'Pertuis de Maumusson', lat: 45.8, lon: -1.23, reachKm: 6 },
-  { name: 'Passes d’Arcachon', lat: 44.58, lon: -1.26, reachKm: 9 },
+  { name: L('Passes d’Arcachon', 'Arcachon entrance channels'), lat: 44.58, lon: -1.26, reachKm: 9 },
   { name: 'Raz de Barfleur', lat: 49.72, lon: -1.2, reachKm: 10 }
 ];

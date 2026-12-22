@@ -2,12 +2,13 @@
  * Prévision tab: one 16-day hourly forecast (best match) drawn as a meteogram with a daily
  * summary row above it.
  */
+import { L, LOCALE } from '../i18n';
 import { dayKey, type DayZone } from '../data/day';
 import type uPlot from 'uplot';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
-import { beaufort, compass, convert, toBase, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
+import { beaufort, compass, convert, toBase, formatValue, GROUPING, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import { clear, debounced, h, token } from '../ui/dom';
 import type { MarineResponse } from './marine';
 import { drawSeaCard, fetchSea } from './sea-card';
@@ -196,8 +197,10 @@ export function dailySummary(data: MeteogramData, zone: DayZone, fallbackOffsetS
 export interface PressureTrend {
   /** Change over the last 3 h, in hPa. */
   delta: number;
-  label: 'stable' | 'en hausse' | 'en forte hausse' | 'en baisse' | 'en forte baisse';
+  label: string;
 }
+
+const STEADY = L('stable', 'steady');
 
 /** Pressure tendency at `now` (UNIX seconds): the change over the previous 3 h, WMO-style wording. */
 export function pressureTrend(time: number[], hpa: Values, now: number): PressureTrend | null {
@@ -209,9 +212,9 @@ export function pressureTrend(time: number[], hpa: Values, now: number): Pressur
   if (a === null || b === null) return null;
   const delta = Math.round((a - b) * 10) / 10;
   const abs = Math.abs(delta);
-  if (abs < 1) return { delta, label: 'stable' };
+  if (abs < 1) return { delta, label: STEADY };
   const rising = delta > 0;
-  return { delta, label: abs >= 5 ? (rising ? 'en forte hausse' : 'en forte baisse') : rising ? 'en hausse' : 'en baisse' };
+  return { delta, label: abs >= 5 ? (rising ? L('en forte hausse', 'rising quickly') : L('en forte baisse', 'falling quickly')) : rising ? L('en hausse', 'rising') : L('en baisse', 'falling') };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -222,7 +225,7 @@ const NUMBER = new Map<number, Intl.NumberFormat>();
 export function num(v: number, decimals: number): string {
   let f = NUMBER.get(decimals);
   if (!f) {
-    f = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    f = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: decimals, maximumFractionDigits: decimals, ...GROUPING });
     NUMBER.set(decimals, f);
   }
   const s = f.format(v);
@@ -334,7 +337,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
   const content = h('div.tab-content');
-  const main = h('div.forecast', null, today.el, table.el, strip, h('section.forecast-charts', { 'aria-label': 'Graphiques' }, bar.el, sourceNote, content));
+  const main = h('div.forecast', null, today.el, table.el, strip, h('section.forecast-charts', { 'aria-label': L('Graphiques', 'Graphs') }, bar.el, sourceNote, content));
   el.append(banner, problem, main);
   /** Rewrites the wind card's « at the displayed hour » sentence. */
   let windSentence: (() => void) | null = null;
@@ -401,7 +404,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     const lost = !merged && phases.wind.error && phases.rest.error;
     if (lost || (merged && !merged.hourly?.time?.length)) {
       main.hidden = true;
-      problem.append(lost ? errorState(ctx, phases.wind.error ?? phases.rest.error, () => load(['wind', 'rest'])) : emptyState('Pas de prévision disponible pour ce point.'));
+      problem.append(lost ? errorState(ctx, phases.wind.error ?? phases.rest.error, () => load(['wind', 'rest'])) : emptyState(L('Pas de prévision disponible pour ce point.', 'No forecast available for this point.')));
       return;
     }
     const status = (p: Phase) => (phases[p].result ? 'ready' : phases[p].error ? 'failed' : 'pending');
@@ -437,7 +440,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     }).then(paintSources).catch((err) => {
       console.error(err);
       clear(content);
-      content.append(h('div.state.state--error', { role: 'alert' }, h('p', null, 'Ce graphique n’a pas pu être affiché.')));
+      content.append(h('div.state.state--error', { role: 'alert' }, h('p', null, L('Ce graphique n’a pas pu être affiché.', 'This graph could not be displayed.'))));
     });
   };
 
@@ -455,9 +458,9 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const paintSources = () => {
     const tz = (phases.wind.result ?? phases.rest.result)?.data.timezone;
     if (disposed || suspended || !tz) return;
-    for (const el of strip.querySelectorAll<HTMLElement>('.day-strip__model')) el.textContent = sources ? modelsBetween(sources.segments, Number(el.dataset.from), Number(el.dataset.from) + 24 * 3600) || 'modèle inconnu' : '';
-    const seaText = sea ? ` Vagues : ${withRun(WAVE_MODEL.label, sources?.runs ?? {})}.` : '';
-    sourceNote.textContent = sources ? `Courbes : ${sourceText(sources.segments, sources.runs, tz)}.${seaText}` : sources === null ? `Courbes : modèles mis bout à bout par Open-Meteo, sans dire lesquels.${seaText}` : '';
+    for (const el of strip.querySelectorAll<HTMLElement>('.day-strip__model')) el.textContent = sources ? modelsBetween(sources.segments, Number(el.dataset.from), Number(el.dataset.from) + 24 * 3600) || L('modèle inconnu', 'model unknown') : '';
+    const seaText = sea ? L(` Vagues : ${withRun(WAVE_MODEL.label, sources?.runs ?? {})}.`, ` Waves: ${withRun(WAVE_MODEL.label, sources?.runs ?? {})}.`) : '';
+    sourceNote.textContent = sources ? L(`Courbes : ${sourceText(sources.segments, sources.runs, tz)}.${seaText}`, `Curves: ${sourceText(sources.segments, sources.runs, tz)}.${seaText}`) : sources === null ? L(`Courbes : modèles mis bout à bout par Open-Meteo, sans dire lesquels.${seaText}`, `Curves: models joined end to end by Open-Meteo, without saying which.${seaText}`) : '';
   };
 
   const loadSources = (r: Result<ForecastResponse>) => {
@@ -581,21 +584,27 @@ interface DrawState {
 /** Heights of the charts below, so a pending card holds exactly the room its chart will take. */
 const CARD_PLOT_HEIGHT = { temp: 200, precip: 160, wind: 230, cloud: 120, pressure: 170 } as const;
 
-/** Reading order of the cards below the wind: sea (own tab), rain, pressure, temperature, clouds. */
-function slotOf(title: string): string {
-  return /^Précip/.test(title) ? 'precip' : /^Pression/.test(title) ? 'pressure' : /^Temp/.test(title) ? 'temp' : 'cloud';
-}
+/** Titles of the cards, by place in the reading order: wind, sea (own tab), rain, pressure, temperature, clouds. */
+const CARD_TITLE = {
+  temp: L('Température et point de rosée', 'Temperature and dew point'),
+  precip: L('Précipitations', 'Precipitation'),
+  wind: L('Vent et rafales', 'Wind and gusts'),
+  cloud: L('Nébulosité par étage', 'Cloud cover by level'),
+  pressure: L('Pression au niveau de la mer', 'Pressure at sea level')
+} as const;
 
 /** Stand-in for a card whose data has not arrived: its title, then a block as tall as the chart. */
-function pendingCard(title: string, plotHeight: number, phase: Phase, state: DrawState): HTMLElement {
+function pendingCard(slot: keyof typeof CARD_TITLE, phase: Phase, state: DrawState): HTMLElement {
+  const title = CARD_TITLE[slot];
+  const plotHeight = CARD_PLOT_HEIGHT[slot];
   const failed = state.failed[phase];
   return h(
     'figure.chart.chart--pending',
-    { 'aria-busy': failed ? 'false' : 'true', ...(phase === 'wind' ? { 'data-lead': 'wind' } : { 'data-slot': slotOf(title) }) },
+    { 'aria-busy': failed ? 'false' : 'true', ...(phase === 'wind' ? { 'data-lead': 'wind' } : { 'data-slot': slot }) },
     h('div.chart__head', null, h('h3.chart__title', null, title)),
     failed
-      ? h('div.state.state--error', { role: 'alert', style: `min-height: ${plotHeight}px` }, h('p', null, 'Cette partie de la prévision n’a pas pu être chargée.'), h('button.btn', { type: 'button', onclick: () => state.retry(phase) }, 'Réessayer'))
-      : h('div.skeleton.skeleton--chart', { style: `height: ${plotHeight}px`, role: 'status', 'aria-label': `Chargement : ${title}` })
+      ? h('div.state.state--error', { role: 'alert', style: `min-height: ${plotHeight}px` }, h('p', null, L('Cette partie de la prévision n’a pas pu être chargée.', 'This part of the forecast could not be loaded.')), h('button.btn', { type: 'button', onclick: () => state.retry(phase) }, L('Réessayer', 'Try again')))
+      : h('div.skeleton.skeleton--chart', { style: `height: ${plotHeight}px`, role: 'status', 'aria-label': L(`Chargement : ${title}`, `Loading: ${title}`) })
   );
 }
 
@@ -603,8 +612,8 @@ function rainSummary(days: DaySummary[], tz: string): string {
   if (!days.length) return '';
   const wettest = days.reduce((a, b) => (b.precipitation > a.precipitation ? b : a));
   const total = days.reduce((s, d) => s + d.precipitation, 0);
-  if (wettest.precipitation < 0.5 * (total > 0 ? 1 : 0) || total < 1) return 'pas de pluie notable';
-  return `pluie surtout ${formatWeekday(wettest.start, tz)}`;
+  if (wettest.precipitation < 0.5 * (total > 0 ? 1 : 0) || total < 1) return L('pas de pluie notable', 'no significant rain');
+  return L(`pluie surtout ${formatWeekday(wettest.start, tz)}`, `rain mostly on ${formatWeekday(wettest.start, tz)}`);
 }
 
 /** « À l’heure affichée : 24 nd de NO, rafales 31 nd. » The one number a sailor opens the panel for. */
@@ -618,7 +627,7 @@ function atShown(m: ReturnType<typeof prepareMeteogram>, shown: string | null, s
   if (best < 0 || Math.abs(m.time[best] - target) > 3600 * 3) return '';
   const dir = m.windDirection[best];
   const gust = m.windGusts[best];
-  return `${shown ? 'À l’heure affichée' : 'Maintenant'} : ${speed(m.windSpeed[best])}${dir === null || dir === undefined ? '' : ` ${fromCompass(dir)}`}${gust === null || gust === undefined ? '' : `, rafales ${speed(gust)}`}. `;
+  return L(`${shown ? 'À l’heure affichée' : 'Maintenant'} : ${speed(m.windSpeed[best])}${dir === null || dir === undefined ? '' : ` ${fromCompass(dir)}`}${gust === null || gust === undefined ? '' : `, rafales ${speed(gust)}`}. `, `${shown ? 'At the time shown' : 'Now'}: ${speed(m.windSpeed[best])}${dir === null || dir === undefined ? '' : ` ${fromCompass(dir)}`}${gust === null || gust === undefined ? '' : `, gusts ${speed(gust)}`}. `);
 }
 
 async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: HTMLElement, charts: ChartGroup, state: DrawState): Promise<void> {
@@ -648,10 +657,10 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
 
   // Daily summary row
   state.strip.append(
-    h('p.day-strip__caption', null, 'Jour par jour, de minuit à minuit : vent et rafales au plus fort.'),
+    h('p.day-strip__caption', null, L('Jour par jour, de minuit à minuit : vent et rafales au plus fort.', 'Day by day, midnight to midnight: strongest wind and gusts.')),
     h(
       'ol.day-strip',
-      { 'aria-label': 'Jour par jour : choisir un jour pour l’afficher dans le tableau et les graphiques' },
+      { 'aria-label': L('Jour par jour : choisir un jour pour l’afficher dans le tableau et les graphiques', 'Day by day: choose a day to show it in the table and the graphs') },
       days.map((d, di) =>
         h(
           'li',
@@ -659,7 +668,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
           h('button.day-strip__day', { type: 'button', onclick: () => state.onDay(d.start, dayKey(d.start, zone.tz || zone.offset, zone.offset)) },
           h('span.day-strip__name', null, formatDay(d.start, tz)),
           // The sentence above speaks of the hours left; this card of the whole day
-          h('span.day-strip__scope', null, di === 0 ? 'jour entier' : ''),
+          h('span.day-strip__scope', null, di === 0 ? L('jour entier', 'whole day') : ''),
           // Wind first: mean wind with Beaufort and where it blows from, then gusts, then the weather
           h(
             'span.day-strip__wind',
@@ -673,33 +682,33 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
                 ]
               : hole('wind')
           ),
-          h('span.day-strip__gust', null, 'rafales ', haveWind ? s(d.gust) : hole('wind')),
+          h('span.day-strip__gust', null, L('rafales ', 'gusts '), haveWind ? s(d.gust) : hole('wind')),
           h('span.day-strip__temps', null, haveRest ? [h('span.day-strip__min', null, t(d.min)), h('span.day-strip__max', null, t(d.max))] : hole('rest')),
-          h('span.day-strip__rain', null, h('span.sr-only', null, 'Précipitations '), haveRest ? p(d.precipitation) : hole('rest')),
-          verdictOf(d.start) ? h('span.day-strip__verdict', null, h('span.sr-only', null, 'Selon vos limites : '), verdictOf(d.start)) : null,
+          h('span.day-strip__rain', null, h('span.sr-only', null, L('Précipitations ', 'Precipitation ')), haveRest ? p(d.precipitation) : hole('rest')),
+          verdictOf(d.start) ? h('span.day-strip__verdict', null, h('span.sr-only', null, L('Selon vos limites : ', 'Against your limits: ')), verdictOf(d.start)) : null,
           h('span.day-strip__model', { dataset: { from: String(d.start) } }))
         )
       )
     )
   );
 
-  const end = m.lastIndex >= 0 && m.lastIndex < m.time.length - 1 ? [{ t: m.time[m.lastIndex], label: 'fin des données du modèle' }] : [];
+  const end = m.lastIndex >= 0 && m.lastIndex < m.time.length - 1 ? [{ t: m.time[m.lastIndex], label: L('fin des données du modèle', 'end of model data') }] : [];
   const common = [nightPlugin(m.time, m.isDay), nowPlugin(), horizonPlugin(end)];
   // Until the temperature arrives, the wind marks the end of the data itself
   const windLast = m.lastIndex >= 0 ? m.lastIndex : Math.max(lastIndex(m.windGusts), lastIndex(m.windSpeed));
-  const windEnd = windLast >= 0 && windLast < m.time.length - 1 ? [{ t: m.time[windLast], label: 'fin des données du modèle' }] : [];
+  const windEnd = windLast >= 0 && windLast < m.time.length - 1 ? [{ t: m.time[windLast], label: L('fin des données du modèle', 'end of model data') }] : [];
   const windCommon = [nightPlugin(m.time, m.isDay), nowPlugin(), horizonPlugin(windEnd)];
   const tempExt = extent([...m.temperature, ...m.dewPoint]);
   const rows = (cols: ((i: number) => string)[], last = m.lastIndex) => () => timeRows(m.time.slice(0, last + 1), tz, cols);
 
   // Temperature and dew point, then precipitation (second request)
   if (!haveRest) {
-    body.append(pendingCard('Température et point de rosée', CARD_PLOT_HEIGHT.temp, 'rest', state), pendingCard('Précipitations', CARD_PLOT_HEIGHT.precip, 'rest', state));
+    body.append(pendingCard('temp', 'rest', state), pendingCard('precip', 'rest', state));
   } else {
   const tempCard = chartCard(
-    'Température et point de rosée',
-    tempExt ? `Températures de ${t(extent(m.temperature)?.[0] ?? null)} à ${t(extent(m.temperature)?.[1] ?? null)}, ${rainSummary(days, tz)}.` : 'Pas de données de température.',
-    { head: ['Heure', `Température (${unitLabel('temperature', prefs)})`, `Point de rosée (${unitLabel('temperature', prefs)})`], rows: rows([(i) => t(m.temperature[i]), (i) => t(m.dewPoint[i])]) }
+    CARD_TITLE.temp,
+    tempExt ? L(`Températures de ${t(extent(m.temperature)?.[0] ?? null)} à ${t(extent(m.temperature)?.[1] ?? null)}, ${rainSummary(days, tz)}.`, `Temperatures from ${t(extent(m.temperature)?.[0] ?? null)} to ${t(extent(m.temperature)?.[1] ?? null)}, ${rainSummary(days, tz)}.`) : L('Pas de données de température.', 'No temperature data.'),
+    { head: [L('Heure', 'Time'), L(`Température (${unitLabel('temperature', prefs)})`, `Temperature (${unitLabel('temperature', prefs)})`), L(`Point de rosée (${unitLabel('temperature', prefs)})`, `Dew point (${unitLabel('temperature', prefs)})`)], rows: rows([(i) => t(m.temperature[i]), (i) => t(m.dewPoint[i])]) }
   );
   tempCard.el.dataset.slot = 'temp';
   body.append(tempCard.el);
@@ -709,8 +718,8 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
     (width) => {
       const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.temp, minSpan: yFloor('temperature', prefs), yLabel: unitLabel('temperature', prefs), yFormat: (v) => num(v, 0), sync });
       o.series.push(
-        lineSeries({ label: 'Température', colour: token('--series-temp'), width: 2.5, format: fmtT }),
-        lineSeries({ label: 'Point de rosée', colour: token('--series-dew'), width: 1.5, dash: [5, 4], format: fmtT })
+        lineSeries({ label: L('Température', 'Temperature'), colour: token('--series-temp'), width: 2.5, format: fmtT }),
+        lineSeries({ label: L('Point de rosée', 'Dew point'), colour: token('--series-dew'), width: 1.5, dash: [5, 4], format: fmtT })
       );
       o.plugins = common;
       return o;
@@ -722,23 +731,23 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const totalRain = days.reduce((a, d) => a + d.precipitation, 0);
   const snowTotal = m.snow.reduce<number>((a, v) => a + (v ?? 0), 0);
   const precipCard = chartCard(
-    'Précipitations',
+    CARD_TITLE.precip,
     totalRain < 0.1
-      ? 'Pas de précipitations prévues.'
-      : `Cumul de ${p(totalRain)} sur la période${snowTotal >= 0.1 ? `, dont ${p(snowTotal)} sous forme de neige (équivalent en eau)` : ''}, ${rainSummary(days, tz)}.`,
+      ? L('Pas de précipitations prévues.', 'No precipitation forecast.')
+      : L(`Cumul de ${p(totalRain)} sur la période${snowTotal >= 0.1 ? `, dont ${p(snowTotal)} sous forme de neige (équivalent en eau)` : ''}, ${rainSummary(days, tz)}.`, `Total of ${p(totalRain)} over the period${snowTotal >= 0.1 ? `, of which ${p(snowTotal)} as snow (water equivalent)` : ''}, ${rainSummary(days, tz)}.`),
     {
-      head: ['Heure', `Pluie (${unitLabel('precipitation', prefs)})`, `Neige, équivalent en eau (${unitLabel('precipitation', prefs)})`],
+      head: [L('Heure', 'Time'), L(`Pluie (${unitLabel('precipitation', prefs)})`, `Rain (${unitLabel('precipitation', prefs)})`), L(`Neige, équivalent en eau (${unitLabel('precipitation', prefs)})`, `Snow, water equivalent (${unitLabel('precipitation', prefs)})`)],
       rows: rows([(i) => p(m.rain[i]), (i) => p(m.snow[i])])
     },
     legendKey([
-      ['Pluie', '--series-precip'],
-      ['Neige', '--series-6']
+      [L('Pluie', 'Rain'), '--series-precip'],
+      [L('Neige', 'Snow'), '--series-6']
     ])
   );
   precipCard.el.dataset.slot = 'precip';
   body.append(precipCard.el);
-  const rainBars = await barSeries({ label: 'Pluie', colour: token('--series-precip'), format: (v) => p(v, true) });
-  const snowBars = await barSeries({ label: 'Neige', colour: token('--series-6'), format: (v) => p(v, true) });
+  const rainBars = await barSeries({ label: L('Pluie', 'Rain'), colour: token('--series-precip'), format: (v) => p(v, true) });
+  const snowBars = await barSeries({ label: L('Neige', 'Snow'), colour: token('--series-6'), format: (v) => p(v, true) });
   // Snow bars stack on top of rain: draw the total behind, rain in front.
   const stackedSnow = m.rain.map((r, i) => (r === null && m.snow[i] === null ? null : (r ?? 0) + (m.snow[i] ?? 0)));
   await charts.add(
@@ -755,13 +764,13 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   }
 
   // Wind (first request)
-  if (!haveWind) body.append(pendingCard('Vent et rafales', CARD_PLOT_HEIGHT.wind, 'wind', state));
+  if (!haveWind) body.append(pendingCard('wind', 'wind', state));
   else {
   const windExt = extent(m.windGusts) ?? extent(m.windSpeed);
   const windSummary = () =>
-    windExt ? `${atShown(m, ctx.store.get().time, s)}Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Flèches dans le sens où souffle le vent : un vent d’ouest (O) pointe vers l’est.` : 'Pas de données de vent.';
-  const windCard = chartCard('Vent et rafales', windSummary(), {
-      head: ['Heure', `Vent (${unitLabel('speed', prefs)})`, `Rafales (${unitLabel('speed', prefs)})`, 'Direction'],
+    windExt ? L(`${atShown(m, ctx.store.get().time, s)}Vent moyen jusqu’à ${s(extent(m.windSpeed)?.[1] ?? null)}, rafales jusqu’à ${s(windExt[1])}. Flèches dans le sens où souffle le vent : un vent d’ouest (O) pointe vers l’est.`, `${atShown(m, ctx.store.get().time, s)}Mean wind up to ${s(extent(m.windSpeed)?.[1] ?? null)}, gusts up to ${s(windExt[1])}. Arrows point where the wind is blowing to: a west wind (W) points east.`) : L('Pas de données de vent.', 'No wind data.');
+  const windCard = chartCard(CARD_TITLE.wind, windSummary(), {
+      head: [L('Heure', 'Time'), L(`Vent (${unitLabel('speed', prefs)})`, `Wind (${unitLabel('speed', prefs)})`), L(`Rafales (${unitLabel('speed', prefs)})`, `Gusts (${unitLabel('speed', prefs)})`), 'Direction'],
       rows: rows([(i) => s(m.windSpeed[i]), (i) => s(m.windGusts[i]), (i) => (m.windDirection[i] === null ? '—' : `${compass(m.windDirection[i] as number)} ${formatValue(m.windDirection[i], 'direction', prefs)}`)], windLast)
     }
   );
@@ -777,8 +786,8 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
     (width) => {
       const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.wind, minSpan: yFloor('speed', prefs), yLabel: unitLabel('speed', prefs), yFormat: (v) => num(v, 0), sync, yRange: [0, null] });
       o.series.push(
-        lineSeries({ label: 'Vent', colour: token('--series-wind'), width: 2, format: s }),
-        lineSeries({ label: 'Rafales', colour: token('--series-gust'), width: 1.5, dash: [5, 4], format: s })
+        lineSeries({ label: L('Vent', 'Wind'), colour: token('--series-wind'), width: 2, format: s }),
+        lineSeries({ label: L('Rafales', 'Gusts'), colour: token('--series-gust'), width: 1.5, dash: [5, 4], format: s })
       );
       o.plugins = [...windCommon, arrowsPlugin(m.time, m.windDirection, 'from', token('--series-wind'))];
       return o;
@@ -790,7 +799,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   if (state.sea) await drawSeaCard(ctx, state.sea, body, charts);
 
   if (!haveRest) {
-    body.append(pendingCard('Nébulosité par étage', CARD_PLOT_HEIGHT.cloud, 'rest', state), pendingCard('Pression au niveau de la mer', CARD_PLOT_HEIGHT.pressure, 'rest', state));
+    body.append(pendingCard('cloud', 'rest', state), pendingCard('pressure', 'rest', state));
     return;
   }
 
@@ -800,10 +809,10 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
     return ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : null;
   };
   const cloudCard = chartCard(
-    'Nébulosité par étage',
-    `Couverture moyenne : basse ${formatValue(meanCloud(m.cloudLow), 'percent', prefs)}, moyenne ${formatValue(meanCloud(m.cloudMid), 'percent', prefs)}, haute ${formatValue(meanCloud(m.cloudHigh), 'percent', prefs)}. Plus la bande est sombre, plus le ciel est couvert.`,
+    CARD_TITLE.cloud,
+    L(`Couverture moyenne : basse ${formatValue(meanCloud(m.cloudLow), 'percent', prefs)}, moyenne ${formatValue(meanCloud(m.cloudMid), 'percent', prefs)}, haute ${formatValue(meanCloud(m.cloudHigh), 'percent', prefs)}. Plus la bande est sombre, plus le ciel est couvert.`, `Average cover: low ${formatValue(meanCloud(m.cloudLow), 'percent', prefs)}, mid ${formatValue(meanCloud(m.cloudMid), 'percent', prefs)}, high ${formatValue(meanCloud(m.cloudHigh), 'percent', prefs)}. The darker the band, the more overcast the sky.`),
     {
-      head: ['Heure', 'Basse (%)', 'Moyenne (%)', 'Haute (%)'],
+      head: [L('Heure', 'Time'), L('Basse (%)', 'Low (%)'), L('Moyenne (%)', 'Mid (%)'), L('Haute (%)', 'High (%)')],
       rows: rows([(i) => formatValue(m.cloudLow[i], 'percent', prefs), (i) => formatValue(m.cloudMid[i], 'percent', prefs), (i) => formatValue(m.cloudHigh[i], 'percent', prefs)])
     }
   );
@@ -813,15 +822,15 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   await charts.add(
     cloudCard.plot,
     (width) => {
-      const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.cloud, yFormat: (v) => (['Basse', 'Moyenne', 'Haute'][Math.round(v - 0.5)] ?? ''), sync, yRange: [0, 3] });
+      const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.cloud, yFormat: (v) => ([L('Basse', 'Low'), L('Moyenne', 'Mid'), L('Haute', 'High')][Math.round(v - 0.5)] ?? ''), sync, yRange: [0, 3] });
       const axis = o.axes![1];
       axis.splits = () => [0.5, 1.5, 2.5];
       axis.grid = { show: false };
       const hidden = { paths: () => null, points: { show: false } };
       o.series.push(
-        { ...lineSeries({ label: 'Basse', colour: token('--series-7'), format: pct }), ...hidden },
-        { ...lineSeries({ label: 'Moyenne', colour: token('--series-7'), format: pct }), ...hidden },
-        { ...lineSeries({ label: 'Haute', colour: token('--series-7'), format: pct }), ...hidden }
+        { ...lineSeries({ label: L('Basse', 'Low'), colour: token('--series-7'), format: pct }), ...hidden },
+        { ...lineSeries({ label: L('Moyenne', 'Mid'), colour: token('--series-7'), format: pct }), ...hidden },
+        { ...lineSeries({ label: L('Haute', 'High'), colour: token('--series-7'), format: pct }), ...hidden }
       );
       o.plugins = [...common, cloudBandsPlugin(m.time, [m.cloudLow, m.cloudMid, m.cloudHigh])];
       return o;
@@ -833,11 +842,11 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const pExt = extent(m.pressure);
   const pressFmt = (v: number | null) => fmtConverted(v, 'pressure', prefs);
   const trend = pressureTrend(m.time, m.pressureHpa, Date.now() / 1000);
-  const trendText = trend ? `. Tendance sur 3 h : ${trend.label}${trend.label === 'stable' ? '' : ` (${trend.delta > 0 ? '+' : ''}${num(trend.delta, 1)} hPa)`}` : '';
+  const trendText = trend ? L(`. Tendance sur 3 h : ${trend.label}${trend.label === 'stable' ? '' : ` (${trend.delta > 0 ? '+' : ''}${num(trend.delta, 1)} hPa)`}`, `. Trend over 3 h: ${trend.label}${trend.label === STEADY ? '' : ` (${trend.delta > 0 ? '+' : ''}${num(trend.delta, 1)} hPa)`}`) : '';
   const pressureCard = chartCard(
-    'Pression au niveau de la mer',
-    pExt ? `Pression de ${pressFmt(pExt[0])} à ${pressFmt(pExt[1])}${trendText}.` : 'Pas de données de pression.',
-    { head: ['Heure', `Pression (${unitLabel('pressure', prefs)})`], rows: rows([(i) => pressFmt(m.pressure[i])]) }
+    CARD_TITLE.pressure,
+    pExt ? L(`Pression de ${pressFmt(pExt[0])} à ${pressFmt(pExt[1])}${trendText}.`, `Pressure from ${pressFmt(pExt[0])} to ${pressFmt(pExt[1])}${trendText}.`) : L('Pas de données de pression.', 'No pressure data.'),
+    { head: [L('Heure', 'Time'), L(`Pression (${unitLabel('pressure', prefs)})`, `Pressure (${unitLabel('pressure', prefs)})`)], rows: rows([(i) => pressFmt(m.pressure[i])]) }
   );
   pressureCard.el.dataset.slot = 'pressure';
   body.append(pressureCard.el);
@@ -845,7 +854,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
     pressureCard.plot,
     (width) => {
       const o = baseOptions({ zone, width, height: CARD_PLOT_HEIGHT.pressure, minSpan: yFloor('pressure', prefs), yLabel: unitLabel('pressure', prefs), yFormat: (v) => num(v, prefs.pressure === 'inHg' ? 2 : 0), sync });
-      o.series.push(lineSeries({ label: 'Pression', colour: token('--series-pressure'), width: 2, format: pressFmt }));
+      o.series.push(lineSeries({ label: L('Pression', 'Pressure'), colour: token('--series-pressure'), width: 2, format: pressFmt }));
       o.plugins = common;
       return o;
     },
