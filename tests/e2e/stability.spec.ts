@@ -1,8 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// The one-off isolation reload of a first visit would land in the middle of these checks
-test.use({ serviceWorkers: 'block' });
-
 /** Share of clearly coloured pixels on the map: the weather field is vivid, the bare basemap is pale. */
 async function vividShare(page: Page): Promise<number> {
   const shot = await page.locator('#map').screenshot();

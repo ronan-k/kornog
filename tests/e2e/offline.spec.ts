@@ -63,8 +63,8 @@ test('a saved region is readable with no network', async ({ page, context }) => 
   }, PORT);
 
   await page.goto(VIEW);
-  // The first visit installs the service worker and reloads once to be cross-origin isolated
-  await page.waitForFunction(() => crossOriginIsolated && !!navigator.serviceWorker.controller, undefined, { timeout: 60_000 });
+  // The first visit installs the service worker, which then keeps the app's own files, without any reload
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, undefined, { timeout: 60_000 });
   const slider = page.getByRole('slider', { name: 'Heure de la prévision' });
   await expect(slider).toHaveAttribute('aria-valuetext', /\d/);
 

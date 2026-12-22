@@ -1,35 +1,12 @@
 /**
  * Service worker registration. The worker caches the app shell for offline start and adds the
  * cross-origin isolation headers GitHub Pages cannot set, so the map decoder can use threads.
- * A worker update is offered, never forced.
+ * The page is never reloaded on its own: a first visit runs without threads and the next one gets
+ * them. A reload once did this at first visit; on a slow link it landed after the user had started
+ * and wiped the open tool. A worker update is offered, never forced.
  */
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Notices } from './ui/notices';
-
-const RELOAD_FLAG = 'kornog.coi-reload';
-
-function reloadDone(): boolean {
-  try {
-    return localStorage.getItem(RELOAD_FLAG) !== null;
-  } catch {
-    return true; // cannot remember it, so never risk a reload loop
-  }
-}
-
-/**
- * Safari does not know the "credentialless" policy the worker sets, so a reload can never isolate
- * the page there: it would only make the first visit blink.
- */
-const canIsolate = () => !('GestureEvent' in window);
-
-/** True once the flag is stored; false when storage is unavailable (then no reload happens). */
-function markReloadDone(): boolean {
-  try {
-    localStorage.setItem(RELOAD_FLAG, '1');
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * A page left open while a new version is published still asks for the old version's lazy files,
@@ -48,25 +25,25 @@ export function watchStaleVersion(notices: Notices): void {
   });
 }
 
+/**
+ * A first visit loads the app before the worker is in charge, so nothing of it is kept for offline
+ * use. Once the worker controls the page, ask for the same files again (from the browser's own
+ * cache): they pass through the worker, which keeps them.
+ */
+async function keepShell(): Promise<void> {
+  const mine = performance
+    .getEntriesByType('resource')
+    .map((e) => e.name)
+    .filter((u) => u.startsWith(location.origin) && u.includes('/assets/'));
+  await Promise.all([...new Set([...mine, new URL(maplibreWorkerUrl, document.baseURI).href])].map((u) => fetch(u).catch(() => {})));
+}
+
 export function registerServiceWorker(notices: Notices): void {
   if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
   const register = async () => {
     try {
       const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-      // First visit: reload once so the page itself is served cross-origin isolated. One-off per
-      // installation: a browser that never becomes isolated must not reload at every session.
-      if (!crossOriginIsolated && canIsolate() && !reloadDone()) {
-        const reload = () => {
-          const marked = markReloadDone();
-          if (marked) location.reload();
-          return marked;
-        };
-        await navigator.serviceWorker.ready;
-        // `ready` can resolve before the new worker has claimed this page
-        if (!navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
-        // No reload when the flag cannot be written: updates must still be heard of
-        else if (reload()) return;
-      }
+      if (!navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => void keepShell(), { once: true });
       reg.addEventListener('updatefound', () => {
         const next = reg.installing;
         next?.addEventListener('statechange', () => {
