@@ -210,6 +210,7 @@ export class RaceMap {
     if (!this.map || !points.length) return;
     const b = new maplibregl.LngLatBounds();
     for (const p of posNear(points)) b.extend(p);
-    this.map.fitBounds(b, { padding, maxZoom: 16, duration: animate ? 500 : 0 });
+    // A boat alone on open water: stay wide enough to see the coast, the marks at sea and the depths
+    this.map.fitBounds(b, { padding, maxZoom: points.length > 1 ? 16 : 13, duration: animate ? 500 : 0 });
   }
 }

@@ -199,7 +199,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
 
   /* ---------------------------------------------------------------- screens */
 
-  const ui: RaceUi = { ctx, live, session, map: drawing, hasMap: map !== null, sound, pick, stopPick, fit: (points) => fit(points), say: (t) => say(t) };
+  const ui: RaceUi = { ctx, live, session, map: drawing, hasMap: map !== null, sound, pick, stopPick, place, fit: (points) => fit(points), say: (t) => say(t) };
   const views: Record<ViewId, RaceView> = {
     start: createStartView(ui),
     course: createCourseView(ui),

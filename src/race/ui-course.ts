@@ -23,15 +23,22 @@ export function createCourseView(ui: RaceUi): RaceView {
   const change = (id: string, patch: Partial<CourseMark>) => update(course().marks.map((m) => (m.id === id ? { ...m, ...patch } : m)));
 
   /* ---------- templates ---------- */
+  /** Before the line is taken: 100 m square to the wind where the race is held. Only to lay a course, never kept as the line. */
+  const standInLine = (twd: number) => {
+    const fix = ui.live.state.fix;
+    const at = fix ? { lat: fix.lat, lon: fix.lon } : ui.place();
+    return at && { pin: offset(at, twd - 90, 50), committee: offset(at, twd + 90, 50) };
+  };
   const missing = h('p.race-note', { role: 'status' });
   const apply = (id: TemplateId) => {
-    const line = session.line;
     const wind = session.data.wind;
-    if (!line || !wind) {
-      missing.textContent = !line ? 'Placez d’abord la ligne (onglet Départ) : les parcours types partent de son milieu.' : 'Donnez d’abord le vent (onglet Vent) : les parcours types s’orientent dessus.';
+    if (!wind) {
+      missing.textContent = 'Donnez d’abord le vent (onglet Vent) : les parcours types s’orientent dessus.';
       return;
     }
-    missing.textContent = '';
+    const line = session.line ?? standInLine(wind.twd);
+    if (!line) return;
+    missing.textContent = session.line ? '' : 'Ligne pas encore relevée : le parcours part de votre position. Reposez-le une fois la ligne prise.';
     session.setCourse(template(id, { line, twd: wind.twd, beatM: beatNm * NM, laps }));
     ui.say(`Parcours ${TEMPLATES[id]} posé.`);
     ui.fit();

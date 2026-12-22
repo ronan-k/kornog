@@ -57,7 +57,7 @@ export type TemplateId = 'banane' | 'triangle' | 'cotier';
 export const TEMPLATES: Record<TemplateId, string> = { banane: 'Banane', triangle: 'Triangle', cotier: 'Côtier' };
 
 export interface TemplateInput {
-  line: StartLine;
+  line: { pin: LatLon; committee: LatLon };
   twd: number;
   /** Length of the first beat, metres. */
   beatM: number;

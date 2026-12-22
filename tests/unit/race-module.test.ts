@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppContext } from '../../src/app';
 import { LivePosition } from '../../src/tools/position';
 import { newMark } from '../../src/race/course';
-import { fromLocal } from '../../src/race/plane';
+import { distanceM, fromLocal } from '../../src/race/plane';
+import { bearing } from '../../src/tools/geo';
 import { emptyRace, RACE_KEY, TRACK_KEY, type RaceData } from '../../src/race/store';
 import { SignalSound } from '../../src/race/ui-sound';
 import { clockTime } from '../../src/race/ui-parts';
@@ -257,5 +258,25 @@ describe('signals', () => {
     await vi.advanceTimersByTimeAsync(100);
     await back();
     expect(a.beeps).toBe(1);
+  });
+});
+
+describe('a course laid before the line is taken', () => {
+  it('starts from the boat, across the forecast wind, and leaves the line to be taken', async () => {
+    const p = mount();
+    p.race.open();
+    await p.pass(10);
+    p.gps(500, 0);
+    await p.pass(2000);
+    p.click('race-template-banane');
+    await p.pass(1000);
+    const marks = p.data().course.marks;
+    expect(marks.length).toBeGreaterThan(1);
+    // Wind from 230°: the first mark lies south-west of the boat, 0.8 NM away
+    const boat = at(500, 0);
+    expect(distanceM(boat, marks[0].at!)).toBeCloseTo(0.8 * 1852, -1);
+    expect(bearing(boat, marks[0].at!)).toBeCloseTo(230, 0);
+    expect(p.data().line).toMatchObject({ pin: null, committee: null });
+    expect(document.body.textContent).toContain('Ligne pas encore relevée');
   });
 });

@@ -21,6 +21,8 @@ export interface RaceUi {
   /** Ask for places on the map: `done` gets each touch and says whether to go on (true) or stop. */
   pick: (prompt: string, done: (p: LatLon) => boolean) => void;
   stopPick: () => void;
+  /** Where the race is held: the line, else a mark, the boat or the middle of the map. */
+  place: () => LatLon | null;
   /** Frame the course, the line and the boat. */
   fit: (points?: LatLon[]) => void;
   say: (text: string) => void;
