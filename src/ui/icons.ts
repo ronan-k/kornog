@@ -33,6 +33,7 @@ export const ICONS = {
   locate: s('<circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>'),
   isolines: s('<path d="M3 8c4-3 8 3 12 0s4-2 6-1"/><path d="M3 13c4-3 8 3 12 0s4-2 6-1"/><path d="M3 18c4-3 8 3 12 0s4-2 6-1"/>'),
   particles: s('<path d="M4 8h4M10 8h2M4 12h7M14 12h6M6 16h3M12 16h5"/>'),
+  offline: s('<path d="M7 17a4 4 0 0 1-.5-8A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 8.5"/><path d="M12 11v9M8.5 16.5L12 20l3.5-3.5"/>'),
   download: s('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
   upload: s('<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>'),
   trash: s('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
