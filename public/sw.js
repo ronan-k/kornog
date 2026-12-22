@@ -40,7 +40,7 @@ function isolate(response) {
 }
 
 /** With a cached copy at hand, a network that has not answered after this long loses the race. */
-const NETWORK_FIRST_TIMEOUT_MS = 4000;
+const NETWORK_FIRST_TIMEOUT_MS = 1500;
 
 async function networkFirst(request) {
   const cache = await caches.open(SHELL);
