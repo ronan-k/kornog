@@ -76,6 +76,27 @@ export function streamAt(n: Narrows, t: number): Stream | null {
   return { t, speed: Math.hypot(east, north), to: ((Math.atan2(east, north) / RAD) % 360 + 360) % 360 };
 }
 
+/** When the stream is weakest between two times: about every six hours, as it turns. */
+export function weakestStreams(n: Narrows, from: number, to: number): Stream[] {
+  const out: Stream[] = [];
+  const first = Math.ceil(from / 600) * 600;
+  let a = streamAt(n, first - 600);
+  let b = streamAt(n, first);
+  for (let t = first; t < to; t += 600) {
+    const c = streamAt(n, t + 600);
+    if (a && b && c && b.speed < a.speed && b.speed <= c.speed) {
+      // A dip of the interpolation between two hours is not a turn
+      const last = out[out.length - 1];
+      if (last && b.t - last.t < 3 * HOUR) {
+        if (b.speed < last.speed) out[out.length - 1] = b;
+      } else out.push(b);
+    }
+    a = b;
+    b = c;
+  }
+  return out;
+}
+
 /** The strongest stream between two times, to the nearest ten minutes. */
 export function strongestStream(n: Narrows, from: number, to: number): Stream | null {
   let best: Stream | null = null;

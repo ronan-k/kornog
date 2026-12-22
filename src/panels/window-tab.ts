@@ -32,6 +32,7 @@ import {
   type Window,
   type WindowLimits
 } from './window';
+import { slackSentence, streamSentence } from './tide-view';
 
 const DAYS = 10;
 const FORECAST_VARIABLES = ['wind_speed_10m', 'wind_gusts_10m', 'precipitation', 'is_day'] as const;
@@ -372,6 +373,11 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
       )
     );
   }
+  // A good wind says nothing of a race running at six knots
+  const place = ctx.store.get().point;
+  const stream = place ? streamSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs) : null;
+  if (place && stream)
+    body.append(h('p.window-stream', { role: 'note' }, h('strong', null, 'Le courant n’est pas dans ces créneaux. '), `${stream} ${slackSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs) ?? ''} Voir l’onglet Mer.`));
   if (seaMissing) body.append(h('p.small.muted', null, 'Pas de données de mer pour ce point : l’état de la mer ne peut pas être vérifié, ces heures sont donc écartées.'));
   body.append(h('h3.window-heading', null, `Les ${DAYS} prochains jours, heure par heure`), strip.el, legend(), officialNote('Un créneau « favorable » ne tient compte que de vos limites. Avant de sortir, lisez le'), table(ctx, samples, status, tz));
 }

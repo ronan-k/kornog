@@ -601,6 +601,12 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
+.window-stream {
+  margin: var(--space-3) 0;
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--color-warning);
+  font-size: var(--font-size-sm);
+}
 .window-none {
   border-left: 3px solid var(--color-warning);
   padding-left: var(--space-3);

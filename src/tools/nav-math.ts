@@ -58,6 +58,21 @@ export function crossTrack(boat: LatLon, from: LatLon, to: LatLon): CrossTrack {
   return { xteNm: xt * R_NM, alongNm, legNm, remainingNm: legNm - alongNm };
 }
 
+/** Farther than this from the route, the boat is on its way to the start, NM. */
+const ON_ROUTE_NM = 1;
+
+/** End of the leg a boat is on when the navigation starts: the first one unless it is clearly on a later leg. */
+export function startLeg(points: LatLon[], boat: LatLon): number {
+  const off = (i: number): number => {
+    const t = crossTrack(boat, points[i - 1], points[i]);
+    if (t.alongNm < 0) return distanceNm(boat, points[i - 1]);
+    return t.alongNm > t.legNm ? distanceNm(boat, points[i]) : Math.abs(t.xteNm);
+  };
+  let best = 1;
+  for (let i = 2; i < points.length; i++) if (off(i) < off(best) - 0.05) best = i;
+  return off(best) <= ON_ROUTE_NM ? best : 1;
+}
+
 export function xteSide(xteNm: number, centreNm = 0.005): 'bâbord' | 'tribord' | 'centre' {
   if (Math.abs(xteNm) < centreNm) return 'centre';
   return xteNm > 0 ? 'tribord' : 'bâbord';

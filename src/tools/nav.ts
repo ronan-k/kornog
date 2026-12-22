@@ -16,7 +16,7 @@ import { beaufortName, indexAt, quantisePlace } from '../ui/cockpit-data';
 import { clear, h, icon, token } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { densify, type LatLon } from './geo';
-import { advanceLegs, bearingDeg, crossTrack, distanceNm, etaMs, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint } from './nav-math';
+import { advanceLegs, bearingDeg, crossTrack, distanceNm, etaMs, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint, startLeg } from './nav-math';
 import { activeAlerts, loadNavSettings, saveNavSettings, type AlertKind, type NavSettings } from './nav-settings';
 import { loadPolarPrefs, resolvePolar, sailSettings, sailSpeed } from './polars';
 import { formatCog, formatSog, type LivePosition, type LiveState } from './position';
@@ -66,6 +66,11 @@ export function requestNavigation(points: NavPoint[]): boolean {
   return true;
 }
 
+/** Without a fix for this long, the figures on screen are the past: they are taken away. */
+const SILENT_MS = 15_000;
+/** « Point 3 atteint » stays this long. */
+const EVENT_MS = 30_000;
+
 interface WindHere {
   twsKn: number;
   gustKn: number | null;
@@ -95,6 +100,9 @@ export class Navigator {
   private windSeq = 0;
   private alerts = new Set<AlertKind>();
   private event = '';
+  private eventAt = 0;
+  /** The first fix tells which leg the boat is on. */
+  private placed = false;
   private audio: AudioContext | null = null;
   /** True when this navigation started the GPS watch (so stopping it stops the watch too) */
   private startedGps = false;
@@ -124,6 +132,7 @@ export class Navigator {
     if (this.ctx.map) this.restoreLayer ??= showChartForNavigation(this.ctx);
     this.points = points.map((p) => ({ ...p }));
     this.next = 1;
+    this.placed = false;
     this.finished = false;
     this.ignoreIdx = -1;
     this.ignoreArmed = false;
@@ -218,6 +227,11 @@ export class Navigator {
       if (this.settings.headingUp) this.live.mapBearing = this.heading;
     }
     if (this.settings.headingUp && !s.following && this.heading !== null) this.ctx.map?.easeTo({ bearing: this.heading, duration: this.ctx.settings.reducedMotion() ? 0 : 500 });
+    if (!this.placed) {
+      this.placed = true;
+      this.next = startLeg(this.points, boat);
+      if (this.next > 1) this.ctx.announce(`Vous êtes déjà sur la route : cap ${this.aim()}.`);
+    }
     // Automatic advance
     if (!this.finished) {
       if (this.ignoreIdx === this.next) {
@@ -247,6 +261,7 @@ export class Navigator {
     const course = last ? '' : deg3(bearingDeg(this.points[idx], this.points[idx + 1]));
     const msg = last ? `Arrivée au point ${at.number} : navigation terminée.` : at.turn !== null ? `Virage ${at.turn} passé : cap au ${course}.` : `Point ${at.number} atteint. Cap au ${course} vers le point ${at.number + 1}.`;
     this.event = msg;
+    this.eventAt = Date.now();
     this.ctx.announce(msg);
     this.signal();
   }
@@ -377,7 +392,10 @@ export class Navigator {
     if (!this.active) return;
     const r = this.r;
     const last = this.points.length - 1;
-    const c = this.compute();
+    const fixAge = Date.now() - this.lastFixAt;
+    const silent = this.state?.fix != null && fixAge > SILENT_MS;
+    this.el.dataset.silent = String(silent);
+    const c = silent ? null : this.compute();
     const text = (k: string, v: string) => {
       if (r[k].textContent !== v) r[k].textContent = v;
     };
@@ -391,7 +409,8 @@ export class Navigator {
     (r.nextBtn as HTMLButtonElement).disabled = !this.finished && this.next >= last;
     if (!c) {
       for (const k of ['bearing', 'dist', 'etaWp', 'etaEnd', 'sog', 'cog', 'vmg']) text(k, '—');
-      text('xte', 'En attente du GPS…');
+      text('xte', silent ? `GPS muet depuis ${int.format(fixAge / 1000)} s` : 'En attente du GPS…');
+      r.bar.dataset.over = 'false';
       text('polar', '');
       text('toEnd', '');
       text('toWp', '');
@@ -428,16 +447,16 @@ export class Navigator {
     } else text('wind', this.windNote || 'Vent prévu : en attente de la position…');
     text('windNote', this.wind ? this.windNote : '');
     // Alerts: a new condition signals once, a standing one stays displayed
-    const fixAge = Date.now() - this.lastFixAt;
     const now = new Set(activeAlerts({ xteNm: this.finished ? 0 : (c?.xte ?? 0), fixAgeMs: fixAge, wind: this.wind }, this.settings));
     const fresh = [...now].filter((k) => !this.alerts.has(k));
     this.alerts = now;
     if (fresh.length) this.signal();
     const msgs: string[] = [];
-    if (this.event) msgs.push(this.event);
-    if (now.has('gps')) msgs.push(`Position GPS perdue depuis ${int.format(fixAge / 1000)} s.`);
+    if (this.event && Date.now() - this.eventAt > EVENT_MS) this.event = '';
+    if (now.has('gps')) msgs.push(`Position GPS perdue depuis ${int.format(Math.floor(fixAge / 10_000) * 10)} s.`);
     if (now.has('xte') && c) msgs.push(`Écart de route de ${nm2.format(Math.abs(c.xte))} NM, au-delà de ${nm2.format(this.settings.xteNm)} NM.`);
     if (now.has('wind') && this.wind) msgs.push(`Vent prévu de ${int.format(this.wind.twsKn)} nd (rafales ${this.wind.gustKn === null ? '—' : int.format(this.wind.gustKn)}) : au-dessus de ${int.format(this.settings.windKn)} nd.`);
+    if (this.event) msgs.push(this.event);
     const key = msgs.join('|');
     if (r.alerts.dataset.key !== key) {
       r.alerts.dataset.key = key;
@@ -576,6 +595,7 @@ export class Navigator {
     const body = h(
       'div.nav-hud__body',
       null,
+      r.alerts,
       h('div.nav-hud__hero', null, tile('Relèvement', 'bearing', 'nav-bearing', true), tile('Distance', 'dist', 'nav-dist', true)),
       h('div.nav-hud__xte', null, h('span.nav-hud__label', null, 'Écart de route'), r.xte, h('div.nav-hud__xte-row', null, h('span', null, 'Bâbord'), r.bar, h('span', null, 'Tribord'))),
       h('div.nav-hud__grid', null,
@@ -586,7 +606,6 @@ export class Navigator {
         tile('VMG', 'vmg', 'nav-vmg')),
       r.wind,
       r.windNote,
-      r.alerts,
       h('div.nav-hud__row', null, headingBtn, followBtn, nightBtn),
       settings,
       h('p.nav-hud__note', null, NAV_SCREEN_NOTE),

@@ -4,6 +4,7 @@
  */
 import type { AppContext } from '../app';
 import { API, buildUrl } from '../data/point-client';
+import { NARROWS } from '../data/stream-atlas';
 import { formatValue } from '../data/units';
 import { flyTo } from '../map/map';
 import { h, icon, uid } from '../ui/dom';
@@ -65,6 +66,17 @@ export function fallbackQueries(text: string): string[] {
   const named = full.replace(/^(?:baie|rade|golfe|anse|pertuis|port|pointe|cap|île|ile|phare)\s+(?:de\s+la\s+|de\s+l['’]|des\s+|du\s+|de\s+|d['’])/i, '');
   const cut = [1, 2].map((n) => full.slice(0, -n).trim()).filter((q) => q.length >= 4);
   return [...new Set([full, named, ...cut])].filter((q) => q !== t);
+}
+
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’'-]/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
+/** Words that begin several passages, and towns that are places of their own. */
+const COMMON = new Set(['de', 'chenal', 'passage', 'abords', 'entree', 'pertuis', 'passes', 'goulet', 'saint', 'malo', 'saint malo', 'brest', 'arcachon', 'golfe', 'du golfe', 'ile', 'barfleur', 'morbihan', 'du morbihan']);
+
+/** Narrows known to sailors that the place names service does not have: « Raz de Sein ». */
+export function passagesNamed(text: string): Option[] {
+  const q = plain(text);
+  if (q.length < 3 || COMMON.has(q)) return [];
+  return NARROWS.filter((n) => ` ${plain(n.name)}`.includes(` ${q}`)).map((n) => ({ name: n.name, lat: n.lat, lon: n.lon, detail: 'Passage à fort courant' }));
 }
 
 export function createSearch(ctx: AppContext): HTMLElement {
@@ -167,6 +179,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
       else close();
       return;
     }
+    const passages = passagesNamed(text);
     const ctrl = new AbortController();
     abort = ctrl;
     try {
@@ -185,17 +198,17 @@ export function createSearch(ctx: AppContext): HTMLElement {
       const units = ctx.settings.get().units;
       // Without a map, rank as if it showed France
       const c = ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
-      options = (c ? rankGeocoding(found, { lat: c.lat, lon: c.lng }) : found).map((r) => ({
+      options = passages.concat((c ? rankGeocoding(found, { lat: c.lat, lon: c.lng }) : found).map((r) => ({
         name: r.name,
         lat: r.latitude,
         lon: r.longitude,
         region: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? ''].filter(Boolean).join(', ') || undefined,
         detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? '', typeof r.elevation === 'number' && r.elevation > -500 ? `altitude ${formatValue(r.elevation, 'length', units)}` : ''].filter(Boolean).join(', ')
-      }));
-      render(!options.length ? 'Aucun lieu trouvé.' : other ? `Rien pour « ${text.trim()} ». Lieux proches :` : undefined);
+      })));
+      render(!options.length ? 'Aucun lieu trouvé.' : other && !passages.length ? `Rien pour « ${text.trim()} ». Lieux proches :` : undefined);
     } catch (e) {
       if (mySeq !== seq || (e as { name?: string })?.name === 'AbortError') return;
-      options = [];
+      options = passages;
       render('La recherche n’a pas abouti. Vérifiez la connexion puis réessayez.');
     }
   };

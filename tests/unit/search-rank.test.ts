@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fallbackQueries, rankGeocoding } from '../../src/tools/search';
+import { fallbackQueries, passagesNamed, rankGeocoding } from '../../src/tools/search';
 
 const brestBY = { id: 1, name: 'Brest', latitude: 52.0976, longitude: 23.7341, country: 'Biélorussie', population: 340000 };
 const brestFR = { id: 2, name: 'Brest', latitude: 48.3904, longitude: -4.4861, country: 'France', population: 139000 };
@@ -59,5 +59,17 @@ describe('fallbackQueries', () => {
   it('shortens a word with a typo at its end, never below 4 letters', () => {
     expect(fallbackQueries('la rochele')).toEqual(['la rochel', 'la roche']);
     expect(fallbackQueries('brst')).toEqual([]);
+  });
+});
+
+describe('passagesNamed', () => {
+  it('knows the narrows the place names service ignores, with or without accents', () => {
+    expect(passagesNamed('raz de sein').map((o) => o.name)).toEqual(['Raz de Sein']);
+    expect(passagesNamed('Bréhat').map((o) => o.name)).toEqual(['Abords de Bréhat']);
+    expect(passagesNamed('ile de batz').map((o) => o.name)).toEqual(['Chenal de l’Île de Batz']);
+    expect(passagesNamed('raz').length).toBe(3);
+  });
+  it('stays out of the way of ordinary searches', () => {
+    for (const q of ['de', 'saint', 'chenal', 'brest', 'La Rochelle', 'pa']) expect(passagesNamed(q), q).toEqual([]);
   });
 });

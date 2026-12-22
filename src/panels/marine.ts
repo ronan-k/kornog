@@ -31,7 +31,7 @@ import {
 import { fmtConverted, num, yFloor } from './meteogram';
 import { officialNote } from './official';
 import { BMS_FORCE, bulletinText, fromCompass, seaBulletin } from './sailing';
-import { approxClock, coefficientLabel, streamSentence, streamSource, streamSpeed, tideList, tideNotes, tideSource, tideTitle } from './tide-view';
+import { approxClock, coefficientLabel, slackSentence, streamSentence, streamSource, streamSpeed, tideList, tideNotes, tideSource, tideTitle } from './tide-view';
 import { h, token } from '../ui/dom';
 
 const VARIABLES = [
@@ -335,6 +335,8 @@ async function drawTide(
 }
 
 const STREAM_H = 48;
+/** Half-hour rows: « 16 h » twice would hide which is which. */
+const hourMinute = (t: number, tz: string) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(t * 1000);
 
 /** Tidal stream of the narrows nearby, every half hour over two days. */
 async function drawStream(place: { lat: number; lon: number }, body: HTMLElement, charts: ChartGroup, zone: { tz: string; offset: number }, prefs: UnitPrefs) {
@@ -353,9 +355,9 @@ async function drawStream(place: { lat: number; lon: number }, body: HTMLElement
   const speeds = streams.map((s) => convert(s!.speed, 'speed', kind));
   const directions = streams.map((s) => s!.to);
   const unit = unitLabel('speed', kind);
-  const card = chartCard(`Courant de marée : ${narrows.name}`, `${sentence} Flèches dans le sens où porte le courant.`, {
+  const card = chartCard(`Courant de marée : ${narrows.name}`, `${sentence} ${slackSentence(place.lat, place.lon, now, zone.tz, prefs) ?? ''} Flèches dans le sens où porte le courant.`, {
     head: ['Heure', `Vitesse (${unit})`, 'Porte au'],
-    rows: () => timeRows(time, zone.tz, [(i) => streamSpeed(streams[i]!.speed, prefs), (i) => compass(directions[i])], 1)
+    rows: () => time.flatMap((t, i) => (t < now - 1800 ? [] : [[`${formatDay(t, zone.tz)} ${hourMinute(t, zone.tz)}`, streamSpeed(streams[i]!.speed, prefs), compass(directions[i])]]))
   }, streamSource(true));
   body.append(card.el);
   await charts.add(

@@ -131,6 +131,9 @@
   font-size: var(--cockpit-size-hero);
   line-height: 1;
 }
+.nav-hud[data-silent='true'] .nav-hud__xte-marker {
+  visibility: hidden;
+}
 .nav-hud__sub,
 .nav-hud__note {
   margin: 0;

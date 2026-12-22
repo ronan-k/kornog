@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UNITS } from '../../src/data/units';
 import { placeTides } from '../../src/data/tides';
-import { approxClock, streamSentence, tideList, tideNotes } from '../../src/panels/tide-view';
+import { approxClock, slackSentence, streamSentence, tideList, tideNotes } from '../../src/panels/tide-view';
 
 const NOW = Date.parse('2026-12-25T00:00:00+01:00') / 1000;
 const H = 3600;
@@ -59,5 +59,32 @@ describe('stream in words', () => {
   it('warns without a figure where the atlas has none, and is silent in the open', () => {
     expect(streamSentence(47.55, -2.91, NOW, TZ, DEFAULT_UNITS)).toMatch(/Morbihan : courant fort, .*pas de chiffre/);
     expect(streamSentence(46, -6, NOW, TZ, DEFAULT_UNITS)).toBeNull();
+  });
+});
+
+describe('a place that borrows the tide of a port nearby', () => {
+  // Camaret on 23 Dec 2026, published: high water 16:07, 6.38 m. Brest: 16:19, 6.86 m
+  const from = Date.UTC(2026, 11, 23, 12) / 1000;
+  const tides = placeTides(48.277, -4.596, [], null, from, from + 12 * 3600);
+  it('states an error that covers what is published there', () => {
+    const note = tideNotes(tides);
+    expect(note).toContain('à Brest, pas ici');
+    const [, minutes] = /heures à (\d+) min près/.exec(note)!;
+    const [, cm] = /à (\d+) cm près/.exec(note)!;
+    expect(Number(minutes)).toBeGreaterThanOrEqual(22);
+    expect(Number(cm)).toBeGreaterThanOrEqual(50);
+  });
+  it('keeps the tighter figures at the port itself', () => {
+    const note = tideNotes(placeTides(48.383, -4.495, [], null, from, from + 12 * 3600));
+    expect(note).toContain('à 30 cm près');
+    expect(note).not.toContain('pas ici');
+  });
+});
+
+describe('slack in words', () => {
+  it('says when the stream is weakest, for the hours ahead', () => {
+    const now = Date.UTC(2026, 11, 23, 5) / 1000;
+    expect(slackSentence(48.04, -4.75, now, 'Europe/Paris', DEFAULT_UNITS)).toMatch(/^Au plus faible vers (08:[45]|09:[0-2])\d \(\d,\d .+\), 15:[1-4]\d/);
+    expect(slackSentence(47, -6, now, 'Europe/Paris', DEFAULT_UNITS)).toBeNull();
   });
 });

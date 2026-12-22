@@ -164,3 +164,54 @@ describe('Navigator on a route that rounds the coast', () => {
     expect(text(nav, 'nav-wp')).toBe('Point 2 sur 2');
   });
 });
+
+describe('Navigator when the GPS falls silent', () => {
+  const text = (nav: Navigator, id: string) => nav.el.querySelector(`[data-testid="${id}"]`)!.textContent!;
+  it('stops showing old figures as live ones, puts the warning first, and recovers at once', () => {
+    vi.setSystemTime(new Date('2026-12-22T10:00:00Z'));
+    const { nav, live, fix } = setup();
+    nav.start(POINTS);
+    live.state = { ...live.state, motion: { sogKt: 6, cogDeg: 0, moving: true, source: 'device' } };
+    fix(nmFrom(A, 0, 1));
+    expect(text(nav, 'nav-dist')).toMatch(/NM/);
+    vi.advanceTimersByTime(20_000);
+    for (const id of ['nav-bearing', 'nav-dist', 'nav-sog', 'nav-cog', 'nav-vmg', 'nav-eta-wp', 'nav-eta-end']) expect(text(nav, id), id).toBe('—');
+    expect(text(nav, 'nav-xte')).toMatch(/^GPS muet depuis (19|20|21) s/);
+    vi.advanceTimersByTime(60_000);
+    expect(nav.el.querySelector('.nav-hud__alert')!.textContent).toMatch(/^Position GPS perdue/);
+    fix(nmFrom(A, 0, 1.1));
+    expect(text(nav, 'nav-dist')).toMatch(/NM/);
+  });
+  it('lets « Point 2 atteint » go after half a minute', () => {
+    const { nav, fix } = setup();
+    nav.start(POINTS);
+    fix(P1);
+    expect(nav.el.textContent).toContain('Point 2 atteint');
+    for (let i = 0; i < 4; i++) {
+      vi.advanceTimersByTime(10_000);
+      fix(nmFrom(P1, 0, 0.05 * (i + 1)));
+    }
+    expect(nav.el.textContent).not.toContain('Point 2 atteint');
+  });
+});
+
+describe('Navigator started along the route', () => {
+  it('begins at the leg the boat is on', () => {
+    const { nav, fix, priv } = setup();
+    // North, east, then back south: the boat is halfway down the last leg
+    const C = nmFrom(P1, 90, 5);
+    nav.start([A, P1, C, nmFrom(C, 180, 6)]);
+    fix(nmFrom(nmFrom(C, 180, 3), 90, 0.1));
+    expect(priv.next).toBe(3);
+  });
+  it('begins at the first leg when the boat is far from the route, or as near to it', () => {
+    const { nav, fix, priv } = setup();
+    nav.start([A, P1, nmFrom(A, 0, 0.05)]); // out and back
+    fix(nmFrom(A, 0, 0.5));
+    expect(priv.next).toBe(1);
+    const far = setup();
+    far.nav.start(POINTS);
+    far.fix(nmFrom(nmFrom(A, 180, 5), 90, 8));
+    expect(far.priv.next).toBe(1);
+  });
+});
