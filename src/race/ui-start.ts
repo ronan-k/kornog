@@ -16,6 +16,8 @@ import type { RaceUi, RaceView } from './ui-types';
 const END_NAMES: Record<LineEndId, string> = { pin: 'Bouée', committee: 'Comité' };
 /** Seconds from the middle of the rail to its ends. */
 const RAIL_S = 30;
+/** No committee lays a line this far from square to the wind: an end or the wind is wrong. */
+const SKEWED_DEG = 40;
 
 /** Class flag and preparatory flag, drawn when they should be flying. */
 function flags(): { el: HTMLElement; set: (cls: boolean, prep: boolean) => void } {
@@ -26,6 +28,8 @@ function flags(): { el: HTMLElement; set: (cls: boolean, prep: boolean) => void 
     set(c, p) {
       cls.classList.toggle('is-down', !c);
       prep.classList.toggle('is-down', !p);
+      cls.setAttribute('aria-hidden', String(!c));
+      prep.setAttribute('aria-hidden', String(!p));
     }
   };
 }
@@ -191,6 +195,7 @@ export function createStartView(ui: RaceUi): RaceView {
     const wind = session.data.wind!;
     const old = s.now - wind.at > OLD_WIND_MS ? `. Vent relevé ${since(wind.at, s.now)}` : '';
     if (b.favoured === 'neutral') return `Ligne neutre, à la précision près (${num(b.deg)}° ${margin})${old}`;
+    if (b.deg > SKEWED_DEG) return `Ligne à ${num(90 - b.deg)}° de l’axe du vent : vérifiez les deux bouts, ou le vent`;
     return `${END_NAMES[b.favoured]} favorable de ${num(b.deg)}° ${margin}, ${num(b.gainM)} m gagnés${old}`;
   }
 
@@ -223,7 +228,8 @@ export function createStartView(ui: RaceUi): RaceView {
     }
     const [text, tone] = VERDICTS[st.state] ?? ['', 'plain'];
     rail.dataset.tone = tone;
-    verdict.textContent = text;
+    const past = st.state === 'doubt' ? s.toLine?.beyond : null;
+    verdict.textContent = past ? `Hors de la ligne, ${past === 'pin' ? 'après la bouée' : 'après le comité'}` : text;
     const sigma = Math.max(1, s.toLine?.sigmaS ?? 1);
     burn.textContent = st.burnS === null || st.state === 'over' || st.state === 'doubt' ? '' : `${duration(Math.abs(st.burnS))} ±${num(sigma)} s`;
     marker.hidden = st.burnS === null;

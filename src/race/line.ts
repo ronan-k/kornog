@@ -92,6 +92,8 @@ export interface ToLine {
   /** Seconds to the line on this course at this speed; null when it does not lead there. */
   timeS: number | null;
   sigmaS: number | null;
+  /** The end the bow is past, by more than the GPS error: there, only the extension of the line is near. */
+  beyond: LineEndId | null;
   /** The course crosses between the two ends (null without a crossing). */
   within: boolean | null;
   /** Closing speed toward the line, m/s. */
@@ -124,13 +126,14 @@ export function toLine(l: StartLine, boat: BoatFix, bowM: number, courseDir: num
   const bow = add(toLocal(l.pin, boat), boat.cog === null ? { x: n.x * bowM, y: n.y * bowM } : polar(boat.cog, bowM));
   const distM = -dot(bow, n);
   const along = dot(bow, v) / length ** 2;
+  const beyond = along * length < -Math.hypot(boat.acc, l.pin.acc) ? 'pin' : (along - 1) * length > Math.hypot(boat.acc, l.committee.acc) ? 'committee' : null;
   const sigmaM = Math.hypot(boat.acc, (1 - along) * l.pin.acc, along * l.committee.acc);
   const speed = boat.cog === null || boat.sogKt === null ? { x: 0, y: 0 } : polar(boat.cog, boat.sogKt * MS_PER_KN);
   const closingMs = dot(speed, n);
-  if (distM <= 0 || closingMs < MIN_CLOSING_MS) return { distM, sigmaM, timeS: null, sigmaS: null, within: null, closingMs };
+  if (distM <= 0 || closingMs < MIN_CLOSING_MS) return { distM, sigmaM, timeS: null, sigmaS: null, beyond, within: null, closingMs };
   const timeS = distM / closingMs;
   const at = dot(add(bow, { x: speed.x * timeS, y: speed.y * timeS }), v) / length ** 2;
-  return { distM, sigmaM, timeS, sigmaS: sigmaM / closingMs, within: at >= 0 && at <= 1, closingMs };
+  return { distM, sigmaM, timeS, sigmaS: sigmaM / closingMs, beyond, within: at >= 0 && at <= 1, closingMs };
 }
 
 /**

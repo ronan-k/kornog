@@ -79,12 +79,13 @@ html[data-race='on'] #app .maplibregl-ctrl-bottom-left {
 html[data-race='on'] #app .maplibregl-ctrl-bottom-left {
   left: var(--race-map-left, 0);
 }
-/* A dark grey map under a red veil; the day map is already light, so it is inverted first */
+/* A dark grey map under a red veil; the day map is already light, so it is inverted first.
+   No contrast there: it would sink the pale blues of water over 5 m into black */
 html[data-race-night] .maplibregl-canvas {
   filter: grayscale(1) contrast(1.3);
 }
 html[data-race-night]:not([data-theme='dark']) .maplibregl-canvas {
-  filter: grayscale(1) invert(1) contrast(1.3);
+  filter: grayscale(1) invert(1) brightness(1.6);
 }
 .race-veil {
   position: absolute;

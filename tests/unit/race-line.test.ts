@@ -66,6 +66,11 @@ describe('distance and time to the line', () => {
     expect(r.sigmaS).toBeCloseTo(1.86, 1);
   });
 
+  it('says past which end the bow is, only beyond the GPS error', () => {
+    const beyond = (x: number) => toLine(line, boat(x, 0, 90, 6), 0, 0).beyond;
+    expect([beyond(-30), beyond(-4), beyond(50), beyond(104), beyond(130)]).toEqual(['pin', null, null, null, 'committee']);
+  });
+
   it('at 45 degrees the bow moves on the course and crosses outside the committee boat', () => {
     const r = toLine(line, boat(50, -60, 45, 6), 10, 0);
     expect(r.distM).toBeCloseTo(52.9, 0);

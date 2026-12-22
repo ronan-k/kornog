@@ -310,4 +310,19 @@ describe('labels that keep the readings honest', () => {
     q.click('race-tab-wind');
     expect(q.$('race-clear-log').hidden).toBe(false);
   });
+  it('questions a line laid along the wind, and names the end the boat has passed', async () => {
+    const p = mount({ line, wind: { twd: 85, twsKn: 12, sigma: 5, source: 'manual', at: NOW } });
+    p.race.open();
+    await p.pass(10);
+    expect(document.body.textContent).toContain('vérifiez les deux bouts, ou le vent');
+    const flag = document.querySelector('.race-flag--class')!;
+    expect(flag.getAttribute('aria-hidden')).toBe('true');
+    p.click('race-go');
+    for (let i = 0; i < 6; i++) {
+      p.gps(100 + i, 0, 2, 90);
+      await p.pass(1000);
+    }
+    expect(document.body.textContent).toContain('Hors de la ligne, après le comité');
+    expect(flag.getAttribute('aria-hidden')).toBe('false');
+  });
 });
