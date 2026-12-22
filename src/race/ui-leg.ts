@@ -18,7 +18,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
 
   const vmg = readout('VMG', 'race-vmg', 'race-num--hero');
   const percent = readout('De la cible', 'race-percent', 'race-num--hero');
-  const speed = readout('Vitesse', 'race-speed');
+  const speed = readout('Vitesse fond', 'race-speed');
   const angle = readout('Angle au vent', 'race-twa');
   const toMark = readout('À la marque', 'race-to-mark');
   const lay = readout('À la layline', 'race-layline');
@@ -88,7 +88,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
       // On a reach the wind no longer matters: the speed toward the mark does
       vmg.el.firstElementChild!.textContent = reach ? 'Vers la marque' : t?.mode === 'run' ? 'VMG portant' : 'VMG';
       if (reach) vmg.set(l!.vmcKn === null ? '—' : num(l!.vmcKn, 1), 'nd', '');
-      else vmg.set(p ? num(p.vmgKn, 1) : '—', p ? 'nd' : '', t?.vmgKn ? `cible ${num(t.vmgKn, 1)}` : '');
+      else vmg.set(p ? num(p.vmgKn, 1) : '—', p ? 'nd' : '', t?.vmgKn ? `cible ${num(t.vmgKn, 1)}${session.data.current ? ' sur l’eau' : ''}` : '');
       const tone: Tone = p?.percent == null ? 'plain' : p.percent >= 97 ? 'good' : p.percent < 88 ? 'warn' : 'plain';
       percent.set(p?.percent == null ? '—' : num(p.percent), p?.percent == null ? '' : '%', reach ? 'vitesse' : t ? 'VMG' : '', tone);
       speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), 'nd', t ? `cible ${num(t.speedKn, 1)}${session.data.current ? ' sur l’eau' : ''}` : '');

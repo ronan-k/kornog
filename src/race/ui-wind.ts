@@ -151,11 +151,12 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   const drift = stepper({ label: 'Force', get: () => cur()?.kn ?? null, set: (kn) => session.setCurrent({ kn, to: cur()?.to ?? 0, source: 'manual' }), step: 0.1, bigStep: 1, min: 0, max: 10, format: (v) => `${num(v, 1)} nd` });
   const curNote = h('p.race-note', { 'data-testid': 'race-current' });
 
+  const clearLog = holdButton('Effacer les relevés', () => session.clearLog(), 'race-clear-log');
   const windBlock = block('Vent sur le parcours', now, from, dir.el, force.el, useForecast);
   const el = h(
     'div.race-view.race-view--wind',
     null,
-    h('div', null, windBlock, block('Bascules', chart, stats, h('div.race-row', null, holdButton('Effacer les relevés', () => session.clearLog())), note('Chaque vent saisi ou mesuré par deux virements s’ajoute ici. En course, Kornog le mesure seul quand vous virez après 20 secondes stables sur chaque bord. Le courant indiqué plus bas est retiré ; la dérive et un courant mal connu faussent la mesure de quelques degrés.'))),
+    h('div', null, windBlock, block('Bascules', chart, stats, h('div.race-row', null, clearLog), note('Chaque vent saisi ou mesuré par deux virements s’ajoute ici. En course, Kornog le mesure seul quand vous virez après 20 secondes stables sur chaque bord. Le courant indiqué plus bas est retiré ; la dérive et un courant mal connu faussent la mesure de quelques degrés.'))),
     h('div', null, block('Mesurer au près', capA.el, capB.el, compute, result, angle, forget, declination.el), block('Avant le départ', startAt.el, hours.el, headline, table, retry), block('Courant', curNote, set.el, drift.el, h('div.race-row', null, button('Courant prévu', deps.forecastCurrent), button('Sans courant', () => session.setCurrent({ kn: 0, to: 0, source: 'manual' }))))),
     note('Girouette, speedo et compas du bord ne sont pas lus : une page web n’a pas accès au réseau NMEA, et un serveur Signal K ne répond à une page sécurisée que s’il a un certificat reconnu par le téléphone, ce qui est rare à bord.')
   );
@@ -175,6 +176,7 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
       angle.textContent = measured === null ? '' : `Laylines tracées avec l’angle de virement mesuré : ${num(measured)}°.`;
       useForecast.hidden = !x || x.source === 'forecast' || deps.state().status !== 'ready';
       for (const s of [dir, force, capA, capB, declination, startAt, hours, set, drift]) s.refresh();
+      clearLog.hidden = session.data.log.length < 2;
       drawShifts();
       drawBriefing();
       const c = cur();

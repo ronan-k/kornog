@@ -280,3 +280,34 @@ describe('a course laid before the line is taken', () => {
     expect(document.body.textContent).toContain('Ligne pas encore relevée');
   });
 });
+
+describe('labels that keep the readings honest', () => {
+  it('says that VMG and target are through the water when a current is known, and that the speed is over ground', async () => {
+    const p = mount({ line, current: { kn: 1, to: 90, source: 'manual' }, wind: { twd: 0, twsKn: 12, sigma: 5, source: 'manual', at: NOW }, course: { name: 'x', marks: [{ ...newMark('windward'), at: at(0, 1500) }] } });
+    p.race.open();
+    await p.pass(10);
+    p.click('race-tab-leg');
+    for (let i = 0; i < 8; i++) {
+      p.gps(i * 2, i * 2, 5, 45);
+      await p.pass(1000);
+    }
+    expect(p.$('race-vmg').parentElement!.parentElement!.textContent).toMatch(/VMG\d.*cible \d,\d sur l’eau/);
+    expect(document.body.textContent).toContain('Vitesse fond');
+  });
+  it('offers to clear wind readings only when there are some', async () => {
+    const p = mount({ line });
+    p.race.open();
+    await p.pass(10);
+    p.click('race-tab-wind');
+    expect(p.$('race-clear-log').hidden).toBe(true);
+    p.race.close();
+    current = null;
+    document.body.replaceChildren();
+    const log = [230, 238].map((twd, i) => ({ t: NOW - (2 - i) * 60_000, twd, twsKn: 12, source: 'manual' as const }));
+    const q = mount({ line, log });
+    q.race.open();
+    await q.pass(10);
+    q.click('race-tab-wind');
+    expect(q.$('race-clear-log').hidden).toBe(false);
+  });
+});
