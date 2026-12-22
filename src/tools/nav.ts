@@ -119,7 +119,8 @@ export class Navigator {
     const ownsGps = this.active && this.startedGps;
     if (this.active) this.teardown(false);
     this.active = true;
-    this.restoreLayer ??= showChartForNavigation(this.ctx);
+    // Without a map there is no layer to switch
+    if (this.ctx.map) this.restoreLayer ??= showChartForNavigation(this.ctx);
     this.points = points.map((p) => ({ ...p }));
     this.next = 1;
     this.finished = false;
