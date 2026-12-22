@@ -13,6 +13,9 @@ import { detectGpuSupport } from '@openmeteo/weather-map-layer/gpu';
 import type { AppContext } from '../app';
 import { lightMode, mapPixelRatio, smoothEdges } from '../boot-guard';
 import type { Store } from '../state/store';
+import { addChartProtocols } from '../layers/chart-tiles';
+import { basemapView } from './chart-view';
+import { setWaterMap } from './water-tiles';
 import { loadBasemap, setPoleFade } from './basemap';
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
@@ -30,10 +33,11 @@ export function webgl2Available(): boolean {
 export async function createMap(container: HTMLElement, store: Store, dark: boolean): Promise<MapLibreMap> {
   if (!protocolAdded) {
     maplibregl.addProtocol('om', omProtocol as Parameters<typeof maplibregl.addProtocol>[1]);
+    addChartProtocols(maplibregl.addProtocol);
     protocolAdded = true;
   }
   const s = store.get();
-  const style = await loadBasemap(dark);
+  const style = await loadBasemap(dark, basemapView(s));
   const map = new maplibregl.Map({
     container,
     style,
@@ -52,6 +56,7 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
     canvasContextAttributes: { antialias: smoothEdges() },
     ...(lightMode() ? { maxTileCacheSize: 20 } : {})
   });
+  setWaterMap(map);
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Données météo <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>' }), 'bottom-left');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
   await new Promise<void>((resolve) => map.once('load', () => resolve()));

@@ -9,6 +9,7 @@ import type { AppContext } from '../app';
 import { estimateCost } from '../data/point-client';
 import { beaufort, compass, KN_PER_MS } from '../data/units';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
+import { showChartForNavigation } from '../map/chart-view';
 import { type ForecastResponse } from '../panels/meteogram';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle } from '../panels/sailing';
 import { beaufortName, indexAt, quantisePlace } from '../ui/cockpit-data';
@@ -102,6 +103,9 @@ export class Navigator {
   private collapsed = false;
   private ids = { legs: 'nav-legs', wps: 'nav-wps', line: 'nav-boat-line' };
 
+  /** Gives back the weather layer shown before the navigation opened the chart. */
+  private restoreLayer: (() => void) | null = null;
+
   constructor(private ctx: AppContext, private live: LivePosition) {
     this.el = this.build();
     this.el.hidden = true;
@@ -115,6 +119,7 @@ export class Navigator {
     const ownsGps = this.active && this.startedGps;
     if (this.active) this.teardown(false);
     this.active = true;
+    this.restoreLayer ??= showChartForNavigation(this.ctx);
     this.points = points.map((p) => ({ ...p }));
     this.next = 1;
     this.finished = false;
@@ -175,6 +180,8 @@ export class Navigator {
     map?.off('style.load', this.onStyle);
     this.removeLayers();
     if (final) {
+      this.restoreLayer?.();
+      this.restoreLayer = null;
       this.live.mapBearing = null;
       if (map && map.getBearing() !== 0) map.easeTo({ bearing: 0, duration: this.ctx.settings.reducedMotion() ? 0 : 400 });
       if (this.settings.wakeLock) void this.live.setWakeLock(false);

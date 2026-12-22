@@ -3,7 +3,7 @@
  * Each field is parsed on its own; an invalid field falls back to its default and is reported.
  */
 import { getModel, type ModelKind } from '../data/catalogue';
-import { getLayer, LEVELS } from '../layers/registry';
+import { getLayer, isChart, LEVELS } from '../layers/registry';
 import { DEFAULT_STATE, type AppState, type Isolines, type Observation, type PanelTab, type PaletteMode } from './store';
 
 export interface Decoded {
@@ -53,7 +53,11 @@ export function encodeState(s: AppState): string {
   if (s.isolines !== 'none') p.set('iso', s.isolines);
   if (s.palette !== 'default') p.set('palette', s.palette);
   if (s.obs !== 'none') p.set('obs', s.obs);
-  if (s.seamarks) p.set('balises', '1');
+  if (isChart(s.layer)) {
+    // On by default there: the link says when they are off
+    if (!s.chartSeamarks) p.set('balises', '0');
+    if (!s.depths) p.set('fonds', '0');
+  } else if (s.seamarks) p.set('balises', '1');
   if (s.split) p.set('cmp', s.split.time ? `${s.split.model}@${compactTime(s.split.time)}` : s.split.model);
   // Keep commas and @ readable
   return p.toString().replace(/%2C/g, ',').replace(/%40/g, '@').replace(/%3A/g, ':');
@@ -144,7 +148,10 @@ export function decodeState(search: string, base: AppState = DEFAULT_STATE): Dec
     else invalid.push('obs');
   }
 
-  if (p.get('balises') === '1') s.seamarks = true;
+  if (isChart(s.layer)) {
+    if (p.get('balises') === '0') s.chartSeamarks = false;
+    if (p.get('fonds') === '0') s.depths = false;
+  } else if (p.get('balises') === '1') s.seamarks = true;
 
   const cmp = p.get('cmp');
   if (cmp !== null) {
@@ -164,7 +171,7 @@ export function bindUrl(get: () => AppState, delay = 300): (now?: boolean) => vo
   const write = () => {
     const q = encodeState(get());
     const url = `${location.pathname}?${q}`;
-    if (url !== `${location.pathname}${location.search}`) history.replaceState(null, '', url);
+    if (url !== `${location.pathname}${location.search}`) history.replaceState(history.state, '', url);
   };
   return (now = false) => {
     clearTimeout(timer);

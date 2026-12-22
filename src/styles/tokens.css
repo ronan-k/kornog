@@ -56,7 +56,7 @@
   --drawer-width: 320px;
   --panel-width: 440px;
   --timeline-height: 76px;
-  --attribution-clearance: 3rem;
+  --attribution-clearance: 3.75rem;
   --focus-ring-width: 3px;
   --loadbar-height: 3px;
 
@@ -161,6 +161,32 @@
   /* Sea / polar cap in globe view: what shows where the Mercator tiles stop (beyond 85 degrees) */
   --map-cap: #c3d6e4;
 
+  /* Chart view: buff land, pale water, depths the paper-chart way (shallow is the strong blue).
+     #rrggbb only for the ones painted by src/layers/chart-tiles.ts */
+  --chart-land: #f3e3b8;
+  --chart-built: #ead49d;
+  --chart-wood: #e6dfae;
+  --chart-building: #d9bf85;
+  --chart-road: #c4aa72;
+  --chart-coast: #26241f;
+  --chart-coast-casing: rgb(255 255 255 / 0.35);
+  --chart-label: #3f3418;
+  --chart-halo: rgb(250 241 214 / 0.92);
+  --chart-water: #d9e4ea;
+  --chart-water-label: #17466b;
+  --chart-water-halo: rgb(240 247 251 / 0.9);
+  --chart-sounding: #1b2f3f;
+  --chart-contour: #5f93b4;
+  --chart-dry: #b3cb9c;
+  --chart-depth-0: #82b9dc;
+  --chart-depth-2: #abd2ea;
+  --chart-depth-5: #cde5f3;
+  --chart-depth-10: #e3f0f8;
+  --chart-depth-20: #f6fafc;
+  --chart-mark-edge: rgb(255 255 255 / 0.9);
+  /* Land laid over the weather field at close zoom */
+  --map-land: #ece8dd;
+
   --shadow-sm: 0 1px 2px rgb(18 53 78 / 0.14);
   --shadow-md: 0 4px 16px rgb(18 53 78 / 0.16), 0 1px 3px rgb(18 53 78 / 0.12);
   --shadow-lg: 0 16px 48px rgb(18 53 78 / 0.26);
@@ -229,6 +255,29 @@
   --map-label: #e8f0f6;
   --map-halo: rgb(8 22 31 / 0.85);
   --map-cap: #12303f;
+
+  --chart-land: #4d4530;
+  --chart-built: #5a5038;
+  --chart-wood: #474732;
+  --chart-building: #6b5f42;
+  --chart-road: #83754f;
+  --chart-coast: #efe3c2;
+  --chart-coast-casing: rgb(8 16 22 / 0.6);
+  --chart-label: #f3ead0;
+  --chart-halo: rgb(44 38 24 / 0.9);
+  --chart-water: #22333f;
+  --chart-water-label: #a9d3ee;
+  --chart-water-halo: rgb(12 28 40 / 0.9);
+  --chart-sounding: #dbe9f3;
+  --chart-contour: #6fa3c4;
+  --chart-dry: #4f6a49;
+  --chart-depth-0: #2f7099;
+  --chart-depth-2: #265a7c;
+  --chart-depth-5: #1e4761;
+  --chart-depth-10: #17364b;
+  --chart-depth-20: #102736;
+  --chart-mark-edge: rgb(236 243 248 / 0.92);
+  --map-land: #2d2f2c;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 4px 16px rgb(0 0 0 / 0.45);

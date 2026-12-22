@@ -7,6 +7,8 @@ import type { AppContext } from '../app';
 import { formatNumber, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import type { MapStatus, WeatherController } from '../layers/controller';
 import { paletteStops, rgba } from '../layers/palettes';
+import { particleLabel } from '../layers/particle-look';
+import { lightMode } from '../boot-guard';
 import { h } from './dom';
 
 const CYCLE: Partial<Record<UnitKind, { key: keyof UnitPrefs; values: string[] }>> = {
@@ -43,6 +45,7 @@ export class Legend {
   private unit: HTMLButtonElement;
   private title: HTMLElement;
   private source: HTMLElement;
+  private moving = h('span.legend__moving');
   private status: MapStatus | null = null;
 
   constructor(private ctx: AppContext, controller: WeatherController) {
@@ -51,13 +54,13 @@ export class Legend {
     this.bar = h('div.legend__bar', { 'aria-hidden': 'true' });
     this.ticks = h('div.legend__ticks', { 'aria-hidden': 'true' });
     this.source = h('span.legend__source');
-    this.el = h('figure.legend.surface', { 'aria-label': 'Légende' }, h('figcaption.legend__head', null, this.title, this.unit), this.bar, this.ticks, this.source);
+    this.el = h('figure.legend.surface', { 'aria-label': 'Légende' }, h('figcaption.legend__head', null, this.title, this.unit), this.bar, this.ticks, this.source, this.moving);
     controller.subscribe((s) => {
       this.status = s;
       this.render();
     });
     ctx.settings.subscribe(() => this.render());
-    ctx.store.on(['palette', 'level'], () => this.render());
+    ctx.store.on(['palette', 'level', 'particles'], () => this.render());
   }
 
   private cycleUnit() {
@@ -92,5 +95,7 @@ export class Legend {
     this.unit.setAttribute('aria-label', cyclable ? `Unité ${label}, cliquer pour changer` : `Unité ${label}`);
     const grid = s.source?.domain.endsWith('025') ? ', grille 0,25°' : s.source?.domain.endsWith('013') ? ', grille 0,13°' : '';
     this.source.textContent = s.kind === 'unavailable' ? (s.reason ?? '') : `${model.label}${grid}`;
+    // What moves on the map is not always what is coloured
+    this.moving.textContent = this.ctx.store.get().particles && !lightMode() && !this.ctx.settings.reducedMotion() ? (particleLabel(layer) ?? '') : '';
   }
 }

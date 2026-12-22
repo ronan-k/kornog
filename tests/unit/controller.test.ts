@@ -111,6 +111,48 @@ describe('WeatherController load states', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
+  describe('chart view', () => {
+    const urls = () => (h.setUrl as unknown as { mock: { calls: Parameters<SetUrl>[] } }).mock.calls.map(([id, url]) => ({ id, url }));
+
+    it('loads no weather at all while the wind arrows are off', async () => {
+      const fetcher = vi.fn(published());
+      const hn = build({ fetcher, state: { layer: 'chart', isolines: 'pressure' } });
+      await settled(hn, 'ready');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(urls()).toEqual([]);
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(hn.controller.fieldUrl).toBeNull();
+    });
+
+    it('draws the wind as arrows only, never as a coloured field, and lets its value be read', async () => {
+      const hn = build({ fetcher: published(), state: { layer: 'chart', arrows: true } });
+      await vi.waitFor(() => expect(urls()).toHaveLength(1));
+      await settled(hn, 'ready');
+      expect(urls()[0].id).toBe('wx-flow');
+      expect(urls()[0].url).toContain('wind_speed_10m');
+      expect(hn.controller.fieldUrl).toBe(urls()[0].url);
+    });
+
+    it('takes the wind away when the arrows are switched off again', async () => {
+      const hn = build({ fetcher: published(), state: { layer: 'chart', arrows: true } });
+      await vi.waitFor(() => expect(hn.controller.fieldUrl).not.toBeNull());
+      hn.store.update({ arrows: false });
+      await vi.waitFor(() => expect(hn.controller.fieldUrl).toBeNull());
+      expect(hn.controller.status.steps).toEqual([]);
+    });
+
+    it('drops the coloured field when the chart is opened and draws it again when it is left', async () => {
+      const hn = build({ fetcher: published() });
+      await settled(hn, 'ready');
+      const before = removedCount(hn, 'wx-field');
+      hn.store.update({ layer: 'chart' });
+      await vi.waitFor(() => expect(hn.controller.status.layer.id).toBe('chart'));
+      expect(removedCount(hn, 'wx-field')).toBeGreaterThan(before);
+      hn.store.update({ layer: 'wind' });
+      await vi.waitFor(() => expect(urls().filter((u) => u.id === 'wx-field')).toHaveLength(2));
+    });
+  });
+
 
   it('reports ready when the field loads, and ends the loading key', async () => {
     const hn = build({ fetcher: published(), state: { layer: 'temp' } });

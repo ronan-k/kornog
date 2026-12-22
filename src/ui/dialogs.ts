@@ -82,6 +82,9 @@ export function createAboutDialog(): HTMLDialogElement {
     h('div.brand-lockup', { 'aria-hidden': 'true' }, brandMarkElement(), h('span.brand__name', null, 'Kornog')),
     h('p', null, 'Kornog est une carte météo libre et gratuite qui fonctionne entièrement dans votre navigateur : pas de compte, pas de publicité, pas de serveur à nous. Les données viennent directement de sources ouvertes.'),
     h('p', null, 'Kornog, c’est le vent d’ouest en breton : celui qui amène la météo sur la Bretagne.'),
+    h('h3', null, 'Jusqu’où s’y fier'),
+    h('p', null, 'Une prévision peut se tromper, surtout au-delà de trois jours et près des côtes. Avant de partir, lisez aussi le bulletin marine officiel.'),
+    h('p', null, 'La vue Carte est une aide, pas une carte marine officielle. Des balises et des profondeurs peuvent manquer ou être mal placées. Les profondeurs viennent d’une grille européenne d’un point tous les 115 m : une roche ou un seuil entre deux points n’apparaît pas, et son producteur indique de ne pas l’utiliser pour la navigation. Elles sont comptées depuis la plus basse mer astronomique, marée non comprise. Pour naviguer, gardez à bord les cartes officielles à jour.'),
     h('h3', null, 'Sources de données'),
     h(
       'ul.about__list',
@@ -90,6 +93,7 @@ export function createAboutDialog(): HTMLDialogElement {
       h('li', null, a('https://www.rainviewer.com/', 'RainViewer'), ', DWD, NOAA et EUMETSAT pour le radar ; NASA GIBS et EUMETSAT pour le satellite.'),
       h('li', null, a('https://openfreemap.org/', 'OpenFreeMap'), ' et les contributeurs ', a('https://www.openstreetmap.org/copyright', 'OpenStreetMap'), ' pour le fond de carte.'),
       h('li', null, a('https://www.openseamap.org/', 'OpenSeaMap'), ' (© OpenSeaMap contributors) pour les balises, phares et marques de navigation.'),
+      h('li', null, a('https://emodnet.ec.europa.eu/en/bathymetry', 'EMODnet Bathymetry Consortium'), ' (2024), EMODnet Digital Bathymetry, pour les profondeurs, sous licence CC BY 4.0 ; couleurs, lignes et arrondis par Kornog.'),
       h('li', null, 'Zones hors ligne : les copies du fond de carte (OpenFreeMap, contributeurs OpenStreetMap) et des prévisions (Open-Meteo, CC BY 4.0) restent sur votre appareil, sous les mêmes attributions ; vous seul lancez leur téléchargement.'),
       h('li', null, 'Couleurs : combinaison n° 2 du Dictionary of Color Combinations de Sanzo Wada (via ', a('https://colors.elwyn.co/', 'colors.elwyn.co'), ').')
     ),

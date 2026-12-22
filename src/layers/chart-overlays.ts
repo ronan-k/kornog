@@ -1,0 +1,183 @@
+/**
+ * What the chart adds to one map: its look, the seamarks, and the depth figures of the part in view.
+ * Each map (the main one, the right half of the split view) has its own.
+ */
+import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
+import type { AppContext } from '../app';
+import { CHART_DEPTHS, CHART_SOUNDINGS, LAND_VEIL, SEAMARKS_ANCHOR, setBasemapView, type BasemapView } from '../map/basemap';
+import { basemapView, seamarksShown } from '../map/chart-view';
+import { insideWater, readWater, type WaterTile } from '../map/water-tiles';
+import { depthStore } from './chart-tiles';
+import { DEPTH_MAX_ZOOM, DEPTH_MIN_ZOOM, gridsIn, levelFor, type Box } from './depth/grid';
+import { pickSoundings, type Sounding } from './depth/soundings';
+import { SeamarksOverlay } from './seamarks';
+
+/** `far` and `close`: the scale does not suit the source. `none`: the source has nothing there. */
+export type DepthKind = 'off' | 'far' | 'close' | 'loading' | 'ok' | 'none' | 'error';
+export interface DepthState {
+  kind: DepthKind;
+  spacingM: number;
+}
+
+/** Room between two figures, pixels. */
+const SOUNDING_GAP = 78;
+const SOUNDINGS_MIN_ZOOM = 10;
+const SETTLE_MS = 200;
+
+export class ChartOverlays {
+  private seamarks: SeamarksOverlay;
+  private listeners = new Set<(s: DepthState) => void>();
+  private state: DepthState = { kind: 'off', spacingM: 0 };
+  private water = new Map<string, WaterTile | null>();
+  private waterZoom = 0;
+  private seq = 0;
+  private timer = 0;
+  private onMove = () => {
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => void this.readView(), SETTLE_MS);
+  };
+  private unsubs: (() => void)[] = [];
+
+  constructor(
+    private ctx: Pick<AppContext, 'store' | 'settings' | 'connectivity'>,
+    private map: MapLibreMap,
+    /** Look the basemap was loaded with. */
+    private view: BasemapView = basemapView(ctx.store.get())
+  ) {
+    this.seamarks = new SeamarksOverlay(map, SEAMARKS_ANCHOR, () => ctx.settings.dark());
+    this.unsubs.push(ctx.store.on(['layer', 'seamarks', 'chartSeamarks', 'depths'], () => this.sync()));
+    // Depth and land tiles that failed without a network are asked for again
+    if (ctx.connectivity) this.unsubs.push(ctx.connectivity.subscribe((s) => void (s === 'online' && this.retry())));
+    map.on('moveend', this.onMove);
+    this.sync();
+  }
+
+  /** After the basemap style was replaced (`view`: the look it was loaded with) or the graphics context restored. */
+  rebuild(view: BasemapView = this.view): void {
+    this.view = view;
+    this.sync();
+    this.seamarks.rebuild();
+  }
+
+  subscribe(l: (s: DepthState) => void): () => void {
+    this.listeners.add(l);
+    l(this.state);
+    return () => this.listeners.delete(l);
+  }
+
+  /** Depth at a place as far as it is loaded; null on land, or where no depth is on screen. */
+  depthAt(lat: number, lon: number): number | null {
+    if (this.state.kind !== 'ok' && this.state.kind !== 'none') return null;
+    if (this.isWater(lat, lon) !== true) return null;
+    return depthStore.depthAt(levelFor(Math.round(this.map.getZoom())), lat, lon);
+  }
+
+  dispose(): void {
+    this.seq++;
+    clearTimeout(this.timer);
+    this.map.off('moveend', this.onMove);
+    for (const u of this.unsubs) u();
+    this.listeners.clear();
+  }
+
+  private lost(): boolean {
+    return (this.map.style as unknown) === null;
+  }
+
+  private sync(): void {
+    // No style while the graphics context is lost: `rebuild` comes back here
+    if (this.lost()) return;
+    const s = this.ctx.store.get();
+    const next = basemapView(s);
+    setBasemapView(this.map, this.ctx.settings.dark(), this.view, next);
+    this.view = next;
+    this.seamarks.set(seamarksShown(s));
+    void this.readView();
+  }
+
+  private emit(kind: DepthKind, spacingM = 0): void {
+    if (this.state.kind === kind && this.state.spacingM === spacingM) return;
+    this.state = { kind, spacingM };
+    for (const l of this.listeners) l(this.state);
+  }
+
+  private retry(): void {
+    if (this.lost()) return;
+    for (const id of [CHART_DEPTHS, LAND_VEIL]) {
+      const src = this.map.getSource(id) as { tiles?: string[]; setTiles?: (t: string[]) => void } | undefined;
+      if (src?.tiles) src.setTiles?.(src.tiles);
+    }
+    void this.readView();
+  }
+
+  private write(soundings: Sounding[]): void {
+    const src = this.map.getSource(CHART_SOUNDINGS) as GeoJSONSource | undefined;
+    const features = soundings.map((s) => ({ type: 'Feature' as const, properties: { d: s.label }, geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] } }));
+    src?.setData?.({ type: 'FeatureCollection', features });
+  }
+
+  /** Load the depths and coast of the view, say what there is, and write the figures. */
+  private async readView(): Promise<void> {
+    const seq = ++this.seq;
+    if (!this.view.chart || !this.view.depths) {
+      this.water.clear();
+      return this.emit('off');
+    }
+    const zoom = this.map.getZoom();
+    if (zoom < DEPTH_MIN_ZOOM) return this.emit('far');
+    if (zoom >= DEPTH_MAX_ZOOM) return this.emit('close', levelFor(zoom).spacingM);
+    const level = levelFor(Math.round(zoom));
+    const b = this.map.getBounds();
+    const box: Box = { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() };
+    const ids = gridsIn(level, box);
+    if (ids.some((id) => depthStore.peek(id) === undefined)) this.emit('loading');
+    try {
+      await Promise.all([this.readCoast(box, Math.min(13, Math.floor(zoom))), ...ids.map((id) => depthStore.load(id))]);
+    } catch (e) {
+      if (seq !== this.seq) return;
+      console.warn('[kornog] depths unavailable', e);
+      return this.emit('error');
+    }
+    if (seq !== this.seq || this.lost()) return;
+    this.emit(ids.some((id) => depthStore.peek(id)) ? 'ok' : 'none', level.spacingM);
+    if (zoom < SOUNDINGS_MIN_ZOOM) return;
+    const cellPx = (512 * 2 ** zoom * level.span) / 240 / 360;
+    // Powers of two, so that figures come and go by whole patches as the scale changes
+    const cells = 2 ** Math.max(0, Math.ceil(Math.log2(SOUNDING_GAP / cellPx)));
+    this.write(pickSoundings(depthStore, level, box, cells, (lat, lon) => this.isWater(lat, lon) === true));
+  }
+
+  private tileOf(lat: number, lon: number): { x: number; y: number } {
+    const n = 2 ** this.waterZoom;
+    const s = Math.sin((lat * Math.PI) / 180);
+    return { x: ((lon + 180) / 360) * n, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n };
+  }
+
+  private async readCoast(box: Box, zoom: number): Promise<void> {
+    if (zoom !== this.waterZoom) {
+      this.water.clear();
+      this.waterZoom = zoom;
+    }
+    const a = this.tileOf(box.north, box.west);
+    const b = this.tileOf(box.south, box.east);
+    const wanted = new Map<string, [number, number]>();
+    for (let x = Math.floor(a.x); x <= Math.floor(b.x); x++) for (let y = Math.floor(a.y); y <= Math.floor(b.y); y++) wanted.set(`${x}/${y}`, [x, y]);
+    for (const key of this.water.keys()) if (!wanted.has(key)) this.water.delete(key);
+    const n = 2 ** zoom;
+    await Promise.all(
+      [...wanted].map(async ([key, [x, y]]) => {
+        if (this.water.get(key)) return;
+        const tile = await readWater(zoom, ((x % n) + n) % n, y);
+        if (zoom === this.waterZoom) this.water.set(key, tile);
+      })
+    );
+  }
+
+  /** undefined when the coast there is not known. */
+  private isWater(lat: number, lon: number): boolean | undefined {
+    const { x, y } = this.tileOf(lat, lon);
+    const tile = this.water.get(`${Math.floor(x)}/${Math.floor(y)}`);
+    if (!tile) return undefined;
+    return insideWater(tile.shapes, (x - Math.floor(x) + tile.dx) / tile.scale, (y - Math.floor(y) + tile.dy) / tile.scale);
+  }
+}

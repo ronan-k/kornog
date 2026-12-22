@@ -7,6 +7,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { mapPixelRatio, smoothEdges } from '../boot-guard';
 import { recoverContext } from './context-recovery';
+import { ChartOverlays } from '../layers/chart-overlays';
 import { MODELS } from '../data/catalogue';
 import { WeatherController } from '../layers/controller';
 import { getLayer } from '../layers/registry';
@@ -14,6 +15,7 @@ import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { ModelPicker } from '../ui/model-picker';
 import { WEATHER_ANCHOR, loadBasemap, setPoleFade } from './basemap';
+import { basemapView } from './chart-view';
 
 export class SplitView {
   readonly el: HTMLElement;
@@ -115,9 +117,10 @@ export class SplitView {
     const container = this.el.querySelector('.split__map') as HTMLElement;
     // The right-hand map's basemap is part of the wait; its weather layers report themselves
     this.ctx.loading.begin('split-basemap');
+    const view = basemapView(this.ctx.store.get());
     let style: Awaited<ReturnType<typeof loadBasemap>>;
     try {
-      style = await loadBasemap(this.ctx.settings.dark());
+      style = await loadBasemap(this.ctx.settings.dark(), view);
     } catch (e) {
       this.ctx.loading.fail('split-basemap');
       throw e;
@@ -168,10 +171,13 @@ export class SplitView {
     this.unsub.push(() => mapA.off('move', a2b));
     this.controllerB = new WeatherController(this.ctx, mapB, WEATHER_ANCHOR, 'b');
     this.pickerB.setController(this.controllerB);
+    const chart = new ChartOverlays(this.ctx, mapB, view);
+    this.unsub.push(() => chart.dispose());
     this.unsub.push(
       recoverContext(mapB, () => {
         setPoleFade(mapB, this.ctx.store.get().projection === 'globe');
         this.controllerB?.rebuild();
+        chart.rebuild();
       })
     );
     this.controllerB.subscribe((s) => {
@@ -199,11 +205,13 @@ export class SplitView {
     this.ctx.map?.resize();
   }
 
-  /** Default comparison: the first featured model of the same kind other than the current one. */
+  /** Default comparison: the first featured model of the same kind made by another centre. */
   static defaultModel(ctx: AppContext): string {
     const s = ctx.store.get();
     const layer = getLayer(s.layer)!;
     const current = s.models[layer.kind];
-    return (MODELS.find((m) => m.kind === layer.kind && m.featured && m.id !== current) ?? MODELS.find((m) => m.kind === layer.kind && m.id !== current) ?? MODELS[0]).id;
+    const provider = MODELS.find((m) => m.id === current)?.provider;
+    const others = MODELS.filter((m) => m.kind === layer.kind && m.id !== current);
+    return (others.find((m) => m.featured && m.provider !== provider) ?? others.find((m) => m.provider !== provider) ?? others[0] ?? MODELS[0]).id;
   }
 }

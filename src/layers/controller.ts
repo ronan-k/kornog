@@ -18,7 +18,9 @@ import { LOAD_PRIORITY, LoadGate } from './load-priority';
 import { prefetchAllowed, StepPrefetcher, type PrefetchTarget } from './prefetch';
 import { colorScalesFor } from './palettes';
 import { lightMode } from '../boot-guard';
-import { getLayer, layerVariable, type LayerDef } from './registry';
+import { LAND_VEIL } from '../map/basemap';
+import { particleLook } from './particle-look';
+import { getLayer, isChart, layerVariable, type LayerDef } from './registry';
 import { WeatherLayer } from './weather-layer';
 
 export type MapStatusKind = 'resolving' | 'loading' | 'ready' | 'unavailable' | 'error';
@@ -146,7 +148,11 @@ export class WeatherController {
 
     this.unsubs.push(
       ctx.store.on(['layer', 'level', 'models', 'time', 'split'], () => void this.render()),
-      ctx.store.on(['particles', 'arrows'], () => this.applyParticles()),
+      ctx.store.on(['particles', 'arrows'], (state, changed) => {
+        // On the chart the arrows are the only weather there is: they are loaded and dropped with the toggle
+        if (isChart(state.layer) && changed.has('arrows')) void this.render();
+        else this.applyParticles();
+      }),
       ctx.store.on(['palette'], () => this.onProtocolInputs()),
       ctx.settings.subscribe(() => {
         this.onProtocolInputs();
@@ -183,8 +189,15 @@ export class WeatherController {
     map.on('moveend', this.resumePrefetch);
     document.addEventListener('visibilitychange', this.onVisibility);
     if (side === 'a') {
+      let chart = isChart(ctx.store.get().layer);
       this.unsubs.push(
-        ctx.store.on(['isolines', 'level', 'models', 'time'], () => void this.renderIsolines())
+        ctx.store.on(['isolines', 'level', 'models', 'time', 'layer'], (state, changed) => {
+          const was = chart;
+          chart = isChart(state.layer);
+          // Another weather layer keeps its isolines; the chart has none
+          if (changed.size === 1 && changed.has('layer') && was === chart) return;
+          void this.renderIsolines();
+        })
       );
     }
     // Each map polls its own domains: the split model is often a different one
@@ -201,9 +214,10 @@ export class WeatherController {
     const onFatal = (e: Error) => this.onGpuFailure(e);
     const settings = this.protocol;
     const iso = new WeatherLayer(this.map, { id: 'wx-iso', drawRaster: false, beforeId: this.beforeId, settings, onFatal });
-    // Field below isolines, particles on top of the field
-    const field = new WeatherLayer(this.map, { id: 'wx-field', drawRaster: true, beforeId: 'wx-iso', settings, onFatal });
-    const flow = new WeatherLayer(this.map, { id: 'wx-flow', drawRaster: false, beforeId: 'wx-iso', settings, onFatal });
+    // Field below isolines, particles on top of the field, both under the land drawn at close zoom
+    const under = this.map.getLayer(LAND_VEIL) ? LAND_VEIL : 'wx-iso';
+    const field = new WeatherLayer(this.map, { id: 'wx-field', drawRaster: true, beforeId: under, settings, onFatal });
+    const flow = new WeatherLayer(this.map, { id: 'wx-flow', drawRaster: false, beforeId: under, settings, onFatal });
     return [iso, field, flow];
   }
 
@@ -303,8 +317,8 @@ export class WeatherController {
     this.isoSource = null;
   }
 
-  /** A status with nothing to draw and no forecast steps to offer. */
-  private emitNoSource(kind: 'unavailable' | 'error', layer: LayerDef, chosen: ModelInfo, reason: string) {
+  /** A status with nothing to draw and no forecast steps to offer. `ready` is the chart without wind. */
+  private emitNoSource(kind: 'unavailable' | 'error' | 'ready', layer: LayerDef, chosen: ModelInfo, reason?: string) {
     this.field.clear();
     this.flow.clear();
     this.flowSource = null;
@@ -320,13 +334,14 @@ export class WeatherController {
       timeline: [],
       timelineIndex: -1,
       horizonEnd: undefined,
+      clamped: undefined,
       reason
     });
   }
 
-  /** URL of the coloured field currently shown (for the value picker). */
+  /** URL of the data currently shown (for the value picker): the coloured field, or the chart's wind. */
   get fieldUrl(): string | null {
-    return this.field.currentUrl;
+    return this.status.layer && isChart(this.status.layer.id) ? this.flow.currentUrl : this.field.currentUrl;
   }
 
   private buildProtocol(): OmProtocolSettings {
@@ -442,6 +457,11 @@ export class WeatherController {
     const layer = getLayer(s.layer)!;
     const chosen = this.modelFor(s);
     const variable = layerVariable(layer, s.level);
+    const chart = isChart(layer.id);
+    if (chart && !s.arrows) {
+      this.emitNoSource('ready', layer, chosen);
+      return;
+    }
     // Online, the published runs are asked for again; without network, the saved ones take over
     if (!this.offlineNow()) this.ctx.runs.dropOffline();
     else if (this.blind()) this.ctx.runs.preferStored();
@@ -509,6 +529,7 @@ export class WeatherController {
     if (!pick.switched) void this.extendTimelineLater(seq, chosen, variable, res.source, requested ? target : stepTime);
 
     const url = this.buildUrl(src, index, variable);
+    if (chart) return this.renderChartWind(seq, src, url, force);
     const directional = variableHasDirections(variable);
     // Wind first. A wind layer is the wind; any other layer starts its particles before its field.
     let wind: Promise<void> = Promise.resolve();
@@ -547,7 +568,29 @@ export class WeatherController {
     }
     if (directional) this.applyFlowForDirectional();
     else await wind;
-    if (seq === this.seq) this.planPrefetch(src, index, variable, directional);
+    if (seq !== this.seq) return;
+    // Rain and snow need no wind: they fall even where the wind could not be read
+    this.applyParticles();
+    this.planPrefetch(src, index, variable, directional);
+  }
+
+  /** The chart's wind: arrows alone, in the layer that draws no colour. */
+  private async renderChartWind(seq: number, src: ResolvedSource, url: string, force: boolean): Promise<'error' | void> {
+    if (this.field.currentUrl) this.field.clear();
+    try {
+      await this.flow.show(url, force);
+    } catch (e) {
+      if (seq !== this.seq) return;
+      console.warn('[kornog] chart wind failed', e);
+      this.flow.clear();
+      this.flowSource = null;
+      this.emit({ kind: 'error', reason: 'Le vent n’a pas pu être téléchargé. Vérifiez la connexion puis réessayez.' });
+      return 'error';
+    }
+    if (seq !== this.seq) return;
+    this.flowSource = src;
+    this.applyParticles();
+    this.emit({ kind: 'ready' });
   }
 
   private pausePrefetch = () => this.prefetcher.cancel();
@@ -716,56 +759,42 @@ export class WeatherController {
     this.applyParticles();
   }
 
-  private particleConfig(): GpuParticleConfig | undefined {
+  private particles(): { from: 'field' | 'flow'; config: GpuParticleConfig } | undefined {
     const s = this.ctx.store.get();
-    if (!s.particles || lightMode() || this.ctx.settings.reducedMotion()) return undefined;
+    if (isChart(s.layer) || !s.particles || lightMode() || this.ctx.settings.reducedMotion()) return undefined;
+    const look = particleLook(getLayer(s.layer)!, dark(this.ctx));
+    if (!look) return undefined;
     const canvas = this.map.getCanvas();
     const area = (canvas.clientWidth * canvas.clientHeight) / (1280 * 800);
     // Fewer particles on phones and low-core devices (the GPU shares the frame with the page)
     const weak = matchMedia('(pointer: coarse)').matches ? 0.6 : 1;
     const cores = Math.min(1, Math.max(0.5, (navigator.hardwareConcurrency || 4) / 8));
-    const count = Math.round(Math.min(24000, Math.max(2500, 9000 * area * weak * cores * this.ctx.settings.get().particleDensity)));
-    const layer = getLayer(s.layer)!;
-    const waves = layer.category === 'sea';
-    return {
-      count,
-      sizePx: waves ? 1.6 : 1.3,
-      color: [1, 1, 1],
-      opacity: 0.85,
-      speedPxPerSec: waves ? 4 : layer.id === 'currents' ? 18 : 1.4,
-      zoomSpeedGain: 0.2,
-      fadeOpacity: 0.955,
-      maxAgeSec: 4,
-      calmThreshold: waves ? 0.2 : 0.6,
-      shape: waves ? 'dash' : 'point',
-      fieldDownsample: 1
-    };
+    const usual = Math.min(24000, Math.max(2500, 9000 * area * weak * cores * this.ctx.settings.get().particleDensity));
+    return { from: look.from, config: { ...look.config, count: Math.round(usual * look.density) } };
   }
 
   private applyParticles() {
-    const config = this.particleConfig();
+    const particles = this.particles();
     const arrows = this.arrowConfig();
     const variable = this.status.source?.variable;
-    if (variable && variableHasDirections(variable)) {
-      this.field.setParticles(config);
-      this.field.setArrows(arrows);
-      this.flow.setParticles(undefined);
-      this.flow.setArrows(undefined);
-    } else {
-      this.field.setParticles(undefined);
-      this.field.setArrows(undefined);
-      this.flow.setParticles(this.flowSource ? config : undefined);
-      this.flow.setArrows(this.flowSource ? arrows : undefined);
-    }
+    // Arrows always show the wind (or the field's own direction); rain and snow fall from the field
+    const own = Boolean(variable && variableHasDirections(variable) && !isChart(this.status.layer.id));
+    const flow = !own && this.flowSource;
+    this.field.setParticles(particles?.from === 'field' ? particles.config : undefined);
+    this.field.setArrows(own ? arrows : undefined);
+    this.flow.setParticles(flow && particles?.from === 'flow' ? particles.config : undefined);
+    this.flow.setArrows(flow ? arrows : undefined);
   }
 
   /** Arrows pointing where the wind goes, thicker and more opaque as it strengthens (m/s). */
   private arrowConfig(): GpuArrowConfig | undefined {
     if (!this.ctx.store.get().arrows) return undefined;
-    const ink: [number, number, number] = dark(this.ctx) ? [1, 1, 1] : [0.08, 0.1, 0.14];
+    const chart = isChart(this.ctx.store.get().layer);
+    const ink: [number, number, number] = dark(this.ctx) ? [1, 1, 1] : chart ? [0.35, 0.08, 0.42] : [0.08, 0.1, 0.14];
     return {
-      spacingPx: 52,
-      sizePx: 28,
+      // Far apart on the chart, where the marks and depths come first
+      spacingPx: chart ? 112 : 52,
+      sizePx: chart ? 34 : 28,
       color: ink,
       levels: [
         { minSpeed: 0, alpha: 0.35, width: 1 },
@@ -793,7 +822,7 @@ export class WeatherController {
   private async renderIsolinesNow(force: boolean): Promise<void> {
     const seq = ++this.isoSeq;
     const s = this.ctx.store.get();
-    if (s.isolines === 'none' || this.side === 'b') {
+    if (s.isolines === 'none' || this.side === 'b' || isChart(s.layer)) {
       this.iso.clear();
       this.isoSource = null;
       this.iso.setContours(undefined);

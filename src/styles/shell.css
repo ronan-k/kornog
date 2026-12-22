@@ -657,7 +657,8 @@
 .split[hidden] {
   display: none;
 }
-.split__map {
+/* Two classes: MapLibre's own .maplibregl-map { position: relative } would leave the map 0 px high */
+.split > .split__map {
   position: absolute;
   inset: 0;
   clip-path: inset(0 0 0 var(--split));
@@ -738,6 +739,23 @@
 }
 :root[data-compact] .split__side .model-chip__meta {
   display: none;
+}
+
+@media (max-width: 767px) {
+  /* Under the search: one selector per half, then the bar on its own row */
+  :root .split .split__side {
+    top: calc(var(--space-3) + var(--touch-target) + var(--space-3) + env(safe-area-inset-top));
+    max-width: calc(50% - var(--space-3) - var(--space-1));
+  }
+  .split .split__bar {
+    top: calc(var(--space-3) + 2 * var(--touch-target) + var(--space-5) + env(safe-area-inset-top));
+    left: auto;
+    right: var(--space-3);
+    max-width: calc(100% - 2 * var(--space-3));
+  }
+  .split__bar .btn {
+    flex: none;
+  }
 }
 
 /* Dialogs */
@@ -915,6 +933,13 @@
 #app .maplibregl-ctrl-bottom-left {
   bottom: calc(var(--timeline-height) + 4 * var(--space-3));
   left: calc(var(--rail-width) + 2 * var(--space-3));
+}
+/* .btn sets its own display, which beats the hidden attribute */
+.btn[hidden] {
+  display: none;
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--color-text) !important;
 }
 .maplibregl-ctrl-attrib,
 .maplibregl-ctrl-scale {

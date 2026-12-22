@@ -6,7 +6,7 @@
 import type { ModelKind } from '../data/catalogue';
 import type { UnitKind } from '../data/units';
 
-export type Category = 'wind' | 'temperature' | 'precipitation' | 'clouds' | 'storms' | 'pressure' | 'sea' | 'air' | 'probability';
+export type Category = 'chart' | 'wind' | 'temperature' | 'precipitation' | 'clouds' | 'storms' | 'pressure' | 'sea' | 'air' | 'probability';
 
 export interface Level {
   id: string;
@@ -56,6 +56,8 @@ const UPPER_LEVELS = ['surface', '925hPa', '850hPa', '700hPa', '500hPa', '300hPa
 const wind = lvl('wind_speed', '10m');
 
 export const LAYERS: LayerDef[] = [
+  // The chart has no field of its own: its variable is the wind its optional arrows are drawn from
+  { id: 'chart', label: 'Carte marine', category: 'chart', unit: 'speed', variable: () => 'wind_speed_10m', kind: 'atmosphere', palette: 'wind', description: 'Terre, mer, profondeurs et balises, sans couleur météo.' },
   { id: 'wind', label: 'Vent', category: 'wind', unit: 'speed', variable: wind, levels: ATMO_LEVELS, kind: 'atmosphere', particles: true, palette: 'wind', description: 'Vitesse moyenne du vent et sa direction (particules).' },
   { id: 'gust', label: 'Rafales', category: 'wind', unit: 'speed', variable: () => 'wind_gusts_10m', kind: 'atmosphere', particleVariable: wind, palette: 'wind', description: 'Rafales maximales à 10 m sur le pas de temps.' },
   { id: 'temp', label: 'Température', category: 'temperature', unit: 'temperature', variable: lvl('temperature', '2m'), levels: ATMO_LEVELS, kind: 'atmosphere', particleVariable: wind, isolineInterval: 2, palette: 'temperature' },
@@ -104,11 +106,17 @@ export const LAYERS: LayerDef[] = [
 
 export const LAYER_BY_ID = new Map(LAYERS.map((l) => [l.id, l]));
 
+/** The chart view: land, water, depths and seamarks, without a weather field. */
+export function isChart(layerId: string): boolean {
+  return layerId === 'chart';
+}
+
 export function getLayer(id: string): LayerDef | undefined {
   return LAYER_BY_ID.get(id);
 }
 
 export const CATEGORY_LABELS: Record<Category, string> = {
+  chart: 'Carte',
   wind: 'Vent',
   temperature: 'Température',
   precipitation: 'Pluie et neige',
@@ -120,7 +128,7 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   probability: 'Ensembles'
 };
 
-export const CATEGORY_ORDER: Category[] = ['wind', 'temperature', 'precipitation', 'clouds', 'storms', 'pressure', 'sea', 'air', 'probability'];
+export const CATEGORY_ORDER: Category[] = ['chart', 'wind', 'temperature', 'precipitation', 'clouds', 'storms', 'pressure', 'sea', 'air', 'probability'];
 
 export function levelLabel(id: string): string {
   return LEVELS.find((l) => l.id === id)?.label ?? id;

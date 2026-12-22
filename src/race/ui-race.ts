@@ -7,6 +7,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { safeStorage } from '../state/storage';
 import type { LatLon } from '../tools/geo';
+import { showChartForNavigation } from '../map/chart-view';
 import { claimTool } from '../tools/measure';
 import { loadPolarPrefs, resolvePolar, sailSettings } from '../tools/polars';
 import type { LivePosition } from '../tools/position';
@@ -67,6 +68,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   let view: ViewId = 'start';
   let mode: MapMode = 'off';
   let release: (() => void) | null = null;
+  let restoreLayer: (() => void) | null = null;
   let startedGps = false;
   let hadLock = false;
   let returnTo: HTMLElement | null = null;
@@ -407,11 +409,13 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     ctx.store.update({ point: null });
     ctx.notices.dismiss('race-on');
     // One tool at a time owns the touches on the map; Escape closes it
-    release = claimTool(ctx, 'race' as 'route', leave);
+    release = claimTool(ctx, 'race', leave);
     opened = true;
     boat = readBoat();
     el.hidden = false;
     document.documentElement.dataset.race = 'on';
+    // A racing map is a chart; without a map there is nothing to switch
+    restoreLayer = map ? showChartForNavigation(ctx) : null;
     drawing.attach();
     map?.on('movestart', onMapMove);
     addEventListener('resize', onResize);
@@ -432,6 +436,8 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     setLockedOff();
     views[view].hidden?.();
     drawing.detach();
+    restoreLayer?.();
+    restoreLayer = null;
     map?.off('movestart', onMapMove);
     map?.setPadding({ top: 0, right: 0, bottom: 0, left: 0 });
     removeEventListener('resize', onResize);

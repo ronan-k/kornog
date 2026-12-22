@@ -5,7 +5,6 @@
  */
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
-import { WEATHER_ANCHOR } from '../map/basemap';
 import type { LatLon } from '../tools/geo';
 import type { TrackPoint } from '../tools/logbook';
 import { h, token } from '../ui/dom';
@@ -53,7 +52,6 @@ export class RaceMap {
     this.onTap = null;
     map.off('style.load', this.onStyle);
     map.off('click', this.onClick);
-    this.wash(false);
     for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
     for (const id of SOURCES) if (map.getSource(id)) map.removeSource(id);
     for (const m of this.markers.values()) m.remove();
@@ -70,7 +68,6 @@ export class RaceMap {
     const map = this.map;
     if (!map || !this.attached) return;
     for (const id of SOURCES) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: this.data[id] });
-    this.wash(true);
     const ink = token('--color-text');
     const paper = token('--color-surface-solid');
     const accent = this.session.data.settings.night ? ink : token('--color-accent-fill');
@@ -99,18 +96,6 @@ export class RaceMap {
     add('race-course-dash', 'race-course', { 'line-color': ink, 'line-width': 2, 'line-dasharray': [2, 2] });
     add('race-line-halo', 'race-line', { 'line-color': paper, 'line-width': 9 });
     add('race-line-solid', 'race-line', { 'line-color': accent, 'line-width': 5 });
-  }
-
-  /**
-   * A racing map is a chart: the weather colours and particles step back behind a veil of sea
-   * colour. The anchor is an empty background layer just above the weather, under coast and labels.
-   */
-  private wash(on: boolean): void {
-    const map = this.map;
-    if (!map?.getLayer(WEATHER_ANCHOR)) return;
-    map.setPaintProperty(WEATHER_ANCHOR, 'background-color', token('--map-cap'));
-    map.setPaintProperty(WEATHER_ANCHOR, 'background-opacity', 0.85);
-    map.setLayoutProperty(WEATHER_ANCHOR, 'visibility', on ? 'visible' : 'none');
   }
 
   /** Same drawings in the colours of the moment (night mode switched). */

@@ -25,7 +25,9 @@ describe('OpenSeaMap seamarks specs', () => {
   it('uses the OpenSeaMap seamark tiles, capped at zoom 18, with attribution', () => {
     const s = seamarkSource();
     expect(s.type).toBe('raster');
-    expect(s.tiles).toEqual([SEAMARKS_TILES]);
+    // Drawn here, over a pale edge that keeps black marks readable on dark water
+    expect(s.tiles).toEqual(['kornog-seamarks://light/{z}/{x}/{y}']);
+    expect(seamarkSource(true).tiles).toEqual(['kornog-seamarks://dark/{z}/{x}/{y}']);
     expect(SEAMARKS_TILES).toBe('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png');
     expect(s.maxzoom).toBe(18);
     expect(s.attribution).toContain('OpenSeaMap contributors');

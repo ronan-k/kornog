@@ -69,6 +69,12 @@ vi.mock('../../src/ui/model-picker', () => ({
     setController() {}
   }
 }));
+vi.mock('../../src/layers/chart-overlays', () => ({
+  ChartOverlays: class {
+    rebuild() {}
+    dispose() {}
+  }
+}));
 vi.mock('../../src/map/basemap', () => ({
   WEATHER_ANCHOR: 'anchor',
   setPoleFade: () => undefined,

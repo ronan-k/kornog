@@ -47,6 +47,10 @@ export interface AppState {
   obs: Observation;
   /** OpenSeaMap seamarks overlay. */
   seamarks: boolean;
+  /** Same, in the chart view, where they are on unless switched off. */
+  chartSeamarks: boolean;
+  /** Depths in the chart view. */
+  depths: boolean;
   split: SplitState | null;
 }
 
@@ -68,6 +72,8 @@ export const DEFAULT_STATE: AppState = {
   palette: 'default',
   obs: 'none',
   seamarks: false,
+  chartSeamarks: true,
+  depths: true,
   split: null
 };
 

@@ -8,9 +8,18 @@ import type { MapMouseEvent } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { compass, formatNumber, unitLabel } from '../data/units';
 import type { WeatherController } from '../layers/controller';
+import { bandOf } from '../layers/depth/bands';
 import { h } from './dom';
 
-export function attachProbe(ctx: AppContext, controller: WeatherController, host: HTMLElement): void {
+/** A depth in words, rounded to the shallow side. */
+export function depthLabel(depth: number): string {
+  const band = bandOf(depth);
+  if (band < 0) return 'profondeur inconnue';
+  if (band === 0) return 'découvre à basse mer';
+  return depth < 1 ? 'fond de moins de 1 m' : `fond env. ${Math.floor(depth)} m`;
+}
+
+export function attachProbe(ctx: AppContext, controller: WeatherController, host: HTMLElement, depthAt: (lat: number, lon: number) => number | null = () => null): void {
   const map = ctx.map!;
   const tip = h('div.probe', { 'aria-hidden': 'true', hidden: true });
   host.append(tip);
@@ -45,25 +54,22 @@ export function attachProbe(ctx: AppContext, controller: WeatherController, host
   const show = async (e: MapMouseEvent) => {
     const url = controller.fieldUrl;
     const status = controller.status;
-    if (!url || status.kind !== 'ready') {
-      hide();
-      return;
-    }
     const id = ++seq;
     const { lat, lng } = e.lngLat.wrap();
+    const depth = depthAt(lat, lng);
+    const ground = depth === null ? [] : [depthLabel(depth)];
+    const say = (parts: string[]) => (parts.length ? schedule({ hidden: false, text: parts.join(', '), x: e.point.x + 14, y: e.point.y + 14 }) : hide());
+    if (!url || status.kind !== 'ready') return say(ground);
     try {
       const { value, direction } = await getValueFromLatLong(lat, lng, url, map.getZoom());
       if (id !== seq) return;
-      if (value === undefined || Number.isNaN(value)) {
-        hide();
-        return;
-      }
+      if (value === undefined || Number.isNaN(value)) return say(ground);
       const prefs = ctx.settings.get().units;
       const layer = status.layer;
       const v = `${formatNumber(value, layer.unit, prefs)} ${unitLabel(layer.unit, prefs, layer.rate)}`;
-      schedule({ hidden: false, text: direction !== undefined && !Number.isNaN(direction) ? `${v}, ${compass(direction)}` : v, x: e.point.x + 14, y: e.point.y + 14 });
+      say([direction !== undefined && !Number.isNaN(direction) ? `${v}, ${compass(direction)}` : v, ...ground]);
     } catch {
-      hide();
+      if (id === seq) say(ground);
     }
   };
 

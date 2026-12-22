@@ -14,6 +14,7 @@ import './styles/nav.css';
 import './styles/mobile.css';
 import './styles/offline.css';
 import './styles/race.css';
+import './styles/chart.css';
 import { defaultOmProtocolSettings, getProtocolInstance } from '@openmeteo/weather-map-layer';
 import type { AppContext } from './app';
 import { resolveSource } from './data/availability';
@@ -23,8 +24,9 @@ import { RunResolver, storedRunsProvider } from './data/runs';
 import { omBlockCache } from './layers/block-cache';
 import { WeatherController } from './layers/controller';
 import { Observations } from './layers/observations';
-import { bindSeamarks } from './layers/seamarks';
+import { ChartOverlays } from './layers/chart-overlays';
 import { WEATHER_ANCHOR, loadBasemap, setBasemapRegionProvider, setPoleFade } from './map/basemap';
+import { basemapView, offerChartAtSea } from './map/chart-view';
 import { createMap, webgl2Available } from './map/map';
 import { SplitView } from './map/split';
 import { bindPointMarker } from './map/point-marker';
@@ -38,7 +40,7 @@ import { loadUPlot } from './panels/charts';
 import { PointPanel } from './panels/point-panel';
 import { SettingsStore } from './state/settings';
 import { DEFAULT_STATE, Store } from './state/store';
-import { bindUrl, decodeState } from './state/url';
+import { bindUrl, decodeState, encodeState } from './state/url';
 import { Timeline } from './timeline/timeline';
 import { Favourites, createFavouriteToggle, createFavouritesMenu } from './tools/favourites';
 import { startMeasure } from './tools/measure';
@@ -52,6 +54,8 @@ import { Cockpit } from './ui/cockpit';
 import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
 import { debounced, h, icon } from './ui/dom';
+import { BackGuard, type Closable } from './ui/back-guard';
+import { ChartKey } from './ui/chart-key';
 import { LayerDrawer } from './ui/drawer';
 import { createNoMapBanner } from './ui/nomap';
 import { attachSheet } from './ui/sheet';
@@ -63,6 +67,7 @@ import { Notices } from './ui/notices';
 import { createOfflineBadge, createOfflineNotice, isOffline } from './ui/offline-badge';
 import { createOfflineDialog } from './ui/offline-dialog';
 import { attachProbe } from './ui/probe';
+import { SeaGapNote } from './ui/sea-gap';
 import { leaveLightMode, startBootGuard } from './boot-guard';
 import { recoverContext } from './map/context-recovery';
 import { registerServiceWorker, watchStaleVersion } from './pwa';
@@ -213,6 +218,7 @@ async function boot() {
   // which the tools clear and rebuild and which the observer below watches for being empty.
   const toolSheet = h('div.tool-sheet', null, toolHost);
   const toolSheetSnap = attachSheet(toolSheet, 'peek');
+  toolSheet.append(h('button.btn.btn--icon.tool-sheet__close', { type: 'button', 'aria-label': 'Fermer l’outil', onclick: () => stopTool?.() }, icon(ICONS.close)));
   // A tool can end from its own panel: when its panel is gone, release the toolbar buttons
   new MutationObserver(() => {
     toolSheet.toggleAttribute('data-open', toolHost.childElementCount > 0);
@@ -225,6 +231,12 @@ async function boot() {
   const settingsDialog = createSettingsDialog(ctx);
   const aboutDialog = createAboutDialog();
   const favMenu = createFavouritesMenu(ctx, favourites);
+  // What browser Back closes, from the top one down (see ui/back-guard.ts)
+  const closables: Closable[] = [
+    { isOpen: () => Boolean(document.querySelector('dialog[open]')), close: () => document.querySelector<HTMLDialogElement>('dialog[open]')?.close() },
+    { isOpen: () => ctx.activeTool !== null, close: () => stopTool?.() },
+    { isOpen: () => Boolean(store.get().point), close: () => store.update({ point: null }) }
+  ];
   const favPopover = h('div.popover.surface', { hidden: true, id: 'favourites-menu' }, favMenu);
 
   // Saving a region needs storage for its index and the Cache API for its files
@@ -331,6 +343,8 @@ async function boot() {
     onclick: () => {
       favPopover.hidden = !favPopover.hidden;
       favButton.setAttribute('aria-expanded', String(!favPopover.hidden));
+      // Phones: the list opens under the grid of tools, out of sight in a half-height sheet
+      if (!favPopover.hidden) favPopover.scrollIntoView?.({ block: 'start' });
     }
   }, icon(ICONS.star));
 
@@ -341,14 +355,15 @@ async function boot() {
     const map = ctx.map;
     const controller = new WeatherController(ctx, map, WEATHER_ANCHOR);
     const observations = new Observations(ctx, WEATHER_ANCHOR);
-    const seamarks = bindSeamarks(ctx, map, WEATHER_ANCHOR);
+    const chart = new ChartOverlays(ctx, map);
+    const chartKey = new ChartKey(ctx, chart);
     const timeline = new Timeline(ctx, controller);
     const legend = new Legend(ctx, controller);
     const drawer = new LayerDrawer(ctx);
     const picker = new ModelPicker(ctx, controller);
     const split = new SplitView(ctx, mapHost, controller);
     mapHost.append(split.el);
-    attachProbe(ctx, controller, mapHost);
+    attachProbe(ctx, controller, mapHost, (lat, lon) => chart.depthAt(lat, lon));
     bindPointMarker(ctx, map, panel.el, mapHost);
 
     const dimForObs = (o: string) => controller.setBackdrop(o === 'radar' || o === 'satellite');
@@ -377,6 +392,7 @@ async function boot() {
     liveControls.readout.insertBefore(createAnchorLogControls(ctx, live, map), liveControls.readout.querySelector('.live__privacy'));
     const cockpit = new Cockpit(ctx, live, [chrome, mapHost]);
     app.append(cockpit.el);
+    offerChartAtSea(ctx, live);
     const nav = new Navigator(ctx, live);
     setNavigator(nav);
     app.append(nav.el);
@@ -448,6 +464,13 @@ async function boot() {
         toolsClose.focus();
       } else if (restoreFocus) toolsButton.focus();
     };
+    closables.splice(
+      1,
+      0,
+      { isOpen: () => cockpit.isOpen(), close: () => cockpit.setOpen(false) },
+      { isOpen: () => toolsTop.classList.contains('is-open'), close: () => setToolsOpen(false, true) },
+      { isOpen: () => drawer.isOpen(), close: () => drawer.setOpen(false, true) }
+    );
     // Picking a tool, settings or About closes the sheet so the map is free again
     toolbar.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
@@ -463,7 +486,7 @@ async function boot() {
       const open = bottom.classList.toggle('is-expanded');
       detailsButton.setAttribute('aria-expanded', String(open));
     } }, icon(ICONS.chevron));
-    const bottom = h('div.bottom', null, h('div.bottom__actions', null, drawer.mobileButton, toolsButton, detailsButton), liveControls.readout, observations.el, picker.note, h('div.bottom__row', null, timeline.el, picker.chip, legend.el));
+    const bottom = h('div.bottom', null, h('div.bottom__actions', null, drawer.mobileButton, toolsButton, detailsButton), liveControls.readout, observations.el, picker.note, new SeaGapNote(ctx, controller).el, h('div.bottom__row', null, timeline.el, picker.chip, legend.el, chartKey.el));
     new ResizeObserver(() => chrome.style.setProperty('--bottom-h', `${bottom.offsetHeight}px`)).observe(bottom);
     // Phones: the point panel and the layer drawer are bottom sheets with three snap points
     const panelSheet = attachSheet(panel.el, 'half');
@@ -509,10 +532,10 @@ async function boot() {
     let requested = shown;
     let swapSeq = 0;
     /** Put back everything the app draws on the basemap, after its style was replaced or restored. */
-    const rebuildOverlays = () => {
+    const rebuildOverlays = (view?: ReturnType<typeof basemapView>) => {
       controller.rebuild();
-      // Seamarks went with the old style: add them back above the rebuilt weather layers
-      seamarks.rebuild();
+      // Seamarks and depth figures went with the old style; the look may have changed meanwhile
+      chart.rebuild(view);
       // Observation layers were dropped with the old style: re-add them
       const obs = store.get().obs;
       if (obs !== 'none') {
@@ -534,7 +557,8 @@ async function boot() {
       let failed = false;
       ctx.loading.begin('basemap');
       try {
-        const style = await loadBasemap(target);
+        const view = basemapView(store.get());
+        const style = await loadBasemap(target, view);
         if (mine !== swapSeq) return;
         // Listen before setStyle so a fast style load cannot be missed
         const loaded = new Promise<void>((resolve) => map.once('style.load', () => resolve()));
@@ -544,7 +568,7 @@ async function boot() {
         shown = target;
         setPoleFade(map, store.get().projection === 'globe');
         notices.dismiss('basemap-swap');
-        rebuildOverlays();
+        rebuildOverlays(view);
       } catch (e) {
         if (mine !== swapSeq) return;
         console.warn('[kornog] basemap swap failed', e);
@@ -660,6 +684,11 @@ async function boot() {
   };
   regions.subscribe(keepChartCode);
   void navigator.serviceWorker?.ready.then(keepChartCode);
+
+  const back = new BackGuard(window, closables, () => `${location.pathname}?${encodeState(store.get())}`);
+  // After the click: what it opens is open by then
+  document.addEventListener('click', () => setTimeout(() => back.check()));
+  store.on(['point'], () => back.check());
 
   const writeUrl = bindUrl(() => store.get(), 400);
   store.subscribe(() => writeUrl());

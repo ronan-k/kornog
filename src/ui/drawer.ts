@@ -1,15 +1,19 @@
 /**
  * Layer chooser: a rail of categories and a drawer with that category's layers, the altitude
  * level, and the map overlays (particles, isolines, radar and satellite, palette, globe).
- * On small screens the rail folds into one "Couches" button and the drawer becomes a bottom sheet.
+ * On small screens the rail folds into one "Couches" button and the drawer becomes a bottom sheet,
+ * with the categories in a row at its top.
  */
 import type { AppContext } from '../app';
-import { CATEGORY_LABELS, CATEGORY_ORDER, LAYERS, LEVELS, getLayer, type Category } from '../layers/registry';
+import { CATEGORY_LABELS, CATEGORY_ORDER, LAYERS, LEVELS, getLayer, isChart, type Category } from '../layers/registry';
+import { particleLabel } from '../layers/particle-look';
+import { seamarksShown } from '../map/chart-view';
 import type { Isolines, Observation } from '../state/store';
 import { h, icon, uid } from './dom';
 import { ICONS, type IconName } from './icons';
 
 const CATEGORY_ICONS: Record<Category, IconName> = {
+  chart: 'map',
   wind: 'wind',
   temperature: 'temperature',
   precipitation: 'precipitation',
@@ -63,6 +67,7 @@ export class LayerDrawer {
   private levelField: HTMLElement;
   private levelSelect: HTMLSelectElement;
   private railButtons = new Map<Category, HTMLButtonElement>();
+  private chips = new Map<Category, HTMLButtonElement>();
   private syncers: (() => void)[] = [];
   private open = false;
 
@@ -80,6 +85,9 @@ export class LayerDrawer {
     }
     this.rail = h('nav.rail.surface', { 'aria-label': 'Catégories de couches' }, [...this.railButtons.values()]);
 
+    for (const c of CATEGORY_ORDER) this.chips.set(c, h('button.drawer__cat', { type: 'button', onclick: () => this.showCategory(c) }, icon(ICONS[CATEGORY_ICONS[c]]), h('span', null, CATEGORY_LABELS[c])));
+    const categories = h('div.drawer__cats', { role: 'group', 'aria-label': 'Catégories de couches' }, [...this.chips.values()]);
+
     this.heading = h('h2.drawer__title', { id: uid('drawer') });
     this.list = h('div.drawer__list', { role: 'radiogroup', 'aria-labelledby': this.heading.id });
     this.levelSelect = h('select.select', {
@@ -88,7 +96,7 @@ export class LayerDrawer {
     this.levelField = h('label.field', null, 'Altitude', this.levelSelect);
 
     const s = () => ctx.store.get();
-    const particles = toggle('Particules de vent', () => s().particles, (v) => ctx.store.update({ particles: v }));
+    const particles = toggle('Particules', () => s().particles, (v) => ctx.store.update({ particles: v }));
     const arrows = toggle('Flèches de vent', () => s().arrows, (v) => ctx.store.update({ arrows: v }));
     const globe = toggle('Globe 3D', () => s().projection === 'globe', (v) => ctx.store.update({ projection: v ? 'globe' : 'mercator' }));
     const cvd = toggle('Couleurs adaptées aux daltoniens', () => s().palette === 'cvd', (v) => ctx.store.update({ palette: v ? 'cvd' : 'default' }));
@@ -113,24 +121,44 @@ export class LayerDrawer {
       () => s().obs,
       (v) => ctx.store.update({ obs: v })
     );
-    const seamarks = toggle('Balises et phares (OpenSeaMap)', () => s().seamarks, (v) => ctx.store.update({ seamarks: v }));
+    const seamarks = toggle('Balises et phares (OpenSeaMap)', () => seamarksShown(s()), (v) => ctx.store.update(isChart(s().layer) ? { chartSeamarks: v } : { seamarks: v }));
+    const depths = toggle('Profondeurs (EMODnet)', () => s().depths, (v) => ctx.store.update({ depths: v }));
     const seaNote = h('p.drawer__hint.small.muted', null, 'Visibles à partir du zoom 9.');
-    this.syncers.push(particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync);
+    // Each view shows only the options that change something in it
+    const perView = () => {
+      const chart = isChart(s().layer);
+      depths.el.hidden = !chart;
+      const layer = getLayer(s().layer)!;
+      particles.el.lastElementChild!.textContent = particleLabel(layer) ?? 'Particules (aucune sur cette couche)';
+      for (const el of [particles.el, iso.el, cvd.el]) el.hidden = chart;
+    };
+    this.syncers.push(perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync);
 
     const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': 'Fermer le choix des couches', onclick: () => this.setOpen(false) }, icon(ICONS.close));
     this.drawer = h(
       'aside.drawer.surface',
       { 'aria-label': 'Couches', hidden: true, onkeydown: (e: KeyboardEvent) => e.key === 'Escape' && this.setOpen(false, true) },
       h('div.drawer__head', null, this.heading, close),
+      categories,
       this.list,
       this.levelField,
-      h('div.drawer__section', null, h('h3.drawer__subtitle', null, 'Sur la carte'), particles.el, arrows.el, iso.el, obs.el, seamarks.el, seaNote, h('h3.drawer__subtitle', null, 'Affichage'), cvd.el, globe.el)
+      h('div.drawer__section', null, h('h3.drawer__subtitle', null, 'Sur la carte'), depths.el, particles.el, arrows.el, iso.el, obs.el, seamarks.el, seaNote, h('h3.drawer__subtitle', null, 'Affichage'), cvd.el, globe.el)
     );
     this.mobileButton = h('button.btn.layers-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.setOpen(!this.open) }, icon(ICONS.layers), 'Couches');
 
-    ctx.store.on(['layer', 'level'], () => this.render());
+    ctx.store.on(['layer', 'level'], (st) => {
+      // The layer can change from elsewhere (navigation opens the chart): show its category
+      const c = getLayer(st.layer)?.category;
+      if (c) this.category = c;
+      this.render();
+    });
     ctx.store.subscribe(() => this.syncers.forEach((f) => f()));
     this.render();
+    this.syncers.forEach((f) => f());
+  }
+
+  isOpen(): boolean {
+    return this.open;
   }
 
   setOpen(open: boolean, restoreFocus = false): void {
@@ -159,6 +187,7 @@ export class LayerDrawer {
     const s = this.ctx.store.get();
     const current = getLayer(s.layer)!;
     for (const [c, b] of this.railButtons) b.setAttribute('aria-current', String(c === current.category));
+    for (const [c, b] of this.chips) b.setAttribute('aria-pressed', String(c === this.category));
     this.heading.textContent = CATEGORY_LABELS[this.category];
     const layers = LAYERS.filter((l) => l.category === this.category);
     const items = layers.map((l) => {

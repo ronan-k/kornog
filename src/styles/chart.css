@@ -1,0 +1,203 @@
+/* The chart view: key, category row of the phone sheet, and what else the view needs.
+   Colours of the chart itself are tokens (tokens.css), read by the map code. */
+
+/* An empty field must not show (its display rule beats the hidden attribute) */
+.drawer .field[hidden],
+.drawer .switch[hidden],
+.drawer .drawer__field[hidden] {
+  display: none;
+}
+
+.chart-key {
+  flex: none;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+}
+.chart-key[hidden],
+.chart-key__scale[hidden] {
+  display: none;
+}
+.chart-key__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.chart-key__title {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+.chart-key__wind {
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.chart-key__scale {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+  text-align: center;
+  white-space: nowrap;
+}
+.chart-key__swatch {
+  display: block;
+  height: 12px;
+  border-block: 1px solid var(--chart-contour);
+}
+.chart-key__scale li:first-child .chart-key__swatch {
+  border-left: 1px solid var(--chart-contour);
+}
+.chart-key__scale li:last-child .chart-key__swatch {
+  border-right: 1px solid var(--chart-contour);
+}
+.chart-key__note,
+.chart-key__warning {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+  color: var(--color-text-muted);
+}
+.chart-key__warning {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+/* No weather on screen: no colour legend, and no timeline or model until the wind is asked for */
+:root[data-chart] .legend,
+:root[data-chart]:not([data-chart-wind]) .timeline,
+:root[data-chart]:not([data-chart-wind]) .model-chip {
+  display: none;
+}
+:root[data-chart]:not([data-chart-wind]) .bottom__row {
+  justify-content: flex-end;
+}
+
+/* Categories at the top of the phone sheet; the rail does this on wide screens */
+.drawer__cats {
+  display: none;
+}
+:root[data-compact] .drawer__cats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
+  gap: var(--space-2);
+}
+.drawer__cat {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: 1.15;
+  text-align: left;
+  cursor: pointer;
+}
+.drawer__cat .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.drawer__cat[aria-pressed='true'] {
+  background: var(--color-accent-soft-solid);
+  border-color: var(--color-accent-fill);
+  font-weight: var(--font-weight-medium);
+}
+
+/* The attribution goes down into the room the timeline leaves */
+:root[data-chart]:not([data-chart-wind]):not([data-compact]) #app .maplibregl-ctrl-bottom-left {
+  bottom: var(--space-3);
+  max-width: calc(100% - 340px - var(--rail-width) - 5 * var(--space-3));
+}
+
+/* Phones */
+:root[data-compact] .chart-key {
+  width: auto;
+}
+:root[data-compact] .bottom:not(.is-expanded) .chart-key:not([data-no-depths]) .chart-key__note {
+  display: none;
+}
+:root[data-compact] .segmented button,
+:root[data-compact] .segmented__opt span {
+  min-height: var(--touch-target);
+}
+/* The colour scale stays in sight: a slim strip, the rest opens with the chevron */
+:root[data-compact]:not([data-chart]) .bottom:not(.is-expanded) .legend {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+}
+:root[data-compact] .bottom:not(.is-expanded) .legend__head {
+  grid-row: 1 / span 2;
+  align-items: center;
+  gap: 0;
+}
+:root[data-compact] .legend__unit {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  margin-block: calc(var(--space-2) * -1);
+}
+:root[data-compact] .bottom:not(.is-expanded) .legend__title {
+  max-width: 7.5rem;
+}
+@media (max-width: 767px) {
+  .tool-sheet__close {
+    position: absolute;
+    top: 0;
+    right: var(--space-2);
+  }
+  .tool-sheet[data-open] .tool-sheet__close {
+    display: inline-flex;
+  }
+}
+.tool-sheet__close {
+  display: none;
+}
+
+/* Landscape phones: name, actions and tabs of the opened place take less height than its forecast */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root[data-compact] .point-panel__header {
+    padding-block: var(--space-1);
+  }
+  :root[data-compact] .point-panel__route {
+    flex-wrap: nowrap;
+    padding-bottom: var(--space-1);
+  }
+  :root[data-compact] .point-panel__route-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: var(--space-2);
+    font-size: var(--font-size-sm);
+  }
+  :root[data-compact] .chart-key__note {
+    display: none;
+  }
+}
+
+.sea-gap {
+  align-items: center;
+  gap: var(--space-2);
+}
+.sea-gap:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.legend__moving {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.legend__moving:empty,
+:root[data-compact] .bottom:not(.is-expanded) .legend__moving {
+  display: none;
+}
