@@ -325,4 +325,15 @@ describe('labels that keep the readings honest', () => {
     expect(document.body.textContent).toContain('Hors de la ligne, après le comité');
     expect(flag.getAttribute('aria-hidden')).toBe('false');
   });
+  it('turns the phone’s own bars black at night, and gives their colour back', async () => {
+    const meta = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color', content: '#12354e' }));
+    const p = mount({ line });
+    p.race.open();
+    await p.pass(10);
+    p.click('race-night');
+    expect(meta.content).toBe('#000000');
+    p.race.close();
+    expect(meta.content).toBe('#12354e');
+    meta.remove();
+  });
 });

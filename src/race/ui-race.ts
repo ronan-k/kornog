@@ -237,6 +237,8 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   };
   const mapButton = top('Carte', ICONS.map, () => setMode(mode === 'off' ? 'half' : mode === 'half' ? 'full' : 'off'), 'race-map-mode');
   mapButton.b.hidden = map === null;
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  const dayColor = themeColor?.content ?? '';
   const nightButton = top('Nuit', ICONS.moon, () => session.setSetting('night', !session.data.settings.night), 'race-night');
   const lockButton = top('Verrou', LOCK, () => setLocked(true), 'race-lock');
   const closeButton = top('Fermer', ICONS.close, () => close(), 'race-close');
@@ -425,6 +427,8 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     nightButton.b.setAttribute('aria-pressed', String(night));
     veil.hidden = !(opened && night);
     document.documentElement.toggleAttribute('data-race-night', opened && night);
+    // Android paints its bars in this colour: white bands would undo the night mode (Safari keeps its own)
+    if (themeColor) themeColor.content = opened && night ? '#000000' : dayColor;
     if (changed) drawing.repaint();
   };
 

@@ -87,6 +87,10 @@ html[data-race-night] .maplibregl-canvas {
 html[data-race-night]:not([data-theme='dark']) .maplibregl-canvas {
   filter: grayscale(1) invert(1) brightness(1.6);
 }
+html[data-race-night],
+html[data-race-night] body {
+  background: var(--cockpit-bg);
+}
 .race-veil {
   position: absolute;
   inset: 0;
@@ -1060,6 +1064,23 @@ html[data-motion='reduce'] .race-flag {
 html[data-race='on'] .loadbar {
   display: none;
 }
+
+/* The system draws the thumb white on iOS, whatever the accent colour */
 .race[data-night='true'] .race-slider {
-  accent-color: var(--cockpit-fg);
+  appearance: none;
+  background: linear-gradient(var(--race-line), var(--race-line)) center / 100% 4px no-repeat;
+}
+.race[data-night='true'] .race-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--race-fg);
+}
+.race[data-night='true'] .race-slider::-moz-range-thumb {
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 50%;
+  background: var(--race-fg);
 }
