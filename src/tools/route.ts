@@ -31,7 +31,7 @@ import { holdRouteStart, rememberRouteStart, takeHandoff, takeStartFirst } from 
 import { BUILTIN_POLARS, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, parsePolar, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, withMargin, type CalcMode, type Polar, type PolarPrefs } from './polars';
 import { RoutingOverlay } from './routing/overlay';
 import { assumptions, attachField, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFromTimeStep, parseGpx, summarize, type PlanLeg } from './routing/plan';
-import { findTileSource, maskBox } from './routing/land-tiles';
+import { findTileSource, maskBox, WIDEST } from './routing/land-tiles';
 import { warningMarks, type PlacedMark } from './routing/keep-out';
 import { markStore } from '../layers/marks/store';
 import { runIsochrone } from './routing/runner';
@@ -564,7 +564,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /** The charted dangers of the waters a way round is looked for in; `unread` when some file could not be had in time. */
   async function dangerMarks(points: LatLon[]): Promise<{ marks: PlacedMark[]; unread: boolean }> {
-    const box = maskBox(points);
+    // As far as the search may widen: a way found out there must keep off the rocks too
+    const box = maskBox(points, WIDEST);
     if (box.east > 180 || box.west < -180) return { marks: [], unread: false };
     // null: not read in time, or not at all
     const read = await Promise.all(
@@ -1305,7 +1306,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
           clear(results);
           return refuse('La route optimisée touche encore la terre aux détails les plus fins de la carte : elle n’est pas proposée. Utilisez le calcul « Polaires », qui contourne la côte.', 'no-way');
         }
-        sailed = next;
+        // The new way was sought with the same marks, some of them unread
+        sailed = { ...next, marksUnread: sailed?.ok && sailed.marksUnread };
       }
       if (result.ok) await askHazards(result.path);
       if (ctrl.signal.aborted) return;

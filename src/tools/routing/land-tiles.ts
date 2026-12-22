@@ -151,6 +151,10 @@ export interface MaskPlan {
   tiles: TileId[];
 }
 
+/** The area searched for a way, widened as long as none is found. */
+const SPREADS = [1, 2.5, 5];
+export const WIDEST = SPREADS[SPREADS.length - 1];
+
 /** The waters the mask of a route covers; east may pass 180. */
 export function maskBox(points: LatLon[], spread = 1): { west: number; south: number; east: number; north: number } {
   let west = points[0].lon;
@@ -316,7 +320,7 @@ export type WaterRoute = WaterRouteOk | WaterPathFail;
  */
 export async function routeByWater(points: LatLon[], source: TileSource, opts: WaterRouteOptions = {}): Promise<WaterRoute> {
   let result: WaterRoute | null = null;
-  for (const spread of [1, 2.5, 5]) {
+  for (const spread of SPREADS) {
     result = await routeInArea(points, source, planMask(points, source.maxZoom, spread), opts);
     if (result.ok || result.reason === 'inland') break;
   }

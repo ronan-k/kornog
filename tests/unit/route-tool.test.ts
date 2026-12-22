@@ -122,6 +122,17 @@ describe('the coast asked about twice', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  // First: the page keeps a file once it is read
+  it('the marks are read as far as the search for a way may widen', async () => {
+    const t = open(gulf);
+    await until(() => indexes.length === 1);
+    const read = vi.mocked(fetch).mock.calls.map(([u]) => /seamarks\/([\d_-]+)\.json/.exec(String(u))?.[1]);
+    expect(read).toContain('43_3');
+    // Half a degree further east: only the widened search goes there
+    expect(read).toContain('43_4');
+    t.close();
+  });
+
   it('an older request answered late does not stop the newer one', async () => {
     const t = open(gulf);
     await until(() => indexes.length === 1);
