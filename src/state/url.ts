@@ -2,7 +2,7 @@
  * URL codec: the whole map state in the query string, so any view can be shared or bookmarked.
  * Each field is parsed on its own; an invalid field falls back to its default and is reported.
  */
-import { getModel, type ModelKind } from '../data/catalogue';
+import { getModel, servingModel, type ModelKind } from '../data/catalogue';
 import { getLayer, isChart, LEVELS } from '../layers/registry';
 import { DEFAULT_STATE, type AppState, type Isolines, type Observation, type PanelTab, type PaletteMode } from './store';
 
@@ -87,6 +87,7 @@ export function decodeState(search: string, base: AppState = DEFAULT_STATE): Dec
     if (info && info.kind === layer.kind) s.models = { ...s.models, [layer.kind as ModelKind]: model };
     else invalid.push('modele');
   }
+  s.models[layer.kind] = servingModel(layer.id, s.models[layer.kind]);
 
   const t = p.get('t');
   if (t !== null) {

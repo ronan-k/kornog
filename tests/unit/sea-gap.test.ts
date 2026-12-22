@@ -7,7 +7,7 @@ import { DEFAULT_STATE, Store } from '../../src/state/store';
 const wait = () => new Promise((r) => setTimeout(r, 0));
 
 function setup(layer: string, values: (number | null)[]) {
-  const store = new Store({ ...DEFAULT_STATE, layer });
+  const store = new Store({ ...DEFAULT_STATE, layer, models: { ...DEFAULT_STATE.models, waves: 'ecmwf_wam' } });
   let emit: (s: unknown) => void = () => undefined;
   const controller = { subscribe: (l: (s: unknown) => void) => void (emit = l), fieldUrl: 'om://x' };
   const map = { on: vi.fn() };

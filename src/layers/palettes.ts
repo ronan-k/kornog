@@ -77,7 +77,8 @@ const PALETTE_VARIABLES: Record<string, string[]> = {
   height: ['freezing_level_height', 'snowfall_height', 'boundary_layer_height'],
   waves: ['wave_height', 'swell_wave_height', 'wind_wave_height'],
   period: ['wave_period'],
-  currents: ['ocean_speed_current', 'ocean'],
+  // The map library computes speed and direction from the two components
+  currents: ['ocean_u_current', 'ocean'],
   sst: ['sea_surface_temperature'],
   pm25: ['pm2_5'],
   pm10: ['pm10'],

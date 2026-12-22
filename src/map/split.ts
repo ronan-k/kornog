@@ -8,7 +8,7 @@ import type { AppContext } from '../app';
 import { mapPixelRatio, smoothEdges } from '../boot-guard';
 import { recoverContext } from './context-recovery';
 import { ChartOverlays } from '../layers/chart-overlays';
-import { MODELS } from '../data/catalogue';
+import { MODELS, servingModel } from '../data/catalogue';
 import { WeatherController } from '../layers/controller';
 import { getLayer } from '../layers/registry';
 import { h, icon } from '../ui/dom';
@@ -211,7 +211,7 @@ export class SplitView {
     const layer = getLayer(s.layer)!;
     const current = s.models[layer.kind];
     const provider = MODELS.find((m) => m.id === current)?.provider;
-    const others = MODELS.filter((m) => m.kind === layer.kind && m.id !== current);
-    return (others.find((m) => m.featured && m.provider !== provider) ?? others.find((m) => m.provider !== provider) ?? others[0] ?? MODELS[0]).id;
+    const others = MODELS.filter((m) => m.kind === layer.kind && m.id !== current && servingModel(layer.id, m.id) === m.id);
+    return (others.find((m) => m.featured && m.provider !== provider) ?? others.find((m) => m.provider !== provider) ?? others[0])?.id ?? current;
   }
 }

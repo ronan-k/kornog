@@ -13,4 +13,12 @@ describe('default pair of the comparison', () => {
       expect(provider(SplitView.defaultModel({ store } as never))).not.toBe(provider(model));
     }
   });
+
+  it('never proposes a model that does not publish the layer', () => {
+    const pick = (layer: string) => SplitView.defaultModel({ store: new Store({ ...DEFAULT_STATE, layer }) } as never);
+    expect(pick('waves')).toBe('ecmwf_wam');
+    expect(pick('swell')).toBe('gfs_wave');
+    // One source only: the same one, to compare two hours
+    expect(pick('currents')).toBe('mf_currents');
+  });
 });

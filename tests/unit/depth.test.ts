@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { bandOf, shadePixels, type Rgb } from '../../src/layers/depth/bands';
 import { decodeDepthTiff, DepthStore, gridAt, gridUrl, levelFor, type DepthGrid } from '../../src/layers/depth/grid';
-import { pickSoundings } from '../../src/layers/depth/soundings';
+import { inNarrows, pickSoundings } from '../../src/layers/depth/soundings';
 
 const file = readFileSync('tests/fixtures/depth/trinite.tif');
 const bytes = () => file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
@@ -131,5 +131,22 @@ describe('soundings', () => {
     const wet = storeOf(() => 8);
     wet.fill(47.6, -3.1501);
     expect(pickSoundings(wet.store, wet.level, box, 16, () => false)).toEqual([]);
+  });
+});
+
+describe('narrow water', () => {
+  const m = 1 / 111_320;
+  /** A north-south channel of the given width in metres, centred on 3° W. */
+  const channel = (width: number) => (_lat: number, lon: number) => Math.abs(lon + 3) < (width / 2) * (m / Math.cos((47.5 * Math.PI) / 180));
+
+  it('is water with land close on both sides, which one point per 115 m cannot sound', () => {
+    expect(inNarrows(channel(250), 47.5, -3)).toBe(true);
+    // The Goulet de Brest is 1.8 km wide
+    expect(inNarrows(channel(1800), 47.5, -3)).toBe(false);
+  });
+
+  it('is not the water beside one shore, nor beside water not read yet', () => {
+    expect(inNarrows((_lat, lon) => lon < -2.999, 47.5, -3)).toBe(false);
+    expect(inNarrows(() => undefined, 47.5, -3)).toBe(false);
   });
 });

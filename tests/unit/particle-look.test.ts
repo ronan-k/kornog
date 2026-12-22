@@ -36,7 +36,10 @@ describe('particle look', () => {
 
   it('lets rain and snow fall from the precipitation field itself, snow slower and round', () => {
     for (const id of ['precip', 'rain', 'showers', 'snowfall']) expect(look(id)).toMatchObject({ from: 'field', config: { mode: 'rain' } });
-    expect(look('snowfall').config.shape).toBe('point');
+    // Points ignore the value in this library and would snow everywhere: a flake is a dash as long as wide
+    const flake = look('snowfall').config;
+    expect(flake.shape).toBe('dash');
+    expect(flake.dashLengthPx).toBe(flake.sizePx);
     expect(look('snowfall').config.speedPxPerSec!).toBeLessThan(look('rain').config.speedPxPerSec! / 4);
   });
 

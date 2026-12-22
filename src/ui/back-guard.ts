@@ -26,6 +26,11 @@ export class BackGuard {
     if (!marked(this.win.history.state) && this.layers.some((l) => l.isOpen())) this.win.history.pushState({ [MARK]: true }, '', this.link());
   }
 
+  /** Check by itself whenever something under `root` opens, even long after the press that asked for it. */
+  watch(root: Node): void {
+    new MutationObserver(() => this.check()).observe(root, { subtree: true, attributes: true, attributeFilter: ['open', 'hidden', 'data-open'] });
+  }
+
   private onBack(): void {
     // Forward, onto the extra entry
     if (marked(this.win.history.state)) return;

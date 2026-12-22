@@ -117,3 +117,12 @@ test.describe('phone', () => {
     await expect(page.locator('.tool-sheet[data-open]')).toHaveCount(0);
   });
 });
+
+test('sea layers open with a model that publishes them', async ({ page }) => {
+  for (const id of ['swell', 'currents', 'sst']) {
+    await page.goto(`./?couche=${id}&c=47,-5,6`);
+    // The legend names the model when it serves the layer, and says why when it does not
+    await expect(page.locator('.legend__source')).toHaveText(/^Météo-France/, { timeout: 30_000 });
+    await expect(page.locator('.timeline__sub')).toContainText('prévision du', { timeout: 30_000 });
+  }
+});

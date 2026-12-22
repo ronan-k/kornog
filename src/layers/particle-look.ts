@@ -88,9 +88,10 @@ export function particleLook(layer: LayerDef, dark: boolean): ParticleLook | nul
     case 'current':
       return { family, from: 'field', density: 0.4, config: { ...BASE, color: WHITE, shape: 'point', sizePx: 1.9, opacity: 0.95, speedPxPerSec: 24, fadeOpacity: 0.98, maxAgeSec: 6, calmThreshold: 0.05 } };
     case 'rain':
-      return { family, from: 'field', density: 0.35, config: { ...BASE, mode: 'rain', color: dark ? RAIN_DARK : RAIN, shape: 'dash', sizePx: 1.5, dashLengthPx: 12, opacity: 0.75, speedPxPerSec: 340, fadeOpacity: 0.4, maxAgeSec: 1.2, rainRefValue: 1.5 } };
+      return { family, from: 'field', density: 0.35, config: { ...BASE, mode: 'rain', color: dark ? RAIN_DARK : RAIN, shape: 'dash', sizePx: 1.5, dashLengthPx: 12, opacity: 0.75, speedPxPerSec: 340, fadeOpacity: 0.4, maxAgeSec: 1.2, rainRefValue: 0.8 } };
+    // Not points: the library fades only dashes with the value, and points would snow everywhere
     case 'snow':
-      return { family, from: 'field', density: 0.3, config: { ...BASE, mode: 'rain', color: dark ? WHITE : FLAKE, shape: 'point', sizePx: 3.6, opacity: 0.9, speedPxPerSec: 38, fadeOpacity: 0.4, maxAgeSec: 5, rainRefValue: 0.5 } };
+      return { family, from: 'field', density: 0.3, config: { ...BASE, mode: 'rain', color: dark ? WHITE : FLAKE, shape: 'dash', sizePx: 3.4, dashLengthPx: 3.4, opacity: 0.9, speedPxPerSec: 38, fadeOpacity: 0.4, maxAgeSec: 5, rainRefValue: 0.5 } };
     case 'context':
       return { family, from: 'flow', density: 0.5, config: { ...BASE, color: dark ? WHITE : NAVY, shape: 'point', sizePx: 1.2, opacity: 0.4, speedPxPerSec: 1.4, fadeOpacity: 0.94, maxAgeSec: 4, calmThreshold: 0.6 } };
   }

@@ -2,7 +2,7 @@
  * The app state: one typed object, changed through `update`, with subscribers notified once per
  * batch of changes (microtask). Anything that must survive a share lives here and in the URL.
  */
-import { DEFAULT_MODEL_BY_KIND, type ModelKind } from '../data/catalogue';
+import { DEFAULT_MODEL_BY_KIND, servingModel, type ModelKind } from '../data/catalogue';
 
 export type Projection = 'mercator' | 'globe';
 export type PanelTab = 'forecast' | 'models' | 'ensembles' | 'sounding' | 'sea' | 'window' | 'air';
@@ -94,6 +94,12 @@ export class Store {
   }
 
   update(patch: Partial<AppState>): void {
+    if (patch.layer !== undefined && patch.layer !== this.state.layer) {
+      // Not every sea model publishes every sea layer: never open one that can only be empty
+      const models = { ...(patch.models ?? this.state.models) };
+      for (const kind of Object.keys(models) as ModelKind[]) models[kind] = servingModel(patch.layer, models[kind]);
+      patch = { ...patch, models };
+    }
     let any = false;
     for (const key of Object.keys(patch) as (keyof AppState)[]) {
       const next = patch[key];

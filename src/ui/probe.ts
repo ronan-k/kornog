@@ -6,12 +6,18 @@
 import { getValueFromLatLong } from '@openmeteo/weather-map-layer';
 import type { MapMouseEvent } from 'maplibre-gl';
 import type { AppContext } from '../app';
-import { compass, formatNumber, unitLabel } from '../data/units';
+import { compass, unitLabel } from '../data/units';
 import type { WeatherController } from '../layers/controller';
 import { bandOf } from '../layers/depth/bands';
 import { h } from './dom';
+import { layerNumber, layerPrefs } from './layer-units';
 
 /** A depth in words, rounded to the shallow side. */
+/** Wind and waves are named by where they come from, a current by where it sets. */
+export function directionText(layer: string, from: number): string {
+  return layer === 'currents' ? `vers ${compass(from + 180)}` : compass(from);
+}
+
 export function depthLabel(depth: number): string {
   const band = bandOf(depth);
   if (band < 0) return 'profondeur inconnue';
@@ -64,10 +70,10 @@ export function attachProbe(ctx: AppContext, controller: WeatherController, host
       const { value, direction } = await getValueFromLatLong(lat, lng, url, map.getZoom());
       if (id !== seq) return;
       if (value === undefined || Number.isNaN(value)) return say(ground);
-      const prefs = ctx.settings.get().units;
       const layer = status.layer;
-      const v = `${formatNumber(value, layer.unit, prefs)} ${unitLabel(layer.unit, prefs, layer.rate)}`;
-      say([direction !== undefined && !Number.isNaN(direction) ? `${v}, ${compass(direction)}` : v, ...ground]);
+      const prefs = layerPrefs(layer, ctx.settings.get().units);
+      const v = `${layerNumber(layer, value, prefs)} ${unitLabel(layer.unit, prefs, layer.rate)}`;
+      say([direction !== undefined && !Number.isNaN(direction) ? `${v}, ${directionText(layer.id, direction)}` : v, ...ground]);
     } catch {
       if (id === seq) say(ground);
     }

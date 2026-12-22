@@ -23,3 +23,18 @@ export function pickSoundings(store: DepthStore, level: DepthLevel, box: Box, ce
   }
   return [...best.values()].map((p) => ({ lat: p.lat, lon: p.lon, label: String(Math.floor(p.depth)) }));
 }
+
+/** Land this close on two opposite sides: about three points of the finest grid. */
+const NARROWS_M = 350;
+const AXES = [[0, 1], [1, 0], [Math.SQRT1_2, Math.SQRT1_2], [Math.SQRT1_2, -Math.SQRT1_2]];
+
+/**
+ * Channels and rivers too narrow for the grid: its points there mix the bed with the banks, and can
+ * give water over ground that dries. `isWater` answers undefined where the coast is not read yet.
+ */
+export function inNarrows(isWater: (lat: number, lon: number) => boolean | undefined, lat: number, lon: number): boolean {
+  const perLat = 1 / 111_320;
+  const perLon = perLat / Math.cos((lat * Math.PI) / 180);
+  const landAlong = (n: number, e: number) => [1, 2, 3].some((k) => isWater(lat + (n * NARROWS_M * k * perLat) / 3, lon + (e * NARROWS_M * k * perLon) / 3) === false);
+  return AXES.some(([n, e]) => landAlong(n, e) && landAlong(-n, -e));
+}

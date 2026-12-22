@@ -109,11 +109,29 @@ export const KIND_LABELS: Record<ModelKind, string> = {
 /** Default model per kind, used when a layer needs another kind of model than the current one. */
 export const DEFAULT_MODEL_BY_KIND: Record<ModelKind, string> = {
   atmosphere: 'ecmwf_ifs',
-  waves: 'ecmwf_wam',
+  // Finer near the coast than WAM, and the total sea, the swell and the wind sea apart
+  waves: 'mf_wave',
   ocean: 'mf_currents',
   air: 'cams_europe',
   probability: 'ecmwf_ens'
 };
+
+/** Global model that takes over past the end of the chosen one: the default, unless another reaches further. */
+export const REFERENCE_MODEL_BY_KIND: Record<ModelKind, string> = { ...DEFAULT_MODEL_BY_KIND, waves: 'ecmwf_wam' };
+
+/** Models that do not publish a layer of their own kind, and the one to take instead. */
+const NOT_SERVED: Record<string, { by: string; use: string }> = {
+  sst: { by: 'mf_currents', use: 'mf_sst' },
+  currents: { by: 'mf_sst', use: 'mf_currents' },
+  swell: { by: 'ecmwf_wam', use: 'mf_wave' },
+  windwaves: { by: 'ecmwf_wam', use: 'mf_wave' }
+};
+
+/** The model to show a layer with, given the one held for its kind. */
+export function servingModel(layer: string, model: string): string {
+  const n = NOT_SERVED[layer];
+  return n && n.by === model ? n.use : model;
+}
 
 export function bboxContains(b: BBox, lon: number, lat: number): boolean {
   return lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];

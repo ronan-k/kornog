@@ -84,7 +84,7 @@ export function createAboutDialog(): HTMLDialogElement {
     h('p', null, 'Kornog, c’est le vent d’ouest en breton : celui qui amène la météo sur la Bretagne.'),
     h('h3', null, 'Jusqu’où s’y fier'),
     h('p', null, 'Une prévision peut se tromper, surtout au-delà de trois jours et près des côtes. Avant de partir, lisez aussi le bulletin marine officiel.'),
-    h('p', null, 'La vue Carte est une aide, pas une carte marine officielle. Des balises et des profondeurs peuvent manquer ou être mal placées. Les profondeurs viennent d’une grille européenne d’un point tous les 115 m : une roche ou un seuil entre deux points n’apparaît pas, et son producteur indique de ne pas l’utiliser pour la navigation. Elles sont comptées depuis la plus basse mer astronomique, marée non comprise. Pour naviguer, gardez à bord les cartes officielles à jour.'),
+    h('p', null, 'La vue Carte est une aide, pas une carte marine officielle. Des balises et des profondeurs peuvent manquer ou être mal placées. Les profondeurs viennent d’une grille européenne d’un point tous les 115 m : une roche ou un seuil entre deux points n’apparaît pas, et la carte peut indiquer de l’eau là où ça découvre. Son producteur indique de ne pas l’utiliser pour la navigation. Elles sont comptées depuis la plus basse mer astronomique, marée non comprise. Pour naviguer, gardez à bord les cartes officielles à jour.'),
     h('h3', null, 'Sources de données'),
     h(
       'ul.about__list',

@@ -686,7 +686,7 @@ async function boot() {
   void navigator.serviceWorker?.ready.then(keepChartCode);
 
   const back = new BackGuard(window, closables, () => `${location.pathname}?${encodeState(store.get())}`);
-  // After the click: what it opens is open by then
+  back.watch(document.body);
   document.addEventListener('click', () => setTimeout(() => back.check()));
   store.on(['point'], () => back.check());
 

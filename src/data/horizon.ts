@@ -6,7 +6,7 @@
  * back as soon as the time is within range again. The user's choice itself is never changed: the
  * URL keeps it, and the effective model is only what is drawn.
  */
-import { DEFAULT_MODEL_BY_KIND, modelCovers, type ModelInfo } from './catalogue';
+import { REFERENCE_MODEL_BY_KIND, modelCovers, type ModelInfo } from './catalogue';
 import type { Step } from './runs';
 
 /** A model with the end of its forecast (UTC ms of its last valid time), null while unknown. */
@@ -78,7 +78,7 @@ export function fallbackChain(chosen: ModelInfo, catalogue: readonly HorizonEntr
   const longer = pool.filter((e) => e.model.provider === chosen.provider && nominal(e.model) > nominal(chosen));
   longer.sort((a, b) => nominal(a.model) - nominal(b.model));
   const taken = new Set(longer.map((e) => e.model.id));
-  const reference = pool.filter((e) => e.model.id === DEFAULT_MODEL_BY_KIND[chosen.kind] && !taken.has(e.model.id));
+  const reference = pool.filter((e) => e.model.id === REFERENCE_MODEL_BY_KIND[chosen.kind] && !taken.has(e.model.id));
   for (const e of reference) taken.add(e.model.id);
   return [...longer, ...reference];
 }

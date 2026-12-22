@@ -9,7 +9,7 @@ import { basemapView, seamarksShown } from '../map/chart-view';
 import { insideWater, readWater, type WaterTile } from '../map/water-tiles';
 import { depthStore } from './chart-tiles';
 import { DEPTH_MAX_ZOOM, DEPTH_MIN_ZOOM, gridsIn, levelFor, type Box } from './depth/grid';
-import { pickSoundings, type Sounding } from './depth/soundings';
+import { inNarrows, pickSoundings, type Sounding } from './depth/soundings';
 import { SeamarksOverlay } from './seamarks';
 
 /** `far` and `close`: the scale does not suit the source. `none`: the source has nothing there. */
@@ -68,7 +68,7 @@ export class ChartOverlays {
   /** Depth at a place as far as it is loaded; null on land, or where no depth is on screen. */
   depthAt(lat: number, lon: number): number | null {
     if (this.state.kind !== 'ok' && this.state.kind !== 'none') return null;
-    if (this.isWater(lat, lon) !== true) return null;
+    if (!this.sounded(lat, lon)) return null;
     return depthStore.depthAt(levelFor(Math.round(this.map.getZoom())), lat, lon);
   }
 
@@ -144,7 +144,7 @@ export class ChartOverlays {
     const cellPx = (512 * 2 ** zoom * level.span) / 240 / 360;
     // Powers of two, so that figures come and go by whole patches as the scale changes
     const cells = 2 ** Math.max(0, Math.ceil(Math.log2(SOUNDING_GAP / cellPx)));
-    this.write(pickSoundings(depthStore, level, box, cells, (lat, lon) => this.isWater(lat, lon) === true));
+    this.write(pickSoundings(depthStore, level, box, cells, (lat, lon) => this.sounded(lat, lon)));
   }
 
   private tileOf(lat: number, lon: number): { x: number; y: number } {
@@ -174,6 +174,11 @@ export class ChartOverlays {
   }
 
   /** undefined when the coast there is not known. */
+  /** Water where the grid may be read as a figure: not in a channel narrower than it can resolve. */
+  private sounded(lat: number, lon: number): boolean {
+    return this.isWater(lat, lon) === true && !inNarrows((a, b) => this.isWater(a, b), lat, lon);
+  }
+
   private isWater(lat: number, lon: number): boolean | undefined {
     const { x, y } = this.tileOf(lat, lon);
     const tile = this.water.get(`${Math.floor(x)}/${Math.floor(y)}`);

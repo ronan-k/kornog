@@ -8,7 +8,7 @@ import { DEPTH_TOKENS } from '../layers/chart-tiles';
 import { isChart } from '../layers/registry';
 import { h } from './dom';
 
-export const CHART_WARNING = 'Aide, pas une carte marine officielle. Marée non comprise.';
+export const CHART_WARNING = 'Aide, pas une carte marine officielle. Peut indiquer de l’eau là où ça découvre. Marée non comprise.';
 const BANDS = ['découvre', '0-2', '2-5', '5-10', '10-20', '+ de 20'];
 const km = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 
@@ -16,7 +16,7 @@ const km = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 export function depthNote(s: DepthState): string {
   switch (s.kind) {
     case 'ok':
-      return `Un point tous les ${s.spacingM < 1000 ? `${s.spacingM} m` : `${km.format(s.spacingM / 1000)} km`} : une roche peut manquer. Zéro : plus basse mer astronomique (LAT).`;
+      return `Un point tous les ${s.spacingM < 1000 ? `${s.spacingM} m` : `${km.format(s.spacingM / 1000)} km`} : une roche peut manquer, et les chenaux étroits n’ont pas de chiffre. Zéro : plus basse mer astronomique (LAT).`;
     case 'far':
       return 'Rapprochez-vous pour voir les profondeurs.';
     case 'close':

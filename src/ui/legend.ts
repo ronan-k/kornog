@@ -10,6 +10,7 @@ import { paletteStops, rgba } from '../layers/palettes';
 import { particleLabel } from '../layers/particle-look';
 import { lightMode } from '../boot-guard';
 import { h } from './dom';
+import { layerNumber, layerPrefs } from './layer-units';
 
 const CYCLE: Partial<Record<UnitKind, { key: keyof UnitPrefs; values: string[] }>> = {
   temperature: { key: 'temperature', values: ['C', 'F'] },
@@ -78,14 +79,14 @@ export class Legend {
     const s = this.status;
     if (!s) return;
     const { layer, model } = s;
-    const prefs = this.ctx.settings.get().units;
+    const prefs = layerPrefs(layer, this.ctx.settings.get().units);
     const mode = this.ctx.store.get().palette;
     const stops = paletteStops(layer.palette, mode);
     // Stops are evenly spaced on the bar: palettes are dense where values matter most
     const pos = (i: number) => (i / Math.max(1, stops.length - 1)) * 100;
     this.bar.style.background = `linear-gradient(to right, ${stops.map((st, i) => `${rgba({ ...st, alpha: Math.max(st.alpha, 0.35) })} ${pos(i).toFixed(2)}%`).join(', ')})`;
     this.ticks.replaceChildren(
-      ...tickLabels(stops, layer.unit, prefs).map(({ index, label }) => h('span', { style: { left: `${pos(index)}%` } }, label))
+      ...tickLabels(stops, layer.unit, prefs).map(({ index }) => h('span', { style: { left: `${pos(index)}%` } }, layerNumber(layer, stops[index].value, prefs)))
     );
     this.title.textContent = layer.label;
     const label = unitLabel(layer.unit, prefs, layer.rate);
@@ -96,6 +97,7 @@ export class Legend {
     const grid = s.source?.domain.endsWith('025') ? ', grille 0,25°' : s.source?.domain.endsWith('013') ? ', grille 0,13°' : '';
     this.source.textContent = s.kind === 'unavailable' ? (s.reason ?? '') : `${model.label}${grid}`;
     // What moves on the map is not always what is coloured
-    this.moving.textContent = this.ctx.store.get().particles && !lightMode() && !this.ctx.settings.reducedMotion() ? (particleLabel(layer) ?? '') : '';
+    const drawn = s.kind !== 'unavailable' && s.kind !== 'error';
+    this.moving.textContent = drawn && this.ctx.store.get().particles && !lightMode() && !this.ctx.settings.reducedMotion() ? (particleLabel(layer) ?? '') : '';
   }
 }
