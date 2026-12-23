@@ -117,14 +117,19 @@ for (const width of [390, 1400]) {
     const service = await refuse(page);
     await mapFiles(page);
     await page.addInitScript(() => localStorage.setItem('kornog.home.v1', JSON.stringify({ name: 'Quiberon', lat: 47.58, lon: -3.02 })));
+    await page.clock.install();
     await page.goto('./');
     const wind = page.locator('.home .map-wind');
     await expect(wind.locator('td .observed__speed')).toHaveCount(18);
     // The wind of now is in sight without a gesture
     await expect(wind.locator('td .observed__speed').first()).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.home .today__tile')).toBeHidden();
-    service.refusing = false;
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/home-refused-${width}.png` });
     await wind.getByRole('button', { name: 'Réessayer' }).click();
+    await expect(wind).toContainText('Toujours refusée');
+    await expect(wind.locator('td .observed__speed')).toHaveCount(18);
+    service.refusing = false;
+    await page.clock.fastForward('11:00');
     await expect(page.locator('.home .today__tile')).toContainText('nd');
     await expect(wind).toHaveCount(0);
   });
