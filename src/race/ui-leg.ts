@@ -3,7 +3,7 @@ import { L } from '../i18n';
 import { h } from '../ui/dom';
 import { boatButton } from '../tools/boat-picker';
 import { loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, savePolarPrefs } from '../tools/polars';
-import { MARK_KINDS } from './course';
+import { MARK_KINDS, markTarget } from './course';
 import type { Snapshot } from './session';
 import { block, button, clockTime, deg3, distance, distanceText, duration, holdButton, note, num, readout, stepper, type Tone } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
@@ -83,9 +83,14 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
 
   function why(s: Snapshot): string {
     if (s.stale) return L('GPS muet : les chiffres reviendront avec la position.', 'GPS silent: the numbers will come back with the position.');
-    if (!session.data.course.marks.length) return L('Aucun parcours : posez les marques dans l’onglet Parcours.', 'No course: lay the marks in the Course tab.');
     if (!s.boat) return L('En attente du GPS.', 'Waiting for the GPS.');
-    if (!s.leg) return L('La prochaine marque n’est pas placée.', 'The next mark has not been placed.');
+    if (!s.leg) {
+      const { wind, course } = session.data;
+      const none = course.marks.length === 0;
+      if (!wind) return none ? L('Aucun parcours et vent inconnu. Donnez le vent (onglet Vent) pour avoir l’angle et la VMG.', 'No course and wind unknown. Enter the wind (Wind tab) to get the angle and the VMG.') : L('La prochaine marque n’est pas placée et le vent est inconnu.', 'The next mark has not been placed and the wind is unknown.');
+      const against = wind.source === 'forecast' ? L('chiffres par rapport au vent prévu, non mesuré.', 'figures against the forecast wind, not measured.') : L('chiffres par rapport au vent.', 'figures against the wind.');
+      return none ? L(`Aucun parcours : ${against} Posez les marques dans l’onglet Parcours.`, `No course: ${against} Lay the marks in the Course tab.`) : L(`La prochaine marque n’est pas placée : ${against}`, `The next mark has not been placed: ${against}`);
+    }
     if (!session.data.wind) return L('Donnez le vent (onglet Vent) pour avoir les cibles et les laylines.', 'Enter the wind (Wind tab) to get targets and laylines.');
     if (session.data.wind.twsKn === null) return L('Donnez la force du vent (onglet Vent) pour avoir les cibles.', 'Enter the wind speed (Wind tab) to get targets.');
     return '';
@@ -95,23 +100,26 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
     el,
     update(s) {
       const l = s.leg;
-      const t = l?.targets ?? null;
-      const p = l?.perf ?? null;
+      const free = s.free;
+      const t = l?.targets ?? free?.targets ?? null;
+      const p = l?.perf ?? free;
       const mark = session.data.course.marks[session.data.leg];
       target.textContent = mark ? `${session.data.leg + 1}/${session.data.course.marks.length} ${MARK_KINDS[mark.kind]}` : L('Pas de marque', 'No mark');
       const text = why(s);
       if (need.textContent !== text) need.textContent = text;
       need.hidden = text === '';
 
-      const reach = t?.mode === 'reach';
+      const reach = l !== null && t?.mode === 'reach';
       // On a reach the wind no longer matters: the speed toward the mark does
-      vmg.el.firstElementChild!.textContent = reach ? L('Vers la marque', 'Towards the mark') : t?.mode === 'run' ? L('VMG portant', 'Downwind VMG') : 'VMG';
+      vmg.el.firstElementChild!.textContent = reach ? L('Vers la marque', 'Towards the mark') : (free ? free.twa > 90 : t?.mode === 'run') ? L('VMG portant', 'Downwind VMG') : free ? L('VMG au vent', 'Upwind VMG') : 'VMG';
+      angle.el.firstElementChild!.textContent = session.data.wind?.source === 'forecast' ? L('Angle au vent prévu', 'Angle to forecast wind') : L('Angle au vent', 'Wind angle');
+      toMark.el.hidden = lay.el.hidden = !mark || !markTarget(mark);
       if (reach) vmg.set(l!.vmcKn === null ? '—' : num(l!.vmcKn, 1), L('nd', 'kn'), '');
       else vmg.set(p ? num(p.vmgKn, 1) : '—', p ? L('nd', 'kn') : '', t?.vmgKn ? L(`cible ${num(t.vmgKn, 1)}${session.data.current ? ' sur l’eau' : ''}`, `target ${num(t.vmgKn, 1)}${session.data.current ? ' through the water' : ''}`) : '');
       const tone: Tone = p?.percent == null ? 'plain' : p.percent >= 97 ? 'good' : p.percent < 88 ? 'warn' : 'plain';
-      percent.set(p?.percent == null ? '—' : num(p.percent), p?.percent == null ? '' : '%', reach ? L('vitesse', 'speed') : t ? 'VMG' : '', tone);
+      percent.set(p?.percent == null ? '—' : num(p.percent), p?.percent == null ? '' : '%', t?.mode === 'reach' ? L('vitesse', 'speed') : t ? 'VMG' : '', tone);
       speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), L('nd', 'kn'), t ? L(`cible ${num(t.speedKn, 1)}${session.data.current ? ' sur l’eau' : ''}`, `target ${num(t.speedKn, 1)}${session.data.current ? ' through the water' : ''}`) : '');
-      angle.set(p ? num(p.twa) : '—', p ? '°' : '', t ? (reach ? L(`route ${num(t.twa)}°`, `course ${num(t.twa)}°`) : L(`cible ${num(t.twa)}°`, `target ${num(t.twa)}°`)) : '');
+      angle.set(p ? num(p.twa) : '—', p ? '°' : '', t && !(free && t.mode === 'reach') ? (reach ? L(`route ${num(t.twa)}°`, `course ${num(t.twa)}°`) : L(`cible ${num(t.twa)}°`, `target ${num(t.twa)}°`)) : '');
       const d = l ? distance(l.distM) : null;
       toMark.set(d ? d.value : '—', d?.unit ?? '', l ? L(`au ${deg3(l.bearing)} vrai`, `bearing ${deg3(l.bearing)} true`) : '');
 

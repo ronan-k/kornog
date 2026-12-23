@@ -169,6 +169,8 @@ export interface Snapshot {
   /** Where the bow crosses the line on this course, for the drawing. */
   boat: LatLon | null;
   leg: LegView | null;
+  /** Without a mark to sail to: the boat against the wind alone. Null with a mark, without a wind, or hardly moving. */
+  free: { targets: Targets | null; twa: number; vmgKn: number; percent: number | null } | null;
   shifts: ShiftStats | null;
   lift: Lift | null;
   /** Degrees she sails below the polar's best angle on the wind (negative: above); null when not on a steady beat. */
@@ -1007,6 +1009,19 @@ export class RaceSession {
     };
   }
 
+  /** No mark: her angle to the wind, and the target of the polar for that angle. */
+  private freeView(): Snapshot['free'] {
+    const w = this.data.wind;
+    const moving = this.smooth && this.smooth.kn >= MIN_KN ? this.smooth : null;
+    if (!w || !moving || this.activeMark()) return null;
+    const water = throughWater(moving.cog, moving.kn, this.data.current);
+    const { polar, sail } = this.deps.boat();
+    const twa = Math.abs(angleDiff(water.dir, w.twd));
+    const targets = w.twsKn === null ? null : targetsFor(polar, sail, w.twsKn, twa);
+    const percent = targets && w.twsKn !== null ? performance(polar, sail, w.twsKn, targets, water, w.twd).percent : null;
+    return { targets, twa, percent, vmgKn: Math.abs(water.kn * Math.cos((twa * Math.PI) / 180)) };
+  }
+
   /** Readings of this outing: last week's wind would turn a header into a lift. */
   get shiftLog(): RaceData['log'] {
     return sameOuting(this.data.log, OLD_WIND_MS);
@@ -1060,6 +1075,7 @@ export class RaceSession {
       gun: this.gunOpen && this.data.blindGun && now - this.data.timer.gunAt! < UNKNOWN_AFTER_MS ? null : !p && doubt?.kind === 'unknown' ? { ...doubt, over: false } : doubt,
       boat: p?.at ?? null,
       leg,
+      free: p ? this.freeView() : null,
       shifts,
       lift: this.liftNow(leg),
       low: this.lowNow(leg),
