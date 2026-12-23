@@ -166,8 +166,8 @@ test.describe('phone (390x844)', () => {
     await expect(page.locator('.point-panel .days-ahead__day')).toHaveCount(7);
     const end = await page.locator('.today__events').boundingBox();
     expect(end!.y + end!.height).toBeLessThanOrEqual(844);
-    // All seven tabs are in sight, and nothing is wider than the page
-    await expect(page.getByRole('tab', { name: 'Air' })).toBeInViewport({ ratio: 1 });
+    // All the tabs are in sight, and nothing is wider than the page
+    await expect(page.getByRole('tab', { name: 'Modèles' })).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 

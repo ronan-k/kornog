@@ -1,8 +1,8 @@
 /**
  * Point forecast panel: the detailed forecast for the place the user clicked.
  *
- * Seven tabs, each fetched only when first shown (the free quota is shared by every visitor's IP):
- * Prévision, Modèles, Ensembles, Sondage, Mer, Fenêtre, Air. Visible when `state.point` is set.
+ * Four tabs over seven views (see place-tabs.ts), each view fetched only when first shown (the free
+ * quota is shared by every visitor's IP). Visible when `state.point` is set.
  */
 import { L } from '../i18n';
 import '../styles/forecast.css';
@@ -14,23 +14,20 @@ import { clear, debounced, h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { safeStorage } from '../state/storage';
 import { createAirTab } from './air';
+import { createAirFold, type AirFold } from './air-fold';
 import { errorState, skeleton, type PlaceCallbacks, type TabView } from './charts';
 import { createCompareTab } from './compare';
 import { createEnsembleTab } from './ensemble';
 import { createLandNote, searchSea } from './land-note';
 import { createMarineTab } from './marine';
 import { createForecastTab, num } from './meteogram';
+import { createModelsChoice } from './models-choice';
+import { PLACE_TABS, tabOf, type PlaceTab } from './place-tabs';
 import { createWindowTab } from './window-tab';
 
-export const PANEL_TABS: { id: PanelTab; label: string }[] = [
-  { id: 'forecast', label: L('Prévision', 'Forecast') },
-  { id: 'models', label: L('Modèles', 'Models') },
-  { id: 'ensembles', label: 'Ensembles' },
-  { id: 'sounding', label: L('Sondage', 'Sounding') },
-  { id: 'sea', label: L('Mer', 'Sea') },
-  { id: 'window', label: L('Fenêtre', 'Window') },
-  { id: 'air', label: 'Air' }
-];
+/** What is drawn in one piece: the air is folded inside the forecast. */
+type DrawnView = Exclude<PanelTab, 'air'>;
+const MODEL_VIEWS = ['models', 'ensembles', 'sounding'] as const;
 
 /** « 45,76° N, 4,84° E » */
 export function formatCoordinates(lat: number, lon: number): string {
@@ -64,16 +61,22 @@ export class PointPanel {
   private zone: HTMLElement;
   private body: HTMLElement;
   private landNote: HTMLElement | null = null;
-  private tabs = new Map<PanelTab, HTMLButtonElement>();
-  private panels = new Map<PanelTab, HTMLElement>();
-  private views = new Map<PanelTab, TabView>();
+  private tabs = new Map<PlaceTab, HTMLButtonElement>();
+  private panels = new Map<PlaceTab, HTMLElement>();
+  /** Where each view is drawn: its tab, or its own box under the choice of « Modèles ». */
+  private hosts = new Map<DrawnView, HTMLElement>();
+  private views = new Map<DrawnView, TabView>();
+  /** The view each tab was left on. */
+  private lastView = new Map<PlaceTab, PanelTab>();
+  private modelsChoice = createModelsChoice((view) => this.selectView(view));
+  private airFold: AirFold | null = null;
   private place: Place | null = null;
   private elevationM: number | null = null;
-  private active: PanelTab | null = null;
+  private active: DrawnView | null = null;
   /** The sounding's time or units changed while another tab was shown. */
   private soundingDirty = false;
   /** Tabs whose charts were released when they were left. */
-  private suspended = new Set<PanelTab>();
+  private suspended = new Set<DrawnView>();
   private refreshSoundingSoon = debounced(() => this.refreshSounding(), SOUNDING_DEBOUNCE_MS);
   private lastLook = '';
   /** What had focus when the panel opened, so Escape or Fermer can give it back. */
@@ -110,7 +113,7 @@ export class PointPanel {
 
     const tablist = h('div.tabs.point-panel__tabs', { role: 'tablist', 'aria-label': L('Vues de la prévision', 'Forecast views') });
     const body = (this.body = h('div.point-panel__body'));
-    for (const t of PANEL_TABS) {
+    for (const t of PLACE_TABS) {
       const tabId = uid(`tab-${t.id}`);
       const panelId = uid(`tabpanel-${t.id}`);
       const button = h(
@@ -125,6 +128,14 @@ export class PointPanel {
       const panel = h('div.point-panel__tabpanel', { role: 'tabpanel', id: panelId, 'aria-labelledby': tabId, tabindex: '0', hidden: true });
       body.append(panel);
       this.panels.set(t.id, panel);
+      this.hosts.set(t.id, panel);
+    }
+    const models = this.panels.get('models')!;
+    models.append(this.modelsChoice.el);
+    for (const view of MODEL_VIEWS) {
+      const host = h('div', { hidden: true });
+      models.append(host);
+      this.hosts.set(view, host);
     }
 
     this.el = h(
@@ -220,23 +231,28 @@ export class PointPanel {
     target?.focus({ preventScroll: true });
   }
 
-  private select(tab: PanelTab): void {
+  private select(tab: PlaceTab): void {
+    const point = this.ctx.store.get().point;
+    if (point && tabOf(point.tab) !== tab) this.selectView(this.lastView.get(tab) ?? tab);
+  }
+
+  private selectView(tab: PanelTab): void {
     const point = this.ctx.store.get().point;
     if (!point || point.tab === tab) return;
     this.ctx.store.update({ point: { ...point, tab } });
   }
 
   /** Arrow keys move between tabs; Enter or Space opens the focused one (each tab costs a request). */
-  private onTabKey(e: KeyboardEvent, tab: PanelTab): void {
-    const i = PANEL_TABS.findIndex((t) => t.id === tab);
+  private onTabKey(e: KeyboardEvent, tab: PlaceTab): void {
+    const i = PLACE_TABS.findIndex((t) => t.id === tab);
     let next = -1;
-    if (e.key === 'ArrowRight') next = (i + 1) % PANEL_TABS.length;
-    else if (e.key === 'ArrowLeft') next = (i - 1 + PANEL_TABS.length) % PANEL_TABS.length;
+    if (e.key === 'ArrowRight') next = (i + 1) % PLACE_TABS.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + PLACE_TABS.length) % PLACE_TABS.length;
     else if (e.key === 'Home') next = 0;
-    else if (e.key === 'End') next = PANEL_TABS.length - 1;
+    else if (e.key === 'End') next = PLACE_TABS.length - 1;
     if (next < 0) return;
     e.preventDefault();
-    this.tabs.get(PANEL_TABS[next].id)!.focus();
+    this.tabs.get(PLACE_TABS[next].id)!.focus();
   }
 
   private sync(point: PointState | null): void {
@@ -246,7 +262,7 @@ export class PointPanel {
       this.place = null;
       return;
     }
-    const wasHidden = this.el.hidden;
+    const wasHidden = Boolean(this.el.hidden);
     if (wasHidden) {
       const a = document.activeElement;
       this.opener = a instanceof HTMLElement && a !== document.body && !this.el.contains(a) ? a : null;
@@ -265,7 +281,7 @@ export class PointPanel {
       this.body.scrollTop = 0;
     }
     this.renderHeader(point);
-    this.show(point.tab);
+    this.show(point.tab, wasHidden);
     if (wasHidden) this.ctx.announce(L(`Prévision ouverte pour ${this.title.textContent}`, `Forecast open for ${this.title.textContent}`));
   }
 
@@ -316,45 +332,72 @@ export class PointPanel {
     };
   }
 
-  private show(tab: PanelTab): void {
+  /** `arriving`: the panel was closed, so an address on the air is a saved one. */
+  private show(view: PanelTab, arriving = false): void {
     if (!this.place) return;
-    // Charts only live in the tab on screen: the one being left gives its uPlot instances back
-    if (this.active && this.active !== tab) {
+    const tab = tabOf(view);
+    const drawn: DrawnView = view === 'air' ? 'forecast' : view;
+    // Charts only live in the view on screen: the one being left gives its uPlot instances back
+    if (this.active && this.active !== drawn) {
       const left = this.views.get(this.active);
       if (left?.suspend) {
         left.suspend();
         this.suspended.add(this.active);
       }
     }
-    if (this.active !== tab) this.body.scrollTop = 0;
-    this.active = tab;
+    if (this.active !== drawn) this.body.scrollTop = 0;
+    this.active = drawn;
+    this.lastView.set(tab, view);
     for (const [id, button] of this.tabs) {
       const on = id === tab;
       button.setAttribute('aria-selected', String(on));
       button.tabIndex = on ? 0 : -1;
       this.panels.get(id)!.hidden = !on;
     }
-    if (!this.views.has(tab)) {
-      const view = this.create(tab, this.place);
-      this.views.set(tab, view);
-      this.panels.get(tab)!.append(view.el);
-      if (tab === 'sounding') this.soundingDirty = false;
-    } else if (tab === 'sounding') {
+    if (tab === 'models') {
+      this.modelsChoice.show(view);
+      for (const id of MODEL_VIEWS) this.hosts.get(id)!.hidden = id !== view;
+    }
+    if (!this.views.has(drawn)) {
+      const made = this.create(drawn, this.place);
+      this.views.set(drawn, made);
+      this.hosts.get(drawn)!.append(made.el);
+      if (drawn === 'sounding') this.soundingDirty = false;
+    } else if (drawn === 'sounding') {
       if (this.soundingDirty) {
         this.soundingDirty = false;
-        this.views.get(tab)!.render();
+        this.views.get(drawn)!.render();
       }
-    } else if (this.suspended.has(tab)) {
-      this.suspended.delete(tab);
-      this.views.get(tab)!.render();
+    } else if (this.suspended.has(drawn)) {
+      this.suspended.delete(drawn);
+      this.views.get(drawn)!.render();
     }
+    if (tab === 'forecast') this.airFold?.set(view === 'air', arriving);
   }
 
-  private create(tab: PanelTab, place: Place): TabView {
+  /** The forecast with the air folded in it: left, shown again and closed together. */
+  private createForecast(place: Place, cb: PlaceCallbacks): TabView {
+    const fold = createAirFold(
+      () => createAirTab(this.ctx, place, cb),
+      (open) => {
+        const now = this.ctx.store.get().point?.tab;
+        if (this.airFold === fold && now && tabOf(now) === 'forecast') this.selectView(open ? 'air' : 'forecast');
+      }
+    );
+    this.airFold = fold;
+    const forecast = createForecastTab(this.ctx, place, cb, fold.el);
+    const both = (run: (view: { render(): void; suspend?(): void; destroy(): void }) => void) => () => {
+      run(forecast);
+      run(fold);
+    };
+    return { el: forecast.el, render: both((v) => v.render()), suspend: both((v) => v.suspend?.()), destroy: both((v) => v.destroy()) };
+  }
+
+  private create(view: DrawnView, place: Place): TabView {
     const cb = this.callbacks(place);
-    switch (tab) {
+    switch (view) {
       case 'forecast':
-        return createForecastTab(this.ctx, place, cb);
+        return this.createForecast(place, cb);
       case 'models':
         return createCompareTab(this.ctx, place, cb);
       case 'ensembles':
@@ -365,8 +408,6 @@ export class PointPanel {
         return createMarineTab(this.ctx, place, cb);
       case 'window':
         return createWindowTab(this.ctx, place, cb);
-      case 'air':
-        return createAirTab(this.ctx, place, cb);
     }
   }
 
@@ -398,10 +439,11 @@ export class PointPanel {
     this.landNote = null;
     for (const view of this.views.values()) view.destroy();
     this.views.clear();
+    this.airFold = null;
     this.suspended.clear();
     this.soundingDirty = false;
     this.refreshSoundingSoon.cancel();
-    for (const panel of this.panels.values()) clear(panel);
+    for (const host of this.hosts.values()) clear(host);
   }
 }
 

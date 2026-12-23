@@ -94,6 +94,7 @@
 }
 
 /* Categories at the top of the phone sheet; the rail does this on wide screens */
+/* On a computer the rail holds the categories, and the name of the model « Comparer deux modèles » */
 .drawer__cats {
   display: none;
 }
@@ -101,6 +102,15 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
   gap: var(--space-2);
+}
+:root[data-compact] .drawer__chips {
+  display: contents;
+}
+:root[data-compact] .drawer__compare {
+  grid-column: span 2;
+}
+.drawer__compare[hidden] {
+  display: none;
 }
 .drawer__cat {
   display: flex;

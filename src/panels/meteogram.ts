@@ -328,8 +328,9 @@ interface PhaseState {
  * Prévision tab, loaded in two steps: the wind (3 series, one small call) is drawn the moment it
  * lands; temperature, rain, clouds and pressure follow and fill in, with skeletons of the right
  * height while they are pending. Both calls cost the floor of one call each (see estimateCost).
+ * `air` is a fold placed before the graphs; it has its own service, so it stays when the forecast fails.
  */
-export function createForecastTab(ctx: AppContext, place: { lat: number; lon: number }, cb?: PlaceCallbacks): TabView {
+export function createForecastTab(ctx: AppContext, place: { lat: number; lon: number }, cb?: PlaceCallbacks, air?: HTMLElement): TabView {
   // No live region here: the table alone holds thousands of cells
   const el = h('div.tab-body.tab-body--forecast');
   const banner = h('div', { 'aria-live': 'polite' });
@@ -353,7 +354,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
   const content = h('div.tab-content');
-  const main = h('div.forecast', null, today.el, table.el, createObserved(ctx, place).el, strip, h('section.forecast-charts', { 'aria-label': L('Graphiques', 'Graphs') }, bar.el, content));
+  const graphs = h('section.forecast-charts', { 'aria-label': L('Graphiques', 'Graphs') }, bar.el, content);
+  const main = h('div.forecast', null, today.el, table.el, createObserved(ctx, place).el, strip, air, graphs);
   el.append(banner, problem, main);
   /** Rewrites the wind card's « at the displayed hour » sentence. */
   let windSentence: (() => void) | null = null;
@@ -447,11 +449,13 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     clear(banner);
     clear(problem);
     main.hidden = false;
+    if (air && air.parentElement !== main) graphs.before(air);
     const merged = mergeForecast(phases.wind.result?.data ?? null, phases.rest.result?.data ?? null);
     // Nothing came at all, or nothing exists here: say it once instead of in every block
     const lost = !merged && phases.wind.error && phases.rest.error;
     if (lost || (merged && !merged.hourly?.time?.length)) {
       main.hidden = true;
+      if (air) el.append(air);
       problem.append(lost ? errorState(ctx, phases.wind.error ?? phases.rest.error, () => load(['wind', 'rest'])) : emptyState(L('Pas de prévision disponible pour ce point.', 'No forecast available for this point.')));
       return;
     }

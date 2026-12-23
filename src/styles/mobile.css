@@ -139,14 +139,18 @@
 }
 :root[data-compact] .toolbar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--space-2);
   padding: 0;
   border: 0;
   background: none;
   box-shadow: none;
 }
-/* Everything is in the sheet: « Plus » would open what is already there */
+:root[data-compact] .toolbar > .btn--icon,
+:root[data-compact] .toolbar__more > .btn--icon:first-child {
+  grid-column: span 2;
+}
+/* Everything is in the sheet: « Plus » is a title there, over lines without a frame */
 :root[data-compact] .toolbar__more-btn {
   display: none;
 }
@@ -332,10 +336,48 @@
   overflow-wrap: anywhere;
   hyphens: auto;
 }
+/* A route is ready: one line across, under « Itinéraire » */
+:root[data-compact] .toolbar > [data-testid='nav-start'] {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+  border-color: var(--color-accent-fill);
+  background: var(--color-accent-soft-solid);
+}
+:root[data-compact] .toolbar__more-title {
+  display: block;
+  grid-column: 1 / -1;
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+:root[data-compact] .toolbar__more > .btn--icon:not(:first-child) {
+  grid-column: span 3;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
+  border-color: transparent;
+  text-align: left;
+}
 
 /* Landscape phones: short screen, so sheets get more of the height and the open point panel
    leaves the search row and the bottom bar a free strip on its left */
 @media (orientation: landscape) and (max-height: 500px) {
+  /* All the tools in sight without a scroll */
+  :root[data-compact] .toolbar > .btn--icon,
+  :root[data-compact] .toolbar__more > .btn--icon:first-child {
+    grid-column: span 1;
+  }
+  :root[data-compact] .toolbar__more > .btn--icon:not(:first-child) {
+    grid-column: span 2;
+  }
+  :root[data-compact] .toolbar > [data-testid='nav-start'] {
+    grid-column: 1 / -1;
+  }
   :root[data-compact] {
     --sheet-peek: 40dvh;
     --sheet-half: 70dvh;

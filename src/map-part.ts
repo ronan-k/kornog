@@ -21,7 +21,7 @@ export { mountRace } from './race';
 export { Timeline } from './timeline/timeline';
 export { createAnchorLogControls } from './tools/anchor-log-ui';
 export { startMeasure } from './tools/measure';
-export { Navigator, lastNavRoute, requestNavigation, setNavigator } from './tools/nav';
+export { Navigator, lastNavRoute, onNavRoute, requestNavigation, setNavigator } from './tools/nav';
 export { keepRouteAtSea } from './tools/nav-resume';
 export { LivePosition, createLiveControls } from './tools/position';
 export { startRoute } from './tools/route';

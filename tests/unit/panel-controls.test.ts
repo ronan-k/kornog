@@ -49,7 +49,7 @@ describe('ensemble thresholds', () => {
   });
 });
 
-describe('Beaufort limits in the Fenêtre tab', () => {
+describe('Beaufort limits in the « Quand sortir ? » tab', () => {
   const bft = { ...DEFAULT_UNITS, speed: 'bft' as const };
 
   it('a maximum force lets winds of that force through, and the field still reads the force', () => {

@@ -48,7 +48,7 @@ for (const phone of [false, true]) {
       expect(await plots.count()).toBeLessThan(5);
       await page.locator('[data-slot="cloud"]').evaluate((el) => el.scrollIntoView());
       await expect(page.locator('[data-slot="cloud"] .uplot')).toBeVisible();
-      await page.getByRole('tab', { name: 'Fenêtre' }).click();
+      await page.getByRole('tab', { name: 'Quand sortir ?' }).click();
       await expect(plots).toHaveCount(0);
     });
 

@@ -12,7 +12,7 @@ async function openPicker(page: Page) {
   // On phones the tools live behind « Outils »
   const tools = page.getByRole('button', { name: 'Outils', exact: true });
   if (await tools.isVisible()) await tools.click();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   await page.getByTestId('my-boat').click();
   await expect(picker(page)).toBeVisible();
 }
@@ -31,7 +31,7 @@ test('a common boat is found however it is typed, kept after a reload and listed
   await expect(page.getByTestId('my-boat')).toBeFocused();
   await page.reload();
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   await expect(page.getByTestId('my-boat')).toContainText('J/109');
   await page.getByTestId('my-boat').click();
   await expect(picker(page).locator('.boats__name').first()).toHaveText('J/109');

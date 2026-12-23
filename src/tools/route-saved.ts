@@ -47,7 +47,7 @@ export function createSavedList({ routes, notices, announce, onOpen, onNavigate 
       'li.route-saved__row',
       { dataset: { route: r.id } },
       h('button.btn.btn--quiet.route-saved__open', { type: 'button', 'aria-label': L(`Ouvrir ${r.name}`, `Open ${r.name}`), dataset: { do: 'open' }, onclick: () => onOpen(r) }, icon(ICONS.route), h('span', null, r.name)),
-      action('go', L(`Démarrer la navigation sur ${r.name}`, `Start navigating ${r.name}`), L('Démarrer', 'Start'), ICONS.navigate, () => onNavigate(r)),
+      action('go', L(`Naviguer sur ${r.name}`, `Navigate ${r.name}`), L('Naviguer', 'Navigate'), ICONS.navigate, () => onNavigate(r)),
       action('rename', L(`Renommer ${r.name}`, `Rename ${r.name}`), L('Renommer', 'Rename'), ICONS.pencil, () => {
         editing = r.id;
         render();

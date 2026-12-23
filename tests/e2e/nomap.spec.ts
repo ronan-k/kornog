@@ -23,7 +23,7 @@ test('without WebGL 2 the app starts in no-map mode and search opens a point for
   await expect(page.locator('.point-panel')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Vent et rafales' })).toBeVisible();
   // Every tab is there, and Réglages and À propos still open
-  for (const tab of ['Prévision', 'Modèles', 'Ensembles', 'Sondage', 'Mer', 'Fenêtre', 'Air']) await expect(page.getByRole('tab', { name: tab })).toBeVisible();
+  for (const tab of ['Prévision', 'Quand sortir ?', 'Mer', 'Modèles']) await expect(page.getByRole('tab', { name: tab })).toBeVisible();
   await page.getByRole('button', { name: 'Réglages' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(errors).toEqual([]);

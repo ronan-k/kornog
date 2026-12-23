@@ -109,18 +109,18 @@ const windowLimits = (page: Page, window: Record<string, number | boolean>) =>
   page.addInitScript((w) => localStorage.setItem('kornog.settings.v1', JSON.stringify({ window: w, windowChosen: true })), window);
 const ANY_WEATHER = { windMin: 0, windMax: 30, gustMax: 40, waveMax: 5, rainMax: 20, durationH: 3, daylightOnly: false };
 
-test('the Fenêtre tab says which limit blocks', async ({ page }) => {
+test('the « Quand sortir ? » tab says which limit blocks', async ({ page }) => {
   await windowLimits(page, { ...ANY_WEATHER, windMax: 0.5 });
   await page.goto('./?pt=48.38,-4.49,window');
   await expect(page.locator('.window-none')).toContainText(/^Aucun créneau : .*vent/);
   await expect(page.locator('.window-card')).toHaveCount(0);
 });
 
-test('the Fenêtre tab shows window cards', async ({ page }) => {
+test('the « Quand sortir ? » tab shows window cards', async ({ page }) => {
   const errors = collectErrors(page);
   await windowLimits(page, ANY_WEATHER);
   await page.goto('./?pt=48.38,-4.49,window');
-  await expect(page.getByRole('tab', { name: 'Fenêtre' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Quand sortir ?' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.window-card').first()).toContainText(/\d{2}:\d{2}–\d{2}:\d{2}|→/);
   await expect(page.locator('.window-none')).toHaveCount(0);
   await expect(page.locator('.window-strip__row')).not.toHaveCount(0);
@@ -129,9 +129,9 @@ test('the Fenêtre tab shows window cards', async ({ page }) => {
   // A card is named by all it shows: nothing serious for a screen reader or a voice command
   const { violations } = await new AxeBuilder({ page }).include('.point-panel').analyze();
   expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
-  // Tab order: Mer comes right before Fenêtre
+  // The answers first: when to go comes right after the forecast
   const names = await page.getByRole('tab').allTextContents();
-  expect(names.indexOf('Fenêtre')).toBe(names.indexOf('Mer') + 1);
+  expect(names).toEqual(['Prévision', 'Quand sortir ?', 'Mer', 'Modèles']);
   expect(errors).toEqual([]);
 });
 

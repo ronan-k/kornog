@@ -85,7 +85,7 @@ test.describe('phone', () => {
   test('the Couches sheet reaches every category, the chart first', async ({ page }) => {
     await page.goto('./?couche=wind&c=47.5,-3,8');
     await page.getByRole('button', { name: 'Couches', exact: true }).click();
-    const chips = page.locator('.drawer__cats button');
+    const chips = page.locator('.drawer__chips button');
     await expect(chips).toHaveCount(10);
     await expect(chips.first()).toHaveText('Carte');
     for (const chip of await chips.all()) {

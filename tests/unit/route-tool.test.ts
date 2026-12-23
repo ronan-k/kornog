@@ -719,7 +719,7 @@ describe('departure, arrival, go', () => {
     setNavigator({ start } as unknown as Navigator);
     const t = open(named);
     await until(() => planOf(t.host));
-    t.press('Démarrer');
+    t.press('Naviguer');
     const [points, plan] = start.mock.calls[0] as Parameters<Navigator['start']>;
     expect(plan!.etasMs).toHaveLength(points.length);
     expect(plan!.etasMs![0]).toBe(Math.floor(NOW / 60_000) * 60_000);

@@ -107,13 +107,16 @@ export function createHelpDialog(openAbout: () => void): HTMLDialogElement {
         [b(L('De 3 à 5 jours : ', '3 to 5 days: ')), L('une tendance. L’arrivée du vent peut se décaler de plusieurs heures.', 'a trend. The wind can arrive several hours earlier or later.')],
         [b(L('Au-delà : ', 'Beyond that: ')), L('une idée générale, qui ne suffit pas pour décider d’une sortie.', 'a general idea, not enough to decide on a trip.')]
       ),
-      h('p', null, L('Comparez les modèles (onglet Modèles d’un lieu). S’ils disent la même chose, la prévision est plus sûre. S’ils se contredisent, préparez-vous au vent le plus fort.', 'Compare the models (Models tab of a place). If they agree, the forecast is more certain. If they disagree, prepare for the strongest wind.'))
+      h('p', null, L('Comparez les modèles (dernier onglet d’un lieu, avec les ensembles et le sondage). S’ils disent la même chose, la prévision est plus sûre. S’ils se contredisent, préparez-vous au vent le plus fort.', 'Compare the models (last tab of a place, with the ensembles and the sounding). If they agree, the forecast is more certain. If they disagree, prepare for the strongest wind.'))
     ),
     section(
       L('Pour naviguer et régater', 'For cruising and racing'),
       list(
-        [b(L('Fenêtre', 'Window')), L(' (onglet d’un lieu) : les heures qui respectent vos limites de vent, de mer et de pluie.', ' (tab of a place): the hours that stay within your limits for wind, sea and rain.')],
-        [b(L('Météo sur un itinéraire : ', 'Weather along a route: ')), L('l’heure de passage et le vent à chaque étape.', 'the time you pass each waypoint, and the wind there.')],
+        [b(L('Quand sortir ?', 'When to go?')), L(' (onglet d’un lieu) : les heures qui respectent vos limites de vent, de mer et de pluie.', ' (tab of a place): the hours that stay within your limits for wind, sea and rain.')],
+        [b(L('Itinéraire : ', 'Route: ')), L('l’heure de passage et le vent à chaque étape. « Naviguer » suit ensuite la route au GPS.', 'the time you pass each waypoint, and the wind there. “Navigate” then follows the route by GPS.')],
+        [b(L('Mouillage : ', 'Anchor: ')), L('la longueur de chaîne, puis l’alarme si le bateau dérape.', 'the length of chain, then the alarm if the boat drags.')],
+        [b(L('Vue cockpit : ', 'Cockpit view: ')), L('le vent et la route en gros chiffres (touche C au clavier).', 'the wind and the course in large figures (C key on a keyboard).')],
+        [b(L('Comparer deux modèles : ', 'Compare two models: ')), L('la carte coupée en deux, un modèle de chaque côté. Sur téléphone, dans Couches ; sur ordinateur, en touchant le nom du modèle.', 'the map cut in two, one model on each side. On a phone, in Layers; on a computer, by clicking the name of the model.')],
         [b(L('Régate : ', 'Race: ')), L('procédure de départ, ligne, parcours, puis analyse de la course.', 'starting sequence, line, course, then analysis of the race.')],
         [b(L('Zones hors ligne : ', 'Offline areas: ')), L('enregistrez la zone au port, avant de perdre le réseau.', 'save the area in harbour, before you lose the network.')]
       )

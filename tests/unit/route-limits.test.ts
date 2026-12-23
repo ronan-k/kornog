@@ -20,7 +20,7 @@ function make() {
 }
 
 describe('limits in the route panel', () => {
-  it('are the ones of the Fenêtre tab, said to be the default ones until chosen', () => {
+  it('are the ones of the « Quand sortir ? » tab, said to be the default ones until chosen', () => {
     const { f, field, settings, type } = make();
     expect(field('Vent moyen min').value).toBe('8');
     expect(field('Vent moyen max').value).toBe('20');

@@ -37,7 +37,7 @@ async function sail(page: Page) {
   await mockForecast(page);
   await page.goto(`./?c=47.5,-4.3,10&trajet=${encodeURIComponent(ROUTE)}`);
   await expect(page.locator('.plan:not(.departures)')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Démarrer', exact: true }).click();
+  await page.getByTestId('route-navigate').click();
   await expect(hud(page)).toBeVisible();
   await expect(page.getByTestId('nav-dist')).toContainText('NM');
 }

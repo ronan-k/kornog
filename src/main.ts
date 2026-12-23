@@ -503,6 +503,7 @@ async function boot() {
     Navigator,
     keepRouteAtSea,
     lastNavRoute,
+    onNavRoute,
     requestNavigation,
     setNavigator,
     LivePosition,
@@ -638,14 +639,10 @@ async function boot() {
       if (s.clamped) notices.show({ id: 'clamped', kind: 'info', text: L(`L’heure demandée dépasse la prévision de ${s.model.short} : la plus proche est affichée.`, `The time you asked for is past the end of the ${s.model.short} forecast: the nearest one is shown.`) });
     });
 
-    const splitButton = h('button.btn.btn--icon.surface', {
-      type: 'button',
-      'aria-label': L('Comparer deux modèles', 'Compare two models'),
-      title: L('Comparer deux modèles', 'Compare two models'),
-      'aria-pressed': String(Boolean(store.get().split)),
-      onclick: () => store.update({ split: store.get().split ? null : { model: SplitView.defaultModel(ctx), time: null } })
-    }, icon(ICONS.split));
-    store.on(['split'], (s) => splitButton.setAttribute('aria-pressed', String(Boolean(s.split))));
+    // Two models on the map: beside the layers, and in the choice of the model
+    const compareModels = () => store.update({ split: store.get().split ? null : { model: SplitView.defaultModel(ctx), time: null } });
+    drawer.offerCompare(compareModels);
+    picker.offerCompare(compareModels);
 
     const live = new LivePosition(ctx, map);
     chart.boat = () => live.state.fix;
@@ -661,26 +658,24 @@ async function boot() {
     keepRouteAtSea(ctx, nav);
     const race = mountRace(ctx, live, map);
     keepWatchOnBack(live, () => nav.active);
-    // Toolbar entry (the Outils sheet on phones): navigates the route being built, else asks for one
+    // « Naviguer » is in the route tool; here it only shows once there is a route to follow
     const navButton = h('button.btn.btn--icon.surface', {
       type: 'button',
       'aria-label': L('Naviguer : démarrer la navigation', 'Navigate: start navigation'),
       title: L('Démarrer la navigation', 'Start navigation'),
-      'aria-pressed': 'false',
       'data-testid': 'nav-start',
-      onclick: () => {
-        if (nav.active) return nav.el.scrollIntoView?.({ block: 'nearest' });
-        if (requestNavigation(lastNavRoute())) return;
-        ctx.announce(L('Posez au moins deux étapes sur la carte, puis touchez Démarrer.', 'Place at least two waypoints on the map, then tap Start.'));
-        notices.show({ id: 'nav-need-route', kind: 'info', text: L('Posez au moins deux étapes sur la carte (outil Météo sur un itinéraire), puis touchez « Démarrer ».', 'Place at least two waypoints on the map (Weather along a route tool), then tap “Start”.') });
-        toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
-      }
+      onclick: () => requestNavigation(lastNavRoute())
     }, icon(ICONS.navigate));
     const syncNavButton = () => {
-      navButton.setAttribute('aria-pressed', String(nav.active));
+      const gone = nav.active || lastNavRoute().length < 2;
+      // Pressed, it goes away: the focus moves to the panel it opened
+      if (gone && document.activeElement === navButton) nav.el.querySelector<HTMLElement>('[data-testid="nav-collapse"]')?.focus({ preventScroll: true });
+      navButton.hidden = gone;
       // One screen of large figures at a time
       if (nav.active) cockpit.setOpen(false);
     };
+    onNavRoute(syncNavButton);
+    syncNavButton();
     new MutationObserver(syncNavButton).observe(document.documentElement, { attributes: true, attributeFilter: ['data-navigating'] });
 
     // Point panel shortcuts: route to this place, or from it. The route tool opens in boat mode
@@ -737,18 +732,19 @@ async function boot() {
     const toolbar = h('div.toolbar', { role: 'toolbar', 'aria-label': L('Outils', 'Tools') },
       worded(favButton, L('Favoris', 'Favourites')),
       worded(positionButton, L('Ma position', 'My position')),
-      worded(toolButton('route', L('Météo sur un itinéraire', 'Weather along a route'), 'route', startRoute), L('Itinéraire', 'Route')),
+      worded(toolButton('route', L('Itinéraire', 'Route'), 'route', startRoute), L('Itinéraire', 'Route')),
       worded(navButton, L('Naviguer', 'Navigate')),
       worded(anchorButton, L('Mouillage', 'Anchor')),
       worded(race.button, L('Régate', 'Race')),
       moreButton,
       moreMenu
     );
+    // Phones: the first of these is one more tile, the others are lines under « Plus » (mobile.css)
     moreMenu.append(
-      toolButton('measure', L('Mesurer une distance', 'Measure a distance'), 'ruler', startMeasure),
-      splitButton,
-      cockpit.button,
       offlineButton(),
+      h('p.toolbar__more-title', { 'aria-hidden': 'true' }, L('Plus', 'More')),
+      cockpit.button,
+      toolButton('measure', L('Mesurer une distance', 'Measure a distance'), 'ruler', startMeasure),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Partager cette vue', 'Share this view'), title: L('Partager cette vue', 'Share this view'), onclick: share }, icon(ICONS.share)),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Réglages', 'Settings'), title: L('Réglages', 'Settings'), onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
       helpButton()

@@ -10,7 +10,7 @@ async function lay(page: Page) {
   await page.route(/open-meteo\.com/, (route) => route.abort());
   await page.goto('./?c=48.22,-4.5,8');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   await page.locator('.route__file[accept*=".gpx"]').setInputFiles({
     name: 'r.gpx',
     mimeType: 'application/gpx+xml',

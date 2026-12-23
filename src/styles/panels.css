@@ -541,7 +541,7 @@
   font-weight: var(--font-weight-medium, 500);
 }
 
-/* Fenêtre tab: limits, best windows and the 10-day hour strip */
+/* « Quand sortir ? » tab: limits, best windows and the 10-day hour strip */
 .window-limits {
   display: flex;
   flex-direction: column;

@@ -368,7 +368,7 @@ export function startMeasure(ctx: AppContext, host: HTMLElement, initial?: LatLo
       for (let i = 1; i < wp.points.length; i++) sum += haversine(wp.points[i - 1], wp.points[i]);
       total.textContent = wp.points.length < 2 ? L('Posez au moins deux points.', 'Place at least two points.') : L(`Distance totale : ${formatDistance(sum, mi)}`, `Total distance: ${formatDistance(sum, mi)}`);
       const convert = h('button.btn', { type: 'button', disabled: wp.points.length < 2, onclick: () => convertTo('route', wp.points) }, icon(ICONS.route), L('Transformer en itinéraire', 'Turn into a route'));
-      panel.body.append(total, list, h('div.tool__convert', null, convert, h('p.muted.small', null, L('Ouvre la météo sur un itinéraire avec ces mêmes points, dans le même ordre.', 'Opens the weather along a route with these same points, in the same order.'))));
+      panel.body.append(total, list, h('div.tool__convert', null, convert, h('p.muted.small', null, L('Ouvre l’itinéraire avec ces mêmes points, dans le même ordre.', 'Opens the route with these same points, in the same order.'))));
     });
 
   wp = new Waypoints(ctx.map, 'measure', render);

@@ -35,7 +35,7 @@ test('departure planner: recommends a departure after the calm and plans it on �
   await mockForecast(page);
   await page.goto('./?c=47.5,-3.5,8');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   for (const [x, y] of [[800, 250], [900, 350]] as [number, number][]) {
     await page.locator('.map canvas').first().click({ position: { x, y } });
     await page.waitForTimeout(150);
@@ -85,7 +85,7 @@ test('departure planner: hidden with a fixed speed', async ({ page }) => {
   await mockForecast(page);
   await page.goto('./?c=47.5,-3.5,8');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   await page.getByTestId('route-advanced').locator('summary').first().click();
   await page.getByRole('radio', { name: 'Vitesse fixe' }).click();
   await expect(page.getByTestId('route-departures')).toBeHidden();
@@ -107,7 +107,7 @@ test('departure planner: 31 kn gusts by night are never recommended to a careful
   await page.addInitScript(() => localStorage.setItem('kornog.settings.v1', JSON.stringify({ window: { windMin: 2.57, windMax: 6.17, gustMax: 8.75, waveMax: 0.8, rainMax: 0.5, durationH: 3, daylightOnly: true }, windowChosen: true })));
   await page.goto('./?c=47.45,-3.0,10');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   await page.locator('.route__file[accept*=".gpx"]').setInputFiles({ name: 'r.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from('<gpx xmlns="http://www.topografix.com/GPX/1/1"><rte><rtept lat="47.52" lon="-3"/><rtept lat="47.42" lon="-2.95"/></rte></gpx>') });
   await page.getByTestId('route-departures').click();
   const lead = page.locator('.departures__lead');
@@ -122,7 +122,7 @@ test('the polar passage plan says the waves over the limit, as « Tous les dépa
   await mockForecast(page, { waveM: 3, calmEnd: 0 });
   await page.goto('./?c=47.5,-3.5,8');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   for (const [x, y] of [[800, 250], [900, 350]] as [number, number][]) {
     await page.locator('.map canvas').first().click({ position: { x, y } });
     await page.waitForTimeout(150);
@@ -154,7 +154,7 @@ test('« Et si la prévision se trompe ? »: one request on the tap, a count for
   await page.addInitScript(() => localStorage.setItem('kornog.settings.v1', JSON.stringify({ window: { windMin: 0, windMax: 12, gustMax: 12, waveMax: 2, rainMax: 5, durationH: 3, daylightOnly: false }, windowChosen: true })));
   await page.goto('./?c=47.45,-3.0,10');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   await page.locator('.route__file[accept*=".gpx"]').setInputFiles({ name: 'r.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from('<gpx xmlns="http://www.topografix.com/GPX/1/1"><rte><rtept lat="47.52" lon="-3"/><rtept lat="47.42" lon="-2.95"/></rte></gpx>') });
   await page.getByTestId('route-departures').click();
   const futures = page.getByTestId('futures');

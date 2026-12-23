@@ -20,7 +20,7 @@ export interface Settings {
   /** Ensemble threshold settings for probabilities. */
   windThresholdMs: number;
   rainThresholdMm: number;
-  /** Limits of the sailing weather window finder (Fenêtre tab), in base units. */
+  /** Limits of the sailing weather window finder (« Quand sortir ? » tab), in base units. */
   window: WindowLimits;
   /** The sailor chose these limits; until then they are only the default ones, and said to be. */
   windowChosen: boolean;

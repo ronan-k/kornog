@@ -16,7 +16,7 @@ function parse(text: string): { lat: number; lon: number } {
 async function layRoute(page: Page) {
   await page.goto('./?c=48.4,-4.55,11');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   // The position is known here and would be the departure: the first tap is to replace it
   await page.getByRole('combobox', { name: 'Départ', exact: true }).click();
   for (const [x, y] of [[600, 500], [900, 300]]) {
@@ -29,7 +29,7 @@ async function layRoute(page: Page) {
 
 test('navigation: HUD shows bearing and distance, then the boat arrives at the last waypoint', async ({ page, context }) => {
   const [, wp2] = await layRoute(page);
-  await page.getByRole('button', { name: 'Démarrer', exact: true }).click();
+  await page.getByTestId('route-navigate').click();
   const hud = page.getByTestId('nav-hud');
   await expect(hud).toBeVisible();
   await expect(page.getByTestId('nav-disclaimer')).toContainText('ne remplace pas la veille');
@@ -52,7 +52,7 @@ test('navigation: HUD shows bearing and distance, then the boat arrives at the l
 test('navigation: reaching a middle waypoint advances to the next leg', async ({ page, context }) => {
   await page.goto('./?c=48.4,-4.55,11');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   // The position is known here and would be the departure: the first tap is to replace it
   await page.getByRole('combobox', { name: 'Départ', exact: true }).click();
   for (const [x, y] of [[500, 500], [800, 400], [1000, 250]]) {
@@ -60,7 +60,7 @@ test('navigation: reaching a middle waypoint advances to the next leg', async ({
     await page.waitForTimeout(200);
   }
   const pts = (await page.locator('.tool__point .tool__coords').allTextContents()).map(parse);
-  await page.getByRole('button', { name: 'Démarrer', exact: true }).click();
+  await page.getByTestId('route-navigate').click();
   await expect(page.getByTestId('nav-wp')).toContainText('Point 2 sur 3');
   await context.setGeolocation({ latitude: pts[1].lat, longitude: pts[1].lon, accuracy: 5 });
   await expect(page.getByTestId('nav-wp')).toContainText('Point 3 sur 3');

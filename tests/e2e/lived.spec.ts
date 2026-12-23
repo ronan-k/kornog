@@ -48,7 +48,7 @@ async function picker(page: Page) {
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
   const tools = page.getByRole('button', { name: /^(Outils|Tools)$/ });
   if (await tools.isVisible()) await tools.click();
-  await page.getByRole('button', { name: /Météo sur un itinéraire|Weather along a route/ }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   await page.getByTestId('my-boat').click();
 }
 

@@ -1,5 +1,5 @@
 /**
- * Fenêtre tab: when can I go sailing? The sailor sets limits (wind range, gusts, sea, rain, length
+ * « Quand sortir ? » tab: when can I go sailing? The sailor sets limits (wind range, gusts, sea, rain, length
  * of the outing, daylight); the tab rates the next ten days hour by hour, lists the three best
  * windows and says which limit blocks most when there is none.
  *

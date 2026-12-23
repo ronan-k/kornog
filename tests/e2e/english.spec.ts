@@ -37,7 +37,7 @@ test('the tools speak English', async ({ page }) => {
   await page.goto('./?c=48.3,-4.7,9');
   await expect(page.getByRole('slider', { name: /forecast/i })).toHaveAttribute('aria-valuetext', /\d/);
   expect(await french(page), 'map').toEqual([]);
-  const buttons = page.locator('.toolbar button');
+  const buttons = page.locator('.toolbar button:not([hidden])'); // « Navigate » waits for a route
   const n = await buttons.count();
   expect(n).toBeGreaterThan(9);
   for (let i = 0; i < n; i++) {

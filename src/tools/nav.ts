@@ -50,6 +50,11 @@ let navigator_: Navigator | null = null;
 let lastRoute: NavPoint[] = [];
 let beginLast: (() => void) | null = null;
 let lastPlan: NavPlan | null = null;
+const routeListeners = new Set<() => void>();
+/** Told when there is a route to navigate, or another one. */
+export function onNavRoute(listener: () => void): void {
+  routeListeners.add(listener);
+}
 
 export function setNavigator(n: Navigator | null): void {
   navigator_ = n;
@@ -63,6 +68,7 @@ export function setNavRoute(points: NavPoint[], begin?: () => void, plan: NavPla
   lastRoute = points.map((p) => ({ ...p }));
   beginLast = begin ?? null;
   lastPlan = plan;
+  for (const l of routeListeners) l();
 }
 export function lastNavRoute(): NavPoint[] {
   return lastRoute;

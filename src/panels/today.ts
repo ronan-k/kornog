@@ -52,7 +52,7 @@ export interface TodayOptions {
   compact?: boolean;
   /** A day of « Jours suivants » is tapped; the timeline moves to it by default. */
   onDay?: (d: DayOutlook) => void;
-  /** Opens the limits; the Fenêtre tab of the open place by default. */
+  /** Opens the limits; the « Quand sortir ? » tab of the open place by default. */
   openLimits?: () => void;
   /** What changed since the last visit: right under the day's sentence, from the first drawing. */
   changes?: HTMLElement;
@@ -315,7 +315,7 @@ function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picke
   );
 }
 
-/** When the sea and the wind fit the limits set in the Fenêtre tab, in the next day and a half. */
+/** When the sea and the wind fit the limits set in the « Quand sortir ? » tab, in the next day and a half. */
 function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineResponse, now: number, tz: string, focus: number | null = null, openLimits?: () => void): HTMLElement | null {
   const settings = ctx.settings.get();
   const limits = settings.window;

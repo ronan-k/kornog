@@ -56,7 +56,7 @@ describe('my routes', () => {
     const t = make();
     t.press('Ouvrir La Trinité → Le Palais');
     expect(t.onOpen).toHaveBeenCalledWith(t.routes.list()[0]);
-    t.press('Démarrer la navigation sur La Trinité → Le Palais');
+    t.press('Naviguer sur La Trinité → Le Palais');
     expect(t.onNavigate).toHaveBeenCalledWith(t.routes.list()[0]);
     t.press('Renommer La Trinité → Le Palais');
     const input = t.list.root.querySelector('input')!;

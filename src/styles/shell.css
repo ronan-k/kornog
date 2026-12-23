@@ -150,6 +150,10 @@
   font-size: var(--font-size-xs);
   line-height: 1.15;
 }
+.toolbar .btn--icon[hidden],
+.toolbar__more-title {
+  display: none;
+}
 .toolbar .btn--icon:hover {
   background: var(--color-surface-hover);
 }

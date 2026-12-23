@@ -33,7 +33,7 @@ const POINTS: [number, number][] = [
 const coords = (page: Page) => page.locator('.tool__point .tool__coords').allTextContents();
 
 test('route: moving the middle point down swaps it with the last, on the list and the plan export', async ({ page }) => {
-  await openTool(page, 'Météo sur un itinéraire');
+  await openTool(page, 'Itinéraire');
   await clickMap(page, POINTS);
   await expect(page.locator('.tool__point')).toHaveCount(3);
   await openMore(page);
@@ -48,7 +48,7 @@ test('route: moving the middle point down swaps it with the last, on the list an
 });
 
 test('route: a point can be inserted between two others', async ({ page }) => {
-  await openTool(page, 'Météo sur un itinéraire');
+  await openTool(page, 'Itinéraire');
   await clickMap(page, POINTS);
   await openMore(page);
   await page.getByRole('button', { name: 'Insérer un point entre le point 1 et le point 2' }).click();
@@ -56,7 +56,7 @@ test('route: a point can be inserted between two others', async ({ page }) => {
 });
 
 test('route: the GPX export link and the MarineTraffic link are there', async ({ page }) => {
-  await openTool(page, 'Météo sur un itinéraire');
+  await openTool(page, 'Itinéraire');
   await clickMap(page, POINTS);
   await openMore(page);
   const gpx = page.locator('a[download$=".gpx"]');
@@ -69,7 +69,7 @@ test('route: the GPX export link and the MarineTraffic link are there', async ({
 });
 
 test('the polar panel shows the diagram, the editable table and the pro settings', async ({ page }) => {
-  await openTool(page, 'Météo sur un itinéraire');
+  await openTool(page, 'Itinéraire');
   await clickMap(page, POINTS.slice(0, 2));
   await openAdvanced(page);
   await page.getByText('Polaire et réglages avancés').click();
@@ -116,7 +116,7 @@ test('"Partir d’ici" opens the route tool with the chosen place as its start',
   await page.locator('.map canvas').first().click({ position: { x: 700, y: 400 } });
   await expect(page.locator('.point-panel')).toBeVisible();
   await page.getByRole('button', { name: 'Partir d’ici' }).click();
-  await expect(page.getByRole('button', { name: 'Météo sur un itinéraire' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.toolbar [data-tool="route"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.tool__point')).toHaveCount(1);
   // The destination is then one tap away
   await page.locator('.map canvas').first().click({ position: { x: 1000, y: 300 } });

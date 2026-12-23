@@ -10,7 +10,7 @@ import { loadSession, type NavSession } from './nav-session';
 import { CLOSED_NOTICE, reopenTrip } from './route';
 import { routeTitle } from './route-store';
 
-/** The plan is on screen with its own « Démarrer »: the offer need not stay over it. */
+/** The plan is on screen with its own « Naviguer »: the offer need not stay over it. */
 const AFTER_STOP_MS = 30_000;
 
 export function keepRouteAtSea(ctx: AppContext, nav: Navigator): void {

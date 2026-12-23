@@ -72,6 +72,7 @@ export class LayerDrawer {
   private chips = new Map<Category, HTMLButtonElement>();
   private syncers: (() => void)[] = [];
   private open = false;
+  private compare = h('button.drawer__cat.drawer__compare', { type: 'button', 'data-testid': 'compare-models', hidden: true }, icon(ICONS.split), h('span', null, L('Comparer deux modèles', 'Compare two models')));
 
   constructor(private ctx: AppContext) {
     this.category = getLayer(ctx.store.get().layer)?.category ?? 'wind';
@@ -88,7 +89,7 @@ export class LayerDrawer {
     this.rail = h('nav.rail.surface', { 'aria-label': L('Catégories de couches', 'Layer categories') }, [...this.railButtons.values()]);
 
     for (const c of CATEGORY_ORDER) this.chips.set(c, h('button.drawer__cat', { type: 'button', onclick: () => this.showCategory(c) }, icon(ICONS[CATEGORY_ICONS[c]]), h('span', null, CATEGORY_LABELS[c])));
-    const categories = h('div.drawer__cats', { role: 'group', 'aria-label': L('Catégories de couches', 'Layer categories') }, [...this.chips.values()]);
+    const categories = h('div.drawer__cats', null, h('div.drawer__chips', { role: 'group', 'aria-label': L('Catégories de couches', 'Layer categories') }, [...this.chips.values()]), this.compare);
 
     this.heading = h('h2.drawer__title', { id: uid('drawer') });
     this.list = h('div.drawer__list', { role: 'radiogroup', 'aria-labelledby': this.heading.id });
@@ -135,7 +136,8 @@ export class LayerDrawer {
       particles.el.lastElementChild!.textContent = particleLabel(layer) ?? L('Particules (aucune sur cette couche)', 'Particles (none on this layer)');
       for (const el of [particles.el, iso.el, cvd.el]) el.hidden = chart;
     };
-    this.syncers.push(perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync, observed.sync);
+    const comparing = () => this.compare.setAttribute('aria-pressed', String(Boolean(s().split)));
+    this.syncers.push(comparing, perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync, observed.sync);
 
     const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': L('Fermer le choix des couches', 'Close the layer list'), onclick: () => this.setOpen(false) }, icon(ICONS.close));
     this.drawer = h(
@@ -162,6 +164,15 @@ export class LayerDrawer {
 
   isOpen(): boolean {
     return this.open;
+  }
+
+  /** Two models on the map: the drawer closes, so that both sides are seen. */
+  offerCompare(toggle: () => void): void {
+    this.compare.hidden = false;
+    this.compare.addEventListener('click', () => {
+      this.setOpen(false, true);
+      toggle();
+    });
   }
 
   setOpen(open: boolean, restoreFocus = false): void {

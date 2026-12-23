@@ -9,7 +9,7 @@ function build(patch = {}) {
   document.body.replaceChildren(drawer.rail, drawer.drawer, drawer.mobileButton);
   return { store, drawer };
 }
-const chips = () => [...document.querySelectorAll<HTMLButtonElement>('.drawer__cats button')];
+const chips = () => [...document.querySelectorAll<HTMLButtonElement>('.drawer__chips button')];
 const row = (text: string) => [...document.querySelectorAll<HTMLElement>('.drawer .switch, .drawer .drawer__field')].find((e) => e.textContent!.includes(text))!;
 
 describe('layer drawer', () => {

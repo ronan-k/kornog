@@ -25,7 +25,7 @@ async function mockForecast(page: Page) {
 
 /** Brest roads and Douarnenez bay, as a GPX import: exact points whatever the size of the map. */
 async function lay(page: Page, points = [[48.33, -4.45], [48.13, -4.4]]) {
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   await page.locator('.route__file[accept*=".gpx"]').setInputFiles({
     name: 'r.gpx',
     mimeType: 'application/gpx+xml',

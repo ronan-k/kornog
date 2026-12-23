@@ -1,5 +1,5 @@
 /**
- * The sailor's limits inside the route panel: the very ones of the Fenêtre tab (same settings), so
+ * The sailor's limits inside the route panel: the very ones of the « Quand sortir ? » tab (same settings), so
  * that a departure is never judged on other limits than the ones the sailor set.
  */
 import { L } from '../i18n';
@@ -63,7 +63,7 @@ export function createLimitFields(ctx: Pick<AppContext, 'settings'>): LimitField
     summary,
     h('div.route__limit-grid', null, ...fields.map((f) => f.el)),
     h('label.route__daylight', null, day, h('span', null, L('De jour uniquement', 'Daylight only'))),
-    h('p.muted.small', null, L('Ce sont les limites de l’onglet « Fenêtre » d’un lieu : les changer ici les change aussi là-bas. À adapter au bateau, au plan d’eau et à l’équipage.', 'These are the limits of a place’s “Window” tab: changing them here changes them there too. Adapt them to the boat, the waters and the crew.'))
+    h('p.muted.small', null, L('Ce sont les limites de l’onglet « Quand sortir ? » d’un lieu : les changer ici les change aussi là-bas. À adapter au bateau, au plan d’eau et à l’équipage.', 'These are the limits of a place’s “When to go?” tab: changing them here changes them there too. Adapt them to the boat, the waters and the crew.'))
   );
   sync();
   return {

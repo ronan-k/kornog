@@ -1,6 +1,6 @@
 /**
  * « Où naviguer ? »: each spot over a morning or an afternoon, against the sailor's limits. The
- * hours are rated by the very rules of the Fenêtre tab, and told in the words of the day cards.
+ * hours are rated by the very rules of the « Quand sortir ? » tab, and told in the words of the day cards.
  */
 import { L } from '../i18n';
 import { dayKey } from '../data/day';

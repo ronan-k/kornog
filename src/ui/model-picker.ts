@@ -32,6 +32,7 @@ export class ModelPicker {
   private seq = 0;
   private chipHint: HTMLElement;
   private unsubscribe: (() => void) | null = null;
+  private compare: HTMLButtonElement | null = null;
 
   /** `side` 'b' is the right map of the split view: it picks the split model instead of the main one. */
   constructor(private ctx: AppContext, controller: WeatherController | null, private side: 'a' | 'b' = 'a') {
@@ -82,6 +83,14 @@ export class ModelPicker {
     else this.chipMeta.textContent = s.model.resolution;
     const change = this.side === 'b' ? L('changer de modèle de droite', 'change the model on the right') : L('changer de modèle', 'change model');
     this.chipHint.textContent = sw ? L(` (modèle choisi : ${sw.from.label}, affiché : ${sw.to.label}) : ${change}`, ` (chosen model: ${sw.from.label}, shown: ${sw.to.label}): ${change}`) : L(` (${s.model.label}) : ${change}`, ` (${s.model.label}): ${change}`);
+  }
+
+  /** « Comparer deux modèles », first in the dialog. */
+  offerCompare(toggle: () => void): void {
+    this.compare = h('button.btn.picker__compare', { type: 'button', onclick: () => {
+      this.dialog.close();
+      toggle();
+    } }, icon(ICONS.split), L('Comparer deux modèles', 'Compare two models'));
   }
 
   openPicker(): void {
@@ -143,6 +152,7 @@ export class ModelPicker {
       );
     this.body.replaceChildren(
       h('p.muted.small', null, L(`Couche « ${layer.label} », ${KIND_LABELS[kind].toLowerCase()}. Chaque modèle indique s’il fournit cette couche en ce moment.`, `Layer “${layer.label}”, ${KIND_LABELS[kind].toLowerCase()}. Each model says whether it provides this layer at the moment.`)),
+      ...(this.compare ? [this.compare] : []),
       ...sections
     );
     // Availability is checked against what each model publishes now

@@ -168,7 +168,7 @@ test('a tool takes the place of the card', async ({ page }) => {
   await known(page);
   await page.goto('./');
   await expect(page.locator('.home')).toBeVisible();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
   await expect(page.locator('.tool__title')).toBeVisible();
   await expect(page.locator('.home')).toBeHidden();
 });
@@ -188,16 +188,16 @@ test('the tools say what they are; the others are under « Plus », keyboard inc
   await page.goto('./?c=47.5,-3,8');
   const tools = page.locator('.toolbar');
   await expect(tools).toBeVisible();
-  const words = await tools.locator(':scope > button').evaluateAll((bs) => bs.map((b) => [b.dataset.label, b.getAttribute('aria-label')]));
-  expect(words.map((w) => w[0])).toEqual(['Favoris', 'Ma position', 'Itinéraire', 'Naviguer', 'Mouillage', 'Régate', 'Plus']);
+  const words = await tools.locator(':scope > button:visible').evaluateAll((bs) => bs.map((b) => [b.dataset.label, b.getAttribute('aria-label')]));
+  expect(words.map((w) => w[0])).toEqual(['Favoris', 'Ma position', 'Itinéraire', 'Mouillage', 'Régate', 'Plus']);
   // The word seen is the word a voice command says
   for (const [word, name] of words) expect(name!.toLowerCase()).toContain(word!.toLowerCase());
   const more = page.getByRole('button', { name: 'Plus d’outils' });
   await more.focus();
   await page.keyboard.press('Enter');
-  await expect(tools.locator('.toolbar__more button:visible')).toHaveCount(7);
+  await expect(tools.locator('.toolbar__more button:visible')).toHaveCount(6);
   await page.keyboard.press('Tab');
-  await expect(page.locator('[data-tool="measure"]')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Zones hors ligne' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
   await expect(page.locator('.toolbar__more')).toBeHidden();

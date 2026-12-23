@@ -777,7 +777,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   const plannerBtn = h('button.btn', { type: 'button', 'data-testid': 'route-departures', onclick: () => void computeDepartures() }, icon(ICONS.sparkle), L('Meilleur départ', 'Best departure'));
   // Hands the route over to the navigation mode (GPS, HUD, alerts); the route tool then closes
-  const navBtn = h('button.btn.btn--primary.route__navigate', { type: 'button', 'data-testid': 'route-navigate', disabled: true, onclick: () => void navigate() }, icon(ICONS.navigate), L('Démarrer', 'Start'));
+  const navBtn = h('button.btn.btn--primary.route__navigate', { type: 'button', 'data-testid': 'route-navigate', disabled: true, onclick: () => void navigate() }, icon(ICONS.navigate), L('Naviguer', 'Navigate'));
 
   /* Kept and shared */
   const saved = new SavedRoutes();
