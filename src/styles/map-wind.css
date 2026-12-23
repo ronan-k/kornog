@@ -1,0 +1,70 @@
+/* The wind of the map, in place of a refused forecast (panels/map-wind-view.ts) */
+.map-wind__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+}
+.map-wind__head .btn[aria-busy='true'] {
+  opacity: 0.6;
+}
+.map-wind__still {
+  font-weight: var(--font-weight-bold);
+}
+.map-wind__title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+.map-wind__source,
+.map-wind__limits {
+  max-width: 60ch;
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.map-wind__limits {
+  margin: var(--space-3) 0 var(--space-4);
+  color: var(--color-text-muted);
+}
+.map-wind__waiting {
+  height: 24rem;
+}
+.map-wind__table {
+  width: 100%;
+  max-width: 30rem;
+  border-collapse: collapse;
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+.map-wind__table th,
+.map-wind__table td {
+  height: 2.25rem;
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  text-align: start;
+  white-space: nowrap;
+}
+.map-wind__table thead th {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-muted);
+}
+.map-wind__table tbody tr {
+  border-top: 1px solid var(--color-border);
+}
+.map-wind__table tbody th[scope='row'] {
+  font-weight: var(--font-weight-medium);
+}
+.map-wind__table .map-wind__date {
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+.map-wind__table .map-wind__none,
+.map-wind__degrees {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.map-wind__from .observed__arrow {
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+}

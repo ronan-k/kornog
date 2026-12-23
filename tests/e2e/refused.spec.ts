@@ -6,6 +6,8 @@ test('a place opened while the service refuses says so at once, and loads once i
   let refusing = true;
   const headers = { 'access-control-allow-origin': '*' };
   await page.route(/(api|marine-api|ensemble-api)\.open-meteo\.com\/v1\//, (route) => (refusing ? route.fulfill({ status: 429, headers, json: { error: true, reason: 'Daily API request limit exceeded. Please try again tomorrow.' } }) : route.fallback()));
+  // Without the files of the map, which would give the wind meanwhile (see map-wind.spec.ts)
+  await page.route(/openmeteo\.s3\.amazonaws\.com/, (route) => route.abort());
   await page.clock.install();
   await page.goto('./?c=47.5,-3,8&pt=48.38,-4.49,forecast');
   const panel = page.locator('.point-panel');

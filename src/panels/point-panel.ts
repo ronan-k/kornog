@@ -311,7 +311,7 @@ export class PointPanel {
   private async loadElevation(place: Place): Promise<void> {
     try {
       const url = buildUrl(API.elevation, { latitude: place.lat.toFixed(4), longitude: place.lon.toFixed(4) });
-      const r = await this.ctx.client.get<{ elevation?: number[] }>(url, { cost: 0, ttlMs: 30 * 86_400_000 });
+      const r = await this.ctx.client.get<{ elevation?: number[] }>(url, { cost: 0, ttlMs: 30 * 86_400_000, quiet: true });
       if (this.place !== place) return;
       const v = r.data.elevation?.[0];
       this.elevationM = typeof v === 'number' && Number.isFinite(v) ? v : null;

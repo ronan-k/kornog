@@ -6,7 +6,7 @@ import { L, LOCALE } from '../i18n';
 import { dayKey, type DayZone } from '../data/day';
 import type uPlot from 'uplot';
 import type { AppContext } from '../app';
-import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
+import { API, buildUrl, estimateCost, NetworkError, RateLimitedError, type Result } from '../data/point-client';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { beaufort, compass, convert, formatValue, GROUPING, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import { clear, debounced, h, token } from '../ui/dom';
@@ -47,6 +47,7 @@ import { windRange } from './days-ahead';
 import { fromCompass } from './sailing';
 import { changeMemory, createChangeLine, seenSnapshot } from './change-line';
 import { createToday } from './today';
+import { createMapWind, windOfMap, type MapWindView } from './map-wind-view';
 import { createObserved } from './observed';
 import { fillObservedLine } from './observed-line';
 
@@ -361,8 +362,9 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   let windSentence: (() => void) | null = null;
   const newCharts = () => new ChartGroup({ window: win, selected: () => mapTime(ctx) });
   const phases: Record<Phase, PhaseState> = { wind: { result: null, error: null }, rest: { result: null, error: null } };
+  const askWind = (quiet = false) => ctx.client.get<ForecastResponse>(forecastWindUrl(place.lat, place.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 60 * 60_000, quiet });
   const fetchers: Record<Phase, () => Promise<Result<ForecastResponse>>> = {
-    wind: () => ctx.client.get<ForecastResponse>(forecastWindUrl(place.lat, place.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 60 * 60_000 }),
+    wind: () => askWind(),
     rest: () => ctx.client.get<ForecastResponse>(forecastRestUrl(place.lat, place.lon), { cost: estimateCost({ variables: REST_VARIABLES.length, days: FORECAST_DAYS }), ttlMs: 30 * 60_000 })
   };
   let charts = newCharts();
@@ -440,6 +442,27 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     if (seen) changeMemory().keep(seen);
   });
 
+  /** The wind of the map, while there is no forecast; false once it had nothing for this place. */
+  let mapWind: MapWindView | false | null = null;
+  const standIn = (err: unknown): MapWindView | false => {
+    mapWind ??= createMapWind(ctx, {
+      ask: async () => {
+        // In the background, so that the wind stays on screen while the answer is still no
+        const r = await askWind(true);
+        if (outdated(r)) throw noAnswer(ctx);
+        if (!disposed) load(['wind', 'rest']);
+      },
+      nothing: () => {
+        if (mapWind) mapWind.destroy();
+        mapWind = false;
+        draw();
+      },
+      read: windOfMap(ctx, place)
+    });
+    if (mapWind) mapWind.say(err);
+    return mapWind;
+  };
+
   const draw = () => {
     if (disposed || suspended) return;
     charts.destroy();
@@ -453,6 +476,21 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     const merged = mergeForecast(phases.wind.result?.data ?? null, phases.rest.result?.data ?? null);
     // Nothing came at all, or nothing exists here: say it once instead of in every block
     const lost = !merged && phases.wind.error && phases.rest.error;
+    // A copy whose hours are all past says less than the wind of the map
+    const past = !!phases.wind.result && outdated(phases.wind.result);
+    const instead = lost || past ? standIn(lost ? phases.wind.error : noAnswer(ctx)) : null;
+    if (!lost && !past) {
+      if (mapWind) mapWind.destroy();
+      mapWind = null;
+    }
+    if (instead) {
+      // Said in the panel, with a better idea of when
+      ctx.notices?.dismiss('rate-limit');
+      main.hidden = true;
+      if (air) el.append(air);
+      problem.append(instead.el);
+      return;
+    }
     if (lost || (merged && !merged.hourly?.time?.length)) {
       main.hidden = true;
       if (air) el.append(air);
@@ -607,6 +645,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
       const resumed = suspended;
       suspended = false;
       if (resumed) table.refresh();
+      if (mapWind) mapWind.refresh();
       if (resumed || phases.wind.result || phases.rest.result) draw();
     },
     suspend: () => {
@@ -620,6 +659,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     },
     destroy: () => {
       disposed = true;
+      if (mapWind) mapWind.destroy();
       stopKept?.();
       stopTime();
       stopPalette();
@@ -631,6 +671,18 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
       charts.destroy();
     }
   };
+}
+
+/** A copy kept on the device whose last hour is over. */
+function outdated(r: Result<ForecastResponse>): boolean {
+  const time = r.data.hourly?.time;
+  return r.stale && !!time?.length && Number(time[time.length - 1]) * 1000 < Date.now();
+}
+
+/** Why the client answered with a copy. */
+function noAnswer(ctx: AppContext): Error {
+  const wait = ctx.client.budget?.refusedFor() ?? 0;
+  return wait > 0 ? new RateLimitedError(wait, false, ctx.client.budget.renewal) : new NetworkError('');
 }
 
 interface DrawState {
