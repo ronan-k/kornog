@@ -62,6 +62,9 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
   watchBasemapTiles(map);
   setWaterMap(map);
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: L('Données météo <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>', 'Weather data <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>') }), 'bottom-left');
+  // The panels of the tools stop above them, however many lines they take
+  const credits = map.getContainer().querySelector<HTMLElement>('.maplibregl-ctrl-attrib');
+  if (credits && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => document.documentElement.style.setProperty('--credits-h', `${credits.offsetHeight}px`)).observe(credits);
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
   // The style is enough to draw on. `load` also waits for every tile on screen, long on a weak network.
   await new Promise<void>((resolve) => map.once('style.load', () => resolve()));

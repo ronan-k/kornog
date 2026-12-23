@@ -58,7 +58,9 @@
   --timeline-height: 76px;
   /* Phones: the short timeline kept under an open place */
   --hour-bar-height: 5.5rem;
-  --attribution-clearance: 3.75rem;
+  /* The credits take one to three lines with the width and the sources: their height is measured (--credits-h).
+     They stand one space and MapLibre's 10 px higher than the timeline row the panels count from */
+  --attribution-clearance: max(3.75rem, calc(var(--credits-h, 0px) + 2 * var(--space-3) + 10px));
   --focus-ring-width: 3px;
   --loadbar-height: 3px;
 
