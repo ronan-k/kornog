@@ -4,6 +4,7 @@
  * boat's speed and course when the GPS is on. It reuses the point panel's requests (wind first,
  * then the rest, then the sea) so nothing new is paid for, and has a red-on-black night mode.
  */
+import { setNight } from './night';
 import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { estimateCost, type Result } from '../data/point-client';
@@ -130,6 +131,7 @@ export class Cockpit {
   setNight(on: boolean): void {
     this.night = on;
     this.el.dataset.night = String(on);
+    setNight('cockpit', this.open && on);
     this.nightBtn.setAttribute('aria-pressed', String(on));
     try {
       localStorage.setItem(NIGHT_KEY, on ? '1' : '0');
@@ -145,6 +147,7 @@ export class Cockpit {
     this.el.hidden = !on;
     this.button.setAttribute('aria-pressed', String(on));
     document.documentElement.dataset.cockpit = on ? 'on' : 'off';
+    setNight('cockpit', on && this.night);
     for (const node of this.covered) node.inert = on;
     if (on) {
       const a = document.activeElement;

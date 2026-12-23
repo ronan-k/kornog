@@ -4,6 +4,7 @@
  * wind where the boat is, alerts, and the map following the boat (north up or course up).
  * Everything stays in the browser. An aid, never a replacement for the watch or the instruments.
  */
+import { setNight } from '../ui/night';
 import { L, LOCALE } from '../i18n';
 import type { GeoJSONSource } from 'maplibre-gl';
 import type { AppContext } from '../app';
@@ -209,6 +210,7 @@ export class Navigator {
     this.setCollapsed(matchMedia('(max-width: 899px)').matches);
     this.el.hidden = false;
     this.el.dataset.night = String(this.settings.night);
+    setNight('nav', this.settings.night);
     document.documentElement.dataset.navigating = 'on';
     const map = this.ctx.map;
     if (map) {
@@ -254,6 +256,7 @@ export class Navigator {
         this.live.stop();
       }
       this.el.hidden = true;
+      setNight('nav', false);
       delete document.documentElement.dataset.navigating;
     }
   }
@@ -731,6 +734,7 @@ export class Navigator {
       this.setting('night', !this.settings.night);
       nightBtn.setAttribute('aria-pressed', String(this.settings.night));
       this.el.dataset.night = String(this.settings.night);
+      setNight('nav', this.settings.night);
     } }, icon(ICONS.moon), L('Mode nuit', 'Night mode'));
     const followBtn = h('button.nav-hud__btn', { type: 'button', 'aria-pressed': 'true', onclick: () => this.live.setFollowing(!this.live.state.following) }, icon(ICONS.locate), L('Suivre', 'Follow'));
     this.live.subscribe((s) => followBtn.setAttribute('aria-pressed', String(s.following)));

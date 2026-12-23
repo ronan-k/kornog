@@ -80,6 +80,8 @@
   --cockpit-skeleton: rgb(255 255 255 / 0.14);
   /* Vital targets, for wet fingers */
   --touch-vital: 64px;
+  /* Laid over the map and the panels at night, multiplied: only red is left */
+  --night-veil: #ff5a4a;
 
   /* Paper: what is printed is black on white in every theme */
   --paper: #ffffff;
@@ -208,7 +210,9 @@
   --backdrop-blur: blur(14px) saturate(1.4);
 }
 
-:root[data-theme='dark'] {
+:root[data-theme='dark'],
+/* At night the panels go dark on their own; not the root, whose colours the map reads (see night.css) */
+:root[data-night='on'] :is(.chrome, .dialog, .picker, .maplibregl-control-container) {
   --color-bg: #08161f;
   --color-surface: rgb(13 36 52 / 0.9);
   --color-surface-solid: #0d2434;

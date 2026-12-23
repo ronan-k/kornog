@@ -15,6 +15,7 @@ import './styles/nav.css';
 import './styles/mobile.css';
 import './styles/offline.css';
 import './styles/race.css';
+import './styles/night.css';
 import './styles/chart.css';
 import './styles/home.css';
 import type { AppContext } from './app';

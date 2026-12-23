@@ -185,3 +185,39 @@ for (const [width, height] of SIZES)
     await shot(page, `eta-${width}`);
     expect((await new AxeBuilder({ page }).include('.nav-hud').analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
   });
+
+/** Share of the pixels of the screen, and the brightest green or blue of each, that would dazzle at night. */
+async function dazzle(page: Page): Promise<number> {
+  const png = await page.screenshot();
+  return page.evaluate(async (data) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const c = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    c.drawImage(image, 0, 0);
+    const d = c.getImageData(0, 0, image.width, image.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 150 || d[i + 2] > 150) n++;
+    return n / (d.length / 4);
+  }, png.toString('base64'));
+}
+
+for (const [width, height] of [[390, 844], [1400, 900]] as const)
+  test(`the night mode of the navigation is of the whole screen, map and tools included, at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await sail(page);
+    const night = hud(page).getByRole('button', { name: 'Mode nuit' });
+    if (!(await night.isVisible())) await page.keyboard.press('c');
+    await night.click();
+    if (width < 900) await page.keyboard.press('c');
+    await page.waitForTimeout(600);
+    await shot(page, `night-${width}`);
+    expect(await dazzle(page)).toBeLessThan(0.002);
+    // The words of the key stay readable: light ink, on the dark panel
+    const ink = await page.getByRole('heading', { name: /^Profondeurs/ }).evaluate((e) => Number(getComputedStyle(e).color.match(/\d+/)![0]));
+    expect(ink).toBeGreaterThan(150);
+    // The day comes back whole
+    if (!(await night.isVisible())) await page.keyboard.press('c');
+    await night.click();
+    if (width < 900) await page.keyboard.press('c');
+    await expect(page.locator('html')).not.toHaveAttribute('data-night', 'on');
+    expect(await dazzle(page)).toBeGreaterThan(0.2);
+  });

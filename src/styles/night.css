@@ -1,0 +1,39 @@
+/*
+ * Night mode of the navigation and of the cockpit, over the whole screen (see ui/night.ts): dark panels,
+ * a dark grey map, and a red veil over both. The views that ask for it are above, already in red.
+ */
+.night-veil {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-progress);
+  background: var(--night-veil);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.night-veil[hidden],
+html[data-race='on'] .night-veil {
+  display: none;
+}
+html[data-night='on'],
+html[data-night='on'] body {
+  background: var(--cockpit-bg);
+}
+html[data-night='on'] :is(.chrome, .dialog, .picker) {
+  color-scheme: dark;
+  /* Said again here: what is inherited from the page was worked out with the colours of the day */
+  color: var(--color-text);
+}
+html[data-night='on']:not([data-race='on']) .maplibregl-canvas {
+  filter: grayscale(1) brightness(0.8);
+}
+/* The day map is light: inverted. So are the charts, whose ink was chosen for a white page */
+html[data-night='on']:not([data-race='on'], [data-theme='dark']) .maplibregl-canvas {
+  filter: grayscale(1) invert(1) brightness(1.2);
+}
+html[data-night='on']:not([data-theme='dark']) .chrome .uplot canvas {
+  filter: invert(1);
+}
+/* A dialog opens over everything, the veil included: it turns red by itself */
+html[data-night='on'] :is(.dialog, .picker) {
+  filter: grayscale(1) sepia(1) saturate(6) hue-rotate(-50deg) brightness(0.75);
+}
