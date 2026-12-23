@@ -26,6 +26,10 @@ export interface NavPlan {
   trip: RouteTrip | null;
 }
 
+/** The hours of a plan for the way: all of them, or none when some cannot be given (a foul stream in a pass). */
+export const navHours = (etasMs: readonly (number | null)[] | null | undefined): number[] | null =>
+  etasMs?.every((t): t is number => t !== null) ? [...etasMs] : null;
+
 export interface NavSession {
   points: NavPoint[];
   plan: NavPlan | null;

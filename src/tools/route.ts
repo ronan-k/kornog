@@ -22,7 +22,7 @@ import { formatDistance, formatNauticalMiles, haversine, KM_PER_MILE, KM_PER_NM,
 import { claimTool, convertTo, imperial, keepToolFocus, toolPanel, waypointList, Waypoints } from './measure';
 import { requestNavigation, setNavRoute } from './nav';
 import { markTurns, type NavPoint } from './nav-math';
-import { loadSession, type NavPlan, type RouteTrip } from './nav-session';
+import { loadSession, navHours, type NavPlan, type RouteTrip } from './nav-session';
 import { windText } from './route-wind';
 import { createLimitFields } from './route-limits';
 import { guardSlider } from './route-slider';
@@ -874,7 +874,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   }
 
   /** What the navigation keeps of this plan: its hours, and what opens it again. */
-  const navPlan = (): NavPlan => ({ etasMs: chosen().doubt ? null : (chosen().plan?.etasMs ?? null), trip: { points: placed().map(settled), departure: when !== 'now' ? departure : null, mode: mode.id, speed } });
+  const navPlan = (): NavPlan => ({ etasMs: navHours(chosen().plan?.etasMs), trip: { points: placed().map(settled), departure: when !== 'now' ? departure : null, mode: mode.id, speed } });
 
   /** Start navigating; a path not known to clear the coast says so, since this panel closes. */
   function beginNavigation(points: NavPoint[], coast: CoastStatus | undefined): boolean {

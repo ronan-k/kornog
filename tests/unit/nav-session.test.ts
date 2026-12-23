@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clearSession, loadSession, saveSession, SESSION_KEPT_MS, type NavSession } from '../../src/tools/nav-session';
+import { clearSession, loadSession, saveSession, SESSION_KEPT_MS, type NavSession, navHours } from '../../src/tools/nav-session';
 
 const NOW = Date.parse('2026-12-23T14:00:00Z');
 const SESSION: NavSession = {
@@ -29,5 +29,15 @@ describe('the route under way, kept on the device', () => {
   it('keeps the points when only the plan is damaged', () => {
     localStorage.setItem('kornog.nav.v1', JSON.stringify({ points: SESSION.points, plan: { etasMs: [1], trip: { points: 3 } }, seenMs: NOW }));
     expect(loadSession(NOW)).toEqual({ points: SESSION.points, plan: null });
+  });
+});
+
+describe('navHours', () => {
+  it('keeps the hours of a plan that has them all', () => {
+    expect(navHours([1, 2, 3])).toEqual([1, 2, 3]);
+  });
+  it('keeps none when a foul stream takes some away: a firm hour at sea would be made up', () => {
+    expect(navHours([1, null, null])).toBeNull();
+    expect(navHours(undefined)).toBeNull();
   });
 });
