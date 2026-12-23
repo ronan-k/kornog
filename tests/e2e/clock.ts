@@ -18,11 +18,16 @@ export const AHEAD_MS = wanted ? aheadMs(wanted) : 0;
 /** Moves `Date` ahead. The same code runs here and in the pages, so it uses nothing from outside. */
 export function moveClock(ms: number): void {
   const Real = Date;
+  const real = Real.now.bind(Real);
+  Real.now = () => real() + ms;
   globalThis.Date = new Proxy(Real, {
-    construct: (_, given: unknown[], target) => Reflect.construct(Real, given.length ? given : [Real.now() + ms], target),
-    apply: () => new Real(Real.now() + ms).toString(),
-    get: (_, key) => (key === 'now' ? () => Real.now() + ms : Reflect.get(Real, key))
+    construct: (_, given: unknown[], target) => Reflect.construct(Real, given.length ? given : [real() + ms], target),
+    apply: () => new Real(real() + ms).toString()
   });
+  // The positions of the browser are dated by the machine
+  const position = (globalThis as { GeolocationPosition?: { prototype: object } }).GeolocationPosition?.prototype;
+  const dated = position && Object.getOwnPropertyDescriptor(position, 'timestamp')?.get;
+  if (dated) Object.defineProperty(position, 'timestamp', { get: function (this: unknown) { return dated.call(this) + ms; }, configurable: true, enumerable: true });
 }
 
 if (AHEAD_MS) moveClock(AHEAD_MS);
