@@ -165,6 +165,27 @@ describe('with someone overboard', () => {
     expect(readMarks()[0].endedAt).toBeGreaterThan(T0);
     expect(toGpx([], 'x', readMarks())).toContain('<wpt lat="48.360000" lon="-4.600000">');
   });
+  it('gives the mark its true error, and does not call the place very close when the fall may be far', () => {
+    const s = setup();
+    s.fix(SPOT);
+    vi.advanceTimersByTime(14_000);
+    press(s.button);
+    vi.advanceTimersByTime(20_000);
+    // 5 knots for 14 s, and the 6 m of the GPS
+    expect($('mob-mark').textContent).toBe('Dernière position connue, 14\u00a0s avant l’appui, ± 42 m.');
+    s.fix(SPOT);
+    expect($('mob-side').textContent).toContain('Tout près');
+    localStorage.clear();
+    document.body.replaceChildren();
+    const old = setup();
+    old.fix(SPOT);
+    vi.advanceTimersByTime(60_000);
+    press(old.button);
+    vi.advanceTimersByTime(10_000);
+    old.fix(SPOT);
+    expect($('mob-side').textContent).toBe('Vous êtes à la marque : la chute a pu avoir lieu plus loin');
+    expect($('mob-mark').textContent).toContain('cherchez autour');
+  });
   it('without any position says so, then takes the first that comes', () => {
     const s = setup();
     press(s.button);

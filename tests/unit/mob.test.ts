@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { destination, type LatLon } from '../../src/tools/geo';
-import { distanceText, formatDm, freshFor, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix } from '../../src/tools/mob';
+import { distanceText, fallErrorM, formatDm, freshFor, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix } from '../../src/tools/mob';
 import { distressCall } from '../../src/tools/mob-words';
 
 const T0 = Date.UTC(2026, 11, 23, 22, 59, 0);
@@ -30,15 +30,49 @@ describe('marking the place', () => {
   });
   it('offers, without taking it, the first position received after an old one', () => {
     const later = destination(SPOT, 90, 0.5);
-    const m = withFix(markMob(T0, fix(SPOT, T0 - 240_000)), fix(later, T0 + 5000));
+    const m = withFix(markMob(T0, fix(SPOT, T0 - 240_000)), fix(later, T0 + 20_000));
     expect(m.fix).toMatchObject(SPOT);
-    expect(m.after!.t).toBe(T0 + 5000);
+    expect(m.after!.t).toBe(T0 + 20_000);
     expect(takeAfter(m).fix!.lon).toBeCloseTo(later.lon, 6);
     expect(takeAfter(m).after).toBeNull();
   });
   it('does not offer a position no closer in time than the one marked', () => {
     const m = withFix(markMob(T0, fix(SPOT, T0 - 30_000)), fix(SPOT, T0 + 60_000));
     expect(m.after).toBeNull();
+  });
+
+  const KN8 = 8 / 1.94384;
+  const moving = (p: LatLon, t: number, accuracy = 5) => ({ ...fix(p, t, accuracy), speed: KN8 });
+  it('a position fourteen seconds old is not that of the press: its error grows with the way made since', () => {
+    const m = markMob(T0, moving(SPOT, T0 - 14_000));
+    expect(m.stale).toBe(true);
+    expect(fallErrorM(m)).toBeCloseTo(5 + 14 * KN8, 0); // 58 m sailed
+    expect(markMob(T0, moving(SPOT, T0 - 1000)).stale).toBe(false);
+    expect(fallErrorM(markMob(T0, moving(SPOT, T0 - 1000)))).toBeCloseTo(5 + KN8, 0);
+  });
+  it('counts 8 knots when the speed is not known, or was read too long ago', () => {
+    expect(fallErrorM(markMob(T0, fix(SPOT, T0 - 10_000)))).toBeCloseTo(6 + 10 * KN8, 0);
+    expect(fallErrorM(markMob(T0, { ...fix(SPOT, T0 - 240_000), speed: 0 }))).toBeCloseTo(6 + 240 * KN8, 0);
+    expect(fallErrorM(markMob(T0, { ...fix(SPOT, T0 - 10_000), speed: 0 }))).toBe(16);
+  });
+  it('takes a better position that comes in the first seconds, before anyone reads it out', () => {
+    const later = destination(SPOT, 90, 0.06);
+    const m = withFix(markMob(T0, moving(SPOT, T0 - 14_000)), moving(later, T0 + 1000));
+    expect(m.fix!.t).toBe(T0 + 1000);
+    expect(m).toMatchObject({ stale: false, after: null });
+    // The position of the press itself stays: the boat has gone on since
+    const good = markMob(T0, moving(SPOT, T0));
+    expect(withFix(good, moving(later, T0 + 1000))).toBe(good);
+    // The network's position held, then the GPS answers
+    expect(withFix(markMob(T0, moving(SPOT, T0, 2000)), moving(later, T0 + 3000)).fix!.accuracy).toBe(5);
+  });
+  it('later, offers it without moving the mark, whenever it was read', () => {
+    const old = markMob(T0, moving(SPOT, T0 - 60_000));
+    const m = withFix(old, moving(SPOT, T0 + 2000), KN8, T0 + 30_000);
+    expect(m.fix!.t).toBe(T0 - 60_000);
+    expect(m.after!.t).toBe(T0 + 2000);
+    const coarse = withFix(markMob(T0, moving(SPOT, T0, 2000)), moving(SPOT, T0 + 60_000));
+    expect(coarse.after!.accuracy).toBe(5);
   });
 });
 

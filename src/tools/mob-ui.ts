@@ -7,12 +7,13 @@ import '../styles/mob.css';
 import { L, LANG } from '../i18n';
 import * as maplibregl from 'maplibre-gl';
 import type { AppContext } from '../app';
+import { KN_PER_MS } from '../data/units';
 import { h, icon } from '../ui/dom';
 import { createHoldButton } from '../ui/hold-button';
 import { ICONS } from '../ui/icons';
 import { createBoatFields, loadBoat } from './boat-id';
 import { putMark } from './log-marks';
-import { ageText, COARSE_M, distanceText, formatDm, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix, type MobState } from './mob';
+import { ageText, COARSE_M, distanceText, fallErrorM, formatDm, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix, type MobState } from './mob';
 import { distressCall, type CallLang } from './mob-words';
 import type { Fix, LivePosition, LiveState } from './position';
 
@@ -34,10 +35,11 @@ export function sideText(relative: number): string {
 /** How good the marked place is. */
 export function markText(m: MobState): string {
   if (!m.fix) return L('Dès qu’une position arrive, elle est marquée ici.', 'As soon as a position comes, it is marked here.');
-  const error = metres(m.fix.accuracy);
+  const radius = fallErrorM(m);
+  const error = `± ${distanceText(Math.max(1, radius))}`;
   const gap = ageText(Math.abs(m.atMs - m.fix.t));
   const where = !m.stale ? L(`Position au moment de l’appui, ${error}.`, `Position when the button was pressed, ${error}.`) : m.fix.t <= m.atMs ? L(`Dernière position connue, ${gap} avant l’appui, ${error}.`, `Last known position, ${gap} before the press, ${error}.`) : L(`Première position reçue, ${gap} après l’appui, ${error}.`, `First position received, ${gap} after the press, ${error}.`);
-  return `${where}${m.fix.accuracy > COARSE_M ? L(' Peu précise : cherchez autour.', ' Not accurate: search around it.') : ''}`;
+  return `${where}${radius > COARSE_M ? L(' Peu précise : cherchez autour.', ' Not accurate: search around it.') : ''}`;
 }
 
 export class MobControl {
@@ -46,6 +48,8 @@ export class MobControl {
   private live_: LiveState;
   /** The last position seen, kept when the GPS is turned off. */
   private held: Fix | null = null;
+  /** The speed at that position, m/s. */
+  private heldSpeed: number | null = null;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private marker: maplibregl.Marker | null = null;
   private lang: CallLang = LANG;
@@ -97,7 +101,7 @@ export class MobControl {
   private mark(pressMs: number): void {
     // Pressed again: the first place is the one that counts
     if (this.state) return this.show();
-    this.state = markMob(pressMs, this.live_.fix ?? this.held);
+    this.state = markMob(pressMs, this.live_.fix ?? this.held, this.heldSpeed);
     this.keep();
     try {
       navigator.vibrate?.([300, 100, 300]);
@@ -141,7 +145,8 @@ export class MobControl {
     this.live_ = s;
     if (s.fix && s.fix !== this.held) {
       this.held = s.fix;
-      const next = this.state && withFix(this.state, s.fix);
+      this.heldSpeed = s.motion?.sogKt == null ? null : s.motion.sogKt / KN_PER_MS;
+      const next = this.state && withFix(this.state, s.fix, this.heldSpeed, Date.now());
       if (next && next !== this.state) return this.replace(next);
     }
     this.render();
@@ -234,7 +239,11 @@ export class MobControl {
     text('lon', dm ? dm.lon : '');
     text('mark', markText(m));
     r.after.hidden = !m.after;
-    if (m.after) text('after', L(`Marquer plutôt la position reçue ${ageText(m.after.t - m.atMs)} après l’appui`, `Mark the position received ${ageText(m.after.t - m.atMs)} after the press instead`));
+    if (m.after) {
+      const gap = ageText(Math.abs(m.after.t - m.atMs));
+      const late = m.after.t >= m.atMs;
+      text('after', L(`Marquer plutôt la position lue ${gap} ${late ? 'après' : 'avant'} l’appui`, `Mark the position read ${gap} ${late ? 'after' : 'before'} the press instead`));
+    }
     r.unsaved.hidden = this.kept;
     this.renderCall(m);
     if (!this.bar.hidden) this.bar.replaceChildren(icon(MOB_ICON), h('strong', null, TITLE), h('span', null, `${since} · ${bearing} · ${distance}`), h('span.mob-bar__back', null, L('Revenir', 'Return')));
@@ -244,6 +253,7 @@ export class MobControl {
     if (!m.fix) return L('Aucune place marquée pour l’instant', 'No place marked yet');
     if (w.silent && w.fixAgeMs !== null) return L('GPS muet : direction et distance inconnues', 'GPS silent: direction and distance unknown');
     if (w.coarse) return L('Position trop imprécise pour une direction', 'Position not accurate enough for a direction');
+    if (w.near && fallErrorM(m) > COARSE_M) return L('Vous êtes à la marque : la chute a pu avoir lieu plus loin', 'You are at the mark: the fall may have been farther away');
     if (w.near) return L('Tout près, dans l’erreur du GPS : cherchez des yeux', 'Very close, within the GPS error: look around you');
     if (w.bearing === null) return L('Direction inconnue sans position récente du bateau', 'Direction unknown without a recent position of the boat');
     return w.relative === null ? L('Flèche depuis le nord : cap du bateau inconnu', 'Arrow from north: the boat’s course is not known') : sideText(w.relative);

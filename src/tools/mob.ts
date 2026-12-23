@@ -10,8 +10,12 @@ import { angleDiff } from './nav-math';
 import type { Fix, Motion } from './position';
 
 export const MOB_KEY = 'kornog.mob.v1';
-/** A position older than this is not that of the press. */
-export const FRESH_MS = 15_000;
+/** A position read further than this from the press is not that of the press: 12 m at 8 knots. */
+const PRESS_MS = 3000;
+/** A better position still replaces the mark this long after the press: nobody has read it out yet. */
+const SETTLE_MS = 5000;
+/** The speed of a boat says nothing of what it did more than this before or after. */
+const STEADY_MS = 30_000;
 /** Past this age, where the person was from the last position helps nobody. */
 export const LOST_MS = 120_000;
 /** Once the boat may have moved this far since its last position, direction and distance are unknown. */
@@ -34,6 +38,8 @@ export interface MarkedFix {
   t: number;
   /** Metres. */
   accuracy: number;
+  /** Speed over the ground at that moment, m/s; null when not known. */
+  speed: number | null;
 }
 
 export interface MobState {
@@ -43,25 +49,41 @@ export interface MobState {
   fix: MarkedFix | null;
   /** The place was not read at the moment of the press. */
   stale: boolean;
-  /** The first position received after an old one was marked, when it is closer in time to the press. */
+  /** A position received later that is much nearer to the press than the one marked: offered, never taken. */
   after: MarkedFix | null;
 }
 
-const place = (f: Fix | MarkedFix): MarkedFix => ({ lat: f.lat, lon: f.lon, t: f.t, accuracy: f.accuracy });
+const place = (f: Fix | MarkedFix, speed = f.speed): MarkedFix => ({ lat: f.lat, lon: f.lon, t: f.t, accuracy: f.accuracy, speed });
 
-export function markMob(pressMs: number, held: Fix | null): MobState {
-  return { atMs: pressMs, fix: held ? place(held) : null, stale: !held || pressMs - held.t > FRESH_MS, after: null };
+/**
+ * How far from a position the boat can have been at the press, metres: the error of the GPS and the
+ * way made in between. The place is not extrapolated: the fall comes before the press, by a time
+ * nobody knows, so that a position moved along the course would only look more exact.
+ */
+function errorAt(pressMs: number, f: MarkedFix): number {
+  const gap = Math.abs(pressMs - f.t);
+  const speed = f.speed !== null && gap <= STEADY_MS ? Math.max(1, f.speed) : Math.max(CRUISE_MS, f.speed ?? 0);
+  return f.accuracy + (speed * gap) / 1000;
 }
+const marked = (atMs: number, fix: MarkedFix | null): MobState => ({ atMs, fix, stale: !fix || Math.abs(atMs - fix.t) > PRESS_MS, after: null });
+
+/** The error of the place marked, as the place of the press. */
+export const fallErrorM = (m: MobState): number => (m.fix ? errorAt(m.atMs, m.fix) : Infinity);
+
+/** `speed`: over the ground, m/s, for a GPS that does not give it with the position. */
+export const markMob = (pressMs: number, held: Fix | null, speed = held?.speed ?? null): MobState => marked(pressMs, held && place(held, speed));
 
 /** A position received while someone is overboard. */
-export function withFix(m: MobState, f: Fix): MobState {
-  if (!m.fix) return { ...m, fix: place(f) };
-  if (!m.stale || m.after || f.t <= m.atMs || m.fix.t >= m.atMs) return m;
-  return f.t - m.atMs < m.atMs - m.fix.t ? { ...m, after: place(f) } : m;
+export function withFix(m: MobState, f: Fix, speed = f.speed, nowMs = f.t): MobState {
+  const next = place(f, speed);
+  if (!m.fix) return marked(m.atMs, next);
+  const error = errorAt(m.atMs, next);
+  if (nowMs - m.atMs <= SETTLE_MS) return error < fallErrorM(m) ? marked(m.atMs, next) : m;
+  return error < fallErrorM(m) / 2 && (!m.after || error < errorAt(m.atMs, m.after)) ? { ...m, after: next } : m;
 }
 
-/** Mark the first position received after the press instead of the old one. */
-export const takeAfter = (m: MobState): MobState => (m.after ? { ...m, fix: m.after, after: null } : m);
+/** Mark the position offered instead of the first one. */
+export const takeAfter = (m: MobState): MobState => (m.after ? marked(m.atMs, m.after) : m);
 
 export interface MobReadout {
   /** Bearing to the place marked, degrees true. */
@@ -145,7 +167,7 @@ export function distanceText(m: number): string {
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 function readFix(v: unknown): MarkedFix | null {
   const f = v as MarkedFix | null;
-  return f && num(f.lat) && num(f.lon) && num(f.t) && num(f.accuracy) ? place(f) : null;
+  return f && num(f.lat) && num(f.lon) && num(f.t) && num(f.accuracy) ? place(f, num(f.speed) ? f.speed : null) : null;
 }
 
 export function loadMob(storage: KeyValueStorage | undefined = safeStorage()): MobState | null {
