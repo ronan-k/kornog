@@ -183,7 +183,7 @@ interface KnownFile {
  * Tell a reader the size of a file already known, which saves it a round trip. This reaches into the
  * library: should its insides change, the reader asks for the size itself, as it always did.
  */
-function tellSize(reader: WeatherMapLayerFileReader, url: string, size: number): void {
+export function tellSize(reader: WeatherMapLayerFileReader, url: string, size: number): void {
   const pool = (reader as unknown as { backendPool?: { backend?: (url: string) => KnownFile } }).backendPool;
   const file = pool?.backend?.(url);
   if (!file || file.fileSize !== null) return;

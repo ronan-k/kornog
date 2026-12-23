@@ -21,7 +21,8 @@ export const API = {
 } as const;
 
 export class RateLimitedError extends Error {
-  constructor(public retryAfterSeconds: number, public local = false) {
+  /** `until`: when the spent quota is renewed (UTC ms), if the service said which one it is. */
+  constructor(public retryAfterSeconds: number, public local = false, public until?: number) {
     super(local ? L('Quota local atteint', 'Local quota reached') : L('Limite de requêtes atteinte', 'Request limit reached'));
     this.name = 'RateLimitedError';
   }
@@ -34,6 +35,12 @@ export class UpstreamError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
+}
+
+/** « Daily API request limit exceeded »: the end of that day or hour, in UTC as the service counts. */
+function quotaRenewal(reason: string, now: number): number | undefined {
+  const period = /^daily/i.test(reason) ? 86_400_000 : /^hourly/i.test(reason) ? 3_600_000 : 0;
+  return period ? (Math.floor(now / period) + 1) * period : undefined;
 }
 
 export interface CostInput {
@@ -68,14 +75,17 @@ const LEDGER_KEY = 'kornog.budget.v1';
 export class Budget {
   private entries: LedgerEntry[] = [];
   blockedUntil = 0;
+  /** When the quota that is spent is renewed, 0 when unknown. Said to the user; it holds nothing back. */
+  private renewedAt = 0;
 
   constructor(private storage: Storage | undefined, private now: () => number = Date.now) {
     try {
       const raw = storage?.getItem(LEDGER_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as { e?: LedgerEntry[]; b?: number };
+        const parsed = JSON.parse(raw) as { e?: LedgerEntry[]; b?: number; u?: number };
         this.entries = Array.isArray(parsed.e) ? parsed.e.filter((x) => typeof x.t === 'number' && typeof x.c === 'number') : [];
         this.blockedUntil = typeof parsed.b === 'number' ? parsed.b : 0;
+        this.renewedAt = typeof parsed.u === 'number' ? parsed.u : 0;
       }
     } catch {
       this.entries = [];
@@ -90,7 +100,7 @@ export class Budget {
 
   private save() {
     try {
-      this.storage?.setItem(LEDGER_KEY, JSON.stringify({ e: this.entries, b: this.blockedUntil }));
+      this.storage?.setItem(LEDGER_KEY, JSON.stringify({ e: this.entries, b: this.blockedUntil, u: this.renewedAt }));
     } catch {
       // ignore quota errors
     }
@@ -156,8 +166,20 @@ export class Budget {
     return Math.max(0, Math.ceil((this.blockedUntil - this.now()) / 1000));
   }
 
-  block(seconds: number) {
+  block(seconds: number, renewedAt?: number) {
     this.blockedUntil = Math.max(this.blockedUntil, this.now() + seconds * 1000);
+    if (renewedAt) this.renewedAt = renewedAt;
+    this.save();
+  }
+
+  get renewal(): number | undefined {
+    return this.renewedAt > this.now() ? this.renewedAt : undefined;
+  }
+
+  /** The service answered: whatever quota was spent no longer is. */
+  accepted() {
+    if (!this.renewedAt) return;
+    this.renewedAt = 0;
     this.save();
   }
 }
@@ -170,6 +192,8 @@ export interface GetOptions {
   signal?: AbortSignal;
   /** Without network, the answer kept for a place this near will do: `awayKm` then says how far it is. */
   nearKm?: number;
+  /** Asked by the app itself, in the background: a refusal is not announced again. */
+  quiet?: boolean;
 }
 
 export interface Result<T> {
@@ -246,12 +270,12 @@ export class PointClient {
     return p;
   }
 
-  private async fetchAndStore<T>(url: string, { cost, signal }: GetOptions, staleData?: T, staleAt?: number): Promise<Result<T>> {
+  private async fetchAndStore<T>(url: string, { cost, signal, quiet }: GetOptions, staleData?: T, staleAt?: number): Promise<Result<T>> {
     const stale = (): Result<T> | undefined => (staleData !== undefined ? { data: staleData, stale: true, fetchedAt: staleAt ?? 0 } : undefined);
     if (cost > 0) {
       // Too long to wait for: why, and null when the request may wait its turn
       const tooLong = (wait: number): RateLimitedError | null => {
-        if (Number.isFinite(wait) && this.budget.refusedFor() > MAX_REFUSED_WAIT_S) return new RateLimitedError(wait);
+        if (Number.isFinite(wait) && this.budget.refusedFor() > MAX_REFUSED_WAIT_S) return new RateLimitedError(wait, false, this.budget.renewal);
         return wait > MAX_QUEUE_WAIT_S ? new RateLimitedError(Number.isFinite(wait) ? wait : 3600, true) : null;
       };
       const sleep = this.opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -262,7 +286,7 @@ export class PointClient {
         if (err) {
           const s = stale();
           if (s) return s;
-          this.emit(err);
+          if (!quiet) this.emit(err);
           throw err;
         }
         await sleep(wait * 1000);
@@ -281,9 +305,10 @@ export class PointClient {
     }
     if (response.status === 429) {
       const retry = Number(response.headers.get('retry-after')) || 60;
-      this.budget.block(retry);
-      const err = new RateLimitedError(retry);
-      this.emit(err);
+      const { reason } = (await response.json().catch(() => ({}))) as { reason?: unknown };
+      this.budget.block(retry, quotaRenewal(String(reason ?? ''), (this.opts.now ?? Date.now)()));
+      const err = new RateLimitedError(retry, false, this.budget.renewal);
+      if (!quiet) this.emit(err);
       const s = stale();
       if (s) return s;
       throw err;
@@ -302,6 +327,7 @@ export class PointClient {
       }
       throw new UpstreamError(response.status, reason);
     }
+    if (cost > 0) this.budget.accepted();
     const actual = Number(response.headers.get('x-ratelimit-cost'));
     if (cost > 0 && Number.isFinite(actual) && actual > 0 && actual !== cost) this.budget.correctLast(cost, actual);
     let data: T;

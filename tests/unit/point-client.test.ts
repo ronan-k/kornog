@@ -84,6 +84,38 @@ describe('PointClient', () => {
   });
 });
 
+describe('PointClient and the end of a refusal', () => {
+  const NOW = Date.UTC(2026, 11, 23, 18, 40);
+  const refusing = (reason: string, storage = new MemStorage()) =>
+    new PointClient({ cache: new MemoryCache(), storage, now: () => NOW, sleep: async () => {}, fetcher: async () => new Response(JSON.stringify({ error: true, reason }), { status: 429 }) });
+  const until = async (c: PointClient) => ((await c.get('https://x/a', { cost: 1 }).catch((e) => e)) as RateLimitedError).until;
+
+  it('is told from the quota that is spent: the day and the hour of the service are in UTC', async () => {
+    expect(await until(refusing('Daily API request limit exceeded. Please try again tomorrow.'))).toBe(Date.UTC(2026, 11, 24));
+    expect(await until(refusing('Hourly API request limit exceeded. Please try again in the next hour.'))).toBe(Date.UTC(2026, 11, 23, 19));
+    expect(await until(refusing('Minutely API request limit exceeded. Please try again in one minute.'))).toBeUndefined();
+  });
+
+  it('is still known for the requests held back afterwards, after a reload too, and does not lengthen the wait', async () => {
+    const storage = new MemStorage();
+    const c = refusing('Daily API request limit exceeded. Please try again tomorrow.', storage);
+    await until(c);
+    const err = (await c.get('https://x/b', { cost: 1 }).catch((e) => e)) as RateLimitedError;
+    expect(err.until).toBe(Date.UTC(2026, 11, 24));
+    expect(err.retryAfterSeconds).toBe(60);
+    expect(await until(refusing('', storage))).toBe(Date.UTC(2026, 11, 24));
+  });
+
+  it('a quiet request does not raise the notice', async () => {
+    const c = refusing('Daily API request limit exceeded.');
+    const told = vi.fn();
+    c.onRateLimited(told);
+    await c.get('https://x/a', { cost: 1, quiet: true }).catch(() => undefined);
+    await c.get('https://x/b', { cost: 1, quiet: true }).catch(() => undefined);
+    expect(told).not.toHaveBeenCalled();
+  });
+});
+
 describe('PointClient storage', () => {
   it('a second client sharing the storage sees the ledger and the 429 block of the first', async () => {
     const storage = new MemStorage();
