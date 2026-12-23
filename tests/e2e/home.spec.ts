@@ -213,3 +213,21 @@ test.describe('place sheet on a phone', () => {
       expect(await onTop(page, '.point-panel__close')).toBe(true);
     });
 });
+
+test.describe('text at 200 %', () => {
+  test.use(PHONE);
+  test('the card keeps the name on its line and everything inside', async ({ page }) => {
+    await mock(page);
+    await known(page);
+    await page.goto('./');
+    await expect(page.locator('.home .today__speed')).toBeVisible();
+    await page.addStyleTag({ content: 'html{font-size:200%}' });
+    const title = page.locator('.home__title span');
+    await expect.poll(() => title.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(60);
+    const { body, card } = await page.locator('.home').evaluate((el) => ({ card: el.getBoundingClientRect().bottom, body: el.querySelector('.home__body')!.getBoundingClientRect() }));
+    expect(await page.locator('.home__body').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    expect(body.height).toBeGreaterThan(80);
+    expect(body.bottom).toBeLessThanOrEqual(card + 1);
+    await expect(page.getByRole('button', { name: 'Tout voir' })).toBeVisible();
+  });
+});

@@ -79,7 +79,7 @@ export class HomeCard {
         'header.home__head',
         null,
         this.title,
-        h('button.btn.home__open', { type: 'button', onclick: full }, L('Tout voir', 'See all'), icon(ICONS.next)),
+        h('button.btn.home__open', { type: 'button', 'aria-label': L('Tout voir', 'See all'), onclick: full }, h('span', null, L('Tout voir', 'See all')), icon(ICONS.next)),
         h('button.btn.btn--icon.home__close', { type: 'button', 'aria-label': L('Fermer la fiche de mon port', 'Close my port’s card'), title: L('Fermer', 'Close'), onclick: () => this.dismiss() }, icon(ICONS.close))
       ),
       h('div.home__body', null, this.problem, this.answer, this.date, this.spots)
