@@ -46,7 +46,7 @@ describe('the tools in English', () => {
   it('writes files for English readers and reads back its own GPX', async () => {
     const { buildCsv, buildGpx, parseGpx } = await import('../../src/tools/routing/plan');
     const [head, row] = buildCsv([LEG] as never, { distUnit: 'NM' }).split('\r\n');
-    expect(head).toMatch(/^\uFEFFLeg,Time \(UTC\),True heading \(°\),Distance \(NM\)/);
+    expect(head).toMatch(/^\uFEFFLeg,Time \(UTC\),True course \(°\),Distance \(NM\)/);
     expect(row.split(',')).toHaveLength(head.split(',').length);
     expect(row).toContain('1.00,12.5,18.3,60,port,');
     const points = [{ lat: 48, lon: -5 }, { lat: 48.1, lon: -5 }, { lat: 48.2, lon: -5 }];

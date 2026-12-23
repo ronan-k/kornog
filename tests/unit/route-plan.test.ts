@@ -104,7 +104,7 @@ describe('buildCsv', () => {
     const lines = csv.replace(/^﻿/, '').trim().split(/\r?\n/);
     expect(lines).toHaveLength(3);
     expect(lines[0]).toContain('Distance (NM)');
-    expect(lines[0]).toContain('Cap vrai (°)');
+    expect(lines[0]).toContain('Route vraie (°)');
     expect(lines[0].split(';').length).toBe(lines[1].split(';').length);
     expect(lines[1]).toMatch(/\d,\d/);
     expect(lines[1]).toContain('2026-12-19T');

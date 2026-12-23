@@ -32,7 +32,7 @@ describe('the page taken aboard', () => {
     const t = flat(el.textContent);
     expect(t).toContain('Brest → Camaret');
     expect(t).toContain('Gwalarn (First 31.7)');
-    expect(t).toContain('Cap vrai');
+    expect(t).toContain('Route vraie');
     const rows = [...el.querySelectorAll('tbody tr')].map((r) => flat(r.textContent));
     expect(rows[0]).toMatch(/^1 Brest ?14:00/);
     // No map on paper: a turn without a name gives its position

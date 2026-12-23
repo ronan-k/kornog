@@ -74,7 +74,7 @@ describe('plan view', () => {
     const el = build();
     const heads = [...el.querySelectorAll('thead th')].map((t) => t.textContent);
     expect(heads).toContain('Dist. (NM)');
-    expect(heads).toContain('Cap vrai (°)');
+    expect(heads).toContain('Route vraie (°)');
     expect(el.querySelectorAll('tbody.plan__leg')).toHaveLength(2);
     expect(el.textContent).toContain('Arrivée avec marge de 10 %');
     expect(el.querySelector('.plan__row td:nth-child(4)')?.textContent).not.toMatch(/NM/);

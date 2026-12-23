@@ -205,7 +205,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
         null,
         h('th', { scope: 'col' }, L('Vers', 'To')),
         h('th', { scope: 'col' }, L('Passage', 'Time')),
-        h('th', { scope: 'col' }, L('Cap vrai (°)', 'True heading (°)')),
+        h('th', { scope: 'col' }, L('Route vraie (°)', 'True course (°)')),
         h('th', { scope: 'col' }, `Dist. (${distUnit})`),
         h('th', { scope: 'col' }, L(`Vent moy. / raf. (${windUnit(units)})`, `Mean wind / gust (${windUnit(units)})`)),
         h('th', { scope: 'col' }, L('Angle (°) amures', 'Angle (°), tack')),
@@ -236,7 +236,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     lightNode(legs, s),
     h('div.plan__scroll', null, table),
     h('div.plan__sail', null, h('p.plan__caption.small', null, L('Allures (part du temps de navigation)', 'Points of sail (share of the time under way)')), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
-    h('p.plan__key.muted.small', null, L('Cap vrai : cap par rapport au nord géographique. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.', 'True heading: measured from true north. Port: port tack, Stbd: starboard tack. Wind: average over the leg, then the strongest gust; the strongest wind of the passage is at the top of the plan. “To”: tap a leg to see it on the map and set the timeline to the time you pass.')),
+    h('p.plan__key.muted.small', null, L('Route vraie : direction du tronçon par rapport au nord géographique ; au louvoyage, ce n’est pas le cap à tenir. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.', 'True course: direction of the leg from geographic north; when beating, not the heading to steer. Port: port tack, Stbd: starboard tack. Wind: average over the leg, then the strongest gust; the strongest wind of the passage is at the top of the plan. “To”: tap a leg to see it on the map and set the timeline to the time you pass.')),
     assumptionList
   );
 }

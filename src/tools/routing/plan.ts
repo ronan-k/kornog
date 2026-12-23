@@ -32,7 +32,7 @@ export interface PlanLeg {
   /** Passage time at the end of the leg. */
   endMs: number;
   durationH: number;
-  /** True heading, degrees. */
+  /** True course, degrees. */
   headingDeg: number;
   /** Average wind on the leg. */
   twsKn: number;
@@ -232,7 +232,7 @@ export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi'; 
   // One decimal, except for a Beaufort force
   const wind = (kn: number) => (units.speed === 'bft' ? windNumber(kn, units) : dec(convert(kn / KN_PER_MS, 'speed', units), 1));
   const perUnit = opts.distUnit === 'NM' ? KM_PER_NM : opts.distUnit === 'mi' ? 1.609344 : 1;
-  const head = [L('Tronçon', 'Leg'), L('Passage (UTC)', 'Time (UTC)'), L('Cap vrai (°)', 'True heading (°)'), `Distance (${opts.distUnit})`, L(`Vent moyen (${windUnit(units)})`, `Mean wind (${windUnit(units)})`), L(`Rafales (${windUnit(units)})`, `Gusts (${windUnit(units)})`), L('Angle au vent (°)', 'Wind angle (°)'), L('Amures', 'Tack'), L('Allure', 'Point of sail'), L('Vitesse polaire (nd)', 'Polar speed (kn)'), L('VMG (nd)', 'VMG (kn)'), L('Virements', 'Tacks'), L('Empannages', 'Gybes'), L('Moteur', 'Engine'), L('Durée (min)', 'Duration (min)'), L('Latitude arrivée', 'Arrival latitude'), L('Longitude arrivée', 'Arrival longitude')];
+  const head = [L('Tronçon', 'Leg'), L('Passage (UTC)', 'Time (UTC)'), L('Route vraie (°)', 'True course (°)'), `Distance (${opts.distUnit})`, L(`Vent moyen (${windUnit(units)})`, `Mean wind (${windUnit(units)})`), L(`Rafales (${windUnit(units)})`, `Gusts (${windUnit(units)})`), L('Angle au vent (°)', 'Wind angle (°)'), L('Amures', 'Tack'), L('Allure', 'Point of sail'), L('Vitesse polaire (nd)', 'Polar speed (kn)'), L('VMG (nd)', 'VMG (kn)'), L('Virements', 'Tacks'), L('Empannages', 'Gybes'), L('Moteur', 'Engine'), L('Durée (min)', 'Duration (min)'), L('Latitude arrivée', 'Arrival latitude'), L('Longitude arrivée', 'Arrival longitude')];
   const rows = legs.map((l) =>
     [
       String(l.index + 1),

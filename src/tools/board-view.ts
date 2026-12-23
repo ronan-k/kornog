@@ -82,7 +82,7 @@ function legsNode(input: BoardInput): HTMLElement {
     // No map on paper: a turn without a name is found by its position
     return h('th', { scope: 'row', role: 'rowheader' }, h('span.board__no', null, label), ' ', name ?? h('span.board__at', null, `${tied(at.lat)} ${tied(at.lon)}`));
   };
-  const heads = [L('Point', 'Point'), L('Heure', 'Time'), L('Cap vrai', 'True course'), 'NM', L(`Vent/\u200braf. (${windUnit(units)})`, `Wind/\u200bgust (${windUnit(units)})`), L('Allure', 'Point of sail')];
+  const heads = [L('Point', 'Point'), L('Heure', 'Time'), L('Route vraie', 'True course'), 'NM', L(`Vent/\u200braf. (${windUnit(units)})`, `Wind/\u200bgust (${windUnit(units)})`), L('Allure', 'Point of sail')];
   return h(
     'table.board__legs',
     { role: 'table' },
