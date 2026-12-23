@@ -6,6 +6,7 @@ import { L } from '../i18n';
 import { LANG } from '../i18n';
 import type { AppContext } from '../app';
 import { API, buildUrl } from '../data/point-client';
+import { HARBOURS } from '../data/harbours';
 import { NARROWS } from '../data/stream-atlas';
 import { TIDE_PORTS } from '../data/tide-ports';
 import { flyTo } from '../map/map';
@@ -96,6 +97,19 @@ export function passagesNamed(text: string): Option[] {
   const q = plain(text);
   if (q.length < 3 || COMMON.test(q)) return [];
   return NARROWS.filter((n) => ` ${plain(n.name)}`.includes(` ${q}`)).map((n) => ({ name: n.name, lat: n.lat, lon: n.lon, detail: L('Passage à fort courant', 'Passage with a strong stream') }));
+}
+
+/** A town of the service and its harbour are the same place this close. */
+const SAME_TOWN_KM = 3;
+const inFull = (text: string) => plain(text).replace(/^st /, 'saint ');
+
+/** The answer of the service, with the harbours of that name it had no room for; nothing of it is taken away. */
+export function withHarbours<T extends { name: string; latitude: number; longitude: number }>(text: string, found: readonly T[]): (T | (typeof HARBOURS)[number])[] {
+  const q = inFull(text);
+  // « Saint » alone, or two letters, name no harbour
+  if (q.length < 4 || /^sainte?$/.test(q)) return [...found];
+  const missing = HARBOURS.filter((p) => plain(p.name).startsWith(q) && !found.some((r) => plain(r.name) === plain(p.name) || haversine({ lat: r.latitude, lon: r.longitude }, { lat: p.latitude, lon: p.longitude }) < SAME_TOWN_KM));
+  return [...found, ...missing];
 }
 
 export interface SearchOptions {
@@ -252,7 +266,7 @@ export function createSearch(ctx: AppContext, options: SearchOptions = {}): HTML
       }
       // Without a map, rank as if it showed France
       const c = ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
-      places = passages.concat((c ? rankGeocoding(found, { lat: c.lat, lon: c.lng }) : found).map((r) => ({
+      places = passages.concat(rankGeocoding<GeoResult>(withHarbours(text, found), { lat: c.lat, lon: c.lng }).map((r) => ({
         name: r.name,
         lat: r.latitude,
         lon: r.longitude,

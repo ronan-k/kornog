@@ -4,7 +4,7 @@ import { API, buildUrl } from '../data/point-client';
 import { L, LANG } from '../i18n';
 import type { RoutePoint } from '../state/route-link';
 import { haversine } from './geo';
-import { fallbackQueries, parseCoordinates, passagesNamed, rankGeocoding } from './search';
+import { fallbackQueries, parseCoordinates, passagesNamed, rankGeocoding, withHarbours } from './search';
 
 export type PlaceKind = 'here' | 'home' | 'favourite' | 'recent' | 'place';
 
@@ -72,7 +72,7 @@ export async function findPlaces(ctx: Pick<AppContext, 'client' | 'map'>, text: 
   const c = ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
   return [
     ...passages,
-    ...rankGeocoding(found, { lat: c.lat, lon: c.lng }).map((r): PlaceOption => ({ kind: 'place', point: { lat: r.latitude, lon: r.longitude, name: r.name }, detail: [r.admin1 !== r.name ? r.admin1 : '', r.country].filter(Boolean).join(', ') }))
+    ...rankGeocoding<GeoResult>(withHarbours(text, found), { lat: c.lat, lon: c.lng }).map((r): PlaceOption => ({ kind: 'place', point: { lat: r.latitude, lon: r.longitude, name: r.name }, detail: [r.admin1 !== r.name ? r.admin1 : '', r.country].filter(Boolean).join(', ') }))
   ];
 }
 

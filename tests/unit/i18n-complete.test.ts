@@ -8,7 +8,7 @@ const SRC = resolve(__dirname, '../../src');
 /** Proper names, the same in both languages: taken out of a text before it is judged. Add to it names only. */
 const NAMES = /Français|Météo-France|Vélodrome|Finistère|Golfe Normand-Breton|Le Havre|Le Conquet|Les Sables-d’Olonne|La Rochelle|Raz de Sein|Île-d’Aix|Noto Sans|Références altimétriques maritimes|Atlas de courants de marée 2D/g;
 /** Files that hold names of places and of sources, and nothing else. */
-const NAMES_ONLY = new Set(['data/tide-ports.ts', 'data/stream-atlas.ts', 'data/tide-gates.ts']);
+const NAMES_ONLY = new Set(['data/tide-ports.ts', 'data/stream-atlas.ts', 'data/tide-gates.ts', 'data/harbours.ts']);
 /** The distress call, shown in both languages at once whatever the one of the interface. */
 const BOTH_AT_ONCE = new Set(['tools/mob-words.ts']);
 const FRENCH = /[àâéèêëîïôùûçœÀÉÈÊÎÔÇŒ]|(?:^|[\s’'(«])(?:le|la|les|des|du|une?|et|ou|vers|dans|sur|pour|vent|vous|votre|pas|heures?|jours?|nuit|mer|rafales?|carte|aucun|sans|avec|est|sont|plus|moins)(?=[\s,.:;!?)»’]|$)/i;
