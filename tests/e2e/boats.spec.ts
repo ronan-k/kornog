@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // « Mon bateau »: the list of models is the real file of the build; no forecast is needed.
 

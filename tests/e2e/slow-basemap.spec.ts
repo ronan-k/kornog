@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { mockBasemap, mockForecast } from './mock-basemap';
 
 // The basemap service is slow, or never answers: what a sailor needs is there all the same, and the

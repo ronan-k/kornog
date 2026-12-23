@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { decodeBoats } from '../../src/tools/boats';
 import type { TrackPoint } from '../../src/tools/logbook';
 import { beat, HOUR, record, upwindAngle, type Leg } from '../unit/lived-helpers';

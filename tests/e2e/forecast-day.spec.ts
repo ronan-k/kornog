@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // « Aujourd'hui », the hour-by-hour table and the time zoom of the charts. Open-Meteo is mocked.
 

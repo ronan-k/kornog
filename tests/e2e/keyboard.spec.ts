@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 /** Keyboard only: the focus is never left on the page itself when a tool opens, changes or closes. */
 const focusIsLost = (page: Page) => page.evaluate(() => !document.activeElement || document.activeElement === document.body);

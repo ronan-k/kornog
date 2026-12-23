@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The sheet to take aboard and the text for someone ashore. The tides are computed in the page, so the
 // clock is set: 17 December 2026. Mocked forecast, 12 kn from the west.

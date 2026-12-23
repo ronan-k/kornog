@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // Navigation mode: a 2-point route near Brest, the HUD, then the boat arrives at the last waypoint.
 // The forecast wind may or may not load (live data): nothing here depends on it.

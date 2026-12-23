@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 const COMPARE = './?couche=wind&modele=ecmwf_ifs&c=46.5,-4.0,6&cmp=arome_hd';
 

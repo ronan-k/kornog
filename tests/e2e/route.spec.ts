@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The route and measure tools work on points laid on the map: no forecast is needed for these checks.
 

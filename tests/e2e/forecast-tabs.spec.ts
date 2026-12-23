@@ -1,11 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // Models by the hour, gust probabilities, sailing windows, sources and the weight of the panel.
 
 const HOURS = 16 * 24;
 
 async function mock(page: Page, gust = 12): Promise<void> {
-  const fulfil = (value: (name: string, i: number) => number | null) => async (route: import('@playwright/test').Route) => {
+  const fulfil = (value: (name: string, i: number) => number | null) => async (route: import('./fixtures').Route) => {
     const url = new URL(route.request().url());
     const t0 = Math.floor(Date.now() / 86_400_000) * 86400;
     const h: Record<string, (number | null)[]> = { time: Array.from({ length: HOURS }, (_, i) => t0 + i * 3600) };

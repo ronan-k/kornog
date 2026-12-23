@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { mockBasemap, mockForecast } from './mock-basemap';
 
 // A route kept in one tap, then sailed with the network cut: chart, plan, figures and forecast are

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // First opening, home port, favourites compared, last view and the tools with words. Open-Meteo is mocked.
 

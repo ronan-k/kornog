@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // What three test sailors stumbled on in the route tool. The forecast is mocked: the wind builds
 // from 6 to 12 m/s over two days, from the south-west, with gusts at 1.5 times the wind.

@@ -1,11 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 // These tests talk to the real open data services (Open-Meteo, OpenFreeMap): they need network.
 
 /** Uncaught errors and console errors from our own code. A third-party tile or radar frame that
  * fails to load is the network's business, not a bug, so resource load failures are left out. */
-function collectErrors(page: import('@playwright/test').Page): string[] {
+function collectErrors(page: import('./fixtures').Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {

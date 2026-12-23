@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 const TRINITE = './?couche=chart&c=47.565,-3.01,13';
 /** Screen points at that view, 1400x900: the hills of Saint-Philibert, and the open bay. */

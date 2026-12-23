@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The route is framed in what is left of the map once the panel, the tools and the timeline are drawn over it.
 

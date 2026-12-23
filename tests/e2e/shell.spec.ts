@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 /** Is the middle of this element what a finger would touch there? */
 const reachable = (page: Page, selector: string) =>

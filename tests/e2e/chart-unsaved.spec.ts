@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The chart with no network, away from what the device holds. The basemap tiles are refused the way a
 // lost connection refuses them; the service worker is left out so that every request passes here.

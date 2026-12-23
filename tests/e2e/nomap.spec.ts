@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 // The owner's iPhone refuses WebGL 2 (Lockdown Mode): the app must still give forecasts.
 test.beforeEach(async ({ page }) => {

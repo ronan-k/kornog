@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The unit written in the legend is a control: it is seen as one, and changes the unit everywhere at once.
 
@@ -9,7 +9,7 @@ const HOURS = 16 * 24;
 async function mock(page: Page, mode: 'ok' | 'down' = 'ok'): Promise<void> {
   const t0 = Math.floor(Date.now() / 86_400_000) * 86400;
   const now = Math.floor(Date.now() / 1000);
-  const weather = async (route: import('@playwright/test').Route) => {
+  const weather = async (route: import('./fixtures').Route) => {
     const url = new URL(route.request().url());
     const h: Record<string, number[]> = { time: Array.from({ length: HOURS }, (_, i) => t0 + i * 3600) };
     for (const n of (url.searchParams.get('hourly') ?? '').split(',').filter(Boolean))

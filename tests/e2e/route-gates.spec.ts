@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // Passes ruled by the stream, and « Arriver avant ». The tides are computed in the page, so the clock
 // is set: neap tides, 17 December 2026 (high water at Brest about 10:40 and 23:15). Mocked forecast.

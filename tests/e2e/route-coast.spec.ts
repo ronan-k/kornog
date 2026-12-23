@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The way round the coast on the real basemap tiles: two points either side of the Crozon peninsula,
 // whose straight line crosses it. The forecast is mocked: a steady 12 kn from the south-west.

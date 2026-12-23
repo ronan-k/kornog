@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The sea card of the Prévision tab and the phone bottom sheet of the measure/route tools.
 // Open-Meteo is mocked, so neither depends on live data.

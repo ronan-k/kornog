@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The departure planner on a mocked forecast: calm for the next day, then a fair beam wind.
 // The recommended departure must fall after the calm, and « Choisir » must plan that departure.

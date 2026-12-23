@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The whole offline path on the production build with its service worker: save a harbour-sized
 // region near Brest from the live services, cut the network, reload, read it, come back online.

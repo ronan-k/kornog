@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // A route as on a road map: from a place found by name to an answer, by touch. The forecast and the
 // place search are mocked; the coastline comes from the real basemap tiles.

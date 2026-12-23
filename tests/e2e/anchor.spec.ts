@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 test.use({ geolocation: { latitude: 48.39, longitude: -4.49, accuracy: 8 }, permissions: ['geolocation'] });
 

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // « What changed since last night » and the hours over a sill, on the home card and in the place
 // panel. Open-Meteo is mocked; the forecast seen the night before is put in the device's storage.

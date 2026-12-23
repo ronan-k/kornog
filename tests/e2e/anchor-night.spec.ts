@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 /** Houat, Treac'h er Gourèd. */
 const HOUAT = { latitude: 47.386, longitude: -2.945, accuracy: 8 };

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 /** Share of clearly coloured pixels on the map: the weather field is vivid, the bare basemap is pale. */
 async function vividShare(page: Page): Promise<number> {
