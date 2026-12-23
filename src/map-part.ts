@@ -29,3 +29,4 @@ export { Legend } from './ui/legend';
 export { ModelPicker } from './ui/model-picker';
 export { attachProbe } from './ui/probe';
 export { SeaGapNote } from './ui/sea-gap';
+export { CoastGapNote } from './ui/coast-gap';

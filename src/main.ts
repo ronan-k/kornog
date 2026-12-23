@@ -378,7 +378,8 @@ async function boot() {
     Legend,
     ModelPicker,
     attachProbe,
-    SeaGapNote
+    SeaGapNote,
+    CoastGapNote
   } = part;
 
   // Saving a region needs storage for its index and the Cache API for its files
@@ -592,7 +593,7 @@ async function boot() {
       const open = bottom.classList.toggle('is-expanded');
       detailsButton.setAttribute('aria-expanded', String(open));
     } }, icon(ICONS.chevron));
-    const bottom = h('div.bottom', null, h('div.bottom__actions', null, drawer.mobileButton, toolsButton, detailsButton), liveControls.readout, observations.el, picker.note, new SeaGapNote(ctx, controller).el, h('div.bottom__row', null, timeline.el, picker.chip, legend.el, chartKey.el));
+    const bottom = h('div.bottom', null, h('div.bottom__actions', null, drawer.mobileButton, toolsButton, detailsButton), liveControls.readout, observations.el, picker.note, new SeaGapNote(ctx, controller).el, new CoastGapNote(ctx, chart).el, h('div.bottom__row', null, timeline.el, picker.chip, legend.el, chartKey.el));
     new ResizeObserver(() => chrome.style.setProperty('--bottom-h', `${bottom.offsetHeight}px`)).observe(bottom);
     // Phones: the layer drawer is a bottom sheet too
     attachSheet(drawer.drawer, 'half');

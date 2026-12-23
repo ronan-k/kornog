@@ -176,7 +176,7 @@ describe('coast of the chart when basemap tiles fail', () => {
     expect(drawn.at(-1)!.features).toHaveLength(0);
   });
 
-  it('ignores the tiles of the other sources, and says nothing outside the chart', async () => {
+  it('ignores the tiles of the other sources, and paints no grey under the weather', async () => {
     vi.useFakeTimers();
     const other = await chart();
     for (let up = 0; up <= 10; up++) other.tile('error', 'errored', up, 'kornog-depth');
@@ -185,7 +185,8 @@ describe('coast of the chart when basemap tiles fail', () => {
     const weather = await chart('wind');
     for (let up = 0; up <= 10; up++) weather.tile('error', 'errored', up);
     vi.advanceTimersByTime(500);
-    expect(weather.last().coast).toBeUndefined();
+    // Said, for the weather note, but not painted over the field
+    expect(weather.last().coast).toBe('none');
     expect(weather.drawn).toEqual([]);
   });
 

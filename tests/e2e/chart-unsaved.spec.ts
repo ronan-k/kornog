@@ -84,3 +84,15 @@ test('when the network returns, the tiles that failed are asked for again and th
   expect((await mapShares(page)).grey).toBeLessThan(0.05);
 });
 
+
+test('in the weather view, a place with no base map says that coasts are not drawn', async ({ page }) => {
+  await cutNetwork(page, -1);
+  await page.goto('./?c=47.3,-3.2,10&couche=wind');
+  const note = page.locator('.coast-gap');
+  await expect(note).toContainText('côtes et îles ne sont pas dessinées');
+  await expect(note).toBeInViewport();
+  // Switched to the chart, the chart key says it instead
+  await page.goto(BELLE_ILE);
+  await expect(page.locator('.chart-key__coast')).toContainText('pas de carte ici');
+  await expect(page.locator('.coast-gap')).toBeHidden();
+});

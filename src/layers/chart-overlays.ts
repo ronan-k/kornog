@@ -24,7 +24,7 @@ export interface DepthState {
   spacingM: number;
   /** Where the sea marks on screen come from; absent when none are shown. */
   marks?: MarkSource;
-  /** How the coastline on screen falls short of the scale; absent when it does not, and outside the chart. */
+  /** How the coastline on screen falls short of the scale, in either view; absent when it does not. */
   coast?: Exclude<CoastState, 'exact'>;
 }
 
@@ -162,11 +162,12 @@ export class ChartOverlays {
     const source = this.map.getSource(this.basemap.sourceId() ?? '') as { maxzoom?: number } | undefined;
     const maxZoom = source?.maxzoom ?? FULL_DETAIL_ZOOM;
     // Nothing failed and tiles as deep as the service has: nothing to look for, the usual case
-    if (this.view.chart && (feed.hasFailures || maxZoom < FULL_DETAIL_ZOOM)) {
+    if (feed.hasFailures || maxZoom < FULL_DETAIL_ZOOM) {
       const b = this.map.getBounds();
       const read = feed.stateIn(this.map.getZoom(), { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() }, maxZoom);
       if (read.state !== 'exact') coast = read.state;
-      gaps = read.gaps;
+      // Only the chart paints what has no tile: under the weather colours the grey would hide the field
+      if (this.view.chart) gaps = read.gaps;
     }
     const drawn = gaps.map((t) => `${t.z}/${t.x}/${t.y}`).join(' ');
     if (drawn !== this.gapsDrawn) {
