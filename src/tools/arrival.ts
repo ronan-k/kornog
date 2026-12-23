@@ -16,6 +16,9 @@ export interface ArrivalDoubt {
   blocked: boolean;
   /** « dans le Raz de Sein » */
   where: string;
+  names: string[];
+  /** Its pass already says so, with its own hours: not said a second time. */
+  told?: boolean;
   /** « arrivée non fiable » or « pas d’arrivée » */
   short: string;
   text: string;
@@ -36,6 +39,7 @@ export function arrivalDoubt(passages: readonly PassageCrossing[] | undefined, u
   return {
     blocked,
     where,
+    names,
     short: blocked ? L('pas d’arrivée', 'no arrival') : L('arrivée non fiable', 'arrival not reliable'),
     text: blocked
       ? L(`Pas d’heure d’arrivée : ${where}, le courant contraire (${kn} au plus fort) dépasse la vitesse de votre bateau à cette heure.`, `No time of arrival: ${where}, the foul stream (${kn} at its strongest) is faster than your boat at that time.`)

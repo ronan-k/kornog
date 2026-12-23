@@ -47,6 +47,8 @@ export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units:
     const stream = !p?.stream ? L('Courant avec vous, force non connue de Kornog.', 'Stream with you, strength not known to Kornog.') : p.stream.way === 'slack' ? L('Courant faible.', 'Weak stream.') : L(`Courant ${streamWords(p.stream, units)}.`, `Stream ${streamWords(p.stream, units)}.`);
     return L(`${name} : vous y passez à ${time}, bonne heure de marée ${window}. ${stream}${wind}`, `${name}: you pass at ${time}, a good time of tide ${window}. ${stream}${wind}`);
   }
+  // What it does to the arrival belongs to the same line
+  const held = p?.held === 'stopped' ? L(', plus fort que votre bateau : pas d’heure d’arrivée', ', faster than your boat: no time of arrival') : p?.held ? L(' : arrivée non fiable', ': arrival not reliable') : '';
   const kn = p?.stream && (c.state !== 'against' || p.stream.way === 'against') && p.stream.way !== 'slack' ? ` (${knots(p.stream.kn, units)})` : '';
   const why = {
     against: L(`courant contre vous${kn}`, `stream against you${kn}`),
@@ -62,7 +64,7 @@ export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units:
         ? NO_SURE_HOUR
         : passHoursText(c, startMs);
   const then = what && ` ${what}`;
-  return L(`${name} : ${you} à ${time}, ${why}.${then}`, `${name}: ${you} at ${time}, ${why}.${then}`) + (wind && L(' Vent prévu contre le courant : mer dure.', ' Forecast wind against the stream: rough sea.'));
+  return L(`${name} : ${you} à ${time}, ${why}${held}.${then}`, `${name}: ${you} at ${time}, ${why}${held}.${then}`) + (wind && L(' Vent prévu contre le courant : mer dure.', ' Forecast wind against the stream: rough sea.'));
 }
 
 /** The next hours of a pass, folded when the one planned is right. */

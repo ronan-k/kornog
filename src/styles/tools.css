@@ -542,7 +542,7 @@
 }
 .polar > summary,
 .polar__pro > summary,
-:is(.plan__assumptions, .plan__legs) > summary {
+.plan__assumptions > summary {
   min-height: var(--touch-target);
   display: flex;
   align-items: center;

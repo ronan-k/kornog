@@ -1601,6 +1601,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const input = { units: units(), calc, profileLabel: base.label, imported: polarOrigin(prefs) === 'imported', modelBoats: base.boats, edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: stepMin(), fetchedAt: source.fetchedAt, stale: source.stale, current, coast };
     const warnings = planWarnings(legs, way, multiDay, !!current);
     const doubt = (o.doubt = arrivalDoubt(crossings(way.nodes, way.wind), units()));
+    const ruled = gateCrossings(way.nodes).map((c) => c.gate.name);
+    if (doubt) doubt.told = doubt.names.every((n) => ruled.includes(n));
     const ports = o.met && portsAt(departure, doubt ? null : summary.etaMs);
     const node = renderPlan({
       legs,

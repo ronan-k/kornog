@@ -281,14 +281,14 @@
 }
 
 /* One level down */
-:is(.route__fold, .route-saved, .route__limits) > summary {
+:is(.route__fold, .route-saved, .route__limits, .plan__legs) > summary {
   display: flex;
   align-items: center;
   min-height: var(--touch-target);
   font-weight: var(--font-weight-medium);
   cursor: pointer;
 }
-:is(.route__fold, .route-saved, .route__limits) > summary::before {
+:is(.route__fold, .route-saved, .route__limits, .plan__legs) > summary::before {
   flex: none;
   width: 1.25rem;
   content: '›';
@@ -297,7 +297,7 @@
   line-height: 1;
   transition: transform var(--duration-fast) var(--easing-standard);
 }
-:is(.route__fold, .route-saved, .route__limits)[open] > summary::before {
+:is(.route__fold, .route-saved, .route__limits, .plan__legs)[open] > summary::before {
   transform: rotate(90deg) translateX(-0.125rem);
 }
 .route__fold[open] > :not(summary) {

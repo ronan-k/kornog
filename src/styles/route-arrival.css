@@ -18,8 +18,9 @@
   background: var(--color-warning-soft);
 }
 .port-access__link {
-  min-height: var(--touch-target);
-  padding: 0;
+  /* A finger's height without pulling the lines apart */
+  margin-block: calc(-1 * var(--space-3));
+  padding: var(--space-3) 0;
   border: 0;
   background: none;
   color: inherit;

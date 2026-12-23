@@ -359,13 +359,13 @@ describe('a stream against the boat in the Raz de Sein', () => {
     const t = await leaving(POINTS, '2026-12-24T10:00Z');
     expect(t.text('[data-choice="short"]')).toMatch(/Pas d’arrivée.*courant contraire dans le Raz de Sein/);
     expect(t.text('[data-choice="short"]')).not.toMatch(/arr\. /);
-    expect(t.text('[data-testid="route-arrival-doubt"]')).toMatch(/dans le Raz de Sein, le courant contraire \(\d,\d nd au plus fort\) dépasse la vitesse/);
+    expect(t.text('.gates__list')).toMatch(/Raz de Sein : vous y seriez à \d\d:\d\d, courant contre vous \(\d,\d nd\), plus fort que votre bateau : pas d’heure d’arrivée\./);
     expect(t.text('.plan__stat--lead:nth-child(2) dd')).toMatch(/^impossible à cette heure/);
     expect(t.host.textContent).not.toMatch(/arrivée prévue/);
     HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     t.press('Partager');
     t.press('Fiche de bord, à imprimer');
-    expect(document.querySelector('.board header + section')!.textContent).toMatch(/Raz de Sein : vous y seriez.*Pas d’heure d’arrivée/);
+    expect(document.querySelector('.board header + section')!.textContent).toMatch(/Raz de Sein : vous y seriez.*pas d’heure d’arrivée/);
     document.querySelector('.board-dialog')!.remove();
     t.press('Prévenir quelqu’un à terre');
     await until(() => document.querySelector('.shore'));

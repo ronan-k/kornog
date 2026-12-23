@@ -261,7 +261,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     'div.plan',
     null,
     lead,
-    doubt ? h('p.arrival-doubt', { 'data-testid': 'route-arrival-doubt' }, icon(ICONS.alert), h('span', null, doubt.text)) : null,
+    doubt && !doubt.told ? h('p.arrival-doubt', { 'data-testid': 'route-arrival-doubt' }, icon(ICONS.alert), h('span', null, doubt.text)) : null,
     ...(input.access ?? []),
     // The hours of a pass come before the weather: they are asked for, whatever the waves
     input.gates ?? null,

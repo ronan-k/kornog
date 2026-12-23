@@ -129,7 +129,7 @@ export function renderBoard(input: BoardInput): HTMLElement {
   const wrong = input.gates.filter((g) => g.danger).map((g) => g.text);
   const passes = input.gates.filter((g) => !g.danger);
   // What makes this passage unwise is read before its hours
-  const top = [...wrong, ...(doubt ? [doubt.text] : [])];
+  const top = [...wrong, ...(doubt && !doubt.told ? [doubt.text] : [])];
   return h(
     'article.board',
     null,
