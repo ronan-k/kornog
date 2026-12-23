@@ -217,6 +217,15 @@ test('wind from both tacks across north, then the race to its analysis', async (
   await page.getByTestId('race-compare').click();
   await page.getByTestId('race-gpx-input').setInputFiles({ name: 'autre.gpx', mimeType: 'application/gpx+xml', buffer: (await import('node:fs')).readFileSync(file) });
   await expect(page.getByTestId('race-replay-gap')).toHaveText(/^0\sm$/);
+  // Then a third boat: each has its row, and the cursor stays in sight on the whole map
+  await page.getByTestId('race-compare').click();
+  await page.getByTestId('race-gpx-input').setInputFiles(file);
+  await expect(page.getByTestId('race-fleet').getByRole('listitem')).toHaveCount(2);
+  await expect(page.getByTestId('race-standings').getByRole('row')).toHaveCount(4);
+  expect((await new AxeBuilder({ page }).include('[data-testid="race"]').analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.querySelector('.race-body')!.scrollWidth - document.querySelector('.race-body')!.clientWidth)).toBeLessThanOrEqual(0);
+  while ((await page.getByTestId('race').getAttribute('data-map')) !== 'full') await page.getByTestId('race-map-mode').click();
+  await expect(page.getByTestId('race-slider')).toBeInViewport();
 });
 
 test('every control is big enough for a wet thumb, nothing scrolls sideways, and closing gives the map back', async ({ page }) => {

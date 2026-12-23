@@ -2,12 +2,15 @@
 import { L } from '../i18n';
 import type { TrackPoint } from '../tools/logbook';
 
-export type GpxResult = { ok: true; name: string; points: TrackPoint[] } | { ok: false; error: string };
+/** `named`: false when the file gives no name. */
+export type GpxResult = { ok: true; name: string; named: boolean; points: TrackPoint[] } | { ok: false; error: string };
 
 export const MAX_GPX_BYTES = 30_000_000;
 
+export const TOO_LARGE: { ok: false; error: string } = { ok: false, error: L('Fichier trop volumineux (30 Mo au plus).', 'File too large (30 MB at most).') };
+
 export function parseGpx(text: string): GpxResult {
-  if (text.length > MAX_GPX_BYTES) return { ok: false, error: L('Fichier trop volumineux (30 Mo au plus).', 'File too large (30 MB at most).') };
+  if (text.length > MAX_GPX_BYTES) return TOO_LARGE;
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length || doc.documentElement?.localName !== 'gpx') return { ok: false, error: L('Ce fichier n’est pas un GPX lisible.', 'This file is not a readable GPX.') };
   const all = (el: Document | Element, name: string) => Array.from(el.getElementsByTagNameNS('*', name));
@@ -24,5 +27,5 @@ export function parseGpx(text: string): GpxResult {
   points.sort((a, b) => a.t - b.t);
   const trk = all(doc, 'trk')[0];
   const name = trk ? Array.from(trk.children).find((c) => c.localName === 'name')?.textContent?.trim() : '';
-  return { ok: true, name: name || L('Trace importée', 'Imported track'), points: points.filter((p, i) => i === 0 || p.t > points[i - 1].t) };
+  return { ok: true, named: Boolean(name), name: name || L('Trace importée', 'Imported track'), points: points.filter((p, i) => i === 0 || p.t > points[i - 1].t) };
 }

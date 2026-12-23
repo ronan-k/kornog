@@ -131,6 +131,17 @@ html[data-race-night] body {
 .race[data-map='full'][data-view='leg'] .race-view--leg > :not(.race-key) {
   display: none;
 }
+/* The review keeps its time cursor under the map: it is what moves the boats */
+.race[data-map='full'][data-view='review'] .race-body {
+  display: block;
+  flex: none;
+  overflow: visible;
+  padding-block: 0;
+}
+.race[data-map='full'][data-view='review'] .race-view--review > :not(.race-replay),
+.race[data-map='full'][data-view='review'] .race-replay > .race-grid {
+  display: none;
+}
 .race[data-map='full'] .race-key {
   grid-template-columns: repeat(3, 1fr);
 }
@@ -989,9 +1000,74 @@ html[data-motion='reduce'] .race-flag {
   stroke-width: 2;
 }
 .race-boat--other path {
-  fill: var(--marker-ring);
-  stroke: var(--series-1);
-  stroke-width: 4;
+  fill: var(--color-surface-solid);
+  stroke: var(--boat);
+  stroke-width: 3;
+}
+html[data-race-night] .race-boat--other path {
+  stroke: var(--color-text);
+}
+.race-boat__n {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  transform: rotate(var(--upright, 0deg));
+}
+
+/* ---------- the other boats, after the race ---------- */
+.race-fleet,
+.race .race-fleet__list {
+  display: grid;
+  gap: var(--space-3);
+}
+.race-fleet__boat {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) var(--cockpit-touch);
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+/* The line as drawn on the map, under the number the boat carries there */
+.race-fleet__key {
+  border-bottom: 4px solid var(--boat);
+  font-weight: var(--font-weight-bold);
+  text-align: center;
+}
+.race-fleet__gap {
+  grid-column: 2 / -1;
+  min-height: 1.4em;
+  color: var(--race-muted);
+  font-size: var(--font-size-md);
+  font-variant-numeric: tabular-nums;
+}
+.race-scroll {
+  overflow-x: auto;
+}
+.race-standings :is(th, td) {
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+}
+.race-standings th:first-child {
+  position: sticky;
+  left: 0;
+  max-width: 8.5rem;
+  padding-left: 0;
+  overflow: hidden;
+  background: var(--race-bg);
+  text-overflow: ellipsis;
+}
+.race-standings small {
+  display: inline-block;
+  min-width: 3.2em;
+  color: var(--race-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+.race-standings [data-own='true'] :is(th, td) {
+  font-weight: var(--font-weight-bold);
 }
 
 /* ---------- leg ---------- */
@@ -1122,7 +1198,16 @@ html[data-motion='reduce'] .race-flag {
 }
 
 /* ---------- review ---------- */
+.race-view--review > .race-replay:not([hidden]) {
+  display: contents;
+}
+/* Stays in sight while the boats and their gaps are read */
 .race-replay__bar {
+  position: sticky;
+  top: calc(-1 * var(--space-3));
+  z-index: 2;
+  padding-block: var(--space-2);
+  background: var(--race-bg);
   display: flex;
   align-items: center;
   gap: var(--space-2);

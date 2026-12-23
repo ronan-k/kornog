@@ -4,6 +4,7 @@ import { LivePosition } from '../../src/tools/position';
 import { newMark } from '../../src/race/course';
 import { distanceM, fromLocal } from '../../src/race/plane';
 import { bearing } from '../../src/tools/geo';
+import { toGpx, type TrackPoint } from '../../src/tools/logbook';
 import { decodeCourse, encodeCourse } from '../../src/race/link';
 import { emptyRace, loadCourses, RACE_KEY, TRACK_KEY, type RaceData } from '../../src/race/store';
 import { SignalSound } from '../../src/race/ui-sound';
@@ -14,6 +15,12 @@ const NOW = Date.UTC(2026, 6, 14, 12, 0, 0);
 const HOUR = 3_600_000;
 const O = { lat: 47.55, lon: -3 };
 const at = (x: number, y: number) => fromLocal(O, { x, y });
+
+/** Fills a field as a sailor does. */
+const type = (el: HTMLElement, v: string) => {
+  (el as HTMLInputElement).value = v;
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+};
 
 /** The module on a phone without a map: real position module, scripted GPS, screen lock and network. */
 function phone(stored: Partial<RaceData> = {}) {
@@ -378,10 +385,6 @@ it('the briefing gives the direction hour by hour', async () => {
 describe('a start announced for an hour', () => {
   const wind = { twd: 230, twsKn: 12, sigma: 5, source: 'manual' as const, at: NOW };
   const hhmm = (ms: number) => `${String(new Date(ms).getHours()).padStart(2, '0')}:${String(new Date(ms).getMinutes()).padStart(2, '0')}`;
-  const type = (el: HTMLElement, v: string) => {
-    (el as HTMLInputElement).value = v;
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-  };
 
   it('is typed once, kept through a reload, and counted down to in one touch', async () => {
     const p = mount({ wind });
@@ -556,5 +559,60 @@ describe('a course received in a link', () => {
     p.click('race-tab-course');
     expect((p.$('race-share-link') as HTMLButtonElement).disabled).toBe(true);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('several boats after the race', () => {
+  const start = NOW - HOUR;
+  const track = (late: number, x = 0): TrackPoint[] => Array.from({ length: 201 }, (_, i) => ({ ...at(x, -30 + i * 6), t: start + (late + i * 2) * 1000 }));
+  const gpx = (name: string, points: TrackPoint[]) => new File([toGpx(points, name)], `${name}.gpx`);
+  const raced: Partial<RaceData> = { wind: { twd: 0, twsKn: 12, sigma: 5, source: 'manual', at: NOW }, line, timer: { sequence: '5410', freeMin: 5, gunAt: start }, startedAt: start + 10_000, finishedAt: start + 420_000, course: { name: '', marks: [newMark('windward', at(0, 1000))] } };
+  const review = async (files: File[]) => {
+    const p = mount(raced);
+    p.click('race-tab-review');
+    const give = async (list: File[]) => {
+      const input = p.$('race-gpx-input') as HTMLInputElement;
+      Object.defineProperty(input, 'files', { configurable: true, value: list });
+      input.dispatchEvent(new Event('change'));
+      await p.pass(200);
+    };
+    [...p.$('race').querySelectorAll('button')].find((b) => b.textContent === 'Fichier')!.click();
+    await give([gpx('Moi', track(0))]);
+    p.click('race-compare');
+    await give(files);
+    return { ...p, give };
+  };
+
+  it('each has a number, a name to change and a gap at the cursor; the order at each mark is a table', async () => {
+    const p = await review([gpx('Pen Duick', track(20)), gpx('Joshua', track(-5))]);
+    const rows = [...p.$('race-fleet').querySelectorAll('li')];
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.querySelector('input')!.value)).toEqual(['Pen Duick', 'Joshua']);
+    const slider = p.$('race-slider') as HTMLInputElement;
+    slider.value = String(start + 200_000);
+    slider.dispatchEvent(new Event('input'));
+    expect(rows[0].textContent).toMatch(/60\sm derrière/);
+    expect(rows[1].textContent).toMatch(/15\sm devant/);
+    const table = p.$('race-standings');
+    expect([...table.querySelectorAll('tbody th')].map((x) => x.textContent)).toEqual(['Joshua', 'Moi', 'Pen Duick']);
+    expect(table.querySelectorAll('tbody tr')[2].textContent).toMatch(/3e\s?\+0:25/);
+    type(rows[0].querySelector('input')!, 'Pen Duick VI');
+    expect(p.$('race-standings').textContent).toContain('Pen Duick VI');
+    rows[0].querySelector('button')!.click();
+    expect(p.$('race-fleet').querySelectorAll('li')).toHaveLength(1);
+    expect(p.$('race-standings').textContent).not.toContain('Pen Duick');
+  });
+
+  it('nine at most, and a file that cannot be read is named without losing the others', async () => {
+    const p = await review([new File(['<html/>'], 'photo.gpx'), ...Array.from({ length: 11 }, (_, i) => gpx(`B${i}`, track(i)))]);
+    expect(p.$('race-fleet').querySelectorAll('li')).toHaveLength(9);
+    expect(p.$('race-import-status').textContent).toContain('photo.gpx');
+    expect(p.$('race-import-status').textContent).toContain('neuf bateaux');
+    expect((p.$('race-compare') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a boat that was not sailing at that time is said so', async () => {
+    const p = await review([gpx('Hier', track(-86_400))]);
+    expect(p.$('race-fleet').textContent).toContain('pas en course en même temps');
   });
 });

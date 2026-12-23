@@ -238,7 +238,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   };
 
   /* ---------- top bar ---------- */
-  const strip = h('button.race-strip', { type: 'button', 'data-testid': 'race-strip', 'aria-label': L('Chrono, aller au départ', 'Timer, go to the start'), onclick: () => show('start') });
+  const strip = h('button.race-strip', { type: 'button', 'data-testid': 'race-strip', title: L('Chrono, aller au départ', 'Timer, go to the start'), onclick: () => show('start') });
   const top = (label: string, paths: string, run: () => void, testId: string) => {
     const text = h('span', null, label);
     const b = h('button.race-top', { type: 'button', 'aria-label': label, 'data-testid': testId, onclick: run }, icon(paths), text);

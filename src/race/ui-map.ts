@@ -11,6 +11,7 @@ import type { TrackPoint } from '../tools/logbook';
 import { h, token } from '../ui/dom';
 import { TRACK_GAP_MS } from './analysis';
 import { courseLegs, hasTwoEnds, MARK_KINDS } from './course';
+import { boatStyle, LINES, MAX_RIVALS } from './fleet';
 import { laylineBearings } from './laylines';
 import { distanceM, nearLon, norm360, offset } from './plane';
 import type { RaceSession } from './session';
@@ -30,7 +31,7 @@ const collection = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => (
 const SOURCES = ['race-fan', 'race-lay', 'race-course', 'race-line', 'race-track'] as const;
 type SourceId = (typeof SOURCES)[number];
 
-const LAYERS = ['race-fan-fill', 'race-track-halo', 'race-track-own', 'race-track-other', 'race-lay-starboard', 'race-lay-port', 'race-course-halo', 'race-course-dash', 'race-line-halo', 'race-line-solid'] as const;
+const LAYERS = ['race-fan-fill', 'race-track-halo', 'race-track-solid', 'race-track-dashed', 'race-track-dotted', 'race-track-own', 'race-lay-starboard', 'race-lay-port', 'race-course-halo', 'race-course-dash', 'race-line-halo', 'race-line-solid'] as const;
 
 export class RaceMap {
   private data: Record<SourceId, GeoJSON.FeatureCollection> = { 'race-fan': collection([]), 'race-lay': collection([]), 'race-course': collection([]), 'race-line': collection([]), 'race-track': collection([]) };
@@ -96,8 +97,10 @@ export class RaceMap {
     };
     add('race-fan-fill', 'race-fan', { 'fill-color': ['match', ['get', 'role'], 'starboard', starboard, port], 'fill-opacity': 0.22 }, undefined, true);
     add('race-track-halo', 'race-track', { 'line-color': paper, 'line-width': 5, 'line-opacity': 0.7 });
-    add('race-track-own', 'race-track', { 'line-color': accent, 'line-width': 3 }, 'own');
-    add('race-track-other', 'race-track', { 'line-color': token('--series-1'), 'line-width': 3 }, 'other');
+    const boats = Array.from({ length: MAX_RIVALS }, (_, i) => [String(i), night ? ink : token(boatStyle(i).token)]).flat();
+    const dash = { solid: {}, dashed: { 'line-dasharray': [3, 2] }, dotted: { 'line-dasharray': [0.1, 2] } };
+    for (const line of LINES) add(`race-track-${line}`, 'race-track', { 'line-color': ['match', ['get', 'boat'], ...boats, ink], 'line-width': 3, ...dash[line] }, line);
+    add('race-track-own', 'race-track', { 'line-color': accent, 'line-width': 4 }, 'own');
     add('race-lay-starboard', 'race-lay', { 'line-color': starboard, 'line-width': 3 }, 'starboard');
     add('race-lay-port', 'race-lay', { 'line-color': port, 'line-width': 3 }, 'port');
     add('race-course-halo', 'race-course', { 'line-color': paper, 'line-width': 6, 'line-opacity': 0.7 });
@@ -147,7 +150,7 @@ export class RaceMap {
     this.mark('committee', committee, L('C', 'C'), 'race-mark--end', L('Bateau comité', 'Committee boat'));
     const line = this.session.line;
     this.put('race-course', courseLegs(course, line, null).flatMap((l) => (l.from && l.to ? [lineString([l.from, l.to])] : [])));
-    const seen = new Set(['pin', 'committee', 'own', 'other']);
+    const seen = new Set(['pin', 'committee', 'own', ...Array.from({ length: MAX_RIVALS }, (_, n) => `other${n}`)]);
     // A mark rounded twice is one buoy with two numbers
     const buoys: { id: string; at: LatLon; numbers: number[]; label: string }[] = [];
     course.marks.forEach((m, i) => {
@@ -188,28 +191,32 @@ export class RaceMap {
     );
   }
 
-  drawTracks(own: TrackPoint[], other: TrackPoint[]): void {
+  /** Ours and the others, each by its number: a boat taken away leaves the colours of the rest alone. */
+  drawTracks(own: TrackPoint[], others: { n: number; points: TrackPoint[] }[]): void {
     if (!this.attached) return;
-    const pieces = (points: TrackPoint[], role: string): GeoJSON.Feature[] => {
+    const pieces = (points: TrackPoint[], role: string, boat = ''): GeoJSON.Feature[] => {
       const out: TrackPoint[][] = [];
       for (const p of points) {
         const last = out[out.length - 1];
         if (last && p.t - last[last.length - 1].t <= TRACK_GAP_MS) last.push(p);
         else out.push([p]);
       }
-      return out.filter((s) => s.length > 1).map((s) => lineString(s, { role }));
+      return out.filter((s) => s.length > 1).map((s) => lineString(s, { role, boat }));
     };
-    this.put('race-track', [...pieces(own, 'own'), ...pieces(other, 'other')]);
+    this.put('race-track', [...others.flatMap((o) => pieces(o.points, boatStyle(o.n).line, String(o.n))), ...pieces(own, 'own')]);
   }
 
-  /** The two boats of the replay, bow where they go. */
-  drawBoats(own: BoatAt | null, other: BoatAt | null): void {
+  /** The boats of the replay, bow where they go; the others carry their number. */
+  drawBoats(own: BoatAt | null, others: { n: number; name: string; at: BoatAt | null }[]): void {
     if (!this.attached) return;
     this.boat('own', own, L('Mon bateau', 'My boat'));
-    this.boat('other', other, L('Autre bateau', 'Other boat'));
+    for (let n = 0; n < MAX_RIVALS; n++) {
+      const o = others.find((x) => x.n === n);
+      this.boat(`other${n}`, o?.at ?? null, o?.name ?? '', n);
+    }
   }
 
-  private boat(id: 'own' | 'other', b: BoatAt | null, label: string): void {
+  private boat(id: string, b: BoatAt | null, label: string, n?: number): void {
     let m = this.markers.get(id);
     if (!b || !this.map) {
       m?.remove();
@@ -218,13 +225,18 @@ export class RaceMap {
     }
     if (!m) {
       const hull = svg('svg', { viewBox: '-9 -15 18 28', 'aria-hidden': 'true' }, svg('path', { d: 'M0 -13 C6 -4 6 5 4 11 H-4 C-6 5 -6 -4 0 -13Z' }));
-      const element = h('div.race-boat', { class: `race-boat--${id}`, role: 'img', 'aria-label': label }, hull);
+      // The number stays upright whatever the course: it is not in the hull that turns
+      const element = n === undefined ? h('div.race-boat.race-boat--own', { role: 'img' }, hull) : h('div.race-boat.race-boat--other', { role: 'img', style: `--boat: var(${boatStyle(n).token})` }, hull, h('span.race-boat__n', null, String(n + 1)));
       m = new maplibregl.Marker({ element, anchor: 'center', rotationAlignment: 'map' }).setLngLat(pos(b)).addTo(this.map);
       this.markers.set(id, m);
     }
+    const el = m.getElement();
+    el.setAttribute('aria-label', label);
     m.setLngLat(pos(b));
     // Hardly moving, she still points where she did
-    if (b.cog !== null) m.setRotation(b.cog);
+    if (b.cog === null) return;
+    m.setRotation(b.cog);
+    el.style.setProperty('--upright', `${-b.cog}deg`);
   }
 
   /** Shows all these places in the part of the map the panel leaves free. */
