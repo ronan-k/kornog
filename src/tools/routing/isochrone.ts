@@ -16,10 +16,11 @@
  * the wind felt over moving water; a tack or gybe costs the time set in the pro settings (a minute
  * and half a minute by default).
  */
-import { L, LOCALE } from '../../i18n';
+import { L } from '../../i18n';
 import { trueWindAngle } from '../../panels/sailing';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
 import { adjustPolar, bestVmg, DEFAULT_SAIL, directSpeed, sailSpeed, type Polar, type SailSettings } from '../polars';
+import { dayHm } from '../route-time';
 import { driftDestination, groundAlongKn, type CurrentAt, type CurrentFn } from './current';
 import { between, cellCentre, cellIndex, cellKm, distanceField, downhillOnce, fieldAt, nextInSight, segmentClear, STRAIGHT_KM, type LandGrid } from './land-grid';
 import type { WindFn } from './wind';
@@ -113,7 +114,7 @@ export function isochroneErrorText({ kind, atMs = 0, days = 0 }: Omit<IsochroneE
     case 'cancelled':
       return L('Calcul annulé.', 'Calculation cancelled.');
     case 'no-wind':
-      return L(`Pas de données de vent le ${clock.format(atMs)} : calcul arrêté, aucune vitesse n’est supposée.`, `No wind data on ${clock.format(atMs)}: calculation stopped, no speed is assumed.`);
+      return L(`Pas de données de vent le ${dayHm.format(atMs)} : calcul arrêté, aucune vitesse n’est supposée.`, `No wind data on ${dayHm.format(atMs)}: calculation stopped, no speed is assumed.`);
     case 'no-progress':
       return L('Aucune route possible : le vent est trop faible ou le but est hors de portée.', 'No route possible: the wind is too light or the destination is out of reach.');
     case 'horizon':
@@ -173,7 +174,6 @@ interface Expansion {
 const norm180 = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
 const norm360 = (d: number) => ((d % 360) + 360) % 360;
 const sideOf = (twd: number, heading: number): 1 | -1 => (norm180(twd - heading) >= 0 ? 1 : -1);
-const clock = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function isochroneRoute(input: IsochroneInput): IsochroneResult {
   const { start, end, departureMs, efficiency, wind, land } = input;

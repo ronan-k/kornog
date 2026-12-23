@@ -452,3 +452,9 @@
     transition: none;
   }
 }
+/* The clock of the route, when it is not that of the device */
+.route__zone {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}

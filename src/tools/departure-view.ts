@@ -10,6 +10,7 @@ import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { formatDurationH } from './plan-view';
 import { arrivalDoubt, WITHOUT_STREAM } from './arrival';
+import { dayHm, hm, sameDay, weekdayHm } from './route-time';
 import { windNumber, windText, windUnit, windWords } from './route-wind';
 import { inTheDark, nightNote } from './routing/daylight';
 import { gateMissed } from './routing/gates';
@@ -57,11 +58,8 @@ const PERIOD = L('5 prochains jours', 'next 5 days');
 /** Rows of the best-first table. */
 const TOP = 10;
 
-const dayHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
-const dayShortHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 /** Arrival: the time alone on the departure's day, else with the day. */
-const arrival = (r: JudgedOk) => (new Date(r.etaMs).toDateString() === new Date(r.departureMs).toDateString() ? hm : dayShortHm).format(r.etaMs);
+const arrival = (r: JudgedOk) => (sameDay(r.etaMs, r.departureMs) ? hm : weekdayHm).format(r.etaMs);
 const int0 = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 
 const waves = (m: number, units: UnitPrefs) => formatValue(m, 'waveHeight', units);

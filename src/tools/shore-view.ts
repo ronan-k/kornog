@@ -12,6 +12,7 @@ import { shoreText, zoneNote, type ShoreLeg } from './board-data';
 import { loadBoat, saveBoat } from './boat-id';
 import { frenchWaters } from './french-waters';
 import type { LatLon } from './geo';
+import { inputValue, readInput, utcOffset, zoneShort } from './route-time';
 import '../styles/route-board.css';
 
 const WHO_KEY = 'kornog.crew.v1';
@@ -35,12 +36,6 @@ export interface ShoreContext {
   url: string | null;
 }
 
-const two = (n: number) => String(n).padStart(2, '0');
-function localValue(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
-}
-
 function storedCrew(): string {
   try {
     return safeStorage()?.getItem(WHO_KEY) ?? '';
@@ -51,10 +46,12 @@ function storedCrew(): string {
 
 export function openShore(ctx: ShoreContext, back: HTMLElement | null): void {
   const waters = frenchWaters(ctx.points);
+  /** The sailor, and perhaps the reader, live by another clock. */
+  const away = zoneShort(ctx.departureMs);
   const who = h('input.input', { type: 'text', autocomplete: 'off', maxLength: 120, value: storedCrew() });
   const name = h('input.input', { type: 'text', autocomplete: 'off', maxLength: 40, value: loadBoat().name });
   const after = ctx.doubt ? ctx.departureMs : ctx.etaMs;
-  const alarm = h('input.input', { type: 'datetime-local', value: ctx.doubt ? '' : localValue(ctx.etaMs + ALARM_MS), min: localValue(after) });
+  const alarm = h('input.input', { type: 'datetime-local', value: ctx.doubt ? '' : inputValue(ctx.etaMs + ALARM_MS), min: inputValue(after) });
   const text = h('p.shore__text', { 'data-testid': 'shore-text' });
   const error = h('p.shore__error', { role: 'alert' });
   const said = h('p.shore__said', { role: 'status' });
@@ -84,7 +81,7 @@ export function openShore(ctx: ShoreContext, back: HTMLElement | null): void {
   }
 
   const sync = () => {
-    const at = new Date(alarm.value).getTime();
+    const at = readInput(alarm.value);
     const ok = at > after;
     error.textContent = ok ? '' : ctx.doubt ? L('L’arrivée n’est pas fiable : choisissez vous-même l’heure d’alerte, après le départ.', 'The arrival is not reliable: choose the time of the alarm yourself, after the departure.') : L('Choisissez une heure après l’arrivée prévue.', 'Choose a time after the expected arrival.');
     alarm.setAttribute('aria-invalid', String(!ok));
@@ -92,7 +89,7 @@ export function openShore(ctx: ShoreContext, back: HTMLElement | null): void {
     copy.disabled = !ok;
     if (send) send.disabled = !ok;
     tell('');
-    if (ok) text.textContent = shoreText({ ...ctx, who: who.value, boat: name.value, alarmMs: at, waters, zone: zoneNote(ctx.departureMs, waters) });
+    if (ok) text.textContent = shoreText({ ...ctx, who: who.value, boat: name.value, alarmMs: at, waters, zone: zoneNote(ctx.departureMs, waters) ?? (away ? utcOffset(ctx.departureMs) : null) });
   };
   for (const el of [who, name, alarm]) el.addEventListener('input', sync);
   who.addEventListener('change', () => {
@@ -114,7 +111,7 @@ export function openShore(ctx: ShoreContext, back: HTMLElement | null): void {
     h('label.field', null, L('Qui est à bord (facultatif)', 'Who is on board (optional)'), who),
     h('label.field', null, L('Nom du bateau (facultatif)', 'Name of the boat (optional)'), name),
     ctx.model ? null : h('p.shore__note', null, L('Vous n’avez pas choisi de bateau : aucun modèle n’est écrit. Donnez son nom, ou choisissez-le dans l’itinéraire.', 'You have not chosen a boat: no model is written. Give its name, or choose it in the route.')),
-    h('label.field', null, L('Sans nouvelles, donner l’alerte à', 'With no news, raise the alarm at'), alarm),
+    h('label.field', null, L('Sans nouvelles, donner l’alerte à', 'With no news, raise the alarm at'), alarm, away && h('span.muted.small', null, L(`En ${away}`, `In ${away}`))),
     error,
     text,
     ctx.url ? null : h('p.shore__note', null, L('Le lien de la route n’est pas joint : elle part de votre position, qu’aucun lien ne contient.', 'The link to the route is not attached: it starts from your position, which no link carries.')),

@@ -14,6 +14,7 @@ import { frenchWaters } from './french-waters';
 import { KM_PER_NM, type LatLon } from './geo';
 import { formatDm } from './mob';
 import { formatDurationH, legFlags, type PlanWarning } from './plan-view';
+import { arrivalLocal, dateLong, dayHm, hm, offsetName, sameDay, stamp, zoneShort } from './route-time';
 import { windNumber, windUnit } from './route-wind';
 import type { PlanLeg } from './routing/plan';
 import '../styles/route-board.css';
@@ -50,14 +51,7 @@ export interface BoardInput {
   nowMs: number;
 }
 
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
-const dayHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const dateLong = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-const stamp = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-const zoneName = new Intl.DateTimeFormat(LOCALE, { timeZoneName: 'shortOffset' });
 const dec1 = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
-const zoneOf = (ms: number) => zoneName.formatToParts(ms).find((p) => p.type === 'timeZoneName')!.value;
 const tied = (s: string) => s.replace(/\s/g, '\u00a0');
 
 function tidesNode(input: BoardInput): HTMLElement | null {
@@ -123,6 +117,7 @@ export function renderBoard(input: BoardInput): HTMLElement {
   });
   const fact = (label: string, value: string, sub?: string) => h('div', null, h('dt', null, label), h('dd', null, value, sub ? h('span', null, sub) : null));
   const arrival = sameDay(departureMs, etaMs) ? hm : dayHm;
+  const zone = zoneShort(departureMs);
   const why = end.why === 'before' ? L('donc avant votre départ', 'so before you leave') : end.why === 'past' ? L('heure déjà dépassée : recalculez la route', 'that time has passed: calculate the route again') : null;
   const { doubt, boatKnown = true } = input;
   const boat = !boatKnown ? input.boatName : input.boatName ? `${input.boatName} (${input.boatModel})` : input.boatModel;
@@ -133,13 +128,13 @@ export function renderBoard(input: BoardInput): HTMLElement {
   return h(
     'article.board',
     null,
-    h('header', null, h('h2', null, `${input.from} → ${input.to}`), h('p', null, `${dateLong.format(departureMs)}${boat ? ` · ${boat}` : ''}`)),
+    h('header', null, h('h2', null, `${input.from} → ${input.to}`), h('p', null, `${dateLong.format(departureMs)}${boat ? ` · ${boat}` : ''}`), zone && h('p.board__zone', null, L(`Heures données en ${zone}`, `Times are in ${zone}`))),
     top.length ? h('section.board__passes.board__first', null, h('h3', null, L('Passages à courant', 'Tidal passages')), h('ul', null, ...top.map((t) => h('li.board__danger', null, t)))) : null,
     h(
       'dl.board__facts',
       null,
       fact(L('Départ', 'Departure'), hm.format(departureMs)),
-      doubt ? fact(L('Arrivée', 'Arrival'), '—', doubt.short) : fact(L('Arrivée', 'Arrival'), arrival.format(etaMs), input.marginPct > 0 ? L(`${arrival.format(input.etaMarginMs)} avec marge`, `${arrival.format(input.etaMarginMs)} with margin`) : undefined),
+      doubt ? fact(L('Arrivée', 'Arrival'), '—', doubt.short) : fact(L('Arrivée', 'Arrival'), arrival.format(etaMs), [arrivalLocal(etaMs), input.marginPct > 0 && L(`${arrival.format(input.etaMarginMs)} avec marge`, `${arrival.format(input.etaMarginMs)} with margin`)].filter(Boolean).join(' · ') || undefined),
       fact(L('Durée', 'Duration'), formatDurationH((etaMs - departureMs) / 3_600_000), doubt ? WITHOUT_STREAM : undefined),
       fact('Distance', `${dec1.format(input.distKm / KM_PER_NM)}\u00a0NM`)
     ),
@@ -157,7 +152,7 @@ export function renderBoard(input: BoardInput): HTMLElement {
       null,
       L('Vent : ', 'Wind: '),
       model,
-      L(`, récupéré le ${stamp.format(input.fetchedAt)}${input.stale ? ' (copie hors ligne)' : ''}. Heures : ${zoneOf(departureMs)}. Kornog, aide à la préparation : vérifiez dans les documents officiels.`, `, fetched on ${stamp.format(input.fetchedAt)}${input.stale ? ' (offline copy)' : ''}. Times: ${zoneOf(departureMs)}. Kornog, a planning aid: check the official documents.`)
+      L(`, récupéré le ${stamp.format(input.fetchedAt)}${input.stale ? ' (copie hors ligne)' : ''}. Heures : ${offsetName(departureMs)}. Kornog, aide à la préparation : vérifiez dans les documents officiels.`, `, fetched on ${stamp.format(input.fetchedAt)}${input.stale ? ' (offline copy)' : ''}. Times: ${offsetName(departureMs)}. Kornog, a planning aid: check the official documents.`)
     )
   );
 }

@@ -14,6 +14,7 @@ import type { DepartureOk } from './routing/departures';
 import { KM_PER_MILE, KM_PER_NM } from './geo';
 import { lightInDoubt, WITHOUT_STREAM, type ArrivalDoubt } from './arrival';
 import { boardLegs, JOINED_NOTE } from './board-data';
+import { arrivalLocal, dayHm, dayOnly, hm } from './route-time';
 import { windNumber, windText, windUnit } from './route-wind';
 import { isDark, inTheDark, legNodes, lightSentence, passageLight } from './routing/daylight';
 import { SIDE_LABEL, type PlanLeg, type PlanSummary } from './routing/plan';
@@ -56,9 +57,6 @@ export interface PlanViewInput {
   onSelect: (leg: PlanLeg | null) => void;
 }
 
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
-const dayHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const dayOnly = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric' });
 const kn1 = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const int0 = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 
@@ -118,7 +116,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     'dl.plan__stats',
     null,
     statTile(L('Départ', 'Departure'), dayHm.format(s.departureMs), input.tides?.departure ?? undefined, true),
-    doubt ? statTile(L('Arrivée', 'Arrival'), doubt.blocked ? L('impossible à cette heure', 'not possible at that time') : L('non fiable', 'not reliable'), L(`courant contraire ${doubt.where}`, `foul stream ${doubt.where}`), true) : statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), input.tides?.arrival ?? undefined, true),
+    doubt ? statTile(L('Arrivée', 'Arrival'), doubt.blocked ? L('impossible à cette heure', 'not possible at that time') : L('non fiable', 'not reliable'), L(`courant contraire ${doubt.where}`, `foul stream ${doubt.where}`), true) : statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), [arrivalLocal(s.etaMs), input.tides?.arrival].filter(Boolean).join(' · ') || undefined, true),
     s.marginPct > 0 && !doubt ? statTile(L(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, `Arrival with ${int0.format(s.marginPct)}% margin`), dayHm.format(s.etaMarginMs)) : null
   );
   const brief = [

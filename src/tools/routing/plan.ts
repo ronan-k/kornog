@@ -7,6 +7,7 @@ import { L, LOCALE } from '../../i18n';
 import { POINT_OF_SAIL_LABEL, pointOfSail, type PointOfSail } from '../../panels/sailing';
 import { convert, DEFAULT_UNITS, KN_PER_MS, type UnitPrefs } from '../../data/units';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
+import { stamp } from '../route-time';
 import { windNumber, windText, windUnit } from '../route-wind';
 import { measuredWords } from '../lived-apply';
 import { withMargin, type CalcMode, type SailSettings } from '../polars';
@@ -374,7 +375,6 @@ export interface AssumptionInput {
 
 const pctFmt = (v: number) => L(`${Math.round(v * 100)} %`, `${Math.round(v * 100)}%`);
 const numFr = (v: number, d = 1) => v.toLocaleString(LOCALE, { maximumFractionDigits: d });
-const stamp = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /** Every assumption behind the result, so it can be audited: label and plain value. */
 export function assumptions(a: AssumptionInput): { label: string; value: string; key?: string }[] {

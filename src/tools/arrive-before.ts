@@ -2,29 +2,21 @@
  * « Arriver avant » : the hour the sailor wants to be there by, and what the search for the last
  * departure answers. The search itself is in routing/timing.ts.
  */
-import { L, LOCALE } from '../i18n';
+import { L } from '../i18n';
 import { h, uid } from '../ui/dom';
 import { withMargin } from './polars';
+import { dayHm, hm, inputValue, readInput, sameDay } from './route-time';
 import { BREACH_WORDS } from './departure-view';
 import { streamReserve } from './routing/passages';
 import type { LatestResult } from './routing/timing';
 import '../styles/route-gates.css';
 
 const DAY = 86_400_000;
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
-const dayHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
-
-function localValue(ms: number): string {
-  const d = new Date(ms);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 /** Six in the evening, on the first day the boat can be there an hour before. */
 export function suggestedArrival(soonestMs: number): number {
-  const d = new Date(soonestMs);
-  const six = (days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 18).getTime();
+  const today = Date.parse(`${inputValue(soonestMs).slice(0, 10)}T00:00Z`);
+  const six = (days: number) => readInput(`${new Date(today + days * DAY).toISOString().slice(0, 10)}T18:00`);
   return six(0) - soonestMs >= 3_600_000 ? six(0) : six(1);
 }
 
@@ -53,6 +45,8 @@ export interface ArriveBefore {
   show: (byMs: number) => void;
   hide: () => void;
   byMs: () => number;
+  /** The clock of the route is another one: the hour asked stands and is written by it, or the figures `typed` do. */
+  zoneChanged: (typed: boolean) => void;
   /** Under the field: the search, its answer or why there is none. */
   say: (text: string) => void;
 }
@@ -69,7 +63,7 @@ export function createArriveBefore(opts: { onChange: () => void; now?: () => num
     note.textContent = text;
   };
   input.addEventListener('change', () => {
-    const t = new Date(input.value).getTime();
+    const t = readInput(input.value);
     const bad = !Number.isFinite(t) ? L('Entrez un jour et une heure.', 'Enter a day and a time.') : t <= now() ? L('Cette heure est déjà passée : choisissez-en une à venir.', 'That time has already passed: choose one still to come.') : null;
     if (bad) {
       input.setAttribute('aria-invalid', 'true');
@@ -83,10 +77,15 @@ export function createArriveBefore(opts: { onChange: () => void; now?: () => num
   return {
     root,
     byMs: () => by,
+    zoneChanged: (typed) => {
+      const t = typed ? readInput(input.value) : NaN;
+      if (Number.isNaN(t)) input.value = inputValue(by);
+      else by = t;
+    },
     say,
     show: (ms) => {
       by = ms;
-      input.value = localValue(ms);
+      input.value = inputValue(ms);
       input.removeAttribute('aria-invalid');
       say('');
       root.hidden = false;

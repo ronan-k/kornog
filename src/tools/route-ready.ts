@@ -15,6 +15,7 @@ import { ICONS } from '../ui/icons';
 import { isOffline } from '../ui/offline-badge';
 import { formatMo } from '../ui/offline-dialog';
 import type { LatLon } from './geo';
+import { stamp } from './route-time';
 
 const HOUR = 3_600_000;
 /** The models give a new run every six hours: past that, a newer forecast is there to be had. */
@@ -22,7 +23,6 @@ const OLD_MS = 6 * HOUR;
 /** The downloader takes an answer this recent as it is. */
 const FRESH_MS = 30 * 60_000;
 
-const dated = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const listed = new Intl.ListFormat(LOCALE, { type: 'conjunction' });
 
 export interface ReadyPlan {
@@ -127,11 +127,11 @@ export function createRouteReady(deps: ReadyDeps): RouteReady {
 
   /** What this route has on the device, dated. */
   function heldText(p: ReadyPlan, kept: RegionManifest | null, ago: string): string {
-    const when = `${dated.format(p.fetchedAt)}${ago ? ` (${ago})` : ''}`;
+    const when = `${stamp.format(p.fetchedAt)}${ago ? ` (${ago})` : ''}`;
     if (!kept) return L(`Déjà là\u00a0: prévision du ${when}, marées, plan et fiche.`, `Already here: forecast of ${when}, tides, plan and sheet.`);
     const chart = marks ? L('carte autour de la route, balises et dangers connus', 'chart around the route, known marks and dangers') : L('carte autour de la route (balises et dangers non relevés sur une partie de la route)', 'chart around the route (marks and dangers not surveyed on part of the route)');
     const what = L(`Prévision du ${when}, ${chart}, marées, plan et fiche.`, `Forecast of ${when}, ${chart}, tides, plan and sheet.`);
-    const weight = L(`${formatMo(regionBytes(kept))}, gardé le ${dated.format(kept.savedAt)}.`, `${formatMo(regionBytes(kept))}, kept on ${dated.format(kept.savedAt)}.`);
+    const weight = L(`${formatMo(regionBytes(kept))}, gardé le ${stamp.format(kept.savedAt)}.`, `${formatMo(regionBytes(kept))}, kept on ${stamp.format(kept.savedAt)}.`);
     return `${what} ${weight} ${L('Sans les profondeurs ni le vent dessiné sur la carte.', 'Without the depths or the wind drawn on the map.')}`;
   }
 

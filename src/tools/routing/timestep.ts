@@ -4,10 +4,11 @@
  * along it (tacking or gybing where the leg is inside the no-go zone), and the boat advances at
  * that speed plus the current along the leg (the cross set is steered out: see groundAlongKn).
  */
-import { L, LOCALE } from '../../i18n';
+import { L } from '../../i18n';
 import { pointOfSail, trueWindAngle, type PointOfSail } from '../../panels/sailing';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
 import { adjustPolar, DEFAULT_SAIL, sailSpeed, type LegSpeed, type Polar, type SailSettings } from '../polars';
+import { dayHm } from '../route-time';
 import { groundAlongKn, type CurrentFn } from './current';
 import type { WindFn } from './wind';
 
@@ -88,7 +89,6 @@ export type TimeStepResult =
   | { ok: true; etaMs: number; totalKm: number; legs: TimeStepLeg[]; track: TrackPoint[] }
   | { ok: false; error: TimeStepError; legs: TimeStepLeg[]; track: TrackPoint[] };
 
-const clock = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function timeStepRoute(input: TimeStepInput): TimeStepResult {
   const { points, departureMs, efficiency, wind } = input;
@@ -123,7 +123,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
     while (haversine(cur, end) > 1e-6) {
       if (t >= horizon) return fail('horizon', L(`Le trajet dépasse ${Math.round((horizon - departureMs) / (24 * HOUR))} jours : arrêt du calcul.`, `The passage takes more than ${Math.round((horizon - departureMs) / (24 * HOUR))} days: calculation stopped.`));
       const w = wind(cur, t, travelled);
-      if (!w) return fail('no-wind', L(`Pas de données de vent le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : calcul arrêté, aucune vitesse n’est supposée.`, `No wind data on ${clock.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: calculation stopped, no speed is assumed.`));
+      if (!w) return fail('no-wind', L(`Pas de données de vent le ${dayHm.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : calcul arrêté, aucune vitesse n’est supposée.`, `No wind data on ${dayHm.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: calculation stopped, no speed is assumed.`));
       met(w.twsKn);
       const heading = bearing(cur, end);
       const twa = trueWindAngle(heading, w.twd);
@@ -140,9 +140,9 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
           track.push({ distKm: travelled, tMs: t });
         }
       }
-      if (ls.alongKn < sail.minAlongKn) return fail('calm', L(`Vent trop faible (${windText(w.twsKn)}) le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus, calcul arrêté.`, `Too little wind (${windText(w.twsKn)}) on ${clock.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: the boat makes no more way, calculation stopped.`));
+      if (ls.alongKn < sail.minAlongKn) return fail('calm', L(`Vent trop faible (${windText(w.twsKn)}) le ${dayHm.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus, calcul arrêté.`, `Too little wind (${windText(w.twsKn)}) on ${dayHm.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: the boat makes no more way, calculation stopped.`));
       const sog = groundAlongKn(ls.alongKn, heading, input.current?.(cur, t) ?? null);
-      if (sog < sail.minAlongKn) return fail('current', L(`Le courant empêche le voilier d’avancer sur le fond le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus sur le fond, calcul arrêté.`, `The current keeps the boat from making way over the ground on ${clock.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: the boat no longer moves over the ground, calculation stopped.`));
+      if (sog < sail.minAlongKn) return fail('current', L(`Le courant empêche le voilier d’avancer sur le fond le ${dayHm.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus sur le fond, calcul arrêté.`, `The current keeps the boat from making way over the ground on ${dayHm.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: the boat no longer moves over the ground, calculation stopped.`));
       const kmh = sog * KM_PER_NM;
       const remain = haversine(cur, end);
       const stepKm = (kmh * dt) / HOUR;

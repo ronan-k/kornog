@@ -23,6 +23,7 @@ import { claimTool, convertTo, imperial, keepToolFocus, toolPanel, waypointList,
 import { requestNavigation, setNavRoute } from './nav';
 import { markTurns, type NavPoint } from './nav-math';
 import { loadSession, navHours, type NavPlan, type RouteTrip } from './nav-session';
+import { arrivalLocal, dayHm as dayTimeFmt, hm as timeFmt, inputValue, readInput, recallZone, rememberZone, routeZone, sameDay, setRouteZone, stamp as staleFmt, zoneSentence } from './route-time';
 import { windText } from './route-wind';
 import { createLimitFields } from './route-limits';
 import { guardSlider } from './route-slider';
@@ -203,23 +204,39 @@ export function pickHour(hourly: HourlyBlock | undefined, etaMs: number): Omit<R
   };
 }
 
-const dayStart = (ms: number) => Math.floor(ms / DAY) * DAY;
-
 /**
  * Forecast for every sample: one multi-location request per chunk, its cost (one weighted call
  * per location at least) reserved by the client's budget before it is sent.
  */
 export interface RouteForecast {
   rows: RouteRow[];
+  zones: RouteZones;
   /** True when any chunk came from an old cached copy (network or quota failure). */
   stale: boolean;
   /** When the oldest chunk was fetched, ms since epoch. */
   fetchedAt: number;
 }
 
+/** Time zones of the first and the last place; null when the answer does not tell. */
+export interface RouteZones {
+  start: string | null;
+  end: string | null;
+}
+interface Told {
+  hourly?: HourlyBlock;
+  timezone?: string;
+}
+
+/** `kept`: a copy, perhaps from before the zone was asked, when every place answered « GMT ». */
+export function zonesOf(told: readonly Told[], kept: boolean): RouteZones {
+  const zone = (t: Told | undefined) => (t?.timezone && !(kept && t.timezone === 'GMT') ? t.timezone : null);
+  return { start: zone(told[0]), end: zone(told[told.length - 1]) };
+}
+
 export interface RouteHourly {
   /** One hourly block per location (undefined when the API returned none for it). */
   blocks: (HourlyBlock | undefined)[];
+  zones: RouteZones;
   stale: boolean;
   fetchedAt: number;
 }
@@ -229,14 +246,14 @@ export interface RouteHourly {
  * its cost reserved by the client's budget before it is sent.
  */
 export async function fetchRouteHourly(client: PointClient, locations: LatLon[], fromMs: number, toMs: number, nowMs: number, signal?: AbortSignal): Promise<RouteHourly> {
-  if (locations.length === 0) return { blocks: [], stale: false, fetchedAt: nowMs };
+  if (locations.length === 0) return { blocks: [], zones: { start: null, end: null }, stale: false, fetchedAt: nowMs };
   let stale = false;
   let fetchedAt = Infinity;
-  const today = dayStart(nowMs);
-  const first = Math.min(fromMs, toMs);
-  const last = Math.max(fromMs, toMs);
-  const pastDays = Math.min(MAX_PAST_DAYS, Math.max(0, Math.round((today - dayStart(first)) / DAY)));
-  const forecastDays = Math.min(MAX_FORECAST_DAYS, Math.max(1, Math.round((dayStart(last) - today) / DAY) + 1));
+  // The days asked are those of each place, whose midnight may be any hour of ours: enough of them for all
+  const hour = Math.floor(nowMs / HOUR);
+  const pastDays = Math.min(MAX_PAST_DAYS, Math.max(0, Math.ceil((hour - Math.floor(Math.min(fromMs, toMs) / HOUR)) / 24)));
+  const forecastDays = Math.min(MAX_FORECAST_DAYS, Math.max(1, Math.ceil((Math.ceil(Math.max(fromMs, toMs) / HOUR) - hour) / 24) + 1));
+  const told: Told[] = [];
   const blocks: (HourlyBlock | undefined)[] = [];
   for (let start = 0; start < locations.length; start += CHUNK) {
     const chunk = locations.slice(start, start + CHUNK);
@@ -246,17 +263,19 @@ export async function fetchRouteHourly(client: PointClient, locations: LatLon[],
       hourly: [...HOURLY],
       wind_speed_unit: 'ms',
       timeformat: 'unixtime',
+      timezone: 'auto',
       forecast_days: forecastDays,
       past_days: pastDays > 0 ? pastDays : undefined
     });
     const cost = estimateCost({ locations: chunk.length, variables: HOURLY.length, days: forecastDays + pastDays });
-    const res = await client.get<{ hourly?: HourlyBlock } | { hourly?: HourlyBlock }[]>(url, { cost, signal });
+    const res = await client.get<Told | Told[]>(url, { cost, signal });
     stale ||= res.stale;
     fetchedAt = Math.min(fetchedAt, res.fetchedAt);
     const list = Array.isArray(res.data) ? res.data : [res.data];
     chunk.forEach((_, i) => blocks.push(list[i]?.hourly));
+    told.push(...list);
   }
-  return { blocks, stale, fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : nowMs };
+  return { blocks, zones: zonesOf(told, stale), stale, fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : nowMs };
 }
 
 /** Rows for each sample: the forecast hour nearest its arrival time. */
@@ -265,26 +284,17 @@ export function rowsFromBlocks(samples: RouteSample[], blocks: (HourlyBlock | un
 }
 
 export async function fetchRouteForecast(client: PointClient, samples: RouteSample[], nowMs: number, signal?: AbortSignal): Promise<RouteForecast> {
-  if (samples.length === 0) return { rows: [], stale: false, fetchedAt: nowMs };
+  if (samples.length === 0) return { rows: [], zones: { start: null, end: null }, stale: false, fetchedAt: nowMs };
   const etas = samples.map((s) => s.etaMs);
   const hourly = await fetchRouteHourly(client, samples, Math.min(...etas), Math.max(...etas), nowMs, signal);
-  return { rows: rowsFromBlocks(samples, hourly.blocks), stale: hourly.stale, fetchedAt: hourly.fetchedAt };
+  return { rows: rowsFromBlocks(samples, hourly.blocks), zones: hourly.zones, stale: hourly.stale, fetchedAt: hourly.fetchedAt };
 }
 
 /* ------------------------------------------------------------------ UI */
 
-const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
-const dayTimeFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const numFmt = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
-const staleFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 const minuteNow = () => Math.floor(Date.now() / 60_000) * 60_000;
-
-function localInputValue(ms: number): string {
-  const d = new Date(ms);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 function formatDuration(hours: number): string {
   const totalMin = Math.round(hours * 60);
@@ -442,6 +452,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   let speed = back?.speed ?? mode.speed;
   let when: 'now' | 'pick' | 'before' = back?.departure ? 'pick' : 'now';
   let departure = back?.departure ?? minuteNow();
+  /** An hour was typed before the zone of the start was known: its figures stand, read by the clock of the route. */
+  let typed = false;
   /** Closing for navigation or for the measure tool: the points live on there. */
   let handedOn = false;
   let stopped = false;
@@ -504,6 +516,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     overlay.destroy();
     wp.destroy();
     clear(host);
+    setRouteZone(null);
     unsubscribeSettings();
     ready?.dispose();
     for (const url of blobUrls.values()) URL.revokeObjectURL(url);
@@ -589,6 +602,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   function sayLine() {
     lineTitle.textContent = routeTitle(placed());
     const leave = when === 'now' ? L('départ maintenant', 'leaving now') : L(`départ ${dayTimeFmt.format(departure)}`, `leaving ${dayTimeFmt.format(departure)}`);
+    const zone = complete() ? zoneSentence(departure) : null;
+    if (zoneNote.textContent !== (zone ?? '')) zoneNote.textContent = zone ?? '';
+    zoneNote.hidden = !zone;
     lineSub.textContent = polarMode() ? `${profilePolar(prefs).label} · ${leave}` : leave;
   }
 
@@ -601,7 +617,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /* Departure: now, a chosen time, or the best one */
   const depId = uid('route-dep');
-  const depInput = h('input.input', { id: depId, type: 'datetime-local', value: localInputValue(departure), step: '60' });
+  const depInput = h('input.input', { id: depId, type: 'datetime-local', value: inputValue(departure), step: '60' });
   const depField = h('label.field.route__when-field', { for: depId, hidden: when !== 'pick' }, L('Heure de départ', 'Departure time'), depInput);
   /** « Choisir » was tapped and no date set yet: on a phone the form stays open on its date. */
   let dateAsked = false;
@@ -611,12 +627,21 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (chosen().state === 'ready') foldOnResult();
   } }, L('Voir le résultat', 'See the result'));
   depInput.addEventListener('change', () => {
-    const t = new Date(depInput.value).getTime();
-    if (Number.isFinite(t)) setDeparture(t);
+    const t = readInput(depInput.value);
+    if (Number.isFinite(t)) {
+      setDeparture(t);
+      typed = !zoneKnown();
+    }
     dateAsked = !Number.isFinite(t);
     departureChanged();
   });
-  const arrive = createArriveBefore({ onChange: () => departureChanged() });
+  depInput.addEventListener('blur', () => {
+    if (Number.isFinite(readInput(depInput.value))) depInput.value = inputValue(departure);
+  });
+  const arrive = createArriveBefore({ onChange: () => {
+    typed ||= !zoneKnown();
+    departureChanged();
+  } });
   /** No departure arrives in time: there is no plan to show, only the reason. */
   let tooLate = false;
   let latestAbort: AbortController | null = null;
@@ -627,14 +652,16 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   ];
   const whenGroup = radios(L('Départ', 'Departure'), WHEN, () => when, (v) => {
     arrive.hide();
+    typed = false;
     if (v === 'before') {
       when = v;
       const eta = chosen().result ? chosen().result!.etaMs - departure + Date.now() : Date.now() + (pathLength(wp.points) / (5 * KM_PER_NM)) * HOUR;
       arrive.show(suggestedArrival(eta));
+      typed = !zoneKnown();
     } else if (v === 'now') {
       when = 'now';
       departure = minuteNow();
-      depInput.value = localInputValue(departure);
+      depInput.value = inputValue(departure);
     } else setDeparture(Math.max(departure, Math.ceil(Date.now() / HOUR) * HOUR));
     seeResult.hidden = depField.hidden = v !== 'pick';
     dateAsked = v === 'pick';
@@ -644,13 +671,45 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   });
   function setDeparture(ms: number) {
     departure = ms;
+    typed = false;
     when = 'pick';
     arrive.hide();
     dateAsked = false;
-    depInput.value = localInputValue(ms);
+    depInput.value = inputValue(ms);
     seeResult.hidden = depField.hidden = false;
     whenGroup.sync();
     sayLine();
+  }
+  /** Said only while the route and the device show different hours. */
+  const zoneNote = h('p.route__zone', { role: 'status', hidden: true, 'data-testid': 'route-zone' });
+  const zoneKnown = () => {
+    const start = fields.slots()[0];
+    return start !== null && recallZone(start) !== null;
+  };
+  /** Another clock for the route: the fields and lines already there follow it. True when the hour asked is another one. */
+  function setClock(start: string | null, end: string | null): boolean {
+    const before = routeZone();
+    if (!start || !setRouteZone(start, end)) return false;
+    const moved = typed && when !== 'now' && routeZone() !== before;
+    if (moved && when === 'pick') departure = readInput(depInput.value);
+    // Never under the fingers of who is writing there: what they enter is read by the new clock
+    else if (document.activeElement !== depInput) depInput.value = inputValue(departure);
+    if (when === 'before') arrive.zoneChanged(moved);
+    typed = false;
+    sayLine();
+    if (shownSweep) redrawSweep();
+    return moved;
+  }
+  /** The clock of the route, learnt from its wind. True when an hour typed before now means another one: computed again. */
+  function learnClock({ start, end }: RouteZones): boolean {
+    const all = fields.slots();
+    const keep = (p: Slot, zone: string | null) => p && zone && !p.here && rememberZone(p, zone);
+    keep(all[0], start);
+    keep(all[all.length - 1], end);
+    const moved = setClock(start, end);
+    if (start) typed = false;
+    if (moved) departureChanged();
+    return moved;
   }
   /** Another departure: the comparison of departures still holds, the plan does not. */
   function departureChanged() {
@@ -1399,7 +1458,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   const TITLE: Record<RouteChoice, string> = { fast: L('Au plus rapide', 'Fastest'), short: L('Au plus court', 'Shortest') };
   /** « vendredi » matters only when it is not today. */
-  const clock = (ms: number) => (new Date(ms).toDateString() === new Date().toDateString() ? timeFmt : dayTimeFmt).format(ms);
+  const clock = (ms: number) => (sameDay(ms, Date.now()) ? timeFmt : dayTimeFmt).format(ms);
   function renderChoices() {
     if (!polarMode() || !complete()) return choices.show([], 'short');
     const list = (['fast', 'short'] as const).map((id): Choice => {
@@ -1451,7 +1510,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const mine = turn;
     if (when === 'now') {
       departure = minuteNow();
-      depInput.value = localInputValue(departure);
+      depInput.value = inputValue(departure);
     }
     if (when === 'before' && !(await leaveInTime())) return;
     if (stopped || mine !== turn) return;
@@ -1497,7 +1556,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         departure = r.found.departureMs;
         arrive.say(text);
       }
-      depInput.value = localInputValue(departure);
+      depInput.value = inputValue(departure);
       publish();
       return true;
     } catch (e) {
@@ -1513,6 +1572,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   async function sailOver(points: LatLon[], fromMs: number, toMs: number, signal: AbortSignal): Promise<{ sail: Sail }> {
     const samples = planRoute(points, fromMs, 4 * KM_PER_NM);
     const [hourly, waves] = await Promise.all([fetchRouteHourly(ctx.client, samples, fromMs, toMs, Date.now(), signal), fetchRouteWaves(ctx.client, samples, fromMs, toMs, Date.now(), signal)]);
+    if (signal.aborted || learnClock(hourly.zones)) throw new DOMException('Another hour', 'AbortError');
     const wind = alongRouteWind(samples, hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS)));
     const gustAt: GustFn = (i, t) => {
       const g = pickHour(hourly.blocks[i], t).gusts;
@@ -1631,7 +1691,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const sail = sailSettings(prefs);
     const summary = summarize(legs, departure, prefs.marginPct);
     const base = profilePolar(prefs);
-    const multiDay = new Date(departure).toDateString() !== new Date(summary.etaMs).toDateString();
+    const multiDay = !sameDay(departure, summary.etaMs);
     const input = { units: units(), calc, profileLabel: base.label, imported: polarOrigin(prefs) === 'imported', modelBoats: base.boats, edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: stepMin(), fetchedAt: source.fetchedAt, stale: source.stale, current, coast };
     const warnings = planWarnings(legs, way, multiDay, !!current);
     const doubt = (o.doubt = arrivalDoubt(crossings(way.nodes, way.wind), units()));
@@ -1668,7 +1728,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     // Name the models and runs behind the wind, read at the departure as the place forecast does
     const at = legs[0]?.from;
     const line = node.querySelector<HTMLElement>('[data-key="wind"] dd');
-    const models = !at || source.stale ? Promise.resolve(null) : modelsAt(ctx, at, Math.floor(departure / 1000), Math.ceil(summary.etaMs / 1000), Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const models = !at || source.stale ? Promise.resolve(null) : modelsAt(ctx, at, Math.floor(departure / 1000), Math.ceil(summary.etaMs / 1000), routeZone());
     if (line && !source.stale) {
       void models.then((told) => {
         const row = assumptions({ ...input, models: told }).find((r) => r.key === 'wind');
@@ -1739,7 +1799,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const samples = planRoute(route.points, departure, speed);
     o.body.append(h('div.state', { role: 'status' }, h('div.skeleton.route__skeleton'), L(`Chargement de la météo en ${samples.length} points…`, `Loading the weather at ${samples.length} points…`)));
     const forecast = await fetchRouteForecast(ctx.client, samples, Date.now(), ctrl.signal);
-    if (ctrl.signal.aborted) return;
+    if (ctrl.signal.aborted || learnClock(forecast.zones)) return;
     clear(o.body);
     staleNote(o.body, forecast);
     const last = samples[samples.length - 1];
@@ -1766,7 +1826,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       results.append(h('div.state', { role: 'status' }, h('div.skeleton.route__skeleton'), L(`Chargement du vent en ${samples.length} points…`, `Loading the wind at ${samples.length} points…`)));
       const client = noting(ctx.client, o.asked);
       const hourly = await fetchRouteHourly(client, samples, departure, departure + horizonMs, Date.now(), ctrl.signal);
-      if (ctrl.signal.aborted) return;
+      if (ctrl.signal.aborted || learnClock(hourly.zones)) return;
       const series: (HourlySeries | undefined)[] = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
       const wind = alongRouteWind(samples, series);
       const res = timeStepRoute({ points, departureMs: departure, polar, efficiency: eff, settings: sail, wind, windText: (kn) => windText(kn, units()) });
@@ -1859,6 +1919,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       barText.textContent = L(`Chargement du vent en ${samples.length} points…`, `Loading the wind at ${samples.length} points…`);
       const hourly = await fetchRouteHourly(ctx.client, samples, first, last + horizonMs, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
+      if (learnClock(hourly.zones)) return queueMicrotask(() => void computeDepartures());
       const series = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
       const sampleKm = samples.map((sm) => sm.distKm);
       // Gust at that sample point, at the hour nearest that time (never assumed)
@@ -2151,7 +2212,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const distUnit = boat ? 'NM' : mi ? 'mi' : 'km';
     const kmPerUnit = boat ? KM_PER_NM : mi ? KM_PER_MILE : 1;
     const dist = (km: number) => km / kmPerUnit;
-    const multiDay = new Date(rows[0].etaMs).toDateString() !== new Date(rows[rows.length - 1].etaMs).toDateString();
+    const multiDay = !sameDay(rows[0].etaMs, rows[rows.length - 1].etaMs);
     /** Past a contrary stream, the hour is only the one of the calculation. */
     const fmtTime = (ms: number) => `${(multiDay ? dayTimeFmt : timeFmt).format(ms)}${o.doubt && ms > o.doubt.fromMs ? '\u00a0?' : ''}`;
     const conv = (v: number | null, kind: 'speed' | 'precipitation' | 'temperature') => (v === null ? null : convert(v, kind, units));
@@ -2171,7 +2232,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     };
     const met = !extra && boat ? crossings(rows.map((r) => ({ lat: r.lat, lon: r.lon, tMs: r.etaMs, distKm: r.distKm })), near) : [];
     if (!extra) o.doubt = arrivalDoubt(met, units);
-    const parts: string[] = [extra?.lead ?? (o.doubt ? `${dstr(last.distKm, mi)}. ${o.doubt.text}` : null) ?? L(`${dstr(last.distKm, mi)}, arrivée prévue ${dayTimeFmt.format(last.etaMs)}.`, `${dstr(last.distKm, mi)}, expected arrival ${dayTimeFmt.format(last.etaMs)}.`), ...(extra?.lines ?? [])];
+    const local = arrivalLocal(last.etaMs) ? ` (${arrivalLocal(last.etaMs)})` : '';
+    const parts: string[] = [extra?.lead ?? (o.doubt ? `${dstr(last.distKm, mi)}. ${o.doubt.text}` : null) ?? L(`${dstr(last.distKm, mi)}, arrivée prévue ${dayTimeFmt.format(last.etaMs)}${local}.`, `${dstr(last.distKm, mi)}, expected arrival ${dayTimeFmt.format(last.etaMs)}${local}.`), ...(extra?.lines ?? [])];
     const strongest = extra?.maxWind ?? (windMax ? { kn: windMax.wind! * KN_PER_MS, distKm: windMax.distKm, tMs: windMax.etaMs } : null);
     // With a passage plan its header says it
     if (!extra && boat) parts.push(lightSentence(passageLight(rows.map((r) => ({ lat: r.lat, lon: r.lon, tMs: r.etaMs }))), timeFmt));
@@ -2360,6 +2422,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     holdRouteStart(all[0] && wp.points.length === 1 ? [all[0]] : []);
     if (all[0]) rememberRouteStart(all[0]);
     if (!complete()) setFolded(false);
+    // Until its wind has named the zone of a new start, the clock stays as it is
+    const end = all[all.length - 1];
+    if (all[0]) setClock(recallZone(all[0]), end && recallZone(end));
+    sayLine();
     renderList();
     publish();
     syncSaved();
@@ -2460,7 +2526,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   clear(host);
   showKnots();
   // A navigation cut short: its route comes before another is asked for
-  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, choices.root, actions, ...(ready ? [ready.root] : []), optionHost, sweepBox, coastBox, limitFields.root, savedList.root, advanced, more);
+  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, zoneNote, choices.root, actions, ...(ready ? [ready.root] : []), optionHost, sweepBox, coastBox, limitFields.root, savedList.root, advanced, more);
   host.append(panel.root);
   syncControls();
   changed();

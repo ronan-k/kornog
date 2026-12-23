@@ -181,6 +181,13 @@ describe('a kept answer that is not the very one asked', () => {
     await expect(client.get(plan('forecast_days=2').replace('48.3800', '48.3900'), { cost: 1 })).rejects.toThrow();
   });
 
+  it('is the same request made before its zone was asked: a route kept by an older Kornog still opens at sea', async () => {
+    const { caches, cache } = setup([region], now);
+    await pin(caches, regionCacheName('a'), plan('forecast_days=3'), { v: 'kept' }, 99.9 * HOUR);
+    const client = new PointClient({ cache, fetcher: cut, now });
+    expect((await client.get(plan('timezone=auto&forecast_days=3'), { cost: 1 })).data).toEqual({ v: 'kept' });
+  });
+
   it('never stands in for an answer the network can give', async () => {
     const { caches, cache } = setup([region], now);
     await pin(caches, regionCacheName('a'), plan('forecast_days=3'), { v: 'kept' }, 99.9 * HOUR);

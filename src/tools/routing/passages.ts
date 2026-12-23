@@ -11,6 +11,7 @@ import { DEFAULT_UNITS, KN_PER_MS, type UnitPrefs } from '../../data/units';
 import { streamSpeed } from '../../panels/tide-view';
 import type { Narrows } from '../../data/stream-atlas';
 import { bearing, destination, haversine, KM_PER_NM, rad, type LatLon } from '../geo';
+import type { TimeFormat } from '../route-time';
 import { windText } from '../route-wind';
 import { gateCrossings, gateMissed, timingErrorMin } from './gates';
 import type { TrackPoint } from './timestep';
@@ -215,7 +216,7 @@ export function streamWords(s: PassageCrossing['stream'], units: UnitPrefs = DEF
 }
 
 /** « Raz de Sein de 14:39 à 15:23 : courant 3,1 nd contre, renverse vers 15:30. » */
-export function crossingText(c: PassageCrossing, fmt: Intl.DateTimeFormat, units: UnitPrefs = DEFAULT_UNITS): string {
+export function crossingText(c: PassageCrossing, fmt: TimeFormat, units: UnitPrefs = DEFAULT_UNITS): string {
   const when = L(`${c.name} de ${fmt.format(c.fromMs)} à ${fmt.format(c.toMs)}`, `${c.name} from ${fmt.format(c.fromMs)} to ${fmt.format(c.toMs)}`);
   if (!c.stream) return L(`${when} : courant fort possible, non connu de Kornog. Consultez l’atlas du Shom.`, `${when}: strong stream possible, not known to Kornog. See the Shom tidal stream atlas.`);
   const s = c.stream;

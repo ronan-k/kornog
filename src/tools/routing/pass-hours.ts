@@ -3,8 +3,9 @@
  * the boat there. The windows count the error of the predicted tide only: the error of the boat's
  * own hour, which can swallow a short window whole, is told beside them instead of hiding them.
  */
-import { L, LOCALE } from '../../i18n';
+import { L } from '../../i18n';
 import type { TideGate } from '../../data/tide-gates';
+import { dayOnly, hm } from '../route-time';
 import { passageLight } from './daylight';
 import { judge, type DepartureEval, type DepartureLimits, type JudgedOk } from './departures';
 import { gateCrossings, gateWindows, timingErrorMin, turnsAround, type GateCrossing, type TideWindow } from './gates';
@@ -88,10 +89,8 @@ export async function passHours(gates: readonly GateCrossing[], startMs: number,
   return out;
 }
 
-const day = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric' });
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
 /** « jeu. 24, de 23:18 à 23:28 » */
-export const windowWords = (w: TideWindow): string => L(`${day.format(w.fromMs)}, de ${hm.format(w.fromMs)} à ${hm.format(w.toMs)}`, `${day.format(w.fromMs)}, ${hm.format(w.fromMs)} to ${hm.format(w.toMs)}`);
+export const windowWords = (w: TideWindow): string => L(`${dayOnly.format(w.fromMs)}, de ${hm.format(w.fromMs)} à ${hm.format(w.toMs)}`, `${dayOnly.format(w.fromMs)}, ${hm.format(w.fromMs)} to ${hm.format(w.toMs)}`);
 
 export const NO_SURE_HOUR = L('Aucune heure sûre à ces marées : courant trop fort.', 'No sure time at these tides: stream too strong.');
 
@@ -100,7 +99,7 @@ export function turnsText(turns: readonly TideWindow[]): string {
   if (!turns.length) return '';
   const list = turns.map((t) => {
     const [a, b] = [hm.format(t.fromMs), hm.format(t.toMs)];
-    return a === b ? L(`${day.format(t.fromMs)} vers ${a}`, `${day.format(t.fromMs)} around ${a}`) : L(`${day.format(t.fromMs)} entre ${a} et ${b}`, `${day.format(t.fromMs)} between ${a} and ${b}`);
+    return a === b ? L(`${dayOnly.format(t.fromMs)} vers ${a}`, `${dayOnly.format(t.fromMs)} around ${a}`) : L(`${dayOnly.format(t.fromMs)} entre ${a} et ${b}`, `${dayOnly.format(t.fromMs)} between ${a} and ${b}`);
   });
   return L(`Le courant tourne dans votre sens : ${list.join(' ; ')}, selon les sources.`, `The stream turns your way: ${list.join('; ')}, depending on the source.`);
 }

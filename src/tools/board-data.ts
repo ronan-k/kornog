@@ -1,16 +1,14 @@
 /** What the page taken aboard and the text left ashore say, in words: no screen here. */
 import { enclosedWater, nearestPort, portExtremes } from '../data/tides';
 import type { TideExtreme } from '../data/turning-points';
-import { L, LOCALE } from '../i18n';
+import { L } from '../i18n';
 import type { ArrivalDoubt } from './arrival';
 import type { Waters } from './french-waters';
 import { bearing, KM_PER_NM, rad, type LatLon } from './geo';
+import { arrivalLocal, dayLong, hm, routeZone, utcOffset } from './route-time';
 import type { PlanLeg } from './routing/plan';
 
 const HOUR = 3_600_000;
-
-const dayLong = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
 
 /**
  * A forecast is to be renewed six hours after it was fetched. The models behind it (AROME, ARPEGE,
@@ -113,16 +111,9 @@ function joined(group: PlanLeg[]): PlanLeg {
 }
 
 /** « UTC+2 », or null when the reader ashore reads the same clock without asking. */
-export function zoneNote(ms: number, w: Waters, zone = Intl.DateTimeFormat().resolvedOptions().timeZone): string | null {
-  const offset = (tz: string) => {
-    const part = (type: string) => Number(parts.find((x) => x.type === type)!.value);
-    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(ms);
-    return Math.round((Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute')) - Math.floor(ms / 60_000) * 60_000) / 60_000);
-  };
-  const min = offset(zone);
-  if (w === 'all' && min === offset('Europe/Paris')) return null;
-  const rest = Math.abs(min) % 60;
-  return `UTC${min < 0 ? '−' : '+'}${Math.floor(Math.abs(min) / 60)}${rest ? `:${String(rest).padStart(2, '0')}` : ''}`;
+export function zoneNote(ms: number, w: Waters, zone = routeZone()): string | null {
+  const name = utcOffset(ms, zone);
+  return w === 'all' && name === utcOffset(ms, 'Europe/Paris') ? null : name;
 }
 
 /** One passage of the outing. */
@@ -157,11 +148,12 @@ export interface ShoreInput {
 
 const line = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-const hours = ({ departureMs, etaMs, doubt }: Pick<ShoreInput, 'departureMs' | 'etaMs' | 'doubt'>): string[] => [
+/** `local`: the hour of the port of arrival, when it has another one. */
+const hours = ({ departureMs, etaMs, doubt }: Pick<ShoreInput, 'departureMs' | 'etaMs' | 'doubt'>, local: string | null = null): string[] => [
   L(`Départ : ${dayLong.format(departureMs)} à ${hm.format(departureMs)}`, `Departure: ${dayLong.format(departureMs)} at ${hm.format(departureMs)}`),
   doubt
     ? L(`Arrivée : ${doubt.blocked ? 'pas d’heure' : 'heure non fiable'}, courant contraire ${doubt.where}`, `Arrival: ${doubt.blocked ? 'no time' : 'time not reliable'}, foul stream ${doubt.where}`)
-    : L(`Arrivée prévue : ${dayLong.format(etaMs)} vers ${hm.format(etaMs)}`, `Expected arrival: ${dayLong.format(etaMs)} around ${hm.format(etaMs)}`)
+    : L(`Arrivée prévue : ${dayLong.format(etaMs)} vers ${hm.format(etaMs)}${local ? ` (${local})` : ''}`, `Expected arrival: ${dayLong.format(etaMs)} around ${hm.format(etaMs)}${local ? ` (${local})` : ''}`)
 ];
 
 /** The text the sailor sends: one fact per line, readable in any messaging app. */
@@ -183,7 +175,7 @@ export function shoreText(i: ShoreInput): string {
     boat.length && L(`Bateau : ${boat.length > 1 ? `${boat[0]} (${boat[1]})` : boat[0]}`, `Boat: ${boat.length > 1 ? `${boat[0]} (${boat[1]})` : boat[0]}`),
     ...(outward ? [L(`Aller : ${to} → ${from}${stops}`, `Way out: ${to} → ${from}${stops}`), ...hours(outward)] : []),
     outward ? L(`Retour : ${from} → ${to}${stops}`, `Way back: ${from} → ${to}${stops}`) : L(`Trajet : ${from} → ${to}${stops}`, `Route: ${from} → ${to}${stops}`),
-    ...hours(i),
+    ...hours(i, arrivalLocal(i.etaMs)),
     i.zone && L(`Heures données en ${i.zone}`, `Times are in ${i.zone}`),
     `${alarm}, ${call}`,
     !outward && L('Ce message ne couvre que ce trajet : un retour éventuel n’est pas compris.', 'This message covers this passage only: a way back, if any, is not included.'),

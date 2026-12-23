@@ -2,12 +2,13 @@
  * What the plan says of the passes ruled by the stream: one line each with the hour of passage and
  * whether it is right, one button for the departure that meets them all, and where the hours come from.
  */
-import { L, LOCALE } from '../i18n';
+import { L } from '../i18n';
 import { DEFAULT_UNITS, KN_PER_MS, type UnitPrefs } from '../data/units';
 import { streamSpeed } from '../panels/tide-view';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { BREACH_WORDS } from './departure-view';
+import { dayHm, hm, sameDay } from './route-time';
 import { windText } from './route-wind';
 import type { JudgedOk } from './routing/departures';
 import { NEAR_SLACK_KN, tideErrorMin, type GateCrossing } from './routing/gates';
@@ -15,9 +16,6 @@ import { errorText, NO_SURE_HOUR, passHoursText, turnsText, windowWords, type Pa
 import { ROUGH_STREAM_KN, ROUGH_WIND_KN, streamWords, type PassageCrossing } from './routing/passages';
 import '../styles/route-gates.css';
 
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
-const dayHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 const knots = (kn: number, units: UnitPrefs) => streamSpeed(kn / KN_PER_MS, units).replace(/\s/g, '\u00a0');
 
 const over = (r: JudgedOk) => r.breaches.filter((b) => !b.endsWith('Unknown')).map((b) => BREACH_WORDS[b]).join(', ');

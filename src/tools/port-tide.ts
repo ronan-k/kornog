@@ -8,11 +8,12 @@
  * nobody would read it; the height of the tide is given beside the hour in every case. Under two metres
  * of range, low water takes away less than a cruiser's draught.
  */
-import { L, LOCALE } from '../i18n';
+import { L } from '../i18n';
 import { enclosedWater, nearestPort, portExtremes, tidalLevel } from '../data/tides';
 import type { TideExtreme } from '../data/turning-points';
 import { formatValue, type UnitPrefs } from '../data/units';
 import { haversine, type LatLon } from './geo';
+import { dayHm, hm, sameDay } from './route-time';
 import { sillAt, sillNear } from './sill';
 
 const HOUR = 3600;
@@ -21,8 +22,6 @@ const SMALL_RANGE_M = 2;
 /** Farther than this from where it was typed, a sill may be that of another basin of the port. */
 const SAME_BASIN_KM = 0.2;
 
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
-const dayHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const tied = (s: string) => s.replace(/\s/g, '\u00a0');
 const metres = (m: number, units: UnitPrefs) => tied(formatValue(m, 'waveHeight', units));
 
@@ -51,7 +50,7 @@ export function portTide(p: LatLon, atMs: number): PortTide | null {
 }
 
 /** Day given only when it is not that of the hour spoken of. */
-const clock = (t: number, atMs: number) => tied((new Date(t * 1000).toDateString() === new Date(atMs).toDateString() ? hm : dayHm).format(t * 1000));
+const clock = (t: number, atMs: number) => tied((sameDay(t * 1000, atMs) ? hm : dayHm).format(t * 1000));
 
 /** « marée 1,0 m, basse mer 12:14 (0,8 m) » */
 export function tideWords(tide: PortTide, units: UnitPrefs): string {

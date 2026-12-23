@@ -4,13 +4,14 @@
  * limits. A change of limits or of departure counts again from what is already there.
  */
 import { narrowsNear } from '../data/streams';
-import { L, LOCALE } from '../i18n';
+import { L } from '../i18n';
 import { CEILINGS, UpstreamError, type PointClient } from '../data/point-client';
 import type { UnitPrefs } from '../data/units';
 import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { BREACH_WORDS } from './departure-view';
 import { KM_PER_NM, pathLength, samplePolyline, type LatLon } from './geo';
+import { dayHm, hm, inputValue, sameDay, stamp, weekday } from './route-time';
 import { windNumber, windText } from './route-wind';
 import { judge, type DepartureEval, type DepartureLimits, type JudgedDeparture, type JudgedOk, type SweepInput, type WaveFn } from './routing/departures';
 import { chooseEnsemble, clearlyBetter, countFutures, ENSEMBLES, futurePlaces, futuresRequest, pickDepartures, sailScenarios, scenariosFrom, type BreakKind, type Ensemble, type EnsembleBlock, type Futures, type Place, type Scenario, type ScenarioRun } from './routing/futures';
@@ -24,19 +25,14 @@ const TTL_MS = 60 * 60_000;
 /** Until about a day ahead, the scenarios have hardly had the time to part. */
 const ALIKE_MS = 24 * HOUR;
 
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
-const dayHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const day = new Intl.DateTimeFormat(LOCALE, { weekday: 'short' });
-const staleFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 const clock = (ms: number, besideMs: number) => (sameDay(ms, besideMs) ? hm : dayHm).format(ms);
 
 /** « 13 h », « 13 h 30 »: the middle of several scenarios is not known to the minute. */
 function around(ms: number, besideMs: number): string {
-  const d = new Date(Math.round(ms / (HOUR / 2)) * (HOUR / 2));
-  const m = d.getMinutes();
-  const time = L(`${d.getHours()}\u00a0h${m ? `\u00a0${m}` : ''}`, hm.format(d));
-  return sameDay(d.getTime(), besideMs) ? time : `${day.format(d)} ${time}`;
+  const near = Math.round(ms / (HOUR / 2)) * (HOUR / 2);
+  const [hours, m] = inputValue(near).slice(11).split(':').map(Number);
+  const time = L(`${hours}\u00a0h${m ? `\u00a0${m}` : ''}`, hm.format(near));
+  return sameDay(near, besideMs) ? time : `${weekday.format(near)} ${time}`;
 }
 
 const BREAK: Record<BreakKind, [words: string, plural: boolean]> = {
@@ -263,7 +259,7 @@ export function createFutures(o: FuturesInput): FuturesView {
     const hadFocus = root.contains(document.activeElement);
     root.replaceChildren(
       title(),
-      ...(d.stale ? [h('p.futures__note', null, L(`Scénarios hors ligne du ${staleFmt.format(d.fetchedAt)} : ils peuvent avoir changé.`, `Offline scenarios of ${staleFmt.format(d.fetchedAt)}: they may have changed.`))] : []),
+      ...(d.stale ? [h('p.futures__note', null, L(`Scénarios hors ligne du ${stamp.format(d.fetchedAt)} : ils peuvent avoir changé.`, `Offline scenarios of ${stamp.format(d.fetchedAt)}: they may have changed.`))] : []),
       h('ul.futures__list', null, ...said.map(([lead, ...rest], i) => h('li', null, h('strong', null, lead), ...rest.map((x) => h('p', null, x)), i === 0 && better ? betterNode(better, looked) : null))),
       h('p.futures__note', null, caution(d.ensemble, counted, looked)),
       h('details.futures__more', null, h('summary', null, L('D’où vient ce compte', 'Where this count comes from')), ...explain(d).map((x) => h('p', null, x)))

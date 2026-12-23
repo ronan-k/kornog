@@ -26,8 +26,11 @@ export async function pin(caches: PinnedCaches, cacheName: string, url: string, 
   await cache.put(url, new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json', [SAVED_AT_HEADER]: String(savedAt) } }));
 }
 
-/** Days counted from the day of the request: the hours themselves are dated, another day's answer reads the same. */
-const DAY_PARAMS = ['forecast_days', 'past_days'];
+/**
+ * Days counted from the day of the request, and the zone whose midnight starts them: the hours themselves
+ * are dated, the answer of another day reads the same.
+ */
+const DAY_PARAMS = ['forecast_days', 'past_days', 'timezone'];
 
 /** A forecast request: what it asks, and where; `at` for a single place. */
 function requestOf(url: string): { what: string; where: string; at: { lat: number; lon: number } | null } {
