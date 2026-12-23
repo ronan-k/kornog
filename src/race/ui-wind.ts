@@ -8,7 +8,7 @@ import type { WindSource } from './store';
 import type { FirstBeat } from './first-beat';
 import { SIGMA_MANUAL } from './session';
 import { throughWater } from './targets';
-import { block, button, clockTime, dayTime, deg3, duration, holdButton, note, num, since, stepper, svg } from './ui-parts';
+import { block, button, clockTime, dayTime, deg3, holdButton, note, num, since, stepper, svg } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
 
 const SOURCES: Record<WindSource, string> = { forecast: L('prévision', 'forecast'), manual: L('saisi à bord', 'entered on board'), tacks: L('mesuré par les deux bords', 'measured on both tacks') };
@@ -151,7 +151,11 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
     const b = session.data.startedAt === null && session.phase !== 'racing' && session.phase !== 'finished' ? deps.firstBeat() : null;
     side.hidden = !b;
     if (!b) return;
-    const about = (s: number) => (s < 90 ? L(`environ ${num(Math.max(5, Math.round(s / 5) * 5))} s`, `about ${num(Math.max(5, Math.round(s / 5) * 5))} s`) : L(`environ ${duration(Math.round(s / 10) * 10)}`, `about ${duration(Math.round(s / 10) * 10)}`));
+    const minutes = (s: number) => {
+      const tens = Math.round(s / 10) * 10;
+      return `${Math.floor(tens / 60)} min${tens % 60 ? ` ${tens % 60} s` : ''}`;
+    };
+    const about = (s: number) => (s < 90 ? L(`environ ${num(Math.max(5, Math.round(s / 5) * 5))} s`, `about ${num(Math.max(5, Math.round(s / 5) * 5))} s`) : L(`environ ${minutes(s)}`, `about ${minutes(s)}`));
     const models = (n: number) => L(`${n} modèle${n > 1 ? 's' : ''} sur ${b.total}`, `${n} of ${b.total} models`);
     const [n, contrary] = b.favoured === 'right' ? [b.right, b.left] : [b.left, b.right];
     const counts = b.favoured

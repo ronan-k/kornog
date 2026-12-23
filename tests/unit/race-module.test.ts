@@ -526,6 +526,12 @@ describe('a course received in a link', () => {
     expect(loadCourses(localStorage).map((c) => c.name)).toEqual(['À moi']);
   });
 
+  it('Escape closes the window and leaves the race on screen', async () => {
+    const p = await openWith(encodeCourse(sent));
+    p.$('race-received-take').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector<HTMLElement>('.race')!.hidden).toBe(false);
+  });
+
   it('never replaces a race under way', async () => {
     const p = await openWith(encodeCourse(sent), { line, timer: { sequence: '5410', freeMin: 5, gunAt: NOW + 60_000 } });
     expect(p.$('race-received').textContent).toContain('Une régate est en cours');

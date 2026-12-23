@@ -166,12 +166,14 @@ html[data-race-night] body {
 }
 .race-view {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
 /* ---------- bars ---------- */
 .race-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
@@ -179,7 +181,7 @@ html[data-race-night] body {
 }
 .race-strip {
   flex: 1;
-  min-width: 0;
+  min-width: min-content;
   min-height: var(--cockpit-touch);
   padding: 0 var(--space-2);
   border: 0;
@@ -207,8 +209,8 @@ html[data-race-night] body {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-width: var(--cockpit-touch);
-  min-height: var(--cockpit-touch);
+  min-width: min(var(--cockpit-touch), 56px);
+  min-height: min(var(--cockpit-touch), 56px);
   padding: 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
@@ -224,11 +226,14 @@ html[data-race-night] body {
 }
 .race-tabs {
   display: flex;
+  /* Large text: a second row rather than tabs off the screen */
+  flex-wrap: wrap;
   border-top: 2px solid var(--race-line);
 }
 .race-tab {
   flex: 1 1 auto;
-  min-height: calc(var(--cockpit-touch) + var(--space-1));
+  /* Large text makes the words larger, not the empty space around them */
+  min-height: min(calc(var(--cockpit-touch) + var(--space-1)), 60px);
   padding: 0 var(--space-1);
   border: 0;
   border-top: 5px solid transparent;
@@ -431,6 +436,7 @@ html[data-race-night] body {
 }
 .race-choice {
   display: flex;
+  flex-wrap: wrap;
 }
 .race-choice__btn {
   flex: 1;
@@ -459,6 +465,7 @@ html[data-race-night] body {
 }
 .race-step__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
 }
@@ -471,6 +478,7 @@ html[data-race-night] body {
   -webkit-user-select: none;
 }
 .race-step__value {
+  white-space: nowrap;
   flex: 1;
   min-width: 0;
   font-size: var(--font-size-xl);
@@ -580,7 +588,7 @@ html[data-race-night] body {
 }
 .race-band {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   column-gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
@@ -599,7 +607,7 @@ html[data-race-night] body {
 }
 .race-clock {
   grid-column: 2;
-  font-size: clamp(4.5rem, 26vmin, 12rem);
+  font-size: min(clamp(4.5rem, 26vmin, 12rem), 34vw);
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
@@ -608,10 +616,10 @@ html[data-race-night] body {
 }
 /* « +10:00 » and « +1:10:00 » are longer than the countdown the size is made for */
 .race-clock[data-size='tens'] {
-  font-size: clamp(4rem, 22vmin, 10rem);
+  font-size: min(clamp(4rem, 22vmin, 10rem), 28vw);
 }
 .race-clock[data-size='hours'] {
-  font-size: clamp(3rem, 18vmin, 9rem);
+  font-size: min(clamp(3rem, 18vmin, 9rem), 22vw);
 }
 .race-next {
   grid-column: 1 / -1;
@@ -651,6 +659,7 @@ html[data-motion='reduce'] .race-flag {
 }
 .race-controls {
   display: grid;
+  min-width: 0;
   gap: var(--space-2);
 }
 .race-controls--count {
@@ -1073,7 +1082,7 @@ html[data-race-night] .race-boat--other path {
 /* ---------- leg ---------- */
 .race-leg__head {
   display: grid;
-  grid-template-columns: var(--cockpit-touch) 1fr var(--cockpit-touch);
+  grid-template-columns: var(--cockpit-touch) minmax(0, 1fr) var(--cockpit-touch);
   align-items: center;
   gap: var(--space-2);
 }

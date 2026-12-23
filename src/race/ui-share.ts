@@ -17,6 +17,9 @@ const version = (c: SharedCourse) => L(`Version ${c.rev}, écrite le ${dateTime(
 const title = (c: { name: string }) => courseName(c.name) || L('Parcours sans nom', 'Unnamed course');
 const CHECK = () => L('Vérifiez avec les instructions de course\u00a0: ce parcours vient d’un équipage, pas du comité.', 'Check it against the sailing instructions: this course comes from a crew, not from the race committee.');
 
+/** Escape is for the window (the browser closes it): behind it, the race stays. */
+const keepEscape = (dialog: HTMLElement) => dialog.addEventListener('keydown', (e) => e.key === 'Escape' && e.stopPropagation());
+
 /** « Bouée au vent, à laisser à bâbord » */
 function markText(m: CourseMark): string {
   const side = hasTwoEnds(m.kind) ? '' : m.side === 'port' ? L(', à laisser à bâbord', ', leave to port') : L(', à laisser à tribord', ', leave to starboard');
@@ -67,6 +70,7 @@ export function createShare(ui: RaceUi): { el: HTMLElement; refresh: () => void 
   const heading = h('h2.race-dialog__title', { id: 'race-qr-title' });
   const about = h('p.race-note');
   const dialog = h('dialog.race-dialog', { 'aria-labelledby': 'race-qr-title', 'data-testid': 'race-qr' }, heading, about, picture, note(L('L’autre équipage le lit avec l’appareil photo de son téléphone. Il lui faut le réseau si Kornog n’y est pas encore.', 'The other crew reads it with their phone camera. They need a network if Kornog is not on it yet.')), button(L('Fermer', 'Close'), () => dialog.close()));
+  keepEscape(dialog);
   const show = button(L('Montrer le QR code', 'Show the QR code'), () => {
     const { course, url } = make();
     const code = qrCode(url);
@@ -110,6 +114,7 @@ export function createReceived(ui: RaceUi, taken: () => void): { el: HTMLElement
   const { session } = ui;
   const body = h('div.race-dialog__body');
   const el = h('dialog.race-dialog', { 'aria-labelledby': 'race-received-title', 'data-testid': 'race-received' }, body);
+  keepEscape(el);
 
   function accept(c: SharedCourse): void {
     const old = session.data.course;
