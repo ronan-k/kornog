@@ -92,10 +92,11 @@ export class PointPanel {
     this.zone = h('span.point-panel__zone');
     this.headerActions = h('div.point-panel__extra');
     this.wideButton = h('button.btn.btn--icon.point-panel__wide', { type: 'button', onclick: () => this.setWide(!this.wide, true) }, icon(WIDEN_ICON));
-    // Phones: the two route buttons fold behind one, so the day itself fits in the half-height sheet
+    // Phones: one button for the route to this place, so the day itself fits in the half-height sheet
+    // (« Partir d’ici » is then the swap of the route tool)
     this.routeToggle = h(
-      'button.btn.btn--icon.point-panel__route-toggle',
-      { type: 'button', 'aria-label': L('Itinéraire', 'Route'), title: L('Itinéraire', 'Route'), 'aria-expanded': 'false', onclick: () => this.setRouteOpen(this.routeToggle.getAttribute('aria-expanded') !== 'true') },
+      'button.btn.btn--icon.btn--primary.point-panel__route-toggle',
+      { type: 'button', 'aria-label': L('Itinéraire vers ce lieu', 'Route to this place'), title: L('Itinéraire', 'Route'), onclick: () => this.routeActions.querySelector<HTMLElement>('[data-action="route-to"]')?.click() },
       icon(ICONS.route)
     );
     this.routeActions = h('div.point-panel__route', { role: 'group', 'aria-label': L('Itinéraire', 'Route') });
@@ -203,11 +204,6 @@ export class PointPanel {
     map.easeTo({ center: [this.place.lon, this.place.lat], offset: [free / 2 - half, 0], duration: settings.reducedMotion() ? 0 : 400 });
   }
 
-  private setRouteOpen(open: boolean): void {
-    this.routeToggle.setAttribute('aria-expanded', String(open));
-    this.routeActions.classList.toggle('is-open', open);
-  }
-
   private close(): void {
     const hadFocus = this.el.contains(document.activeElement);
     this.ctx.store.update({ point: null });
@@ -256,7 +252,6 @@ export class PointPanel {
     this.el.hidden = false;
     if (!this.place || this.place.lat !== point.lat || this.place.lon !== point.lon) {
       this.reset();
-      this.setRouteOpen(false);
       this.place = { lat: point.lat, lon: point.lon };
       this.zone.textContent = '';
       this.elevationM = null;

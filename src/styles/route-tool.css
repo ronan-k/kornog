@@ -1,0 +1,411 @@
+/* The route tool: two places, the results side by side, the plan. Only tokens, never raw colours. */
+.route-places {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.route-places__box {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+}
+.route-places__rows {
+  flex: 1;
+  min-width: 0;
+}
+.route-places__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+}
+.route-places__row + .route-places__row {
+  border-top: 1px solid var(--color-border);
+}
+/* The dots of the two ends, joined by a thread: the route in miniature */
+.route-places__mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: var(--radius-pill);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-bold);
+}
+.route-places__mark--start,
+.route-places__mark--end {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: 0 0.1875rem;
+  border: 3px solid var(--color-accent-fill);
+}
+.route-places__mark--end {
+  background: var(--color-accent-fill);
+}
+.route-places__mark--step {
+  border: 1px solid var(--color-border-strong);
+}
+.route-places__label {
+  flex: none;
+  width: 3.75rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+.tool .route-places__input {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(var(--touch-target) + var(--space-1));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  /* 16 px at least, or phones zoom the page on focus */
+  font-size: 1rem;
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+}
+.route-places__input::placeholder {
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-regular);
+}
+.tool .route-places__input--coords {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+.route-places .btn--icon {
+  flex: none;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+.route-places__swap {
+  margin-right: var(--space-1);
+  border-color: transparent;
+}
+.route-places__note,
+.route-places__error {
+  margin: 0;
+}
+.route-places__list {
+  width: 100%;
+  margin: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm);
+  list-style: none;
+}
+.route-places__option {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.route-places__option .icon {
+  color: var(--color-text-muted);
+}
+.route-places__option:hover {
+  background: var(--color-surface-hover);
+}
+.route-places__option[aria-selected='true'] {
+  background: var(--color-accent-soft-solid);
+}
+.route-places__detail {
+  max-width: 11rem;
+  text-align: right;
+}
+
+/* The hint has done its work once a place is there */
+.tool:has(.route-places):has(.tool__point) .tool__hint {
+  display: none;
+}
+
+/* My boat, and when */
+.route__setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.route__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.route__when > .btn {
+  min-height: var(--touch-target);
+}
+
+/* The results as travel options */
+.route-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: var(--space-2);
+  width: 100%;
+}
+.route-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+  min-height: 5.5rem;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--easing-standard);
+}
+@media (hover: hover) and (pointer: fine) {
+  .route-choice:hover {
+    background: var(--color-surface-hover);
+  }
+}
+.route-choice[aria-pressed='true'] {
+  border-color: var(--color-accent-fill);
+  background: var(--color-accent-soft-solid);
+  box-shadow: inset 0 0 0 1px var(--color-accent-fill);
+}
+.route-choice__title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+.route-choice__main {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-tight);
+}
+.route-choice[data-state='idle'] .route-choice__main,
+.route-choice[data-state='working'] .route-choice__main,
+.route-choice[data-state='failed'] .route-choice__main {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+.route-choice__detail,
+.route-choice__note {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+.route-choice__note--fits {
+  color: var(--color-success);
+}
+.route-choice__note--over {
+  color: var(--color-danger);
+}
+
+.route-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.route-actions .btn {
+  min-height: var(--touch-target);
+}
+.route-actions .btn--primary {
+  flex: 1 1 8rem;
+}
+.route-actions .btn:not(.btn--primary) {
+  padding-inline: var(--space-3);
+}
+
+/* The plan */
+.route__shown,
+.route__option,
+.route__sweep {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.route__option:empty,
+.route__shown:not(:has(.route__option > *)) {
+  display: none;
+}
+.route__sweep {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+.route__days {
+  display: flex;
+}
+.route-verdict {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.route-verdict .icon {
+  flex: none;
+  color: var(--color-success);
+}
+.plan__stat--lead dd {
+  font-size: var(--font-size-lg);
+}
+.plan__place {
+  display: block;
+  max-width: 7.5rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  text-align: left;
+  white-space: normal;
+}
+.tool__place {
+  font-weight: var(--font-weight-medium);
+}
+
+/* One level down */
+:is(.route__fold, .route-saved, .route__limits) > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+:is(.route__fold, .route-saved, .route__limits) > summary::before {
+  flex: none;
+  width: 1.25rem;
+  content: '›';
+  color: var(--color-text-muted);
+  font-size: var(--font-size-lg);
+  line-height: 1;
+  transition: transform var(--duration-fast) var(--easing-standard);
+}
+:is(.route__fold, .route-saved, .route__limits)[open] > summary::before {
+  transform: rotate(90deg) translateX(-0.125rem);
+}
+.route__fold[open] > :not(summary) {
+  margin-top: var(--space-2);
+}
+.route-saved__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.route-saved__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.route-saved__row .btn {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+.route-saved__row .input {
+  flex: 1;
+  min-width: 0;
+}
+.route-saved__open {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+}
+
+/* Phones: with a result the fields fold into one line, the map stays in sight */
+.route-line {
+  display: none;
+}
+:root[data-compact] .tool[data-folded] {
+  & .route-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: var(--touch-target);
+    padding: var(--space-1) 0;
+    border: 0;
+    background: none;
+    color: var(--color-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  & .tool__head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* The cross of the sheet does the same */
+  & > .tool__actions,
+  & :is(.route-places, .route__setup) {
+    display: none;
+  }
+}
+.route-line__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.route-line__places {
+  /* Both names matter: two lines rather than an arrival cut off */
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.route-line__sub {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* A departure over the limits: a sentence and its way out, not a full error panel */
+.tool .route__over {
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-soft);
+  text-align: left;
+}
+.tool .btn {
+  max-width: 100%;
+}
+.route__fold .btn {
+  white-space: normal;
+}
+.route__fold select {
+  min-height: var(--touch-target);
+}
+@media (pointer: coarse) {
+  .plan :is(.plan__go, .plan__more) {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool summary::before {
+    transition: none;
+  }
+}

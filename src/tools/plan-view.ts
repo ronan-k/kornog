@@ -6,8 +6,9 @@
  */
 import { L, LOCALE } from '../i18n';
 import { POINT_OF_SAIL_LABEL, type PointOfSail } from '../panels/sailing';
-import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
+import { DEFAULT_UNITS, formatValue, type UnitPrefs } from '../data/units';
 import { h, uid } from '../ui/dom';
+import type { DepartureOk } from './routing/departures';
 import { KM_PER_MILE, KM_PER_NM } from './geo';
 import { windNumber, windText, windUnit } from './route-wind';
 import { isDark, inTheDark, legNodes, lightSentence, passageLight } from './routing/daylight';
@@ -31,6 +32,12 @@ export interface PlanViewInput {
   boat?: string;
   /** Whether the passage spans several days (then the day is shown). */
   multiDay: boolean;
+  /** Judged against the sailor's limits, shown first. */
+  verdict?: Node | null;
+  /** What the departure planner knows of this passage: the sea, the tacking, the engine. */
+  conditions?: DepartureOk | null;
+  /** The name of a point of the table (« 2 »), when the user's point has one. */
+  placeOf?: (label: string) => string | undefined;
   /** Streams in the narrows, dangers near the route: in the order given. */
   warnings?: PlanWarning[];
   /** Called with a leg when its row is chosen, with null when it is chosen again. */
@@ -71,7 +78,7 @@ export function legFlags(l: PlanLeg): string[] {
   return out;
 }
 
-const statTile = (label: string, value: string, sub?: string) => h('div.plan__stat', null, h('dt', null, label), h('dd', null, value, sub ? h('span.plan__sub', null, sub) : null));
+const statTile = (label: string, value: string, sub?: string, lead = false) => h('div.plan__stat', { class: lead ? 'plan__stat--lead' : undefined }, h('dt', null, label), h('dd', null, value, sub ? h('span.plan__sub', null, sub) : null));
 
 /** Day or night, with the sun's times there: a passage that ends after sunset must say so. */
 function lightNode(legs: PlanLeg[], s: PlanSummary): HTMLElement | null {
@@ -85,19 +92,23 @@ function lightNode(legs: PlanLeg[], s: PlanSummary): HTMLElement | null {
 export function renderPlan(input: PlanViewInput): HTMLElement {
   const { legs, summary: s, distUnit } = input;
   const units = input.units ?? DEFAULT_UNITS;
+  const c = input.conditions;
 
   /* Header */
   const stats = h(
     'dl.plan__stats',
     null,
-    statTile(L('Distance', 'Distance'), `${distNumber(s.distKm, distUnit)} ${distUnit}`),
-    statTile(L('Départ', 'Departure'), dayHm.format(s.departureMs)),
-    statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs)),
+    statTile(L('Départ', 'Departure'), dayHm.format(s.departureMs), undefined, true),
+    statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), undefined, true),
     s.marginPct > 0 ? statTile(L(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, `Arrival with ${int0.format(s.marginPct)}% margin`), dayHm.format(s.etaMarginMs)) : null,
     statTile(L('Durée', 'Duration'), formatDurationH(s.durationH), input.boat),
+    statTile(L('Distance', 'Distance'), `${distNumber(s.distKm, distUnit)} ${distUnit}`),
     statTile(L('Vitesse moyenne', 'Average speed'), L(`${kn1.format(s.avgKn)} nd`, `${kn1.format(s.avgKn)} kn`)),
     statTile(s.maxGustKn !== null ? L('Vent / rafales max', 'Max wind / gusts') : L('Vent max', 'Max wind'), s.maxGustKn !== null ? `${windNumber(s.maxTwsKn, units)} / ${windText(s.maxGustKn, units)}` : windText(s.maxTwsKn, units)),
-    s.worst ? statTile(L('Tronçon le plus dur', 'Hardest leg'), L(`n° ${s.worst.index + 1}`, `No. ${s.worst.index + 1}`), `${s.worst.gust ? L('rafales ', 'gusts ') : ''}${windText(s.worst.windKn, units)}, ${POINT_OF_SAIL_LABEL[s.worst.pointOfSail]}`) : null
+    c ? statTile(L('Mer', 'Sea'), c.maxWaveM === null ? L('inconnue', 'unknown') : L(`jusqu’à ${formatValue(c.maxWaveM, 'waveHeight', units)}`, `up to ${formatValue(c.maxWaveM, 'waveHeight', units)}`), c.maxWaveM !== null && c.waveGaps > 0 ? L('en partie inconnue', 'partly unknown') : undefined) : null,
+    c ? statTile(L('À louvoyer', 'Tacking'), L(`${int0.format(c.beatingShare * 100)} % du temps`, `${int0.format(c.beatingShare * 100)}% of the time`)) : null,
+    c ? statTile(L('Au moteur', 'Under engine'), c.motorH > 0.05 && s.durationH > 0 ? L(`${int0.format((100 * c.motorH) / s.durationH)} % du temps`, `${int0.format((100 * c.motorH) / s.durationH)}% of the time`) : L('non', 'no'), c.motorH > 0.05 ? formatDurationH(c.motorH) : undefined) : null,
+    s.worst ? statTile(L('Tronçon le plus dur', 'Hardest leg'), `→${legs[s.worst.index]?.toName ?? s.worst.index + 2}`, `${s.worst.gust ? L('rafales ', 'gusts ') : ''}${windText(s.worst.windKn, units)}, ${POINT_OF_SAIL_LABEL[s.worst.pointOfSail]}`) : null
   );
 
   const shares = SAIL_ORDER.map((pos) => s.shares.find((x) => x.pos === pos)).filter((x): x is NonNullable<typeof x> => !!x);
@@ -137,7 +148,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     const row = h(
       'tr.plan__row',
       null,
-      h('th', { scope: 'row' }, goBtn),
+      h('th', { scope: 'row' }, goBtn, input.placeOf?.(l.toName ?? String(l.index + 2)) ? h('span.plan__place', null, input.placeOf(l.toName ?? String(l.index + 2))) : null),
       h('td.plan__time', null, ...(input.multiDay ? [h('span.plan__day', null, dayOnly.format(l.endMs)), hm.format(l.endMs)] : [hm.format(l.endMs)])),
       h('td', null, `${int0.format(l.headingDeg)}`),
       h('td', null, distNumber(l.distKm, distUnit)),
@@ -216,11 +227,12 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   return h(
     'div.plan',
     null,
-    lightNode(legs, s),
+    input.verdict ?? null,
     input.warnings?.length ? h('ul.plan__warnings', { 'aria-label': L('À savoir avant de partir', 'What to know before you leave') }, ...input.warnings.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null,
     stats,
-    h('div.plan__sail', null, h('p.plan__caption.small', null, L('Allures (part du temps de navigation)', 'Points of sail (share of the time under way)')), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
+    lightNode(legs, s),
     h('div.plan__scroll', null, table),
+    h('div.plan__sail', null, h('p.plan__caption.small', null, L('Allures (part du temps de navigation)', 'Points of sail (share of the time under way)')), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
     h('p.plan__key.muted.small', null, L('Cap vrai : cap par rapport au nord géographique. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.', 'True heading: measured from true north. Port: port tack, Stbd: starboard tack. Wind: average over the leg, then the strongest gust; the strongest wind of the passage is at the top of the plan. “To”: tap a leg to see it on the map and set the timeline to the time you pass.')),
     assumptionList
   );

@@ -17,6 +17,9 @@ test('a route is drawn and closed without the mouse', async ({ page }) => {
   // The panel is twenty stops away from its button: the focus starts in it
   await expect(page.locator('.tool-host .tool__title')).toBeFocused();
 
+  // The list of points is one level down, opened by the keyboard too
+  await page.getByTestId('route-more').locator('summary').first().focus();
+  await page.keyboard.press('Enter');
   const add = page.locator('.tool-host [data-tool-add]');
   await add.focus();
   await page.keyboard.press('Enter');

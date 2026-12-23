@@ -3,6 +3,7 @@
  * batch of changes (microtask). Anything that must survive a share lives here and in the URL.
  */
 import { DEFAULT_MODEL_BY_KIND, servingModel, type ModelKind } from '../data/catalogue';
+import type { RouteLink } from './route-link';
 
 export type Projection = 'mercator' | 'globe';
 export type PanelTab = 'forecast' | 'models' | 'ensembles' | 'sounding' | 'sea' | 'window' | 'air';
@@ -52,6 +53,8 @@ export interface AppState {
   /** Depths in the chart view. */
   depths: boolean;
   split: SplitState | null;
+  /** The route laid in the route tool, so that a reload or a link brings it back. */
+  route?: RouteLink | null;
 }
 
 export const DEFAULT_STATE: AppState = {

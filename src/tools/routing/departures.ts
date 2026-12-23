@@ -7,9 +7,10 @@
 import { KN_PER_MS } from '../../data/units';
 import type { WindowLimits } from '../../panels/window';
 import { parseStoredObject, safeStorage } from '../../state/storage';
-import { KM_PER_NM } from '../geo';
+import { KM_PER_NM, type LatLon } from '../geo';
 import { inTheDark, passageLight, type PassageLight } from './daylight';
 import { crossings, trackNodes, type PassageCrossing } from './passages';
+import type { PlanLeg } from './plan';
 import { timeStepRoute, timeAtDistance, type TimeStepInput } from './timestep';
 
 const HOUR = 3_600_000;
@@ -131,6 +132,34 @@ export function evaluateDeparture(input: SweepInput, departureMs: number, gustAt
   const light = passageLight([{ ...input.points[0], tMs: departureMs }, ...res.legs.map((l) => ({ ...input.points[l.index + 1], tMs: l.endMs }))]);
   const passages = crossings(trackNodes(input.points, res.track), input.wind);
   return { ok: true, departureMs, etaMs: res.etaMs, durationH, maxWindKn, maxGustKn, gustGaps, maxWaveM, waveGaps, light, passages, beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0, motorH };
+}
+
+/** A plan already sailed (the optimised route) read as a departure, so that the same limits judge it. */
+export function evaluatePlan(legs: PlanLeg[], wind: SweepInput['wind'], waveAt: (p: LatLon, tMs: number) => number | null): DepartureOk {
+  const from = legs[0];
+  const to = legs[legs.length - 1];
+  const nodes = [{ ...from.from, tMs: from.startMs, distKm: 0 }, ...legs.map((l) => ({ ...l.to, tMs: l.endMs, distKm: l.cumKm }))];
+  const known = (values: (number | null)[]) => values.filter((v): v is number => v !== null && Number.isFinite(v));
+  const gusts = known(legs.map((l) => l.gustKn));
+  const waves = nodes.map((n) => waveAt(n, n.tMs));
+  const sea = known(waves);
+  const durationH = (to.endMs - from.startMs) / HOUR;
+  const beatingH = legs.reduce((s, l) => s + (l.mode === 'tack' ? l.durationH : 0), 0);
+  return {
+    ok: true,
+    departureMs: from.startMs,
+    etaMs: to.endMs,
+    durationH,
+    maxWindKn: Math.max(0, ...legs.map((l) => l.maxTwsKn)),
+    maxGustKn: gusts.length ? Math.max(...gusts) : null,
+    gustGaps: legs.length - gusts.length,
+    maxWaveM: sea.length ? Math.max(...sea) : null,
+    waveGaps: waves.length - sea.length,
+    light: passageLight(nodes),
+    passages: crossings(nodes, wind),
+    beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0,
+    motorH: legs.reduce((s, l) => s + l.motorH, 0)
+  };
 }
 
 /** Values stored in m/s come back from knots with a rounding error. */

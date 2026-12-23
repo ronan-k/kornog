@@ -34,6 +34,9 @@ async function lay(page: Page, points = [[48.33, -4.45], [48.13, -4.4]]) {
   await expect(page.locator('.tool__point')).toHaveCount(points.length);
 }
 
+/** Travel modes, polars and the coast are one level down. */
+const openAdvanced = (page: Page) => page.getByTestId('route-advanced').locator('summary').first().click();
+
 async function open(page: Page) {
   await mockForecast(page);
   await page.goto('./?c=48.22,-4.5,10');
@@ -41,6 +44,8 @@ async function open(page: Page) {
 }
 
 const rtept = async (page: Page) => {
+  const more = page.getByTestId('route-more');
+  if (!(await more.evaluate((d: HTMLDetailsElement) => d.open))) await more.locator('summary').first().click();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('a[data-export="gpx"]').click()]);
   const text = await readFile((await dl.path())!, 'utf8');
   return { text, points: [...text.matchAll(/<rtept lat="([-\d.]+)" lon="([-\d.]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]) };
@@ -62,10 +67,9 @@ test('a leg across land is deviated by default, everywhere the route is used, an
   // West of the Pointe de Pen-Hir
   expect(Math.min(...gpx.points.map((p) => p[1]))).toBeLessThan(-4.62);
 
-  await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
   await expect(page.locator('.plan__go').first()).toHaveText('→1a');
-  await expect(page.locator('.route__caution').first()).toContainText('fonds, roches, balisage, ponts, écluses');
+  await expect(page.locator('.route__caution:visible').first()).toContainText('fonds, roches, balisage, ponts, écluses');
   expect((await rtept(page)).text).toContain('<time>');
 });
 
@@ -73,6 +77,7 @@ test('switched off, the straight leg is kept and reported as crossing land', asy
   await open(page);
   await lay(page);
   await expect(page.getByTestId('route-coast')).toContainText('Tracé dévié');
+  await openAdvanced(page);
   await page.getByLabel('Contourner la côte automatiquement').uncheck();
   await expect(page.getByTestId('route-coast')).toContainText('traverse la terre');
   expect((await rtept(page)).points).toHaveLength(2);
@@ -81,10 +86,10 @@ test('switched off, the straight leg is kept and reported as crossing land', asy
 test('the optimised route goes round too', async ({ page }) => {
   await open(page);
   await lay(page);
-  await page.getByRole('radio', { name: 'Routage optimisé' }).click();
-  await page.getByRole('button', { name: 'Calculer la route optimisée' }).click();
-  await expect(page.getByRole('heading', { name: 'Routage optimisé' })).toBeVisible();
-  await expect(page.locator('.route__caution').first()).toContainText('trait de côte du fond de carte évité');
+  await page.locator('[data-choice="fast"]').click();
+  await expect(page.locator('[data-choice="fast"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-choice="fast"]')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('.route__caution:visible').first()).toContainText('trait de côte du fond de carte évité');
   expect(Math.min(...(await rtept(page)).points.map((p) => p[1]))).toBeLessThan(-4.62);
 });
 
@@ -98,15 +103,16 @@ test('the distance from the coast is chosen, kept, and said to be reduced where 
   await expect(coast).toContainText('près de l’arrivée');
   const west = async () => Math.min(...(await rtept(page)).points.map((p) => p[1]));
   const near = await west();
-  await page.getByLabel('Distance à la côte').selectOption('1');
+  await openAdvanced(page);
+  await page.getByRole('combobox', { name: 'Distance à la côte' }).selectOption('1');
   await expect(coast).toContainText('Distance à la côte réduite sous 1 NM');
   expect(await west()).toBeLessThan(near - 0.005);
-  await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
   await expect(page.locator('body')).toContainText('s’en écarte de 1 NM, sauf aux endroits signalés');
+  // The route is in the address: a reload opens it again by itself
   await page.reload();
-  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
-  await expect(page.getByLabel('Distance à la côte')).toHaveValue('1');
+  await openAdvanced(page);
+  await expect(page.getByRole('combobox', { name: 'Distance à la côte' })).toHaveValue('1');
 });
 
 test('without the tiles, routing works and says the coast was not checked', async ({ page }) => {
@@ -114,9 +120,8 @@ test('without the tiles, routing works and says the coast was not checked', asyn
   await open(page);
   await lay(page);
   await expect(page.getByTestId('route-coast')).toContainText('Côte non vérifiée');
-  await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
-  await expect(page.locator('.route__caution').first()).toContainText('côte non vérifiée');
+  await expect(page.locator('.route__caution:visible').first()).toContainText('côte non vérifiée');
 });
 
 test('an imported route is fitted in the part of the map the panel leaves free', async ({ page }) => {

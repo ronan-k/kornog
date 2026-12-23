@@ -1,7 +1,8 @@
 /**
  * Map layers for the computed routes: the way round the coast (solid, with a dot on each waypoint
  * added; the user's straight dashed line then fades), the isochrones (thin, muted) and the optimised
- * route (dashed, accent token over a light casing). Re-added after a basemap swap, like the waypoint layers.
+ * route (dashed, accent token over a light casing). The route chosen is drawn bold, the other one
+ * thin; a tap on a line says which route it is. Re-added after a basemap swap, like the waypoint layers.
  */
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import { bearing, densify, type LatLon } from '../geo';
@@ -17,7 +18,11 @@ const WAY_DOTS = 'tool-route-way-dots';
 const DIRECT = 'tool-route-line';
 const empty = (): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: [] });
 
+/** Half a finger, px. */
+const TAP_PX = 12;
+
 export class RoutingOverlay {
+  private chosen: 'short' | 'fast' = 'short';
   private route: LatLon[] = [];
   private fronts: LatLon[][] = [];
   private origin: LatLon | null = null;
@@ -64,8 +69,40 @@ export class RoutingOverlay {
     this.render();
   }
 
+  /** Which of the two routes is the one shown. */
+  choose(id: 'short' | 'fast') {
+    this.chosen = id;
+    this.fadeDirect();
+  }
+
+  /** The route drawn under this point of the screen, if any. */
+  hit(p: { x: number; y: number }): 'short' | 'fast' | null {
+    const map = this.map;
+    if (!map) return null;
+    const under = (ids: string[]) => {
+      const layers = ids.filter((id) => map.getLayer(id));
+      return layers.length > 0 && map.queryRenderedFeatures([[p.x - TAP_PX, p.y - TAP_PX], [p.x + TAP_PX, p.y + TAP_PX]], { layers }).length > 0;
+    };
+    // Where the two run together, the tap is for the one not shown yet
+    const found = [under([OPT]) ? ('fast' as const) : null, under([this.way ? WAY : DIRECT]) ? ('short' as const) : null].filter((x) => x !== null);
+    return found.find((x) => x !== this.chosen) ?? found[0] ?? null;
+  }
+
   private fadeDirect() {
-    if (this.map?.getLayer(DIRECT)) this.map.setPaintProperty(DIRECT, 'line-opacity', this.way ? 0.3 : 1);
+    const map = this.map;
+    if (!map) return;
+    const fast = this.chosen === 'fast' && this.route.length > 1;
+    const set = (id: string, paint: 'line-opacity' | 'line-width', v: number) => {
+      if (map.getLayer(id)) map.setPaintProperty(id, paint, v);
+    };
+    set(DIRECT, 'line-opacity', this.way ? 0.3 : fast ? 0.6 : 1);
+    set(DIRECT, 'line-width', this.way || fast ? 2 : 4);
+    set(WAY, 'line-opacity', fast ? 0.6 : 1);
+    set(WAY, 'line-width', fast ? 2 : 5);
+    set(OPT, 'line-opacity', fast ? 1 : 0.7);
+    set(OPT, 'line-width', fast ? 5 : 2.5);
+    set(CASING, 'line-opacity', fast ? 0.85 : 0);
+    set(ISO, 'line-opacity', fast ? 0.7 : 0);
   }
 
   /** Emphasise one leg (chosen in the plan table), or none. */
@@ -96,7 +133,6 @@ export class RoutingOverlay {
     const line = (points: LatLon[], per: number): GeoJSON.Feature => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: densify(points, per).map((p) => [p.lon, p.lat]) } });
     const way = map.getSource(WAY) as GeoJSONSource | undefined;
     way?.setData(this.way ? { type: 'FeatureCollection', features: [line(this.way.points, 16), ...this.way.added.map((p): GeoJSON.Feature => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))] } : empty());
-    this.fadeDirect();
     const hl = map.getSource(HL) as GeoJSONSource | undefined;
     hl?.setData(this.hl ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: densify(this.hl, 16).map((p) => [p.lon, p.lat]) } }] } : empty());
     const opt = map.getSource(OPT) as GeoJSONSource | undefined;
@@ -123,6 +159,7 @@ export class RoutingOverlay {
           }
         : empty()
     );
+    this.fadeDirect();
   }
 
   destroy() {

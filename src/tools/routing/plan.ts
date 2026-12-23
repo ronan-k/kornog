@@ -268,9 +268,9 @@ const COAST_TURN = 'kornog-coast-turn';
 const isTurnName = (name: string | undefined) => /^\d+[a-z]+$/.test(name ?? '');
 
 /** A GPX 1.1 file: the points as waypoints and as one route, with the passage time of each in <time> when known. */
-export function buildGpx(plan: { name: string; points: LatLon[]; etasMs?: number[]; names?: string[] }): string {
-  const pt = (tag: 'wpt' | 'rtept', p: LatLon, i: number, indent: string) =>
-    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}  <name>${i === 0 ? L('Départ', 'Start') : `Point ${plan.names?.[i] ?? i + 1}`}</name>\n${isTurnName(plan.names?.[i]) ? `${indent}  <type>${COAST_TURN}</type>\n` : ''}${indent}</${tag}>`;
+export function buildGpx(plan: { name: string; points: (LatLon & { name?: string })[]; etasMs?: number[]; names?: string[] }): string {
+  const pt = (tag: 'wpt' | 'rtept', p: LatLon & { name?: string }, i: number, indent: string) =>
+    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}  <name>${p.name ? xml(p.name) : i === 0 ? L('Départ', 'Start') : `Point ${plan.names?.[i] ?? i + 1}`}</name>\n${isTurnName(plan.names?.[i]) ? `${indent}  <type>${COAST_TURN}</type>\n` : ''}${indent}</${tag}>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Kornog" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata><name>${xml(plan.name)}</name></metadata>
@@ -283,14 +283,14 @@ ${plan.points.map((p, i) => pt('rtept', p, i, '    ')).join('\n')}
 `;
 }
 
-export type GpxResult = { ok: true; points: LatLon[]; kind: 'rte' | 'trk' | 'wpt'; name: string | null; thinnedFrom?: number; ignored?: number } | { ok: false; error: string };
+export type GpxResult = { ok: true; points: (LatLon & { name?: string })[]; kind: 'rte' | 'trk' | 'wpt'; name: string | null; thinnedFrom?: number; ignored?: number } | { ok: false; error: string };
 
 export const GPX_MAX_POINTS = 100;
 
 /** Evenly thinned to at most `max` points, always keeping the first and the last. */
-export function thin(points: LatLon[], max: number): LatLon[] {
+export function thin<T extends LatLon>(points: T[], max: number): T[] {
   if (points.length <= max) return points;
-  const out: LatLon[] = [];
+  const out: T[] = [];
   for (let k = 0; k < max; k++) out.push(points[Math.round((k * (points.length - 1)) / (max - 1))]);
   return out;
 }
@@ -302,15 +302,20 @@ export function parseGpx(text: string): GpxResult {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.querySelector('parsererror') || !doc.documentElement) return fail(L('Ce fichier n’est pas un GPX lisible (XML invalide).', 'This file is not a readable GPX (invalid XML).'));
   const tags = (root: Document | Element, tag: string) => Array.from(root.getElementsByTagNameNS('*', tag));
-  const read = (els: Element[]): LatLon[] | string => {
-    const out: LatLon[] = [];
+  /** The names Kornog gives to points without one say nothing of the place. */
+  const nameOf = (el: Element) => {
+    const name = tags(el, 'name')[0]?.textContent?.trim().slice(0, 80);
+    return name && !/^(Point \d+[a-z]*|Départ|Start)$/.test(name) ? { name } : {};
+  };
+  const read = (els: Element[]): (LatLon & { name?: string })[] | string => {
+    const out: (LatLon & { name?: string })[] = [];
     for (const el of els) {
       const rawLat = el.getAttribute('lat');
       const rawLon = el.getAttribute('lon');
       const lat = rawLat === null || rawLat.trim() === '' ? NaN : Number(rawLat);
       const lon = rawLon === null || rawLon.trim() === '' ? NaN : Number(rawLon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return L(`Coordonnées absentes ou hors limites dans le GPX (« ${rawLat ?? 'manquant'} ; ${rawLon ?? 'manquant'} »).`, `Coordinates missing or out of range in the GPX (“${rawLat ?? 'missing'}; ${rawLon ?? 'missing'}”).`);
-      out.push({ lat, lon });
+      out.push({ lat, lon, ...nameOf(el) });
     }
     return out;
   };

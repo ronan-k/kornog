@@ -2,6 +2,7 @@
  * Pure operations on a waypoint list (move, insert, remove) and the hand-off of the points
  * between the measure and the route tool. No DOM, no map.
  */
+import type { RoutePoint } from '../state/route-link';
 import { bearing, destination, haversine, type LatLon } from './geo';
 
 export interface Edited {
@@ -86,7 +87,7 @@ export function holdRouteStart(points: LatLon[]): void {
  * with neither, only the destination is placed and the next tap on the map becomes the start
  * (`startFirst`). "from": the place is the start and the user taps or searches the destination.
  */
-export function placeRoutePoints(kind: 'to' | 'from', place: LatLon, known: { gps: LatLon | null; last: LatLon | null }): { points: LatLon[]; startFirst: boolean } {
+export function placeRoutePoints(kind: 'to' | 'from', place: RoutePoint, known: { gps: RoutePoint | null; last: RoutePoint | null }): { points: RoutePoint[]; startFirst: boolean } {
   if (kind === 'from') return { points: [place], startFirst: false };
   const start = [heldStart, known.gps, known.last].find((p) => p && haversine(p, place) > 0.02);
   return start ? { points: [start, place], startFirst: false } : { points: [place], startFirst: true };

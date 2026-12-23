@@ -42,6 +42,9 @@ async function lay(page: Page, points: [number, number][]) {
   await expect(page.locator('.tool__point')).toHaveCount(points.length);
 }
 
+/** Points, exports and measure are one level down. */
+const openMore = (page: Page) => page.getByTestId('route-more').locator('summary').first().click();
+
 /** Off La Trinité to the east of Houat, open water. */
 const TRIP: [number, number][] = [[47.52, -3.0], [47.35, -2.85]];
 const text = async (page: Page, kind: string) => {
@@ -86,7 +89,6 @@ test('polar plan: one strongest wind, the boat named, a small boat on offer', as
   await expect(page.locator('.tool__total')).toContainText('Croiseur 36 pieds');
   await page.getByTestId('my-boat').click();
   await page.locator('dialog.boats').getByRole('button', { name: /^Petit voilier de 6 m environ/ }).click();
-  await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
   const plan = page.locator('.plan').first();
   await expect(plan.locator('.plan__stats')).toContainText('Petit voilier de 6 m');
   const tile = (await plan.locator('.plan__stat', { hasText: 'Vent / rafales max' }).locator('dd').textContent())!;
@@ -97,7 +99,6 @@ test('polar plan: one strongest wind, the boat named, a small boat on offer', as
 test('an upwind leg says that its tacks are not checked against the coast', async ({ page }) => {
   await open(page);
   await lay(page, [[47.35, -2.85], [47.2, -3.05]]);
-  await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
   await expect(page.locator('.route__notes')).toContainText('les bords eux-mêmes ne sont pas vérifiés contre la côte');
 });
 
@@ -108,15 +109,18 @@ test('optimised route: gusts filled, turns not numbered as the user’s points, 
   await page.getByText(/^Limites par défaut/).click();
   await expect(page.getByLabel('Vent moyen max (Bft)')).toHaveValue('5');
   await expect(page.getByLabel('Rafales max (Bft)')).toHaveValue('6');
-  await page.getByRole('radio', { name: 'Routage optimisé' }).click();
-  await page.getByRole('button', { name: 'Calculer la route optimisée' }).click();
-  await expect(page.getByRole('heading', { name: 'Routage optimisé' })).toBeVisible();
-  const plan = page.locator('.plan').first();
+  await page.locator('[data-choice="fast"]').click();
+  await expect(page.locator('[data-choice="fast"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-choice="fast"]')).toHaveAttribute('data-state', 'ready');
+  const plan = page.locator('.plan:visible').first();
   await expect(plan.locator('.plan__stat', { hasText: 'Vent / rafales max' })).toContainText(/\d \/ \d\sBft/);
   await expect(plan.locator('.plan__go').last()).toHaveText('→2');
   await expect(plan.locator('thead')).toContainText('(Bft)');
+  await openMore(page);
   const gpx = await text(page, 'gpx');
-  expect(gpx).toContain('<name>Point 2</name>');
+  // The arrival keeps the name it has in its field, whatever the number of turns before it
+  const arrival = await page.getByRole('combobox', { name: 'Arrivée', exact: true }).inputValue();
+  expect([...gpx.split('<rte>')[1].matchAll(/<name>([^<]*)</g)].at(-1)?.[1]).toBe(arrival);
   expect(gpx).not.toContain('<name>Point 3</name>');
   const [head, ...rows] = (await text(page, 'csv')).trim().split('\r\n');
   const col = head.split(';').indexOf('Rafales (Bft)');
@@ -127,6 +131,7 @@ test('optimised route: gusts filled, turns not numbered as the user’s points, 
 test('the best departure is looked for from the chosen date', async ({ page }) => {
   await open(page);
   await lay(page, TRIP);
+  await page.getByRole('radio', { name: 'Choisir', exact: true }).click();
   const from = await page.evaluate(() => {
     const d = new Date(Date.now() + 2 * 86_400_000);
     d.setHours(9, 0, 0, 0);

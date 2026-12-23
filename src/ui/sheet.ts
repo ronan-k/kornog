@@ -47,6 +47,8 @@ export function attachSheet(el: HTMLElement, initial: Snap = 'half', fractions: 
     handle.setAttribute('aria-label', L(`Taille du panneau : ${LABELS[s]}. Toucher pour agrandir, glisser pour ajuster`, `Panel size: ${LABELS[s]}. Tap to enlarge, drag to adjust`));
   };
   el.classList.add('sheet');
+  // The content may ask for the room it needs: a list of suggestions, a result
+  el.addEventListener('sheet-snap', (e) => setSnap((e as CustomEvent<Snap>).detail));
   setSnap(initial);
   el.prepend(handle);
 

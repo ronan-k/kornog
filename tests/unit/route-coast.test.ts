@@ -55,6 +55,8 @@ describe('honest wording', () => {
   it('says which point was moved off the land, and how far', () => {
     const f = followedRoute([A, B], answer({ snaps: [{ index: 0, to: A, km: 0.35 }] }), true);
     expect(coastSentences(f).join(' ')).toMatch(/Départ.*350 m/);
+    // A harbour is where routes start: said as a fact
+    expect(coastSentences(f).join(' ')).toMatch(/Départ : la route commence à l’eau navigable la plus proche/);
   });
   it('names charted dangers only when a leg was bent for them, and never as avoided', () => {
     const plain = coastSentences(followedRoute([A, B], answer(), true)).join(' ');

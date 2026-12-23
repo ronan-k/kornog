@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppContext } from '../../src/app';
 import { KN_PER_MS } from '../../src/data/units';
+import { DEFAULT_STATE } from '../../src/state/store';
 import { SettingsStore } from '../../src/state/settings';
+import { encodeState } from '../../src/state/url';
 import { startRoute } from '../../src/tools/route';
 import { Notices } from '../../src/ui/notices';
 import { until } from './route-helpers';
+
+/** The passage plan, not the departures that share its look. */
+const planOf = (host: HTMLElement) => host.querySelector('.plan:not(.departures)');
 
 // No canvas here: the tool falls back to its table
 vi.mock('../../src/panels/charts', async (load) => ({ ...(await load<typeof import('../../src/panels/charts')>()), loadUPlot: () => Promise.reject(new Error('no canvas')) }));
@@ -51,9 +56,9 @@ function open(points = [A, B]) {
     map: null,
     activeTool: null,
     announce: vi.fn(),
-    store: { update: vi.fn() },
+    store: { state: { ...DEFAULT_STATE }, get() { return this.state; }, update(p: object) { Object.assign(this.state, p); } },
     loading: { begin: vi.fn(), end: vi.fn() },
-    client: { budget: { waitFor: () => 0 }, get: async (url: string) => ({ data: forecast(url), stale: false, fetchedAt: NOW }) }
+    client: { budget: { waitFor: () => 0, usage: () => ({ minute: 0, hour: 0, day: 0 }) }, get: async (url: string) => ({ data: forecast(url), stale: false, fetchedAt: NOW }) }
   } as unknown as AppContext;
   let stop = startRoute(ctx, host, points);
   button.addEventListener('click', () => (stop = startRoute(ctx, host)));
@@ -96,7 +101,6 @@ describe('charted dangers', () => {
     const t = open(across);
     await until(() => /Mendufa Bian \(roche/.test(t.text('.route__coast')));
     expect(t.text('.route__coast')).toMatch(/tronçon 1 → 2 : Mendufa \(cardinale nord\) laissée du mauvais côté/);
-    t.press('Calculer l’arrivée aux polaires');
     await until(() => t.host.querySelector('.plan__warnings'));
     expect(t.text('.plan__warnings')).toMatch(/Danger, tronçon 1 → 2 : Mendufa/);
     t.close();
@@ -172,7 +176,7 @@ describe('the coast asked about twice', () => {
 describe('best departure', () => {
   it('stays inside the sailor’s limits, gives wind, gusts and waves, and says the limits are the default ones', async () => {
     const t = open();
-    t.press('Meilleure heure de départ (5 jours)');
+    t.press('Meilleur départ');
     await until(() => t.host.querySelector('.departures'));
     expect(t.text('.departures__lead')).toMatch(/Départ conseillé .*de jour\. Vent moyen jusqu’à 10 nœuds, rafales jusqu’à 14 nœuds, vagues jusqu’à 0,5 m/);
     expect(t.text('.departures__limits')).toContain('Limites par défaut');
@@ -181,7 +185,7 @@ describe('best departure', () => {
 
   it('judges again on the spot when a limit changes, with no new request', async () => {
     const t = open();
-    t.press('Meilleure heure de départ (5 jours)');
+    t.press('Meilleur départ');
     await until(() => t.host.querySelector('.departures'));
     const n = asked.length;
     t.settings.update({ window: { ...t.settings.get().window, gustMax: 12 / KN_PER_MS } });
@@ -204,7 +208,7 @@ describe('best departure', () => {
       return (await late).clone();
     }));
     const t = open();
-    t.press('Meilleure heure de départ (5 jours)');
+    t.press('Meilleur départ');
     await until(() => waiting);
     t.settings.update({ window: { ...t.settings.get().window, gustMax: 12 / KN_PER_MS } });
     release();
@@ -218,7 +222,7 @@ describe('best departure', () => {
   it('recommends nothing when the waves are unknown', async () => {
     waves = null;
     const t = open();
-    t.press('Meilleure heure de départ (5 jours)');
+    t.press('Meilleur départ');
     await until(() => t.host.querySelector('.departures'));
     expect(t.text('.departures__lead')).toContain('Aucun départ conseillé');
     expect(t.text('.departures')).toContain('La prévision de vagues n’a pas pu être obtenue');
@@ -229,7 +233,6 @@ describe('best departure', () => {
 describe('passage plan through the Raz de Sein', () => {
   it('names it with the time and the stream, and says the arrival ignores the stream', async () => {
     const t = open([{ lat: 48.12, lon: -4.76 }, { lat: 47.97, lon: -4.76 }]);
-    t.press('Calculer l’arrivée aux polaires');
     await until(() => t.host.querySelector('.plan__warnings'));
     expect(t.text('.plan__warnings')).toMatch(/Raz de Sein de \d\d:\d\d à \d\d:\d\d : courant \d,\d nd (contre|portant|de travers), renverse vers \d\d:\d\d/);
     expect(t.text('.plan__warnings')).toContain('L’heure d’arrivée ne tient pas compte de ces courants');
@@ -241,16 +244,15 @@ describe('return trip', () => {
   it('reverses the route, leaves after the arrival and plans it', async () => {
     const t = open();
     const out = coords(t.host);
-    t.press('Calculer l’arrivée aux polaires');
-    await until(() => t.host.querySelector('.plan__warnings'));
+    await until(() => planOf(t.host));
     const dep = () => new Date(t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!.value).getTime();
     const before = dep();
-    const first = t.host.querySelector('.plan');
+    const first = planOf(t.host);
     t.press('Préparer le retour');
     expect(coords(t.host)).toEqual(out.slice().reverse());
     expect(dep()).toBeGreaterThan(before + H);
     expect(dep() % H).toBe(0);
-    await until(() => t.host.querySelector('.plan') && t.host.querySelector('.plan') !== first);
+    await until(() => planOf(t.host) && planOf(t.host) !== first);
     t.close();
   });
 });
@@ -264,7 +266,6 @@ describe('return trip after sunset', () => {
     const p = (n: number) => String(n).padStart(2, '0');
     dep.value = `2026-12-22T${p(at.getHours())}:${p(at.getMinutes())}`;
     dep.dispatchEvent(new Event('change'));
-    t.press('Calculer l’arrivée aux polaires');
     await until(() => t.host.querySelector('.plan__warnings'));
     expect(t.text('.plan__light')).toContain('Arrivée de nuit');
     t.press('Préparer le retour');
@@ -322,6 +323,107 @@ describe('efficiency slider', () => {
     expect(t.host.querySelector<HTMLInputElement>('input[type="range"]')!.style.touchAction).toBe('pan-y');
     expect(t.host.textContent).not.toContain('Coefficient de sécurité');
     expect(t.host.textContent).toContain('moins prudent');
+    t.close();
+  });
+});
+
+describe('departure, arrival, go', () => {
+  const named = [{ ...A, name: 'La Trinité' }, { ...B, name: 'Houat' }];
+  const sweep = async (t: ReturnType<typeof open>) => {
+    t.press('Meilleur départ');
+    await until(() => t.host.querySelector('.departures'));
+  };
+
+  it('computes by itself once both ends are known, with the names in the table and the address', async () => {
+    const t = open(named);
+    await until(() => planOf(t.host));
+    expect(t.text('[data-choice="short"]')).toMatch(/Au plus court.*arr\. .*NM.*dans les limites/i);
+    expect([...t.host.querySelectorAll('.plan__place')].map((x) => x.textContent)).toContain('Houat');
+    expect(encodeState(t.ctx.store.get())).toMatch(/trajet=47.45,-3,La\+Trinit%C3%A9;47.35,-2.85,Houat/);
+    t.close();
+    expect(t.ctx.store.get().route).toBeNull();
+  });
+
+  it('waits for an arrival, and asks for no weather until then', async () => {
+    const t = open([named[0]]);
+    await new Promise((r) => setTimeout(r, 900));
+    expect(asked).toHaveLength(0);
+    expect([...t.host.querySelectorAll<HTMLInputElement>('.route-places input')].map((i) => i.value)).toEqual(['La Trinité', '']);
+    t.close();
+  });
+
+  it('the best departure leaves the passage plan where it is, and is offered beside it', async () => {
+    const t = open(named);
+    await until(() => planOf(t.host));
+    const plan = planOf(t.host);
+    await sweep(t);
+    expect(planOf(t.host)).toBe(plan);
+    expect(t.text('[data-choice="best"]')).toContain('Meilleur départ');
+    t.host.querySelector<HTMLElement>('[data-choice="best"]')!.click();
+    await until(() => planOf(t.host) && planOf(t.host) !== plan);
+    // The comparison is still there, for another try
+    expect(t.host.querySelector('.departures')).not.toBeNull();
+    t.close();
+  });
+
+  it('the comparison can be kept to one day, without asking again', async () => {
+    const t = open(named);
+    await sweep(t);
+    expect(t.host.querySelectorAll('.departures__all tbody tr')).toHaveLength(120);
+    const n = asked.length;
+    [...t.host.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent === '1 jour')!.click();
+    expect(t.host.querySelectorAll('.departures__all tbody tr')).toHaveLength(24);
+    expect(t.text('.departures')).toContain('24 prochaines heures');
+    expect(asked).toHaveLength(n);
+    t.close();
+    // The choice is kept
+    const again = open(named);
+    await sweep(again);
+    expect(again.host.querySelectorAll('.departures__all tbody tr')).toHaveLength(24);
+    again.close();
+  });
+
+  it('a limit changed judges the plan on screen again, with no new request', async () => {
+    const t = open(named);
+    await until(() => planOf(t.host));
+    expect(t.host.querySelector('[data-testid="route-over-limits"]')).toBeNull();
+    expect(t.text('.route-verdict')).toContain('Météo dans les limites par défaut');
+    const n = asked.length;
+    t.settings.update({ window: { ...t.settings.get().window, gustMax: 12 / KN_PER_MS } });
+    expect(t.text('[data-testid="route-over-limits"]')).toMatch(/hors? .*limites|sort des limites : rafales/);
+    expect(t.text('[data-choice="short"]')).toContain('hors limites');
+    expect(asked).toHaveLength(n);
+    t.close();
+  });
+
+  it('a route saved is kept with its name, and opens again', async () => {
+    const t = open(named);
+    t.press('Enregistrer');
+    await until(() => /Mes routes \(1\)/.test(t.text('.route-saved')));
+    t.close();
+    const again = open([]);
+    expect(again.text('.route-saved')).toContain('La Trinité → Houat');
+    again.host.querySelector<HTMLElement>('[data-do="open"]')!.click();
+    expect(coords(again.host)).toHaveLength(2);
+    again.close();
+  });
+
+  it('a link or a reload opens the route, with its departure', async () => {
+    const t = open([]);
+    t.close();
+    t.ctx.store.update({ route: { points: named, departure: '2026-12-24T09:00:00.000Z' } });
+    const stop = startRoute(t.ctx, t.host);
+    await until(() => planOf(t.host));
+    expect(new Date(t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!.value).toISOString()).toBe('2026-12-24T09:00:00.000Z');
+    stop();
+  });
+
+  it('the last route is offered after the page was closed', () => {
+    open(named).close();
+    document.body.replaceChildren();
+    const t = open([]);
+    t.press('Reprendre le dernier itinéraire');
+    expect(coords(t.host)).toHaveLength(2);
     t.close();
   });
 });

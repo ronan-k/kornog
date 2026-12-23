@@ -18,6 +18,12 @@ async function clickMap(page: Page, points: [number, number][]) {
   }
 }
 
+/** Points, exports and measure are one level down. */
+const openMore = (page: Page) => page.getByTestId('route-more').locator('summary').first().click();
+
+/** Travel modes, polars and the coast are one level down. */
+const openAdvanced = (page: Page) => page.getByTestId('route-advanced').locator('summary').first().click();
+
 const POINTS: [number, number][] = [
   [800, 250],
   [1000, 450],
@@ -30,6 +36,7 @@ test('route: moving the middle point down swaps it with the last, on the list an
   await openTool(page, 'Météo sur un itinéraire');
   await clickMap(page, POINTS);
   await expect(page.locator('.tool__point')).toHaveCount(3);
+  await openMore(page);
   const before = await coords(page);
   await page.getByRole('button', { name: 'Descendre le point 2' }).click();
   const after = await coords(page);
@@ -43,6 +50,7 @@ test('route: moving the middle point down swaps it with the last, on the list an
 test('route: a point can be inserted between two others', async ({ page }) => {
   await openTool(page, 'Météo sur un itinéraire');
   await clickMap(page, POINTS);
+  await openMore(page);
   await page.getByRole('button', { name: 'Insérer un point entre le point 1 et le point 2' }).click();
   await expect(page.locator('.tool__point')).toHaveCount(4);
 });
@@ -50,6 +58,7 @@ test('route: a point can be inserted between two others', async ({ page }) => {
 test('route: the GPX export link and the MarineTraffic link are there', async ({ page }) => {
   await openTool(page, 'Météo sur un itinéraire');
   await clickMap(page, POINTS);
+  await openMore(page);
   const gpx = page.locator('a[download$=".gpx"]');
   await expect(gpx).toBeVisible();
   await expect(gpx).toHaveAttribute('href', /^blob:/);
@@ -62,6 +71,7 @@ test('route: the GPX export link and the MarineTraffic link are there', async ({
 test('the polar panel shows the diagram, the editable table and the pro settings', async ({ page }) => {
   await openTool(page, 'Météo sur un itinéraire');
   await clickMap(page, POINTS.slice(0, 2));
+  await openAdvanced(page);
   await page.getByText('Polaire et réglages avancés').click();
   await expect(page.locator('.polar__svg')).toBeVisible();
   await page.getByRole('radio', { name: 'Tableau' }).click();
@@ -89,10 +99,11 @@ test('measure: « Transformer en itinéraire » opens the route tool with the sa
   await expect(page.locator('.tool__point')).toHaveCount(3);
   const before = await coords(page);
   await page.getByRole('button', { name: 'Transformer en itinéraire' }).click();
-  await expect(page.getByRole('heading', { name: 'Météo sur un trajet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Itinéraire', exact: true })).toBeVisible();
   await expect(page.locator('.tool__point')).toHaveCount(3);
   expect(await coords(page)).toEqual(before);
   // And back
+  await openMore(page);
   await page.getByRole('button', { name: 'Transformer en mesure' }).click();
   await expect(page.getByRole('heading', { name: 'Mesurer une distance' })).toBeVisible();
   expect(await coords(page)).toEqual(before);

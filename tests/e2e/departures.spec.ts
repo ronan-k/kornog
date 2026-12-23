@@ -76,7 +76,7 @@ test('departure planner: recommends a departure after the calm and plans it on �
 
   await best.getByRole('button', { name: /^Choisir le départ/ }).click();
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
-  const chosen = await page.getByLabel('Départ', { exact: true }).inputValue();
+  const chosen = await page.getByLabel('Heure de départ', { exact: true }).inputValue();
   const chosenS = await page.evaluate((v) => new Date(v).getTime() / 1000, chosen);
   expect(chosenS).toBeGreaterThanOrEqual(CALM_END);
 });
@@ -86,6 +86,7 @@ test('departure planner: hidden with a fixed speed', async ({ page }) => {
   await page.goto('./?c=47.5,-3.5,8');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
   await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.getByTestId('route-advanced').locator('summary').first().click();
   await page.getByRole('radio', { name: 'Vitesse fixe' }).click();
   await expect(page.getByTestId('route-departures')).toBeHidden();
   await page.getByRole('radio', { name: 'Polaires' }).click();
@@ -127,7 +128,6 @@ test('the polar passage plan says the waves over the limit, as « Tous les dépa
     await page.waitForTimeout(150);
   }
   await expect(page.locator('.tool__point')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
   const over = page.getByTestId('route-over-limits');
   await expect(over).toContainText(/Ce départ sort des limites : vagues 3,0\sm pour/, { timeout: 30_000 });
   await expect(over.getByRole('button', { name: 'Modifier les limites' })).toBeVisible();

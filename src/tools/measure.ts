@@ -59,7 +59,7 @@ export class Waypoints {
   private prevCursor = '';
   private offs: (() => void)[] = [];
 
-  constructor(private map: MapLibreMap | null, prefix: string, private onChange: () => void) {
+  constructor(private map: MapLibreMap | null, prefix: string, private onChange: () => void, /** The tool's own use of a point added (screen point when tapped); true when it took it. */ private place?: (p: LatLon, screen?: { x: number; y: number }) => boolean) {
     this.ids = { line: `tool-${prefix}-line`, points: `tool-${prefix}-points`, hover: `tool-${prefix}-hover` };
     if (!map) return;
     this.prevCursor = map.getCanvas().style.cursor;
@@ -67,7 +67,7 @@ export class Waypoints {
     this.addLayers();
     const onClick = (e: MapMouseEvent) => {
       if (this.hitPoint(e.point)) return;
-      this.add({ lat: e.lngLat.lat, lon: ((e.lngLat.lng + 540) % 360) - 180 });
+      this.add({ lat: e.lngLat.lat, lon: ((e.lngLat.lng + 540) % 360) - 180 }, e.point);
     };
     const onDown = (e: MapLayerMouseEvent | MapLayerTouchEvent) => {
       if ('points' in e && e.points.length !== 1) return;
@@ -140,7 +140,8 @@ export class Waypoints {
     this.render();
   }
 
-  add(p: LatLon) {
+  add(p: LatLon, screen?: { x: number; y: number }) {
+    if (this.place?.(p, screen)) return;
     this.points = [...this.points, p];
     this.render();
     this.onChange();

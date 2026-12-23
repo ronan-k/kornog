@@ -4,6 +4,7 @@
  */
 import { getModel, servingModel, type ModelKind } from '../data/catalogue';
 import { getLayer, isChart, LEVELS } from '../layers/registry';
+import { decodeRoute, encodeRoute } from './route-link';
 import { DEFAULT_STATE, type AppState, type Isolines, type Observation, type PanelTab, type PaletteMode } from './store';
 
 export interface Decoded {
@@ -60,8 +61,9 @@ export function encodeState(s: AppState): string {
     if (!s.depths) p.set('fonds', '0');
   } else if (!s.seamarks) p.set('balises', '0');
   if (s.split) p.set('cmp', s.split.time ? `${s.split.model}@${compactTime(s.split.time)}` : s.split.model);
-  // Keep commas and @ readable
-  return p.toString().replace(/%2C/g, ',').replace(/%40/g, '@').replace(/%3A/g, ':');
+  if (s.route) p.set('trajet', encodeRoute(s.route));
+  // Keep commas, semicolons and @ readable
+  return p.toString().replace(/%2C/g, ',').replace(/%40/g, '@').replace(/%3A/g, ':').replace(/%3B/g, ';').replace(/%21/g, '!');
 }
 
 export function decodeState(search: string, base: AppState = DEFAULT_STATE): Decoded {
@@ -165,6 +167,13 @@ export function decodeState(search: string, base: AppState = DEFAULT_STATE): Dec
     const parsedTime = time ? parseTime(time) : null;
     if (info && info.kind === layer.kind && (!time || parsedTime)) s.split = { model: m, time: parsedTime };
     else invalid.push('cmp');
+  }
+
+  const route = p.get('trajet');
+  if (route !== null) {
+    const parsed = decodeRoute(route);
+    if (parsed) s.route = parsed;
+    else invalid.push('trajet');
   }
 
   return { state: s, invalid };

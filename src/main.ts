@@ -42,7 +42,8 @@ import { DEFAULT_STATE, Store } from './state/store';
 import { bindUrl, encodeState } from './state/url';
 import { Favourites, createFavouriteToggle, createFavouritesMenu } from './tools/favourites';
 import { createHomeToggle } from './tools/home-toggle';
-import { lastRouteStart, placeRoutePoints, setStartFirst, toRouteHandoff } from './tools/waypoint-ops';
+import { MY_POSITION } from './tools/place-search';
+import { placeRoutePoints, setStartFirst, toRouteHandoff } from './tools/waypoint-ops';
 import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
 import { debounced, h, icon } from './ui/dom';
@@ -654,8 +655,8 @@ async function boot() {
       onclick: () => {
         if (nav.active) return nav.el.scrollIntoView?.({ block: 'nearest' });
         if (requestNavigation(lastNavRoute())) return;
-        ctx.announce(L('Posez au moins deux étapes sur la carte, puis touchez Naviguer.', 'Place at least two waypoints on the map, then tap Navigate.'));
-        notices.show({ id: 'nav-need-route', kind: 'info', text: L('Posez au moins deux étapes sur la carte (outil Météo sur un itinéraire), puis touchez « Naviguer ».', 'Place at least two waypoints on the map (Weather along a route tool), then tap “Navigate”.') });
+        ctx.announce(L('Posez au moins deux étapes sur la carte, puis touchez Démarrer.', 'Place at least two waypoints on the map, then tap Start.'));
+        notices.show({ id: 'nav-need-route', kind: 'info', text: L('Posez au moins deux étapes sur la carte (outil Météo sur un itinéraire), puis touchez « Démarrer ».', 'Place at least two waypoints on the map (Weather along a route tool), then tap “Start”.') });
         toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
       }
     }, icon(ICONS.navigate));
@@ -668,7 +669,7 @@ async function boot() {
       const p = store.get().point;
       if (!p) return;
       const fix = live.state.fix;
-      const { points, startFirst } = placeRoutePoints(kind, { lat: p.lat, lon: p.lon }, { gps: live.state.status === 'active' && fix ? { lat: fix.lat, lon: fix.lon } : null, last: lastRouteStart() });
+      const { points, startFirst } = placeRoutePoints(kind, { lat: p.lat, lon: p.lon, ...(p.name ? { name: p.name } : {}) }, { gps: live.state.status === 'active' && fix ? { lat: fix.lat, lon: fix.lon, name: MY_POSITION, here: true } : null, last: null });
       toRouteHandoff('route', points);
       setStartFirst(startFirst);
       // The route toolbar button starts the tool (and closes this panel); a running route restarts with these points
@@ -676,7 +677,7 @@ async function boot() {
       if (ctx.activeTool !== 'route') toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
     };
     panel.routeActions.append(
-      h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-to', onclick: () => routeFromPlace('to') }, icon(ICONS.route), L('Itinéraire vers ce lieu', 'Route to this place')),
+      h('button.btn.btn--primary.point-panel__route-btn', { type: 'button', 'data-action': 'route-to', 'aria-label': L('Itinéraire vers ce lieu', 'Route to this place'), onclick: () => routeFromPlace('to') }, icon(ICONS.route), L('Itinéraire', 'Route')),
       h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-from', onclick: () => routeFromPlace('from') }, icon(ICONS.route), L('Partir d’ici', 'Leave from here'))
     );
     const [positionButton, anchorButton] = [...liveControls.button.children] as HTMLElement[];
@@ -791,6 +792,8 @@ async function boot() {
     // The panel stays where it is: moving it would drop the focus of someone already reading it
     panel.el.before(toolsTop, drawer.rail, drawer.drawer, bottom, toolSheet);
     chrome.append(picker.dialog);
+    // A reload or a shared link brings its route back
+    if (store.get().route) toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
 
     // `shown` is the theme of the basemap on screen, `requested` the latest one asked for. Swaps are
     // last-wins: a slow older style never lands over a newer one.
