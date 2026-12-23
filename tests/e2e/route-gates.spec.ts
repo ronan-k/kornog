@@ -27,6 +27,8 @@ async function open(page: Page, points: number[][], query = '') {
   await page.goto(`./?c=48.1,-4.7,9${query}`);
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
   const tools = page.getByRole('button', { name: /^(Outils|Tools)$/ });
+  // On a phone the tools are behind one button: wait for whichever the screen draws
+  await expect(tools.or(page.locator('button[data-tool="route"]:visible')).first()).toBeVisible();
   if (await tools.isVisible()) await tools.click();
   await page.locator('button[data-tool="route"]:visible').first().click();
   await page.locator('.route__file[accept*=".gpx"]').setInputFiles({

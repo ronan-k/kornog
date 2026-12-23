@@ -98,14 +98,14 @@ export const TIDE_GATES: TideGate[] = [
     nearSlack: true,
     sources: [
       SHOM,
-      // Counted from high water Dover, 5 h 20 after Saint-Malo by the M2 phases of the two ports
+      // Counted from high water Dover, 4 h 45 to 5 h 20 after Saint-Malo: Calais, 20 to 48 min after Dover, is 5 h 32 after Saint-Malo. Both ends are kept
       { name: 'Motor Boat & Yachting, Crossing the Channel', url: 'https://www.mby.com/cruising/crossing-channel-boat-105895/2' },
       { name: 'Bateaux.com, Le passage du Raz Blanchard', url: 'https://www.bateaux.com/article/31517/le-passage-du-raz-blanchard' },
       { name: 'RCC Pilot, Channel Pilot (ybw.com)', url: 'https://forums.ybw.com/threads/alderney-slack.619645/' }
     ],
     ways: [
-      { heading: 18, turns: [...atlas(-117, -128), { source: 1, of: 'high', min: -122 }, { source: 2, of: 'high', port: 'Cherbourg', min: -180 }] },
-      { heading: 198, turns: [...atlas(257, 244), { source: 1, of: 'high', min: 270 }, { source: 2, of: 'high', port: 'Cherbourg', min: 120 }, { source: 3, of: 'high', min: 240 }, { source: 3, of: 'high', min: 290 }] }
+      { heading: 18, turns: [...atlas(-117, -128), { source: 1, of: 'high', min: -158 }, { source: 1, of: 'high', min: -122 }, { source: 2, of: 'high', port: 'Cherbourg', min: -180 }] },
+      { heading: 198, turns: [...atlas(257, 244), { source: 1, of: 'high', min: 234 }, { source: 1, of: 'high', min: 270 }, { source: 2, of: 'high', port: 'Cherbourg', min: 120 }, { source: 3, of: 'high', min: 240 }, { source: 3, of: 'high', min: 290 }] }
     ]
   },
   {

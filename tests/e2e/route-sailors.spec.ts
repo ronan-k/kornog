@@ -135,7 +135,7 @@ test('the best departure is looked for from the chosen date', async ({ page }) =
   const from = await page.evaluate(() => {
     const d = new Date(Date.now() + 2 * 86_400_000);
     d.setHours(9, 0, 0, 0);
-    const input = [...document.querySelectorAll<HTMLInputElement>('input[type=datetime-local]')].at(-1)!;
+    const input = [...document.querySelectorAll<HTMLInputElement>('input[type=datetime-local]')].find((x) => x.closest('label')!.textContent!.startsWith('Heure de départ'))!;
     input.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T09:00`;
     input.dispatchEvent(new Event('change'));
     return d.getTime();
