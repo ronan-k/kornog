@@ -197,7 +197,9 @@ export function createObserved(ctx: AppContext, place: { lat: number; lon: numbe
   function render() {
     if (disposed) return;
     const prefs = ctx.settings.get().units;
-    const focusedSummary = el.contains(document.activeElement) && document.activeElement?.tagName === 'SUMMARY';
+    // The block is redrawn every minute: the keyboard stays on the same control
+    const controls = () => [...body.querySelectorAll<HTMLElement>('summary, a, button')];
+    const focused = controls().indexOf(document.activeElement as HTMLElement);
     clear(body);
     if (offline()) return void body.append(say(L('Pas d’observation sans réseau.', 'No observation without a network.')));
     if (!stations) return void body.append(failed ? say(L('Observations indisponibles pour le moment.', 'Observations are unavailable for now.'), true) : say(L('Recherche des stations proches…', 'Looking for nearby stations…')));
@@ -225,7 +227,7 @@ export function createObserved(ctx: AppContext, place: { lat: number; lon: numbe
       body.append(more);
     }
     body.append(source(list));
-    if (focusedSummary) body.querySelector('summary')?.focus();
+    controls()[focused]?.focus({ preventScroll: true });
   }
 
   async function load() {

@@ -22,6 +22,17 @@ export interface ObservedLevelDeps {
   clock?: () => number;
 }
 
+/** Past this, the gauge or the computation is at fault: no surge on this coast is read from it. */
+const ABSURD_M = 1.5;
+
+function reading(diff: number): string {
+  if (Math.abs(diff) > ABSURD_M) return L('écart anormal, mesure ou calcul à vérifier : ne pas s’y fier.', 'abnormal difference, the measure or the computation is at fault: do not rely on it.');
+  if (Math.abs(diff) <= ACCURACY_M) return L('dans la marge du calcul (30 cm), rien à en conclure.', 'within the accuracy of the computed tide (30 cm), nothing to read into it.');
+  return diff > 0
+    ? L('plus haut que la marée calculée : surcote possible (pression basse, vent) ou erreur du calcul.', 'above the computed tide: possible surge (low pressure, wind) or an error of the computation.')
+    : L('plus bas que la marée calculée : décote possible (pression haute, vent) ou erreur du calcul.', 'below the computed tide: possibly lowered by high pressure or wind, or an error of the computation.');
+}
+
 function metres(m: number, prefs: UnitPrefs, signed = false): string {
   const format = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: signed ? 'exceptZero' : 'auto' });
   return `${format.format(convert(m, 'waveHeight', prefs))} ${unitLabel('waveHeight', prefs)}`;
@@ -44,15 +55,7 @@ export function createObservedLevel(ctx: AppContext, place: { lat: number; lon: 
       const ageS = Math.max(0, Math.floor(clock() / 1000) - last.time);
       const computed = predicted(gauge, last.time);
       const diff = computed === null ? null : last.level - computed;
-      const off = diff === null ? '' : metres(Math.abs(diff), prefs);
-      const meaning =
-        diff === null
-          ? null
-          : Math.abs(diff) <= ACCURACY_M
-            ? L('dans la marge du calcul (30 cm), rien à en conclure.', 'within the accuracy of the computed tide (30 cm), nothing to read into it.')
-            : diff > 0
-              ? L(`${off} plus haut que la marée calculée : surcote possible (pression basse, vent) ou erreur du calcul.`, `${off} above the computed tide: possible surge (low pressure, wind) or an error of the computation.`)
-              : L(`${off} plus bas que la marée calculée : décote possible (pression haute, vent) ou erreur du calcul.`, `${off} below the computed tide: possibly lowered by high pressure or wind, or an error of the computation.`);
+      const meaning = diff === null ? null : reading(diff);
       el.append(
         h('h3.observed__title', { id: titleId }, L('Niveau observé', 'Observed water level')),
         h(

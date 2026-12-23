@@ -40,6 +40,12 @@ describe('the « Niveau observé » block', () => {
     expect(text).toContain('marge du calcul');
   });
 
+  it('does not call an absurd difference a surge', async () => {
+    const { text } = await block(reading(5.5));
+    expect(text).toContain('écart anormal');
+    expect(text).not.toContain('surcote');
+  });
+
   it('gives the level alone where the harbour has no constants', async () => {
     const { text } = await block(reading(2.1), null);
     expect(text).toContain('2,10 m');

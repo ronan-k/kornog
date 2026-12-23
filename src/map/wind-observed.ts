@@ -8,7 +8,7 @@ import { L } from '../i18n';
 import '../styles/observed.css';
 import type { AppContext } from '../app';
 import { dedupe, describeStation, observations, thin, type ObservationClient, type Station } from '../data/observations';
-import { compass, formatNumber, formatValue } from '../data/units';
+import { formatNumber, formatValue } from '../data/units';
 import { age } from '../panels/observed';
 import { cellColours } from '../panels/cell-colour';
 import { fromCompass } from '../panels/sailing';
@@ -70,6 +70,8 @@ export class WindObserved {
     this.clock = deps.clock ?? Date.now;
     this.place = deps.marker ?? ((element, at) => new maplibregl.Marker({ element }).setLngLat(at).addTo(map));
     map.on('moveend', () => this.later());
+    // A new base map (theme, chart view) comes without the credit
+    map.on('styledata', () => this.markers.length && this.credit());
     const chosen = () => void this.load(true);
     listeners.clear();
     listeners.add(chosen);
@@ -115,13 +117,20 @@ export class WindObserved {
   }
 
   private draw(): void {
+    // The arrows are made anew: the keyboard stays on the station it was on
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.station;
     for (const m of this.markers.splice(0)) m.remove();
     if (!windObservedShown(this.map.getZoom())) return;
     const now = Math.floor(this.clock() / 1000);
     const alive = dedupe(this.stations).filter((s) => now - s.time <= 2 * 3600);
     const shown = thin(alive, (s) => this.map.project([s.lon, s.lat]), SPACING);
     if (shown.length) this.credit();
-    this.markers = shown.map((s) => this.place(this.mark(s, now), [s.lon, s.lat]));
+    this.markers = shown.map((s) => {
+      const el = this.mark(s, now);
+      const marker = this.place(el, [s.lon, s.lat]);
+      if (s.id === focused) el.focus({ preventScroll: true });
+      return marker;
+    });
   }
 
   private mark(s: Station, now: number): HTMLElement {
@@ -145,7 +154,7 @@ export class WindObserved {
     const path = document.createElementNS(SVG, 'path');
     // A nose towards where the wind goes; a calm has none
     const calm = s.direction === null || s.speed < 0.5;
-    path.setAttribute('d', calm ? 'M22 9a13 13 0 1 1-.1 0Z' : 'M22 1L32.3 14.4A13 13 0 1 1 11.700000000000001 14.4Z');
+    path.setAttribute('d', calm ? 'M22 9a13 13 0 1 1-.1 0Z' : 'M22 -3L31.5 16A11.2 11.2 0 1 1 12.5 16Z');
     if (!calm) path.setAttribute('transform', `rotate(${(s.direction! + 180) % 360} 22 22)`);
     path.setAttribute('fill', colours.background);
     shape.append(path);
@@ -153,8 +162,9 @@ export class WindObserved {
       'button.wind-mark',
       {
         type: 'button',
+        dataset: { station: s.id },
         'aria-label': label,
-        title: `${label}${s.direction === null ? '' : ` (${compass(s.direction)})`}`,
+        title: label,
         class: near.stale ? 'is-stale' : undefined,
         onclick: (e: Event) => {
           // The map under the arrow must not open another place
@@ -172,12 +182,16 @@ export class WindObserved {
   /** The networks are credited on the map while their measures are on it. */
   private credit(): void {
     const map = this.map;
-    if (!map.isStyleLoaded() || map.getSource(SOURCE)) return;
-    map.addSource(SOURCE, {
+    try {
+      if (map.getSource(SOURCE)) return;
+      map.addSource(SOURCE, {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] },
       attribution: `${L('Vent observé', 'Observed wind')} : <a href="https://openwindmap.org" target="_blank" rel="noopener">OpenWindMap</a>, FFVL, METAR, <a href="https://winds.mobi" target="_blank" rel="noopener">winds.mobi</a>`
     });
-    map.addLayer({ id: SOURCE, type: 'circle', source: SOURCE });
+      map.addLayer({ id: SOURCE, type: 'circle', source: SOURCE });
+    } catch {
+      // No style yet: the next one asks again (see the constructor)
+    }
   }
 }

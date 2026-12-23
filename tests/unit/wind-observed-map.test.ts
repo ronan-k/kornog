@@ -22,7 +22,7 @@ function setup(opts: { zoom?: number; stations?: Station[]; offline?: boolean } 
     getSource: () => undefined,
     addSource: vi.fn(),
     addLayer: vi.fn(),
-    isStyleLoaded: () => true
+    isStyleLoaded: () => false
   };
   const update = vi.fn();
   const notices = { show: vi.fn(), dismiss: vi.fn() };
@@ -70,6 +70,21 @@ describe('the measured wind on the map', () => {
     expect(mark.getAttribute('aria-label')).toBe('Locmaria : vent de SO, 16 nd, rafales 22 nd, il y a 6 min');
     expect(mark.textContent).toContain('16');
     expect(mark.querySelector('path')!.getAttribute('transform')).toBe('rotate(45 22 22)');
+  });
+
+  it('credits the networks on the map even while its tiles are still loading', async () => {
+    const s = setup();
+    await settle();
+    expect((s.map.addSource.mock.calls[0] as unknown as [string, { attribution: string }])[1].attribution).toContain('OpenWindMap');
+  });
+
+  it('a redraw keeps the keyboard on the same station', async () => {
+    const s = setup();
+    await settle();
+    s.marks()[0].focus();
+    setWindObserved(true);
+    await settle();
+    expect(document.activeElement).toBe(s.marks()[0]);
   });
 
   it('asks nothing when wide, and appears on zooming in', async () => {

@@ -56,6 +56,17 @@ describe('the « Observé » block', () => {
     expect(b.el.querySelector('a[href="https://openwindmap.org"]')).not.toBeNull();
   });
 
+  it('a redraw keeps the keyboard where it was', async () => {
+    const b = block([station()]);
+    await settle();
+    await settle();
+    b.el.querySelector('a')!.focus();
+    window.dispatchEvent(new Event('online'));
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(b.el.querySelector('a'));
+  });
+
   it('says a stale measure is stale and a high station is high', async () => {
     const b = block([station({ time: NOW - 2400, alt: 420 })]);
     await settle();
