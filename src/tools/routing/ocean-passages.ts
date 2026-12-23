@@ -17,15 +17,17 @@ export interface OceanPassage {
   track: LatLon[];
   /** A place of a canal where only who goes through it can be. */
   mid?: LatLon;
+  /** What a canal asks of who takes it. */
+  asks?: string;
 }
 
 const at = (...p: [number, number][]): LatLon[] => p.map(([lat, lon]) => ({ lat, lon }));
 
 export const OCEAN_PASSAGES: readonly OceanPassage[] = [
-  { id: 'panama', mid: { lat: 9.12, lon: -79.71 }, name: L('le canal de Panama', 'the Panama Canal'), canal: true, track: at([9.7, -79.95], [9.4, -79.92], [9.27, -79.92], [9.12, -79.71], [9.0, -79.59], [8.88, -79.52], [8.81, -79.5], [8.3, -79.5]) },
-  { id: 'suez', mid: { lat: 30.58, lon: 32.31 }, name: L('le canal de Suez', 'the Suez Canal'), canal: true, track: at([31.65, 32.45], [31.3, 32.36], [30.58, 32.31], [30.33, 32.38], [29.92, 32.56], [29.85, 32.55], [29.445, 32.705], [28.55, 33.23], [27.3, 34.4]) },
-  { id: 'kiel', mid: { lat: 54.29, lon: 9.68 }, name: L('le canal de Kiel', 'the Kiel Canal'), canal: true, track: at([54.05, 7.9], [53.97, 8.45], [53.885, 8.97], [53.89, 9.13], [54.29, 9.68], [54.37, 10.14], [54.46, 10.25], [54.6, 10.6]) },
-  { id: 'corinth', mid: { lat: 37.935, lon: 22.985 }, name: L('le canal de Corinthe', 'the Corinth Canal'), canal: true, track: at([38.15, 20.9], [38.322, 21.767], [38.357, 21.847], [38.33, 22.01], [38.15, 22.49], [38.05, 22.74], [37.96, 22.9], [37.91, 23.03], [37.872, 23.145], [37.796, 23.235], [37.732, 23.4], [37.68, 23.413], [37.5, 23.8]) },
+  { id: 'panama', asks: L('transit à réserver', 'transit to be booked'), mid: { lat: 9.12, lon: -79.71 }, name: L('le canal de Panama', 'the Panama Canal'), canal: true, track: at([9.7, -79.95], [9.4, -79.92], [9.27, -79.92], [9.12, -79.71], [9.0, -79.59], [8.88, -79.52], [8.81, -79.5], [8.3, -79.5]) },
+  { id: 'suez', asks: L('transit à réserver ; consultez aussi les avis de sécurité officiels pour la mer Rouge', 'transit to be booked; also read the official security notices for the Red Sea'), mid: { lat: 30.58, lon: 32.31 }, name: L('le canal de Suez', 'the Suez Canal'), canal: true, track: at([31.65, 32.45], [31.3, 32.36], [30.58, 32.31], [30.33, 32.38], [29.92, 32.56], [29.85, 32.55], [29.445, 32.705], [28.55, 33.23], [27.3, 34.4]) },
+  { id: 'kiel', asks: L('transit à préparer, voyez ses règles pour la plaisance', 'transit to be prepared, see its rules for pleasure craft'), mid: { lat: 54.29, lon: 9.68 }, name: L('le canal de Kiel', 'the Kiel Canal'), canal: true, track: at([54.05, 7.9], [53.97, 8.45], [53.885, 8.97], [53.89, 9.13], [54.29, 9.68], [54.37, 10.14], [54.46, 10.25], [54.6, 10.6]) },
+  { id: 'corinth', asks: L('transit à préparer, vérifiez qu’il est ouvert', 'transit to be prepared, check that it is open'), mid: { lat: 37.935, lon: 22.985 }, name: L('le canal de Corinthe', 'the Corinth Canal'), canal: true, track: at([38.15, 20.9], [38.322, 21.767], [38.357, 21.847], [38.33, 22.01], [38.15, 22.49], [38.05, 22.74], [37.96, 22.9], [37.91, 23.03], [37.872, 23.145], [37.796, 23.235], [37.732, 23.4], [37.68, 23.413], [37.5, 23.8]) },
   { id: 'gibraltar', name: L('le détroit de Gibraltar', 'the Strait of Gibraltar'), canal: false, track: at([36.05, -4.5], [36.02, -5.2], [35.95, -5.55], [35.9, -6.0], [35.9, -6.5]) },
   { id: 'dover', name: L('le pas de Calais', 'the Dover Strait'), canal: false, track: at([50.5, 0.4], [50.98, 1.45], [51.5, 2.3]) },
   { id: 'bab-el-mandeb', name: L('le détroit de Bab-el-Mandeb', 'the Bab-el-Mandeb'), canal: false, track: at([12.2, 44.4], [12.58, 43.3], [12.96, 43.02], [13.515, 42.575], [15.6, 41.6]) },
@@ -66,3 +68,6 @@ export function canalsOn(track: readonly LatLon[]): OceanPassage[] {
   }
   return met.sort((a, b) => a.km - b.km).map((m) => m.p);
 }
+
+/** « Passe par le canal de Panama : transit à réserver. »; `when`: about when, on a long route. */
+export const canalSentence = (p: OceanPassage, when = ''): string => L(`Passe par ${p.name}${when && ` ${when}`} : ${p.asks}.`, `Goes through ${p.name}${when && ` ${when}`}: ${p.asks}.`);

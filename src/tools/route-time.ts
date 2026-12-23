@@ -87,6 +87,9 @@ export const weekdayHm = told({ weekday: 'short', ...HOUR_MINUTE });
 export const weekday = told({ weekday: 'short' });
 /** « jeu. 24 » */
 export const dayOnly = told({ weekday: 'short', day: 'numeric' });
+/** « 24 déc. », « 1er avr. » */
+const dayAndMonth = told({ day: 'numeric', month: 'short' });
+export const dayMonth: TimeFormat = { format: (t) => dayAndMonth.format(t).replace(/^1(?= )/, L('1er', '1')) };
 /** « jeudi 24 décembre » */
 export const dayLong = told({ weekday: 'long', day: 'numeric', month: 'long' });
 /** « jeudi 24 décembre 2026 » */

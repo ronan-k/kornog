@@ -1,0 +1,27 @@
+/* An ocean crossing: a period of arrival, the canals on the way, and what is known of the wind. */
+.ocean p {
+  margin: 0;
+}
+.ocean__line,
+.ocean__canal {
+  font-size: var(--font-size-sm);
+}
+.ocean__canal {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-weight: var(--font-weight-bold);
+}
+.ocean__canal svg {
+  flex: none;
+}
+.ocean__over {
+  color: var(--color-danger);
+}
+.ocean__trend td,
+.ocean__trend th {
+  color: var(--color-text-muted);
+}
+.ocean .plan__legs p + p {
+  margin-top: var(--space-2);
+}

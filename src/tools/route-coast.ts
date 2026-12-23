@@ -6,6 +6,7 @@
 import { L, LOCALE } from '../i18n';
 import { formatNauticalMiles, KM_PER_NM, pathLength, type LatLon } from './geo';
 import type { Reduced } from './routing/clearance';
+import { canalSentence, canalsOn } from './routing/ocean-passages';
 import type { WaterAnswer } from './routing/water-router';
 
 /**
@@ -100,6 +101,8 @@ function sentences(f: FollowedRoute, note: (text: string) => string): string[] {
         : L(`Aucun passage par l’eau trouvé vers le point ${answer.index + 1} dans la zone examinée. Le tracé direct est conservé et peut traverser la terre.`, `No way by water found to waypoint ${answer.index + 1} in the area searched. The direct track is kept and may cross land.`)
     ];
   const out: string[] = [];
+  // An ocean crossing tells them in its plan, with their date
+  if (!answer.passages && status !== 'crossing') out.push(...canalsOn(f.points).map((p) => canalSentence(p)));
   const askedNm = answer.marginKm / KM_PER_NM;
   const users = answer.path.filter((p) => p.user !== undefined).length;
   if (status === 'crossing') {

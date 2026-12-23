@@ -112,7 +112,7 @@ export function sailOcean(input: OceanSail): OceanRun {
   let leg = 1;
   let cur = points[0];
   const most = (a: number | null, b: number | null | undefined) => (b === null || b === undefined ? a : Math.max(a ?? 0, b));
-  while (leg < points.length && t < untilMs && km <= toKm) {
+  while (leg < points.length && t < untilMs && km <= toKm + 1) {
     const end = points[leg];
     const left = haversine(cur, end);
     if (left < 1e-6) {
