@@ -376,6 +376,16 @@ const spill = (page: Page) =>
       if (e.scrollWidth > e.clientWidth + 1) out.push(`cut: « ${e.textContent} » by ${e.scrollWidth - e.clientWidth}`);
       if (e.matches('.race-clock, .race-step__value') && e.offsetHeight > 1.6 * parseFloat(s.fontSize)) out.push(`broken on two lines: « ${e.textContent} »`);
     }
+    // The name of the mark ahead is read at a glance: no word of it is broken in two
+    for (const e of document.querySelectorAll<HTMLElement>('.race-leg__mark')) {
+      if (!e.checkVisibility()) continue;
+      for (const m of (e.textContent ?? '').matchAll(/[^\s-]+/g)) {
+        const range = document.createRange();
+        range.setStart(e.firstChild!, m.index);
+        range.setEnd(e.firstChild!, m.index + m[0].length);
+        if (range.getClientRects().length > 1) out.push(`word broken: « ${m[0]} »`);
+      }
+    }
     for (const e of document.querySelectorAll<HTMLElement>('.race-panel *, .race-pick *, .race-received *')) {
       if (!e.checkVisibility() || e.closest('.sr-only, svg, select, [hidden]')) continue;
       const r = e.getBoundingClientRect();

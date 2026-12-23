@@ -1529,6 +1529,10 @@ html[data-race='on'] .loadbar {
     font-size: min(var(--font-size-lg), 8cqi);
     overflow-wrap: break-word;
   }
+  /* Between its two arrows, the name of the mark breaks between words only */
+  .race-leg__mark {
+    font-size: min(var(--font-size-xl), 9cqi);
+  }
   /* One figure to a line, each as wide as the screen */
   .race-grid,
   .race .race-key,
