@@ -12,6 +12,7 @@ import type { AppContext } from '../app';
 import { compass, KN_PER_MS } from '../data/units';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import { Framing } from '../map/frame-points';
 import { createBoatFields } from './boat-id';
 import { bearing, haversine, rad } from './geo';
 import { MobControl } from './mob-ui';
@@ -162,6 +163,11 @@ export class LivePosition {
   readonly covers = new Set<HTMLElement>();
   /** Map bearing to apply when following (set by the navigation mode for "cap en haut"); null keeps the map's own. */
   mapBearing: number | null = null;
+  private framing_: Framing | null = null;
+  /** Holds the map on a few places, the boat among them, in place of following it; null without a map. */
+  get framing(): Framing | null {
+    return this.map && (this.framing_ ??= new Framing(this.map, () => this.ctx.settings.reducedMotion()));
+  }
   private cog: number | null = null;
   private onRotate = () => this.rotateArrow();
   private onMoveStart = (e: { originalEvent?: unknown }) => {
@@ -345,11 +351,11 @@ export class LivePosition {
     const first = this.state.fix === null;
     this.set({ status: 'active', fix, motion, error: null });
     this.drawMarker(fix, motion);
+    if (first) this.ctx.announce(L('Position trouvée.', 'Position found.'));
     const duration = this.ctx.settings.reducedMotion() ? 0 : 500;
-    if (first) {
+    if (first && !this.framing_?.active) {
       this.map?.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(this.map.getZoom(), 10), offset: this.offset, duration: duration * 1.6 });
       this.set({ following: true });
-      this.ctx.announce(L('Position trouvée.', 'Position found.'));
     } else if (this.state.following) {
       this.map?.easeTo({ center: [fix.lon, fix.lat], offset: this.offset, duration, ...(this.mapBearing !== null ? { bearing: this.mapBearing } : {}) });
     }

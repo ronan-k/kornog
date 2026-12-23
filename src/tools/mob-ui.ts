@@ -69,6 +69,13 @@ export class MobControl {
   /** The button over the map, for when no screen under way carries its own. */
   private floating: HTMLButtonElement;
 
+  /** What fills the screen gives it back to the map: each screen used under way adds its own way. */
+  readonly frees = new Set<() => void>();
+  /** The boat was followed before « Carte »: it is again at the end. */
+  private follow = false;
+  /** How many places the map is framed on; null when it is not. */
+  private framed: number | null = null;
+
   constructor(private ctx: AppContext, private live: LivePosition) {
     this.live_ = live.state;
     this.dialog = this.build();
@@ -76,6 +83,18 @@ export class MobControl {
     this.floating = this.button('mob-float');
     this.floating.hidden = true;
     document.body.append(this.floating, this.bar);
+    // Their height goes with the size of the text: what stands beside them makes room for it
+    if (typeof ResizeObserver !== 'undefined') {
+      const sizes = new ResizeObserver(() => {
+        const { style } = document.documentElement;
+        style.setProperty('--mob-bar-h', `${this.bar.offsetHeight}px`);
+        if (!this.floating.offsetHeight) return;
+        style.setProperty('--mob-float-h', `${this.floating.offsetHeight}px`);
+        style.setProperty('--mob-float-w', `${this.floating.offsetWidth}px`);
+      });
+      sizes.observe(this.bar);
+      sizes.observe(this.floating);
+    }
     // Escape, Back: the screen closes, the mark stays
     this.dialog.addEventListener('close', () => {
       // Opened again before the event came
@@ -146,6 +165,10 @@ export class MobControl {
     this.marker?.remove();
     this.marker = null;
     this.dialog.close();
+    if (this.framed !== null) this.letGo();
+    delete document.documentElement.dataset.mobMap;
+    if (this.follow && this.live.state.status !== 'off') this.live.setFollowing(true);
+    this.follow = false;
     this.render();
     if (document.documentElement.dataset.navigating !== 'on') void this.live.setWakeLock(false);
     this.ctx.announce(L('Homme à la mer terminé. L’événement est dans le journal de bord.', 'Man overboard ended. The event is in the logbook.'));
@@ -157,8 +180,9 @@ export class MobControl {
       this.held = s.fix;
       this.heldSpeed = s.motion?.sogKt == null ? null : s.motion.sogKt / KN_PER_MS;
       const next = this.state && withFix(this.state, s.fix, this.heldSpeed, Date.now());
-      if (next && next !== this.state) return this.replace(next);
+      if (next && next !== this.state) this.replace(next);
     }
+    this.frame();
     this.render();
   }
 
@@ -196,24 +220,37 @@ export class MobControl {
     this.marker.setLngLat([at.lon, at.lat]);
   }
 
+  /** The map itself, whatever filled the screen before, with the mark and the boat on it. */
   private showMap(): void {
     this.dialog.close();
-    const { map } = this.ctx;
-    const at = this.state?.fix;
-    if (!map || !at) return;
-    this.live.setFollowing(false);
-    const boat = this.live_.fix;
-    // The short way round, across the 180th meridian too
-    const lon = boat ? at.lon + ((((boat.lon - at.lon + 180) % 360) + 360) % 360) - 180 : at.lon;
-    const lat = boat?.lat ?? at.lat;
-    map.fitBounds([[Math.min(at.lon, lon), Math.min(at.lat, lat)], [Math.max(at.lon, lon), Math.max(at.lat, lat)]], { padding: this.room(map), maxZoom: 16, duration: this.ctx.settings.reducedMotion() ? 0 : 500 });
+    const { framing, state } = this.live;
+    if (!framing) return;
+    for (const free of this.frees) free();
+    // The sheets and the race step aside until the end (mob.css)
+    document.documentElement.dataset.mobMap = '';
+    // A boat not found yet would be followed once it is
+    this.follow ||= state.following || !state.fix;
+    if (state.following) this.live.setFollowing(false);
+    this.framed = 0;
+    this.frame();
   }
 
-  /** The part of the map that the panels leave free: on a phone they cover its lower half. */
-  private room(map: maplibregl.Map): maplibregl.PaddingOptions {
-    const { clientWidth: w, clientHeight: tall } = map.getContainer();
-    const side = Math.min(80, w / 6);
-    return w < 900 ? { top: tall * 0.18, bottom: tall * 0.45, left: side, right: side } : { top: 110, bottom: 160, left: Math.min(460, w / 3), right: side };
+  /** The mark and the boat stay in sight as it moves, until a hand moves the map. */
+  private frame(): void {
+    const { framing } = this.live;
+    if (!framing || this.framed === null) return;
+    // « Suivre » pressed meanwhile
+    if (framing.active && this.live.state.following) return this.letGo();
+    const places = [this.state?.fix, this.live.state.fix].filter((p) => p != null);
+    if (!places.length) return;
+    if (places.length > this.framed) framing.show(places);
+    else framing.keep(places);
+    this.framed = places.length;
+  }
+
+  private letGo(): void {
+    this.framed = null;
+    this.live.framing?.end();
   }
 
   /* ---------------------------------------------------------------- screen */

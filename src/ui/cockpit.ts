@@ -109,6 +109,7 @@ export class Cockpit {
       },
       icon(ICONS.gauge)
     );
+    live.mob?.frees.add(() => this.setOpen(false));
     document.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey) return;

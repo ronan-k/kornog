@@ -89,7 +89,7 @@
 /* A notice never covers the button, nor lights up the night: at the bottom, in the colours of the screen */
 :root:is([data-navigating='on'], [data-cockpit='on']) .notices {
   top: auto;
-  bottom: calc(env(safe-area-inset-bottom) + var(--space-3));
+  bottom: calc(env(safe-area-inset-bottom) + var(--space-3) + var(--mob-bar-h, 0px));
 }
 :root:is([data-navigating='on'], [data-cockpit='on']) .notice {
   border-color: var(--cockpit-line);
@@ -134,7 +134,7 @@
 }
 @media (max-width: 899px) {
   :root:not([data-navigating='on'], [data-cockpit='on'], [data-race='on']):has(.mob-float:not([hidden])) .notices {
-    top: calc(env(safe-area-inset-top) + 3 * var(--space-3) + var(--touch-target) + var(--touch-vital));
+    top: calc(env(safe-area-inset-top) + 3 * var(--space-3) + var(--touch-target) + var(--mob-float-h, var(--touch-vital)));
   }
 }
 @media (min-width: 900px) {
@@ -181,6 +181,25 @@
   background: var(--mob-fill);
   color: var(--mob-text);
   pointer-events: none;
+}
+
+/*
+ * « Carte », until the end: the map with the mark and the boat, the bar and the ways out. The figures
+ * of the route lead elsewhere, the sheets of a phone and the race would hide it.
+ */
+:root[data-mob-map] .race {
+  visibility: hidden;
+}
+:root[data-mob-map][data-race-map] .map {
+  visibility: visible;
+}
+:root[data-mob-map] .nav-hud.is-collapsed .nav-hud__body > :not(.nav-hud__alerts),
+:root[data-mob-map][data-compact] :is(.top-right, .drawer, .tool-sheet, .point-panel, .home-card),
+:root[data-mob-map][data-compact] .bottom > :not(.live.is-anchored) {
+  display: none;
+}
+:root[data-mob-map][data-compact] .bottom {
+  padding-bottom: var(--mob-bar-h, 0px);
 }
 
 /* ---------- Full screen ---------- */
@@ -397,12 +416,17 @@
 .mob__foot {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right)) max(var(--space-2), env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
   border-top: 2px solid var(--cockpit-line);
 }
+/* Large text: the way to end takes a line of its own rather than leave the screen */
 .mob__end {
-  flex: 1;
+  flex: 1 1 11rem;
+}
+.mob__foot > .mob__btn:not(.mob__end) {
+  flex: 0 1 auto;
 }
 @media (min-width: 900px) {
   .mob__body {
@@ -455,7 +479,17 @@
 }
 .nav-hud__top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+}
+/* Side by side while both fit; with large text the button takes the next line, whole */
+.nav-hud__where {
+  flex: 999 1 8rem;
+  min-width: 0;
+}
+.nav-hud__top > .mob-btn {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
