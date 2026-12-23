@@ -91,7 +91,7 @@ describe('the line of the limits', () => {
     expect(line(say(10.2, () => ({ wind: kt(4), gust: kt(6) })))).toBe('Aujourd’hui, trop calme : vent sous 8 nd.');
     // Mostly light, some hours of strong gusts: the danger is told
     expect(line(say(10.2, (h) => ({ wind: kt(4), ...(h % 4 === 0 ? { gust: kt(30) } : {}) })))).toBe('Aujourd’hui, hors limites : rafales de plus de 25 nd.');
-    expect(line(say(10.2, () => ({ rain: 3 })))).toBe('Aujourd’hui, hors limites : pluie de plus de 1 mm/h.');
+    expect(line(say(10.2, () => ({ rain: 3 })))).toBe('Aujourd’hui, trop de pluie : plus de 1 mm/h.');
   });
 
   it('never takes an unknown for a yes or for a no', () => {

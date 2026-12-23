@@ -127,6 +127,8 @@ function refused(name: string, usable: Judged[], limits: WindowLimits, o: Outing
   if (kind === 'unknown') return say(L('inconnu', 'unknown'), why);
   // Too little wind is a dull day, not a danger
   if (kind === 'calm') return say(o.mine ? L('trop calme pour vous', 'too calm for you') : L('trop calme', 'too calm'), why);
+  // So is the rain: « hors limites » is kept for what is dangerous
+  if (kind === 'rain') return say(o.mine ? L('trop de pluie pour vous', 'too wet for you') : L('trop de pluie', 'too wet'), L(`plus de ${o.format.rain(limits.rainMax)}`, `over ${o.format.rain(limits.rainMax)}`));
   return say(o.mine ? L('hors de vos limites', 'outside your limits') : L('hors limites', 'outside the limits'), why);
 }
 
