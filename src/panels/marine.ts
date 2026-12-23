@@ -8,7 +8,7 @@ import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client
 import { forecastWindUrl, WIND_VARIABLES } from '../data/wind-request';
 import { narrowsNear, streamAt } from '../data/streams';
 import { placeTides } from '../data/tides';
-import { compass, convert, formatNumber, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
+import { compass, convert, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import {
   arrowsPlugin,
   baseOptions,
@@ -29,6 +29,8 @@ import {
   type TabView,
   type Values
 } from './charts';
+import { sunUp, turnText } from './day-outlook';
+import { windRange } from './days-ahead';
 import { fmtConverted, num, yFloor } from './meteogram';
 import { officialNote } from './official';
 import { createObservedLevel } from './observed-level';
@@ -108,7 +110,7 @@ export function createMarineTab(ctx: AppContext, place: { lat: number; lon: numb
       fetch: () => ctx.client.get<MarineResponse>(windRequest, { cost: estimateCost({ variables: WIND.length, days: DAYS }), ttlMs: 60 * 60_000 }),
       draw: (w: MarineResponse, body: HTMLElement) => {
         if (!w?.hourly?.time?.length) return;
-        drawBulletin(ctx, w, body, w.hourly.time.map(Number), { tz: w.timezone, offset: w.utc_offset_seconds });
+        drawBulletin(ctx, place, w, body, w.hourly.time.map(Number), { tz: w.timezone, offset: w.utc_offset_seconds });
       }
     },
     empty: (d) => (hasMarineData(d) ? null : NO_MARINE_DATA),
@@ -200,7 +202,7 @@ async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, 
     );
   };
 
-  drawBulletin(ctx, d, body, time, zone);
+  drawBulletin(ctx, place, d, body, time, zone);
   await drawTide(ctx, place, d, body, charts, time, zone, sync);
   sill.draw(zone.tz);
   body.append(sill.el);
@@ -249,7 +251,7 @@ async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, 
   );
 }
 
-function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, time: number[], zone: { tz: string; offset: number }) {
+function drawBulletin(ctx: AppContext, place: { lat: number; lon: number }, d: MarineResponse, body: HTMLElement, time: number[], zone: { tz: string; offset: number }) {
   const prefs = ctx.settings.get().units;
   const get = (k: string): Values => (d.hourly[k] ?? []).map((v) => (typeof v === 'number' ? v : null));
   const days = seaBulletin(
@@ -264,7 +266,8 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
       swellDir: get('swell_wave_direction')
     },
     zone.tz || zone.offset,
-    zone.offset
+    zone.offset,
+    (t) => sunUp(t, place.lat, place.lon)
   );
   if (!days.length) return;
   const speed = (v: number | null) => (v === null ? '—' : formatValue(v, 'speed', prefs));
@@ -279,9 +282,9 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
       'tr',
       { class: (x.force ?? 0) >= BMS_FORCE ? 'is-strong' : undefined },
       h('th', { scope: 'row' }, formatDay(Date.parse(`${x.day}T12:00:00Z`) / 1000, 'UTC')),
-      cell(1, x.windMax === null ? '—' : `${x.windFrom === null ? '' : compass(x.windFrom) + ' '}${x.windMin === null ? '—' : formatNumber(x.windMin, 'speed', prefs)}–${speed(x.windMax)}`),
-      cell(2, x.force === null ? '—' : `F${x.force}`),
-      cell(3, speed(x.gustMax)),
+      cell(1, x.windMax === null || x.windMin === null ? '—' : `${turnText(x.windDirs)} ${windRange([x.windMin, x.windMax], prefs)} ${unitLabel('speed', prefs)}`.trim()),
+      cell(2, x.forceDay === null ? '—' : `F${x.forceDay}`),
+      cell(3, x.gustNight === null ? speed(x.gustDay) : L(`${speed(x.gustDay)}, nuit ${speed(x.gustNight)}`, `${speed(x.gustDay)}, night ${speed(x.gustNight)}`)),
       cell(4, metres(x.waveMax)),
       cell(5, x.swellMax === null ? '—' : `${metres(x.swellMax)}${x.swellPeriod ? `, ${num(x.swellPeriod, 0)} s` : ''}${x.swellFrom === null ? '' : ` ${fromCompass(x.swellFrom)}`}`)
     )
@@ -303,7 +306,7 @@ function drawBulletin(ctx: AppContext, d: MarineResponse, body: HTMLElement, tim
           h('tbody', null, ...rows)
         )
       ),
-      h('p.small.muted', null, L('Vent moyen à 10 m (modèles météo), mer et houle : hauteur significative maximale du jour.', 'Mean wind at 10 m (weather models), sea and swell: highest significant height of the day.'))
+      h('p.small.muted', null, L('Vent moyen à 10 m et rafales de jour, du lever au coucher du soleil ; la nuit est dite quand elle souffle nettement plus fort. Mer et houle : hauteur significative maximale du jour.', 'Mean wind at 10 m and gusts by day, from sunrise to sunset; the night is told when it blows clearly stronger. Sea and swell: highest significant height of the day.'))
     )
   );
 }

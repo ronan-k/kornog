@@ -6,19 +6,25 @@
 import { L } from '../i18n';
 import { dayKey, type DayZone } from '../data/day';
 import { beaufort, compass } from '../data/units';
+import { dayWind } from './day-outlook';
 
 export { tideExtremes, type TideExtreme } from '../data/turning-points';
 
 export interface SeaDay {
   /** Local calendar day, YYYY-MM-DD. */
   day: string;
-  /** Mean wind range over the day, m/s. */
+  /** Mean wind range over the daylight, m/s, and its strongest gust. */
   windMin: number | null;
   windMax: number | null;
+  gustDay: number | null;
+  /** Strongest gust of the night when notably stronger than by day, else null. */
+  gustNight: number | null;
+  /** Where the wind of the daylight comes from, degrees: several when it shifts. */
+  windDirs: number[];
+  /** Beaufort force of the strongest mean wind by day. */
+  forceDay: number | null;
+  /** Strongest gust and force from midnight to midnight: a warning never leaves the night out. */
   gustMax: number | null;
-  /** Prevailing wind direction (where it comes from), degrees, vector mean. */
-  windFrom: number | null;
-  /** Beaufort force of the strongest mean wind. */
   force: number | null;
   waveMax: number | null;
   swellMax: number | null;
@@ -40,24 +46,12 @@ export interface SeaSeries {
 /** Force from which French coastal forecasts issue a special bulletin (BMS côte). */
 export const BMS_FORCE = 7;
 
-
-function meanDirection(dirs: number[], weights: number[]): number | null {
-  let x = 0;
-  let y = 0;
-  dirs.forEach((d, i) => {
-    const r = (d * Math.PI) / 180;
-    x += Math.sin(r) * weights[i];
-    y += Math.cos(r) * weights[i];
-  });
-  if (x === 0 && y === 0) return null;
-  return ((Math.atan2(x, y) * 180) / Math.PI + 360) % 360;
-}
-
 /**
  * One line per local day; days with no data at all are left out.
  * `zone` is the place's IANA zone (or a fixed UTC offset in seconds when that is all there is).
+ * `daylight` tells the hours that speak for the day's wind; every hour does without it.
  */
-export function seaBulletin(s: SeaSeries, zone: DayZone, fallbackOffsetSeconds = 0): SeaDay[] {
+export function seaBulletin(s: SeaSeries, zone: DayZone, fallbackOffsetSeconds = 0, daylight: (t: number) => boolean = () => true): SeaDay[] {
   const groups = new Map<string, number[]>();
   s.time.forEach((t, i) => {
     const d = dayKey(t, zone, fallbackOffsetSeconds);
@@ -68,22 +62,25 @@ export function seaBulletin(s: SeaSeries, zone: DayZone, fallbackOffsetSeconds =
   const days: SeaDay[] = [];
   for (const [day, idx] of groups) {
     const wind = nums(s.wind, idx);
-    const withDir = idx.filter((i) => typeof s.wind[i] === 'number' && typeof s.windDir[i] === 'number');
+    const blow = dayWind(idx.map((i) => ({ wind: s.wind[i] ?? null, gust: s.gusts[i] ?? null, dir: s.windDir[i] ?? null, day: daylight(s.time[i]) })))!;
     const swellIdx = idx.filter((i) => typeof s.swell[i] === 'number');
     const biggestSwell = swellIdx.length ? swellIdx.reduce((a, b) => ((s.swell[b] as number) > (s.swell[a] as number) ? b : a)) : null;
     const row: SeaDay = {
       day,
-      windMin: wind.length ? Math.min(...wind) : null,
-      windMax: max(wind),
+      windMin: blow.wind?.[0] ?? null,
+      windMax: blow.wind?.[1] ?? null,
+      gustDay: blow.gust,
+      gustNight: blow.nightGust,
+      windDirs: blow.dirs,
+      forceDay: blow.wind ? beaufort(blow.wind[1]) : null,
       gustMax: max(nums(s.gusts, idx)),
-      windFrom: withDir.length ? meanDirection(withDir.map((i) => s.windDir[i] as number), withDir.map((i) => s.wind[i] as number)) : null,
       force: wind.length ? beaufort(Math.max(...wind)) : null,
       waveMax: max(nums(s.wave, idx)),
       swellMax: max(nums(s.swell, idx)),
       swellPeriod: biggestSwell === null ? null : (s.swellPeriod[biggestSwell] ?? null),
       swellFrom: biggestSwell === null ? null : (s.swellDir[biggestSwell] ?? null)
     };
-    if (row.windMax !== null || row.waveMax !== null || row.swellMax !== null) days.push(row);
+    if (row.force !== null || row.waveMax !== null || row.swellMax !== null) days.push(row);
   }
   return days;
 }

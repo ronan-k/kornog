@@ -39,9 +39,24 @@ describe('sea bulletin', () => {
     );
     expect(days).toHaveLength(2);
     expect(days[0]).toMatchObject({ day: '1970-01-01', windMin: 5, windMax: 15, gustMax: 22, force: 7, waveMax: 3, swellMax: 2.1, swellPeriod: 12, swellFrom: 290 });
-    expect(days[0].windFrom).toBeGreaterThan(260);
-    expect(days[0].windFrom).toBeLessThan(280);
+    expect(days[0].windDirs).toHaveLength(1);
+    expect(days[0].windDirs[0]).toBeGreaterThan(260);
+    expect(days[0].windDirs[0]).toBeLessThan(280);
     expect(days[1]).toMatchObject({ day: '1970-01-02', windMax: 3, force: 2 });
+  });
+});
+
+describe('sea bulletin: the wind is the one of the day, a gale by night is not lost', () => {
+  const time = Array.from({ length: 24 }, (_, i) => i * H);
+  const none = time.map(() => null);
+  const night = (i: number) => i < 8 || i >= 17;
+  const s: SeaSeries = { time, wind: time.map((_, i) => (night(i) ? 16 : 3)), windDir: time.map((_, i) => (night(i) ? 90 : i < 13 ? 180 : 292)), gusts: time.map((_, i) => (night(i) ? 24 : 6)), wave: none, swell: none, swellPeriod: none, swellDir: none };
+
+  it('gives range, direction and gusts by day, and keeps force 7 of the night for the warning', () => {
+    const [d] = seaBulletin(s, 0, 0, (t) => !night(t / H));
+    expect(d).toMatchObject({ windMin: 3, windMax: 3, gustDay: 6, gustNight: 24, forceDay: 2, force: 7, gustMax: 24 });
+    expect(d.windDirs.map(Math.round)).toEqual([180, 292]);
+    expect(bulletinVerdict([d]).kind).toBe('strong');
   });
 });
 

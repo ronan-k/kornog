@@ -4,7 +4,7 @@ import { bulletinText, fromCompass, type SeaDay } from '../../src/panels/sailing
 import { CAUTIOUS_LIMITS, classifyHour, dayReason, DEFAULT_WINDOW_LIMITS, nogoKind, type HourSample } from '../../src/panels/window';
 
 const kt = (v: number) => v / 1.943844;
-const day = (d: string, over: Partial<SeaDay>): SeaDay => ({ day: d, windMin: 3, windMax: 6, gustMax: 9, windFrom: 270, force: 4, waveMax: 1, swellMax: 1, swellPeriod: 9, swellFrom: 270, ...over });
+const day = (d: string, over: Partial<SeaDay>): SeaDay => ({ day: d, windMin: 3, windMax: 6, gustMax: 9, gustDay: 9, gustNight: null, windDirs: [270], force: 4, forceDay: 4, waveMax: 1, swellMax: 1, swellPeriod: 9, swellFrom: 270, ...over });
 const f = { speed: (v: number) => `${Math.round(v * 1.943844)} nd`, day: (d: string) => d };
 
 describe('sailing bulletin sentence', () => {
@@ -40,7 +40,7 @@ describe('why an hour is out of the limits', () => {
   });
   it('is said for the day, from its daylight hours', () => {
     const v = (list: Partial<HourSample>[]) => list.map((o) => classifyHour(s(o), DEFAULT_WINDOW_LIMITS));
-    expect(dayReason(v([{ day: false }, { day: false }, { day: false }, { wind: kt(4) }, { wind: kt(5) }]))).toBe('trop peu de vent');
+    expect(dayReason(v([{ day: false }, { day: false }, { day: false }, { wind: kt(4) }, { wind: kt(5) }]))).toBe('trop calme');
     expect(dayReason(v([{ gust: kt(40) }, { gust: kt(41) }, { wind: kt(4) }]))).toBe('trop fort : rafales');
     expect(dayReason(v([{}, {}, { gust: kt(40) }]))).toBe('2 h favorables, sinon trop fort : rafales');
   });
