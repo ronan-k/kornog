@@ -231,11 +231,83 @@ describe('best departure', () => {
 });
 
 describe('passage plan through the Raz de Sein', () => {
-  it('names it with the time and the stream, and says the arrival ignores the stream', async () => {
-    const t = open([{ lat: 48.12, lon: -4.76 }, { lat: 47.97, lon: -4.76 }]);
-    await until(() => t.host.querySelector('.plan__warnings'));
-    expect(t.text('.plan__warnings')).toMatch(/Raz de Sein de \d\d:\d\d à \d\d:\d\d : courant \d,\d nd (contre|portant|de travers), renverse vers \d\d:\d\d/);
+  const RAZ = [{ lat: 48.12, lon: -4.76 }, { lat: 47.97, lon: -4.76 }];
+  it('says once when it is passed and whether the hour is right, and that the arrival ignores the stream', async () => {
+    const t = open(RAZ);
+    await until(() => t.host.querySelector('.gates'));
+    expect(t.text('.gates')).toMatch(/Raz de Sein : vous y passez à \d\d:\d\d, /);
+    expect(t.text('.plan__warnings')).not.toContain('Raz de Sein');
     expect(t.text('.plan__warnings')).toContain('L’heure d’arrivée ne tient pas compte de ces courants');
+    t.close();
+  });
+  it('one tap takes the departure that fits, and the plan then passes at the right hour', async () => {
+    // The spring tides of that week leave a short window: found or not, the plan must agree with itself
+    vi.setSystemTime(Date.UTC(2026, 11, 22, 8, 20));
+    const t = open(RAZ);
+    await until(() => t.host.querySelector('.gates'));
+    if (!/bonne heure de marée/.test(t.text('.gates'))) {
+      await until(() => t.host.querySelector('.gates__answer:not([hidden])'));
+      const leave = t.host.querySelector<HTMLButtonElement>('[data-testid="route-gates-leave"]')!;
+      leave.click();
+      await until(() => /bonne heure de marée/.test(t.text('.gates')));
+    }
+    expect(t.host.querySelector('[data-testid="route-gates-leave"]')).toBeNull();
+    t.close();
+  });
+  it('a route away from any pass shows nothing of it', async () => {
+    const t = open();
+    await until(() => planOf(t.host));
+    expect(t.host.querySelector('.gates')).toBeNull();
+    t.close();
+  });
+});
+
+describe('« Arriver avant »', () => {
+  const hour = (t: ReturnType<typeof open>, ms: number) => {
+    const input = [...t.host.querySelectorAll('label')].find((l) => l.textContent!.startsWith('Arriver avant'))!.querySelector('input')!;
+    const d = new Date(ms);
+    const p = (n: number) => String(n).padStart(2, '0');
+    input.value = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    input.dispatchEvent(new Event('change'));
+  };
+  const note = (t: ReturnType<typeof open>) => t.text('[data-testid="route-arrive-note"]');
+
+  it('plans the last departure that arrives in time', async () => {
+    const t = open();
+    await until(() => planOf(t.host));
+    t.press('Arriver avant');
+    hour(t, Date.UTC(2026, 11, 22, 16));
+    await until(() => /Dernier départ dans vos limites/.test(note(t)) && planOf(t.host));
+    const at = new Date(t.ctx.store.get().route!.departure!).getTime();
+    expect(at).toBeGreaterThan(NOW);
+    expect(at).toBeLessThan(Date.UTC(2026, 11, 22, 16));
+    // About 8.5 NM: less than three hours before
+    expect(Date.UTC(2026, 11, 22, 16) - at).toBeLessThan(3 * H);
+    t.close();
+  });
+  it('avoids the gusty evening, and says so when nothing else is left', async () => {
+    const t = open();
+    await until(() => planOf(t.host));
+    t.press('Arriver avant');
+    hour(t, Date.UTC(2026, 11, 22, 22));
+    await until(() => /Dernier départ/.test(note(t)));
+    expect(new Date(t.ctx.store.get().route!.departure!).getTime()).toBeLessThan(Date.UTC(2026, 11, 22, 18));
+    t.settings.update({ window: { ...t.settings.get().window, windMax: 3, windMin: 0 }, windowChosen: true });
+    await until(() => t.host.querySelector('[data-testid="route-arrive-none"]'));
+    expect(t.text('[data-testid="route-arrive-none"]')).toMatch(/Aucun départ n’arrive avant .* dans vos limites : .*vent/);
+    expect(planOf(t.host)).toBeNull();
+    t.close();
+  });
+  it('an hour nobody can make: the soonest arrival, and « Maintenant » plans again', async () => {
+    const t = open();
+    await until(() => planOf(t.host));
+    t.press('Arriver avant');
+    hour(t, NOW + H / 2);
+    await until(() => t.host.querySelector('[data-testid="route-arrive-none"]'));
+    expect(t.text('[data-testid="route-arrive-none"]')).toMatch(/^Trop tôt/);
+    t.press('Maintenant');
+    await until(() => planOf(t.host));
+    expect(t.host.querySelector('.arrive')!.hasAttribute('hidden')).toBe(true);
     t.close();
   });
 });

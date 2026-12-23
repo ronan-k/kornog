@@ -11,6 +11,8 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const STEP_MS = 5 * MIN;
 const BATCH = 12;
+/** Without a margin of the sailor's own, « in time » still counts what the hour of arrival may be off by, %. */
+export const MIN_MARGIN_PCT = 5;
 /** How far around the departure planned a better one is sought: one tide before, two after. */
 const BEFORE_MS = 13 * HOUR;
 const AFTER_MS = 26 * HOUR;

@@ -34,6 +34,8 @@ export interface PlanViewInput {
   multiDay: boolean;
   /** Judged against the sailor's limits, shown first. */
   verdict?: Node | null;
+  /** The passes ruled by the stream, right under the verdict. */
+  gates?: Node | null;
   /** What the departure planner knows of this passage: the sea, the tacking, the engine. */
   conditions?: DepartureOk | null;
   /** The name of a point of the table (« 2 »), when the user's point has one. */
@@ -228,6 +230,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     'div.plan',
     null,
     input.verdict ?? null,
+    input.gates ?? null,
     input.warnings?.length ? h('ul.plan__warnings', { 'aria-label': L('À savoir avant de partir', 'What to know before you leave') }, ...input.warnings.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null,
     stats,
     lightNode(legs, s),
