@@ -593,9 +593,17 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const depId = uid('route-dep');
   const depInput = h('input.input', { id: depId, type: 'datetime-local', value: localInputValue(departure), step: '60' });
   const depField = h('label.field.route__when-field', { for: depId, hidden: when !== 'pick' }, L('Heure de départ', 'Departure time'), depInput);
+  /** « Choisir » was tapped and no date set yet: on a phone the form stays open on its date. */
+  let dateAsked = false;
+  const seeResult = h('button.btn.route__see', { type: 'button', hidden: when !== 'pick', onclick: () => {
+    dateAsked = false;
+    depInput.blur();
+    if (chosen().state === 'ready') foldOnResult();
+  } }, L('Voir le résultat', 'See the result'));
   depInput.addEventListener('change', () => {
     const t = new Date(depInput.value).getTime();
     if (Number.isFinite(t)) setDeparture(t);
+    dateAsked = !Number.isFinite(t);
     departureChanged();
   });
   const arrive = createArriveBefore({ onChange: () => departureChanged() });
@@ -618,15 +626,19 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       departure = minuteNow();
       depInput.value = localInputValue(departure);
     } else setDeparture(Math.max(departure, Math.ceil(Date.now() / HOUR) * HOUR));
-    depField.hidden = v !== 'pick';
+    seeResult.hidden = depField.hidden = v !== 'pick';
+    dateAsked = v === 'pick';
+    // Once laid out: the keyboard focus stays on the choice just made
+    if (dateAsked) requestAnimationFrame(() => depField.scrollIntoView?.({ block: 'center' }));
     departureChanged();
   });
   function setDeparture(ms: number) {
     departure = ms;
     when = 'pick';
     arrive.hide();
+    dateAsked = false;
     depInput.value = localInputValue(ms);
-    depField.hidden = false;
+    seeResult.hidden = depField.hidden = false;
     whenGroup.sync();
   }
   /** Another departure: the comparison of departures still holds, the plan does not. */
@@ -1206,7 +1218,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (plan) setDownload(csvLink, buildCsv(plan.legs, { distUnit: plan.distUnit, units: units(), sureUntilMs: chosen().doubt?.fromMs }), 'text/csv;charset=utf-8');
   }
 
-  const setup = h('div.route__setup', null, myBoat.root, h('div.route__when', null, whenGroup.root, plannerBtn), depField, arrive.root);
+  const setup = h('div.route__setup', null, myBoat.root, h('div.route__when', null, whenGroup.root, plannerBtn), depField, seeResult, arrive.root);
   const advanced = h(
     'details.route__fold',
     { 'data-testid': 'route-advanced' },
@@ -1524,14 +1536,15 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     showChosen();
     if (o.state === 'ready' && o === chosen()) {
       // The answer is there: on a phone the fields make room for it, unless one is being used
-      if (!fields.root.contains(document.activeElement) && !(when === 'before' && setup.contains(document.activeElement))) {
-        setFolded(true);
-        if (compact()) {
-          askRoom('half');
-          panel.body.scrollTop = 0;
-        }
-      }
+      const using = document.activeElement;
+      if (!dateAsked && using !== depInput && !fields.root.contains(using) && !(when === 'before' && setup.contains(using))) foldOnResult();
     }
+  }
+  function foldOnResult() {
+    setFolded(true);
+    if (!compact()) return;
+    askRoom('half');
+    panel.body.scrollTop = 0;
   }
   /** The route was brought in sight once for these places: after that the map is the sailor's. */
   let shownAll = true;

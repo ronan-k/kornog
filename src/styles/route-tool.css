@@ -329,6 +329,11 @@
   white-space: normal;
 }
 
+/* Only a phone folds the form onto the result */
+:root:not([data-compact]) .route__see {
+  display: none;
+}
+
 /* Phones: with a result the fields fold into one line, the map stays in sight */
 .route-line {
   display: none;

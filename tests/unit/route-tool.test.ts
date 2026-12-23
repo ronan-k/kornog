@@ -453,6 +453,62 @@ describe('return trip', () => {
   });
 });
 
+describe('« Choisir » on a phone', () => {
+  const folded = (t: ReturnType<typeof open>) => t.host.querySelector('.tool')!.hasAttribute('data-folded');
+  const field = (t: ReturnType<typeof open>) => t.host.querySelector<HTMLInputElement>('.route__when-field input[type="datetime-local"]')!;
+  const pick = (t: ReturnType<typeof open>) => {
+    const b = [...t.host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((x) => x.textContent === 'Choisir')!;
+    b.focus();
+    b.click();
+  };
+  beforeEach(() => document.documentElement.setAttribute('data-compact', ''));
+  afterEach(() => document.documentElement.removeAttribute('data-compact'));
+  it('brings the date in view, and the form stays open on it until one is set', async () => {
+    const seen: Element[] = [];
+    Element.prototype.scrollIntoView = function () { seen.push(this); };
+    const t = open();
+    await until(() => planOf(t.host) && folded(t));
+    const first = planOf(t.host);
+    t.host.querySelector<HTMLButtonElement>('.route-line')!.click();
+    pick(t);
+    expect(field(t).closest('label')!.hidden).toBe(false);
+    await until(() => seen.some((e) => e.contains(field(t)) || e === field(t)));
+    await until(() => planOf(t.host) && planOf(t.host) !== first);
+    expect(folded(t)).toBe(false);
+    const second = planOf(t.host);
+    field(t).value = '2026-12-23T10:00';
+    field(t).dispatchEvent(new Event('change'));
+    await until(() => planOf(t.host) && planOf(t.host) !== second);
+    await until(() => folded(t));
+    t.close();
+  });
+  it('one button goes to the result when the hour shown is the right one', async () => {
+    const t = open();
+    await until(() => planOf(t.host) && folded(t));
+    const first = planOf(t.host);
+    t.host.querySelector<HTMLButtonElement>('.route-line')!.click();
+    pick(t);
+    await until(() => planOf(t.host) && planOf(t.host) !== first);
+    t.press('Voir le résultat');
+    expect(folded(t)).toBe(true);
+    t.close();
+  });
+  it('does not fold while the date is being typed', async () => {
+    const t = open();
+    await until(() => planOf(t.host) && folded(t));
+    const first = planOf(t.host);
+    t.host.querySelector<HTMLButtonElement>('.route-line')!.click();
+    pick(t);
+    field(t).focus();
+    field(t).value = '2026-12-23T10:00';
+    field(t).dispatchEvent(new Event('change'));
+    await until(() => planOf(t.host) && planOf(t.host) !== first);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(folded(t)).toBe(false);
+    t.close();
+  });
+});
+
 describe('the text ashore', () => {
   const told = async (t: ReturnType<typeof open>) => {
     HTMLDialogElement.prototype.showModal = function () { this.open = true; };
