@@ -80,7 +80,7 @@ test.describe('phone', () => {
     await expect(page.getByTestId('nav-start')).toBeHidden();
     await map(page, '&trajet=48.32,-4.75;48.31,-4.65');
     await expect(page.getByTestId('route-navigate')).toBeEnabled();
-    await page.getByRole('button', { name: 'Terminer' }).tap();
+    await page.getByRole('button', { name: 'Fermer l’outil' }).tap();
     await page.locator('.tools-btn').tap();
     await page.getByTestId('nav-start').tap();
     await expect(page.locator('html')).toHaveAttribute('data-navigating', 'on');
