@@ -96,3 +96,9 @@ test('in the weather view, a place with no base map says that coasts are not dra
   await expect(page.locator('.chart-key__coast')).toContainText('pas de carte ici');
   await expect(page.locator('.coast-gap')).toBeHidden();
 });
+
+test('on a tilted chart, the place near the boat with nothing saved is said too', async ({ page }) => {
+  await cutNetwork(page, -1);
+  await page.goto('./?c=47.3,-3.2,14,0,80&couche=chart');
+  await expect(page.locator('.chart-key__coast')).toContainText('pas de carte ici');
+});
