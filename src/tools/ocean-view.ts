@@ -52,7 +52,7 @@ export function betweenText(p: Period): string {
   return a === b ? '' : L(`entre le ${a} et le ${b}`, `between ${a} and ${b}`);
 }
 
-const paceText = (p: Pace) => L(`${kn1.format(p.kn)} nd de moyenne (entre ${kn1.format(p.lowKn)} et ${kn1.format(p.highKn)})`, `an average of ${kn1.format(p.kn)} kn (between ${kn1.format(p.lowKn)} and ${kn1.format(p.highKn)})`);
+const paceText = (p: Pace) => L(`${kn1.format(p.kn)}\u00a0nd de moyenne (entre ${kn1.format(p.lowKn)} et ${kn1.format(p.highKn)})`, `an average of ${kn1.format(p.kn)}\u00a0kn (between ${kn1.format(p.lowKn)} and ${kn1.format(p.highKn)})`);
 
 /** Until when the wind is forecast, and what the rest stands on. */
 export function weatherText(t: Pick<OceanTold, 'run' | 'sureUntilMs' | 'pace'>): string {

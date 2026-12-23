@@ -76,7 +76,10 @@ const between = (a: LatLon, b: LatLon, t: number): LatLon => ({ lat: a.lat + (b.
 
 /** What the route passes too close to, in the order it is met; each mark once, where it matters most. */
 export function routeHazards(route: readonly LatLon[], marks: readonly Mark[]): RouteHazard[] {
-  const chunks = chunksOf(route);
+  return hazardsOn(chunksOf(route), marks);
+}
+
+function hazardsOn(chunks: Chunk[], marks: readonly Mark[]): RouteHazard[] {
   const near = marks.filter((m) => {
     if (!DANGERS.has(m.kind) && !isCardinal(m.kind)) return false;
     // The zones reach half a mile at most: a first sort by plain distance to each stretch
@@ -125,16 +128,21 @@ export function routeHazards(route: readonly LatLon[], marks: readonly Mark[]): 
 export async function readRouteHazards(route: readonly LatLon[], store: Pick<MarkStore, 'cellsIn' | 'covers' | 'load'> = markStore): Promise<HazardReport> {
   const cells = new Set<string>();
   let outside = false;
-  for (const { a, b } of chunksOf(route)) {
+  // Across an ocean, few stretches have any file: the marks are only held against those
+  const charted: Chunk[] = [];
+  for (const chunk of chunksOf(route)) {
+    const { a, b } = chunk;
     // Never across the 180th meridian here: no file reaches it
     const pad = 0.02;
     const box: MarkBox = { west: Math.min(a.lon, b.lon) - pad, east: Math.max(a.lon, b.lon) + pad, south: Math.min(a.lat, b.lat) - pad, north: Math.max(a.lat, b.lat) + pad };
     if (box.east - box.west > 180 || !store.covers(box)) outside = true;
-    if (box.east - box.west <= 180) for (const c of store.cellsIn(box)) cells.add(c);
+    const here = box.east - box.west <= 180 ? store.cellsIn(box) : [];
+    if (here.length) charted.push(chunk);
+    for (const c of here) cells.add(c);
   }
   const read = await Promise.allSettled([...cells].map((c) => store.load(c)));
   const marks = read.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-  return { hazards: routeHazards(route, marks), unread: read.some((r) => r.status === 'rejected'), outside };
+  return { hazards: hazardsOn(charted, marks), unread: read.some((r) => r.status === 'rejected'), outside };
 }
 
 /* ------------------------------------------------------------------ words */

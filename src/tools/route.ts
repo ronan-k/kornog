@@ -1173,6 +1173,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (!f.answer || (f.answer.ok && f.answer.marksUnread)) coastBox.append(h('button.btn', { type: 'button', onclick: () => { refreshCoast(); redo(); } }, icon(ICONS.refresh), L('Vérifier à nouveau', 'Check again')));
     renderSummaryLine();
     refreshExport();
+    if (ocean()) bringInSight();
   }
 
   /** Forget the path followed and look for it again shortly. */
@@ -1765,6 +1766,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   let shownAll = true;
   function bringInSight() {
     if (shownAll || !complete() || !panel.root.isConnected) return;
+    // Which side of the world an ocean route goes by is only known with its way by water
+    if (ocean() && !followed) return;
     shownAll = true;
     showAll();
   }

@@ -4,6 +4,7 @@ import { mercX, mercY } from '../../src/tools/routing/land-grid';
 import { LandUnavailableError } from '../../src/tools/routing/land-tiles';
 import { forgetWorld, isOcean, oceanRoute, type OceanRoute } from '../../src/tools/routing/ocean';
 import { canalsOn, OCEAN_PASSAGES } from '../../src/tools/routing/ocean-passages';
+import { coastSentences, followedRoute } from '../../src/tools/route-coast';
 import { createWaterService, type WaterAnswer } from '../../src/tools/routing/water-router';
 
 const source = { template: 'x/{z}/{x}/{y}', maxZoom: 14 };
@@ -148,4 +149,15 @@ describe('the water service', () => {
     expect(stages).toEqual(['way', 'ports']);
     expect(await service.handle({ op: 'mask' })).toBeNull();
   }, 60_000);
+});
+
+describe('what is told of a canal on an ordinary route', () => {
+  const kiel = [at(53.89, 9.13), at(54.29, 9.68), at(54.37, 10.14)];
+  const answer = (over: Partial<Extract<WaterAnswer, { ok: true }>> = {}): WaterAnswer => ({ ok: true, path: kiel.map((p, user) => ({ ...p, user })), snaps: [], unknown: false, crossed: [], straightUnknown: false, marginKm: 0.5, zoneLegs: [], reduced: [], direct: [], cellKm: 0.1, fineZoom: 12, ...over });
+  it('names it, with what it asks', () => {
+    expect(coastSentences(followedRoute(kiel, answer(), true)).join(' ')).toContain('canal de Kiel : transit à préparer');
+  });
+  it('says nothing twice: an ocean plan names it with its date', () => {
+    expect(coastSentences(followedRoute(kiel, answer({ passages: ['kiel'] }), true)).join(' ')).not.toContain('Kiel');
+  });
 });
