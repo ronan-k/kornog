@@ -442,6 +442,16 @@ describe('Navigator at a glance', () => {
     expect(text(nav, 'nav-wp')).toBe('Audierne');
   });
 
+  it('shows where a pin is near, and keeps its number in the sentences', () => {
+    const { nav, fix } = setup();
+    nav.start(POINTS, trip([undefined, 'Près de Kerleo', 'Près du Palais', undefined]));
+    fix(nmFrom(A, 0, 1));
+    expect(text(nav, 'nav-wp')).toBe('Près de Kerleo');
+    expect(text(nav, 'nav-turn')).toBe('Point 2 sur 4');
+    fix(P1);
+    expect(text(nav, 'nav-alerts')).toMatch(/^Point 2 atteint\. Cap au \d{3}° vers le point 3\.$/);
+  });
+
   it('names a point behind turns, and none when the plan does not match the points', () => {
     const turn = { ...nmFrom(A, 90, 2), turn: true };
     const { nav, fix } = setup();

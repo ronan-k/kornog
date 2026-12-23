@@ -315,7 +315,7 @@ export class Navigator {
   private reached(idx: number, last: boolean): void {
     const at = waypointAhead(this.points, idx);
     const course = last ? '' : deg3(bearingDeg(this.points[idx], this.points[idx + 1]));
-    const name = this.nameOf(at.number);
+    const name = this.properName(at.number);
     const here = this.pointText(at.number);
     const there = this.pointText(at.number + 1);
     const msg = last
@@ -337,16 +337,22 @@ export class Navigator {
     return (planned?.length === waypointAhead(this.points, this.points.length - 1).total && planned[number - 1]?.name) || null;
   }
 
+  /** The same for a sentence, where « Près de Kerleo » does not fit: a pin keeps its number. */
+  private properName(number: number): string | null {
+    const name = this.nameOf(number);
+    return name && !/^(Près d|Near )/.test(name) ? name : null;
+  }
+
   /** « Audierne (point 4) », « le point 4 ». */
   private pointText(number: number): string {
-    const name = this.nameOf(number);
+    const name = this.properName(number);
     return name ? L(`${name} (point ${number})`, `${name} (waypoint ${number})`) : L(`le point ${number}`, `waypoint ${number}`);
   }
 
   /** « vers le point 2 sur 3, virage 1 sur 4 ». */
   private aim(): string {
     const w = waypointAhead(this.points, this.next);
-    const name = this.nameOf(w.number);
+    const name = this.properName(w.number);
     const turn = w.turn === null ? '' : L(`, virage ${w.turn} sur ${w.turns}`, `, turn ${w.turn} of ${w.turns}`);
     if (name) return L(`vers ${name} (point ${w.number} sur ${w.total})${turn}`, `to ${name} (waypoint ${w.number} of ${w.total})${turn}`);
     return L(`vers le point ${w.number} sur ${w.total}${turn}`, `to waypoint ${w.number} of ${w.total}${turn}`);
@@ -493,7 +499,7 @@ export class Navigator {
     const w = waypointAhead(this.points, this.next);
     const fresh = this.state?.fix != null && Date.now() - this.lastFixAt <= SILENT_MS;
     const a = fresh ? this.compute()?.arrival : null;
-    return { points: this.points.slice(this.next), waypoint: !a || a.pointMs === null ? null : { number: w.number, total: w.total, name: this.nameOf(w.number) ?? undefined, etaMs: a.pointMs, source: arrivalSource(a, Date.now(), this.tz) } };
+    return { points: this.points.slice(this.next), waypoint: !a || a.pointMs === null ? null : { number: w.number, total: w.total, name: this.properName(w.number) ?? undefined, etaMs: a.pointMs, source: arrivalSource(a, Date.now(), this.tz) } };
   }
 
   /** The route stays on the device as long as it is not sailed to its end. */
