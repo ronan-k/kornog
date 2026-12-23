@@ -88,7 +88,7 @@ test.describe('cold', () => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.goto(VIEW);
     await page.evaluate(() => ((window as { same?: boolean }).same = true));
-    await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click(SOON);
+    await page.getByRole('button', { name: 'Itinéraire', exact: true }).click(SOON);
     const map = page.locator('.map canvas').first();
     await page.getByRole('combobox', { name: 'Départ', exact: true }).click();
     await map.click({ position: { x: 600, y: 500 } });
