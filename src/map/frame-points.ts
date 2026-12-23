@@ -6,8 +6,8 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { visiblePadding, type Box, type Cover, type Padding } from './fit-padding';
 
-/** Air around the places: a marker and its ring. */
-const MARGIN = 36;
+/** Air around the places: a marker and its ring, which grow with the text. */
+const margin = () => 2.25 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
 /** A place closer than this to the edge of the free part is about to leave it. */
 const EDGE = 12;
 /** Whatever may be drawn over the map while a boat is followed. */
@@ -81,7 +81,7 @@ export class Framing {
   private fit(places: Place[]): void {
     const at = around(places);
     const [lons, lats] = [at.map((p) => p[0]), at.map((p) => p[1])];
-    const free = this.padding(MARGIN);
+    const free = this.padding(margin());
     // The race gives the map a padding of its own, which a fit adds to this one
     const own = this.map.getPadding();
     const padding = Object.fromEntries((['top', 'right', 'bottom', 'left'] as const).map((k) => [k, Math.max(0, free[k] - (own[k] ?? 0))])) as unknown as Padding;

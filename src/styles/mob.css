@@ -414,6 +414,7 @@
   color: var(--cockpit-bg);
 }
 .mob__foot {
+  container-type: inline-size;
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -427,6 +428,39 @@
 }
 .mob__foot > .mob__btn:not(.mob__end) {
   flex: 0 1 auto;
+}
+.mob__head {
+  container-type: inline-size;
+}
+.mob-bar {
+  container-type: inline-size;
+}
+/* Little width for the size of the text (never at the normal one): words without icons, the orders keep the room */
+@container (max-width: 17.5rem) {
+  .mob__foot > .mob__btn {
+    padding-inline: var(--space-2);
+  }
+  .mob__foot > .mob__btn:not(.mob__end) {
+    flex: 1 1 auto;
+  }
+  .mob__foot > .mob__btn .icon {
+    display: none;
+  }
+  .mob__end {
+    flex-basis: 8rem;
+  }
+  .mob__head > .mob__title {
+    font-size: var(--font-size-md);
+    line-height: var(--line-height-tight);
+  }
+  .mob__head > .mob__clock {
+    font-size: var(--font-size-lg);
+    line-height: var(--line-height-tight);
+  }
+  .mob-bar > * {
+    font-size: var(--font-size-md);
+    line-height: var(--line-height-tight);
+  }
 }
 @media (min-width: 900px) {
   .mob__body {

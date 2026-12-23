@@ -24,13 +24,35 @@
 
 .point-panel__header {
   display: flex;
+  /* Large text: the name keeps the whole width, the buttons go under it */
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: min(var(--space-2), 8px);
   padding: var(--space-3) var(--space-2) var(--space-2) var(--space-4);
 }
 .point-panel__heading {
-  flex: 1;
+  flex: 999 1 6rem;
   min-width: 0;
+}
+.point-panel__actions {
+  flex: 1 0 auto;
+  justify-content: flex-end;
+}
+/* Little width for the size of the text: the name, then what can be done with it, then its zone */
+.point-panel__header {
+  container-type: inline-size;
+}
+@container (max-width: 18rem) {
+  .point-panel__heading {
+    display: contents;
+  }
+  .point-panel__title {
+    flex: 1 0 100%;
+  }
+  .point-panel__meta {
+    order: 1;
+    flex: 1 0 100%;
+  }
 }
 .point-panel__title {
   margin: 0;
@@ -58,6 +80,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
+}
+.point-panel__extra {
   flex: none;
 }
 
