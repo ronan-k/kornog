@@ -45,7 +45,7 @@ export interface AppState {
   isolines: Isolines;
   palette: PaletteMode;
   obs: Observation;
-  /** OpenSeaMap seamarks overlay. */
+  /** OpenSeaMap seamarks over the weather layers, drawn once the map is close enough. */
   seamarks: boolean;
   /** Same, in the chart view, where they are on unless switched off. */
   chartSeamarks: boolean;
@@ -71,7 +71,7 @@ export const DEFAULT_STATE: AppState = {
   isolines: 'none',
   palette: 'default',
   obs: 'none',
-  seamarks: false,
+  seamarks: true,
   chartSeamarks: true,
   depths: true,
   split: null

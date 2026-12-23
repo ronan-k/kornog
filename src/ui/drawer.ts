@@ -124,7 +124,7 @@ export class LayerDrawer {
     );
     const seamarks = toggle(L('Balises et phares (OpenSeaMap)', 'Marks and lights (OpenSeaMap)'), () => seamarksShown(s()), (v) => ctx.store.update(isChart(s().layer) ? { chartSeamarks: v } : { seamarks: v }));
     const depths = toggle(L('Profondeurs (EMODnet)', 'Depths (EMODnet)'), () => s().depths, (v) => ctx.store.update({ depths: v }));
-    const seaNote = h('p.drawer__hint.small.muted', null, L('Visibles à partir du zoom 9.', 'Visible from zoom 9.'));
+    const seaNote = h('p.drawer__hint.small.muted', null, L('Elles s’affichent seules quand vous zoomez (à partir du zoom 9).', 'They appear by themselves as you zoom in (from zoom 9).'));
     // Each view shows only the options that change something in it
     const perView = () => {
       const chart = isChart(s().layer);

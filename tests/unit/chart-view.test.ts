@@ -110,12 +110,13 @@ describe('chart view in the layer list and the link', () => {
     const { state, invalid } = decodeState('?couche=gust&modele=ecmwf_ifs&c=47.5,-3,9&balises=1');
     expect(invalid).toEqual([]);
     expect(state).toMatchObject({ layer: 'gust', seamarks: true });
-    expect(decodeState('?couche=wind').state.seamarks).toBe(false);
+    expect(decodeState('?couche=wind').state.seamarks).toBe(true);
   });
 
-  it('shows seamarks by default on the chart, by choice elsewhere', () => {
+  it('shows seamarks by default in every view, each with its own switch', () => {
     expect(seamarksShown({ ...DEFAULT_STATE, layer: 'chart' })).toBe(true);
-    expect(seamarksShown({ ...DEFAULT_STATE, layer: 'wind' })).toBe(false);
+    expect(seamarksShown({ ...DEFAULT_STATE, layer: 'wind' })).toBe(true);
+    expect(seamarksShown({ ...DEFAULT_STATE, layer: 'wind', seamarks: false })).toBe(false);
     expect(seamarksShown({ ...DEFAULT_STATE, layer: 'chart', chartSeamarks: false })).toBe(false);
   });
 });

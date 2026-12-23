@@ -55,6 +55,6 @@ describe('layer drawer', () => {
     expect(box.checked).toBe(true);
     box.checked = false;
     box.dispatchEvent(new Event('change'));
-    expect(store.get()).toMatchObject({ chartSeamarks: false, seamarks: false });
+    expect(store.get()).toMatchObject({ chartSeamarks: false, seamarks: true });
   });
 });

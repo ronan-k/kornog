@@ -124,26 +124,28 @@ test('the Fenêtre tab shows window cards or says which limit blocks', async ({ 
   expect(errors).toEqual([]);
 });
 
-test('the OpenSeaMap toggle adds the seamark raster layer and it lands in the URL', async ({ page }) => {
+test('the seamarks come by themselves when zooming in, and the switch turns them off in the URL', async ({ page }) => {
   const tiles: string[] = [];
   page.on('request', (r) => {
     if (r.url().startsWith('https://tiles.openseamap.org/seamark/')) tiles.push(r.url());
   });
-  await page.goto('./?c=48.38,-4.49,12');
+  // From afar nothing is asked for; close enough, the marks come by themselves
+  await page.goto('./?c=48.38,-4.49,7');
   await expect(page.getByRole('slider', { name: 'Heure de la prévision' })).toHaveAttribute('aria-valuetext', /\d/);
   expect(tiles).toEqual([]);
+  await page.goto('./?c=48.38,-4.49,12');
+  await expect.poll(() => tiles.length, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect(tiles[0]).toMatch(/seamark\/1[1-3]\/\d+\/\d+\.png$/);
   await page.getByRole('button', { name: 'Vent' }).first().click();
   const toggle = page.getByRole('switch', { name: 'Balises et phares (OpenSeaMap)' });
-  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toBeChecked();
   // The switch's input is visually hidden: its label is what a user clicks
   const label = page.locator('label.switch', { hasText: 'Balises et phares (OpenSeaMap)' });
   await label.click();
-  await expect(toggle).toBeChecked();
-  await expect.poll(() => tiles.length, { timeout: 30_000 }).toBeGreaterThan(0);
-  expect(tiles[0]).toMatch(/seamark\/1[1-3]\/\d+\/\d+\.png$/);
-  await expect.poll(() => new URL(page.url()).searchParams.get('balises')).toBe('1');
-  await label.click();
   await expect(toggle).not.toBeChecked();
+  await expect.poll(() => new URL(page.url()).searchParams.get('balises')).toBe('0');
+  await label.click();
+  await expect(toggle).toBeChecked();
   await expect.poll(() => new URL(page.url()).searchParams.get('balises')).toBeNull();
 });
 

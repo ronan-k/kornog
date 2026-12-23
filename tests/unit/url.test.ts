@@ -79,12 +79,13 @@ describe('wind arrows in the URL', () => {
 });
 
 describe('URL codec: seamarks and window tab', () => {
-  it('writes balises=1 only when the overlay is on, and reads it back', () => {
+  it('shows the seamarks unless the link says balises=0, and still reads the older balises=1', () => {
+    expect(DEFAULT_STATE.seamarks).toBe(true);
     expect(encodeState(DEFAULT_STATE)).not.toContain('balises');
-    const on = { ...structuredClone(DEFAULT_STATE), seamarks: true };
-    expect(encodeState(on)).toContain('balises=1');
+    expect(decodeState('').state.seamarks).toBe(true);
+    expect(encodeState({ ...DEFAULT_STATE, seamarks: false })).toContain('balises=0');
+    expect(decodeState('balises=0').state.seamarks).toBe(false);
     expect(decodeState('balises=1').state.seamarks).toBe(true);
-    expect(decodeState('').state.seamarks).toBe(false);
   });
 
   it('knows the window tab', () => {

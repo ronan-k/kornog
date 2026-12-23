@@ -50,7 +50,7 @@ describe('chart layers of a map', () => {
 
   it('turns the weather look into the chart look and back, with seamarks over the labels', async () => {
     const { store, order, shown } = await build('wind');
-    expect(order).not.toContain(SEAMARKS_LAYER);
+    expect(order.indexOf(SEAMARKS_LAYER)).toBe(order.indexOf(SEAMARKS_ANCHOR) - 1);
     store.update({ layer: 'chart' });
     await flush();
     expect([shown(CHART_DEPTHS), shown(LAND_VEIL)]).toEqual([true, false]);
@@ -58,6 +58,9 @@ describe('chart layers of a map', () => {
     store.update({ layer: 'temp' });
     await flush();
     expect([shown(CHART_DEPTHS), shown(LAND_VEIL)]).toEqual([false, true]);
+    expect(order).toContain(SEAMARKS_LAYER);
+    store.update({ seamarks: false });
+    await flush();
     expect(order).not.toContain(SEAMARKS_LAYER);
   });
 

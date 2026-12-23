@@ -48,6 +48,7 @@ Sur iPhone, Safari et l'app de l'écran d'accueil ne partagent pas leurs donnée
 ## Pour la voile
 
 - **Prévision d'un lieu.** En tête, le vent du moment, la mer, la pluie, la journée en une phrase et les 24 heures à venir ; dessous, le tableau heure par heure et les graphiques. Si vous déplacez la frise ou touchez une heure du tableau, la tuile du haut montre cette heure et nomme son jour (« Demain, 15 h »). L'onglet **Mer** donne les vagues, la houle, la marée avec son coefficient et le courant près des passages connus ; l'onglet **Fenêtre**, les heures qui respectent vos limites de vent, de mer et de pluie. Les jours à force 7 ou plus sont signalés.
+- **Balises.** Les bouées, balises et phares apparaissent d'eux-mêmes quand vous zoomez, sur toutes les couches. Un interrupteur les masque.
 - **Carte.** La couche **Carte** remplace les couleurs météo par la terre, la mer, les profondeurs et les balises. Vous pouvez y ajouter les flèches de vent. C'est une aide, pas une carte marine officielle.
 - **Itinéraire.** Posez vos étapes sur la carte, ou importez un fichier GPX. Kornog :
   - contourne la côte dessinée et se tient à l'écart des roches, épaves et hauts-fonds connus d'OpenStreetMap ; ce qui reste trop près du tracé est nommé, tronçon par tronçon ;

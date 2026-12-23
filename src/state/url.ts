@@ -58,7 +58,7 @@ export function encodeState(s: AppState): string {
     // On by default there: the link says when they are off
     if (!s.chartSeamarks) p.set('balises', '0');
     if (!s.depths) p.set('fonds', '0');
-  } else if (s.seamarks) p.set('balises', '1');
+  } else if (!s.seamarks) p.set('balises', '0');
   if (s.split) p.set('cmp', s.split.time ? `${s.split.model}@${compactTime(s.split.time)}` : s.split.model);
   // Keep commas and @ readable
   return p.toString().replace(/%2C/g, ',').replace(/%40/g, '@').replace(/%3A/g, ':');
@@ -156,7 +156,7 @@ export function decodeState(search: string, base: AppState = DEFAULT_STATE): Dec
   if (isChart(s.layer)) {
     if (p.get('balises') === '0') s.chartSeamarks = false;
     if (p.get('fonds') === '0') s.depths = false;
-  } else if (p.get('balises') === '1') s.seamarks = true;
+  } else if (p.has('balises')) s.seamarks = p.get('balises') !== '0';
 
   const cmp = p.get('cmp');
   if (cmp !== null) {
