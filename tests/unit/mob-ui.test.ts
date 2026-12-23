@@ -28,9 +28,13 @@ function setup() {
     live.state = { ...live.state, status: 'active', fix: { ...p, accuracy, t: Date.now(), speed: null, heading: null }, motion: { sogKt: 5, cogDeg, moving: cogDeg !== null, source: 'device' } };
     for (const l of [...listeners]) l(live.state);
   };
+  const fail = () => {
+    live.state = { ...live.state, status: 'error', fix: null, motion: null, error: 'refused' };
+    for (const l of [...listeners]) l(live.state);
+  };
   const button = mob.button();
   document.body.append(button);
-  return { mob, live, ctx, fix, button };
+  return { mob, live, ctx, fix, fail, button };
 }
 const press = (b: HTMLElement) => b.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
 const release = (b: HTMLElement) => b.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
@@ -185,6 +189,15 @@ describe('with someone overboard', () => {
     old.fix(SPOT);
     expect($('mob-side').textContent).toBe('Vous êtes à la marque : la chute a pu avoir lieu plus loin');
     expect($('mob-mark').textContent).toContain('cherchez autour');
+  });
+  it('does not promise a position that the phone refuses to give', () => {
+    const s = setup();
+    press(s.button);
+    vi.advanceTimersByTime(1100);
+    expect($('mob-fix').textContent).toBe('Pas encore de position GPS du bateau.');
+    s.fail();
+    expect($('mob-fix').textContent).toBe('Le téléphone ne donne pas la position : lisez-la sur le GPS du bord.');
+    expect($('mob-mark').textContent).toBe('Aucune marque : notez l’heure et la position du bord.');
   });
   it('without any position says so, then takes the first that comes', () => {
     const s = setup();

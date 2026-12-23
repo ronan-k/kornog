@@ -237,13 +237,13 @@ export class MobControl {
     text('side', this.sideLine(m, w));
     // The state of the boat's own position
     r.fix.dataset.bad = String(w.silent || (fix?.accuracy ?? 0) > COARSE_M);
-    text('fix', !fix ? L('Pas encore de position GPS du bateau.', 'No GPS position of the boat yet.') : w.silent ? L(`GPS muet depuis ${ageText(w.fixAgeMs!)}.`, `GPS silent for ${ageText(w.fixAgeMs!)}.`) + (w.last ? L(` À ce moment-là : marque au ${degrees(w.last.bearing)}, à ${distanceText(w.last.distM)}.`, ` At that moment: mark at ${degrees(w.last.bearing)}, ${distanceText(w.last.distM)} away.`) : '') : L(`GPS du bateau : ${metres(fix.accuracy)}, il y a ${ageText(w.fixAgeMs!)}.`, `The boat’s GPS: ${metres(fix.accuracy)}, ${ageText(w.fixAgeMs!)} ago.`));
+    text('fix', !fix ? this.live_.status === 'error' ? L('Le téléphone ne donne pas la position : lisez-la sur le GPS du bord.', 'The phone gives no position: read it on the boat’s GPS.') : L('Pas encore de position GPS du bateau.', 'No GPS position of the boat yet.') : w.silent ? L(`GPS muet depuis ${ageText(w.fixAgeMs!)}.`, `GPS silent for ${ageText(w.fixAgeMs!)}.`) + (w.last ? L(` À ce moment-là : marque au ${degrees(w.last.bearing)}, à ${distanceText(w.last.distM)}.`, ` At that moment: mark at ${degrees(w.last.bearing)}, ${distanceText(w.last.distM)} away.`) : '') : L(`GPS du bateau : ${metres(fix.accuracy)}, il y a ${ageText(w.fixAgeMs!)}.`, `The boat’s GPS: ${metres(fix.accuracy)}, ${ageText(w.fixAgeMs!)} ago.`));
     r.restart.hidden = this.live_.status !== 'off' && this.live_.status !== 'error';
     // The place
     const dm = m.fix ? formatDm(m.fix.lat, m.fix.lon) : null;
     text('lat', dm ? dm.lat : L('Aucune position GPS connue', 'No GPS position known'));
     text('lon', dm ? dm.lon : '');
-    text('mark', markText(m));
+    text('mark', !m.fix && this.live_.status === 'error' ? L('Aucune marque : notez l’heure et la position du bord.', 'No mark: write down the time and the boat’s position.') : markText(m));
     text('drift', !m.stale && fallErrorM(m) <= COARSE_M ? L('La marque est le lieu de la chute : la personne dérive avec le courant et le vent.', 'The mark is the place of the fall: the person drifts with the stream and the wind.') : L('La personne dérive avec le courant et le vent.', 'The person drifts with the stream and the wind.'));
     r.after.hidden = !m.after;
     if (m.after) {
