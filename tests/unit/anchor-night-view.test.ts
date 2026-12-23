@@ -47,7 +47,7 @@ describe('« cette nuit au mouillage »', () => {
       'Vent d’O jusqu’à 12 nd vers 22 h, rafales 20 nd vers 2 h.',
       'Par vent d’O : côte à 0,4 M au vent.',
       'Il passe au N vers 4 h : de ce côté, ouvert sur plus de 5 M.',
-      'Houle prévue : 0,8 m, 11 s, d’OSO, vers 2 h.'
+      'Houle au large : 0,8 m, 11 s, d’OSO, vers 2 h.'
     ]);
     expect(t.caveat).toMatch(/Côte approximative.*fond.*houle qui contourne une pointe.*rafales locales.*prévision peut se tromper/);
     expect(t.lines.join(' ')).not.toMatch(/bon mouillage|sûr|abrité/);
@@ -78,7 +78,7 @@ describe('« cette nuit au mouillage »', () => {
   it('without a coastline: the wind, and nothing about the shore', () => {
     for (const coast of ['unreadable', 'on-land'] as const) {
       const t = read(facts({ coast, shelters: [] }));
-      expect(t.lines).toEqual(['Vent d’O jusqu’à 12 nd vers 22 h, rafales 20 nd vers 2 h.', 'Il passe au N vers 4 h.', 'Houle prévue : 0,8 m, 11 s, d’OSO, vers 2 h.']);
+      expect(t.lines).toEqual(['Vent d’O jusqu’à 12 nd vers 22 h, rafales 20 nd vers 2 h.', 'Il passe au N vers 4 h.', 'Houle au large : 0,8 m, 11 s, d’OSO, vers 2 h.']);
       expect(t.caveat).not.toMatch(/Côte/);
     }
     expect(read(facts({ coast: 'pending', shelters: [] })).lines[1]).toBe('Lecture de la côte…');

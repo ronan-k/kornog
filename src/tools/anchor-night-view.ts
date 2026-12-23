@@ -126,7 +126,7 @@ export function nightText(f: NightFacts): NightText {
   if (f.swell && f.forecast !== 'pending') {
     const s = f.swell;
     const parts = [formatValue(s.m, 'waveHeight', f.units), s.period === null ? null : `${Math.round(s.period)} s`, s.dir === null ? null : of(s.dir), around(s.t)].filter(Boolean).join(', ');
-    lines.push(L(`Houle prévue : ${parts}.`, `Forecast swell: ${parts}.`));
+    lines.push(L(`Houle au large : ${parts}.`, `Swell offshore: ${parts}.`));
   }
 
   const caveat = shored

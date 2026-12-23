@@ -34,7 +34,7 @@ for (const [name, width, height] of [['a phone', 390, 844], ['a narrow phone', 3
       await expect(night).toContainText('Vent d’O jusqu’à 12');
       // Real coastline of the basemap
       await expect(night).toContainText(/Par vent d’O\s: (côte à|ouvert)/);
-      await expect(night).toContainText('Houle prévue : 0,8');
+      await expect(night).toContainText('Houle au large : 0,8');
       await expect(night).toContainText('La prévision peut se tromper');
       expect(await night.locator('.scope__night-lines p').count()).toBeLessThanOrEqual(4);
       expect(await page.getByTestId('scope').evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
