@@ -71,7 +71,7 @@ function median(v: number[]): number {
 }
 
 /** The samples by outing. */
-function bySail(list: LivedSample[]): LivedSample[][] {
+export function bySail(list: LivedSample[]): LivedSample[][] {
   const out: LivedSample[][] = [];
   let last = -Infinity;
   for (const s of [...list].sort((a, b) => a.t - b.t)) {
@@ -86,7 +86,7 @@ export const sailCount = (list: LivedSample[]): number => bySail(list).length;
 
 /** One stretch against the polar; null when it says nothing sure. */
 function judge(s: LivedSample, polar: Polar): { point: LivedPoint; band: Band; ratio: number } | null {
-  if (!s.wind) return null;
+  if (!s.wind || s.current === undefined) return null;
   const { kn, from } = s.wind;
   const band = BANDS.find((b) => kn >= b.from && kn < b.to);
   if (!band || (s.current && s.current.kn > MAX_STREAM_KN)) return null;
