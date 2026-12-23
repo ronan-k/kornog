@@ -41,7 +41,8 @@ function around(ms: number, besideMs: number): string {
 const BREAK: Record<BreakKind, [words: string, plural: boolean]> = {
   wind: [L('le vent moyen', 'the mean wind'), false],
   gust: [L('les rafales', 'the gusts'), true],
-  wave: [L('les vagues', 'the waves'), true],
+  // The ensembles have no waves: a count that rests on them is one forecast, not 51 that agree
+  wave: [L('les vagues, d’une seule et même prévision', 'the waves, from one and the same forecast'), true],
   night: [L('la nuit', 'the night'), false],
   stream: [L('le courant contraire', 'the foul stream'), false],
   crossStream: [L('le courant de travers', 'the cross stream'), false],

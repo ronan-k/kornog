@@ -27,7 +27,7 @@ describe('futureText', () => {
   });
   it('words one, none and all of them', () => {
     expect(say(f({ kept: 50, first: { kind: 'night', tMs: at(22), km: null, count: 1 } }), { place: null })).toContain('50 scénarios sur 51 restent dans vos limites. Dans le dernier, c’est la nuit, vers 22 h.');
-    expect(say(f({ kept: 0, first: { kind: 'wave', tMs: at(9), km: 2, count: 51 } }))).toContain('aucun des 51 scénarios ne reste dans vos limites. Ce sont les vagues,');
+    expect(say(f({ kept: 0, first: { kind: 'wave', tMs: at(9), km: 2, count: 51 } }))).toContain('aucun des 51 scénarios ne reste dans vos limites. Ce sont les vagues, d’une seule et même prévision,');
     expect(say(f({ kept: 1 }))).toContain('1 scénario sur 51 reste dans vos limites.');
     expect(say(f({ kept: 51, first: null }))).toContain('les 51 scénarios restent dans vos limites. 8 scénarios');
   });
