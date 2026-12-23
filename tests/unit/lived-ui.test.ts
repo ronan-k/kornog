@@ -92,6 +92,8 @@ describe('the measured speed in « Mon bateau »', () => {
     const { p } = panel();
     expect(text(p.root)).toContain('3 sorties, 2 h 10');
     expect(text(p.root)).toContain('1 sortie avec un autre bateau');
+    // A sail recorded before any boat was chosen moves the figure: told beside it, not in the fold
+    expect(text(p.root.querySelector('.lived__unsure')!)).toContain('1 sortie enregistrée sans bateau choisi');
   });
 
   it('says when the stream was unknown and when the sails disagree', () => {

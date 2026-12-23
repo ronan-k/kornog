@@ -120,6 +120,8 @@ export function createLivedPanel(deps: LivedPanelDeps): { root: HTMLElement; ref
     if (short.length) body.append(h('ul.lived__list.lived__list--short', null, ...short.map((f) => h('li', null, L(`${place(f, units())}\u00a0: ${missing(f)}`, `${place(f, units())}: ${missing(f)}`)))));
     if (failed && waits) body.append(h('div.lived__wait', null, h('p', null, L(`Vent de ${sails(waits)} pas encore lu\u00a0: il faut une connexion.`, `Wind of ${sails(waits)} not read yet: it needs a connection.`)), button(L('Réessayer', 'Try again'), () => void read())));
 
+    const unsure = sailCount(mine.filter((s) => s.boat === null));
+    if (figures.length && unsure) body.append(h('p.lived__unsure.muted.small', null, L(`Dont ${sails(unsure)} enregistrée${unsure > 1 ? 's' : ''} sans bateau choisi\u00a0: si c’était un autre bateau, le chiffre est faux.`, `Including ${sails(unsure)} recorded with no boat chosen: if it was another boat, the figure is wrong.`)));
     if (ready.length || on) {
       const crew = p.lived && on ? p.lived.before.efficiency : p.efficiency;
       body.append(note(L('Vitesse GPS comparée au vent prévu, pas au vent du mât\u00a0; courant déduit là où il est connu.', 'GPS speed against the forecast wind, not the masthead’s; stream taken off where it is known.')), actions(p, ready, on, crew));
