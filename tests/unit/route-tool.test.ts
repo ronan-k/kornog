@@ -610,9 +610,11 @@ describe('a result that comes while the form is being touched, on a phone', () =
     const folded = () => t.host.querySelector('.tool')!.hasAttribute('data-folded');
     // A tap gives no focus to a button on an iPhone
     const touch = () => t.host.querySelector('.route__setup')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    touch();
-    await until(() => planOf(t.host));
-    touch();
+    // The finger stays busy however long the calculation takes
+    await until(() => {
+      touch();
+      return planOf(t.host);
+    });
     await new Promise((r) => setTimeout(r, 300));
     expect(folded()).toBe(false);
     await until(folded);

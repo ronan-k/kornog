@@ -75,7 +75,7 @@ beforeEach(() => {
   settings = new SettingsStore(memory());
   settings.update({ units: { ...settings.get().units, speed: 'kt' } });
   openPlace.mockReset();
-  const ctx = { store, settings, client: { get, peek }, notices: { rateLimited: vi.fn() }, announce: vi.fn() };
+  const ctx = { store, settings, client: { get, peek }, notices: { rateLimited: vi.fn(), dismiss: vi.fn() }, announce: vi.fn() };
   card = new HomeCard(ctx as never, { home, favourites: favs, openPlace, windOfMap: () => async () => null });
   document.body.replaceChildren(card.el);
 });
