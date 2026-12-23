@@ -5,7 +5,7 @@ import type { RaceData } from './store';
 import { num } from './ui-parts';
 
 const margin = (sigmaM: number) => `±${num(Math.max(1, sigmaM))} m`;
-const X = L('Guettez le pavillon X.', 'Watch for flag X.');
+const X = L('Guettez le pavillon X.', 'Watch for flag X.');
 const onLine = (g: GunDoubt & { kind: 'line' }) => L(`Sur la ligne au coup de canon, ${margin(g.sigmaM)} : peut-être au-dessus.`, `On the line at the gun, ${margin(g.sigmaM)}: may be over early.`);
 
 /** While flag X may still fly. */

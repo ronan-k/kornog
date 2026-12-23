@@ -414,6 +414,10 @@ html[data-race-night] body {
     padding: 0 var(--space-1);
     font-size: min(var(--cockpit-size-big), 7cqi);
   }
+  /* The big clock is there: its place goes to the buttons */
+  .race[data-view='start'][data-map='off'] .race-strip {
+    display: none;
+  }
   .race-strip[data-size='tens'] {
     font-size: min(var(--cockpit-size-big), 5.6cqi);
   }
