@@ -364,8 +364,25 @@
   white-space: normal;
 }
 
-/* Only a phone folds the form onto the result */
+/* Only a phone folds the form onto the result: there it is the way on, and the cross of the sheet closes the tool */
 :root:not([data-compact]) .route__see {
+  display: none;
+}
+@media (max-width: 767px) {
+  :root[data-compact] .tool[data-answer] > .tool__actions > :not(.route__see) {
+    display: none;
+  }
+  :root[data-compact] .tool[data-answer] .route__see {
+    flex: 1;
+    min-height: var(--touch-target);
+  }
+  :root[data-compact] .tool[data-folded] > .tool__actions {
+    display: none;
+  }
+}
+
+/* Already there */
+.tool[data-folded] .route__see {
   display: none;
 }
 
@@ -396,8 +413,6 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  /* The cross of the sheet does the same */
-  & > .tool__actions,
   & :is(.route-places, .route__setup) {
     display: none;
   }

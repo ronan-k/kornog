@@ -27,6 +27,8 @@ export interface AppContext {
    * Tools set this to their name and back to null when done.
    */
   activeTool: string | null;
+  /** Browser Back inside the tool: true when it only went one step back in it, false when the tool has to close. */
+  toolBack?: (() => boolean) | null;
   /** The timeline is playing: the map prefetches ahead of the play head instead of around it. */
   playing?: boolean;
   /** Online or offline, as the browser and the data clients see it. */

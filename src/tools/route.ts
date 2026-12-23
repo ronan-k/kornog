@@ -523,6 +523,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     for (const url of blobUrls.values()) URL.revokeObjectURL(url);
     blobUrls.clear();
     ctx.announce(L('Itinéraire fermé.', 'Route closed.'));
+  }, () => {
+    if (!compact() || folded() || !complete()) return false;
+    showResult();
+    return true;
   });
 
   /** « Terminer », Escape or browser Back closed the route: a few seconds to take it back. */
@@ -622,11 +626,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const depField = h('label.field.route__when-field', { for: depId, hidden: when !== 'pick' }, L('Heure de départ', 'Departure time'), depInput);
   /** « Choisir » was tapped and no date set yet: on a phone the form stays open on its date. */
   let dateAsked = false;
-  const seeResult = h('button.btn.route__see', { type: 'button', hidden: when !== 'pick', onclick: () => {
+  /** Phones: under the form of a route that has both its places, the way on is its result; the cross of the sheet closes. */
+  const seeResult = h('button.btn.btn--primary.route__see', { type: 'button', hidden: true, onclick: () => showResult() }, L('Voir le résultat', 'See the result'));
+  panel.actions.append(seeResult);
+  function showResult() {
     dateAsked = false;
-    depInput.blur();
-    if (chosen().state === 'ready') foldOnResult();
-  } }, L('Voir le résultat', 'See the result'));
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    foldOnResult();
+  }
   depInput.addEventListener('change', () => {
     const t = readInput(depInput.value);
     if (Number.isFinite(t)) {
@@ -664,7 +671,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       departure = minuteNow();
       depInput.value = inputValue(departure);
     } else setDeparture(Math.max(departure, Math.ceil(Date.now() / HOUR) * HOUR));
-    seeResult.hidden = depField.hidden = v !== 'pick';
+    depField.hidden = v !== 'pick';
     dateAsked = v === 'pick';
     // Once laid out: the keyboard focus stays on the choice just made
     if (dateAsked) requestAnimationFrame(() => depField.scrollIntoView?.({ block: 'center' }));
@@ -677,7 +684,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     arrive.hide();
     dateAsked = false;
     depInput.value = inputValue(ms);
-    seeResult.hidden = depField.hidden = false;
+    depField.hidden = false;
     whenGroup.sync();
     sayLine();
   }
@@ -1317,7 +1324,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (plan) setDownload(csvLink, buildCsv(plan.legs, { distUnit: plan.distUnit, units: units(), sureUntilMs: chosen().doubt?.fromMs }), 'text/csv;charset=utf-8');
   }
 
-  const setup = h('div.route__setup', null, myBoat.root, h('div.route__when', null, whenGroup.root, plannerBtn), depField, seeResult, arrive.root);
+  const setup = h('div.route__setup', null, myBoat.root, h('div.route__when', null, whenGroup.root, plannerBtn), depField, arrive.root);
   const advanced = h(
     'details.route__fold',
     { 'data-testid': 'route-advanced' },
@@ -1362,7 +1369,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const len = pathLength(points);
     navBtn.disabled = !complete();
     plannerBtn.disabled = !complete();
-    actions.hidden = !complete();
+    actions.hidden = seeResult.hidden = !complete();
+    panel.root.toggleAttribute('data-answer', complete());
     const plan = chosen().plan;
     reportNavRoute(plan?.points ?? points, plan?.coast ?? followed?.status);
     const last = closedRoute ?? draft;
@@ -1650,7 +1658,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     setFolded(true);
     if (!compact()) return;
     askRoom('half');
-    panel.body.scrollTop = 0;
+    // The host scrolls on a phone, and stays from one tool to the next
+    host.scrollTop = 0;
   }
   /** The route was brought in sight once for these places: after that the map is the sailor's. */
   let shownAll = true;
@@ -2533,6 +2542,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   // A navigation cut short: its route comes before another is asked for
   panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, zoneNote, choices.root, actions, ...(ready ? [ready.root] : []), optionHost, sweepBox, coastBox, limitFields.root, savedList.root, advanced, more);
   host.append(panel.root);
+  host.scrollTop = 0;
   syncControls();
   changed();
   if (fields.slots()[0] === null) void prefillStart(startFirst || !!link, !!link);

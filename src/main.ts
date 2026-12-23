@@ -316,7 +316,7 @@ async function boot() {
   // What browser Back closes, from the top one down (see ui/back-guard.ts)
   const closables: Closable[] = [
     { isOpen: () => Boolean(document.querySelector('dialog[open]')), close: () => document.querySelector<HTMLDialogElement>('dialog[open]')?.close() },
-    { isOpen: () => ctx.activeTool !== null, close: () => stopTool?.() },
+    { isOpen: () => ctx.activeTool !== null, close: () => ctx.toolBack?.() || stopTool?.() },
     { isOpen: () => Boolean(store.get().point), close: () => store.update({ point: null }) }
   ];
   const homeEntry = h('button.btn.btn--quiet.favs__home', { type: 'button', onclick: () => (closeFavourites(), goHome()) }, icon(ICONS.home), h('span'));

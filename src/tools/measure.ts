@@ -21,9 +21,10 @@ export const closeTool = (): void => activeStop?.();
 
 /**
  * Enter tool mode: stops the tool already running, marks `ctx.activeTool`, and wires Escape.
+ * `back`: see `toolBack` in app.ts.
  * Returns the idempotent stop function, which runs `teardown` once.
  */
-export function claimTool(ctx: AppContext, name: 'measure' | 'route' | 'race', teardown: () => void): () => void {
+export function claimTool(ctx: AppContext, name: 'measure' | 'route' | 'race', teardown: () => void, back: (() => boolean) | null = null): () => void {
   activeStop?.();
   let stopped = false;
   const onKey = (e: KeyboardEvent) => {
@@ -38,11 +39,12 @@ export function claimTool(ctx: AppContext, name: 'measure' | 'route' | 'race', t
     document.removeEventListener('keydown', onKey);
     teardown();
     if (activeStop === stop) activeStop = null;
-    if (ctx.activeTool === name) ctx.activeTool = null;
+    if (ctx.activeTool === name) ctx.activeTool = ctx.toolBack = null;
   };
   document.addEventListener('keydown', onKey);
   ctx.activeTool = name;
   activeStop = stop;
+  ctx.toolBack = back;
   return stop;
 }
 

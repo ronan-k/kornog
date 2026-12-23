@@ -547,6 +547,44 @@ describe('« Choisir » on a phone', () => {
     expect(folded(t)).toBe(true);
     t.close();
   });
+  it('the form over a result has one way on, at the bottom, and Back takes it too: the route stays open', async () => {
+    const t = open();
+    await until(() => planOf(t.host) && folded(t));
+    const actions = () => [...t.host.querySelectorAll<HTMLElement>('.tool__actions button')].filter((b) => !b.hidden).map((b) => b.textContent);
+    t.host.querySelector<HTMLButtonElement>('.route-line')!.click();
+    expect(t.host.querySelector('.tool')!.hasAttribute('data-answer')).toBe(true);
+    expect(actions()).toContain('Voir le résultat');
+    expect([...t.host.querySelectorAll('button')].filter((b) => b.textContent === 'Voir le résultat')).toHaveLength(1);
+    t.press('Voir le résultat');
+    expect(folded(t)).toBe(true);
+    t.host.querySelector<HTMLButtonElement>('.route-line')!.click();
+    expect(!!t.ctx.toolBack?.()).toBe(true);
+    expect(folded(t)).toBe(true);
+    // On the result, Back closes the tool as before
+    expect(!!t.ctx.toolBack?.()).toBe(false);
+    expect(t.ctx.activeTool).toBe('route');
+    t.close();
+    expect(!!t.ctx.toolBack?.()).toBe(false);
+  });
+  it('without both places there is no result to go to: the bottom button and Back close', () => {
+    const t = open([]);
+    expect(t.host.querySelector('.tool')!.hasAttribute('data-answer')).toBe(false);
+    expect([...t.host.querySelectorAll<HTMLElement>('.tool__actions button')].filter((b) => !b.hidden).map((b) => b.textContent)).toEqual(['Terminer']);
+    expect(!!t.ctx.toolBack?.()).toBe(false);
+    t.close();
+  });
+  it('opens, and shows its result, from the top', async () => {
+    const t = open();
+    t.host.scrollTop = 400;
+    await until(() => planOf(t.host) && folded(t));
+    expect(t.host.scrollTop).toBe(0);
+    t.host.scrollTop = 400;
+    t.close();
+    const button = document.querySelector<HTMLButtonElement>('[data-tool="route"]')!;
+    button.click();
+    expect(t.host.scrollTop).toBe(0);
+    t.close();
+  });
   it('does not fold while the date is being typed', async () => {
     const t = open();
     await until(() => planOf(t.host) && folded(t));
