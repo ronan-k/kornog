@@ -641,6 +641,7 @@ async function boot() {
     store.on(['split'], (s) => splitButton.setAttribute('aria-pressed', String(Boolean(s.split))));
 
     const live = new LivePosition(ctx, map);
+    chart.boat = () => live.state.fix;
     const liveControls = createLiveControls(ctx, live);
     liveControls.readout.insertBefore(createAnchorLogControls(ctx, live, map), liveControls.readout.querySelector('.live__privacy'));
     const cockpit = new Cockpit(ctx, live, [chrome, mapHost]);

@@ -102,6 +102,24 @@ export class BasemapFeed {
     return { state: gaps.length ? 'none' : coarse ? 'coarse' : 'exact', gaps };
   }
 
+  /**
+   * The coast at one place seen at the scale `zoom`, for a tilted view. The map may never have
+   * asked for the tile that scale calls for: what counts is the closest one it does have.
+   */
+  stateAt(zoom: number, { lat, lon }: { lat: number; lon: number }, sourceMaxZoom: number = FULL_DETAIL_ZOOM): CoastState {
+    const wanted = Math.max(0, Math.min(FULL_DETAIL_ZOOM, Math.floor(zoom)));
+    const z = Math.min(wanted, Math.max(0, Math.floor(sourceMaxZoom)));
+    const n = 2 ** z;
+    const sin = Math.sin((Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI) / 180);
+    let x = ((Math.floor(((lon + 180) / 360) * n) % n) + n) % n;
+    let y = Math.min(n - 1, Math.max(0, Math.floor((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * n)));
+    if (this.hasLoadedBelow({ z, x, y }, CHILD_LEVELS)) return 'exact';
+    for (let p = z; p >= 0; p--, x >>= 1, y >>= 1) {
+      if (this.tiles.get(key(p, x, y)) === 'loaded') return wanted - p >= COARSE_FROM ? 'coarse' : 'exact';
+    }
+    return 'exact';
+  }
+
   /** Zoom of the tile drawn in place of this one; null when the climb ended on nothing; undefined while it is not known. */
   private drawnFrom({ z, x, y }: FeedTile, top: number): number | null | undefined {
     for (let p = z; ; p--, x >>= 1, y >>= 1) {

@@ -31,6 +31,7 @@ function fakeMap(style: StyleSpecification) {
     setLayoutProperty: (id: string, k: string, v: unknown) => void ((looks.get(id)!.layout ??= {})[k] = v),
     setLayerZoomRange: vi.fn(),
     getZoom: () => 3,
+    getPitch: () => 0,
     on: vi.fn(),
     off: vi.fn()
   };
@@ -191,6 +192,69 @@ describe('coast of the chart when basemap tiles fail', () => {
     // Said, for the weather note, but not painted over the field
     expect(weather.last().coast).toBe('none');
     expect(weather.drawn).toEqual([]);
+  });
+
+  /**
+   * Tilted to 60°: the foreground is drawn four times larger than the middle of the screen, the
+   * distance four times smaller. The middle is at latitude 47.325, row 400 of an 800 px map.
+   */
+  function tilt(map: object) {
+    const scale = (y: number) => 0.0005 * 4 ** ((400 - y) / 300); // degrees of longitude per pixel
+    Object.assign(map, {
+      getPitch: () => 60,
+      getCenter: () => ({ lng: -3.25, lat: 47.325 }),
+      getContainer: () => ({ clientWidth: 400, clientHeight: 800 }),
+      unproject: ([x, y]: [number, number]) => ({ lng: -3.25 + (x - 200) * scale(y), lat: 47.325 + (400 - y) * 0.00002 }),
+      project: (at: [number, number] | { lng: number; lat: number }) => {
+        const [lng, lat] = Array.isArray(at) ? at : [at.lng, at.lat];
+        const y = 400 - (lat - 47.325) / 0.00002;
+        return { x: 200 + (lng + 3.25) / scale(y), y };
+      }
+    });
+  }
+
+  it('judges a tilted chart where the boat is, not at the middle of the screen', async () => {
+    vi.useFakeTimers();
+    const { map, tile, last, overlays } = await chart();
+    tilt(map);
+    // One level short at the middle of the screen (zoom 10), three short where the boat is drawn (zoom 12)
+    tile('error', 'errored', 0);
+    tile('sourcedata', 'loaded', 1);
+    overlays.boat = () => ({ lat: 47.319, lon: -3.25 });
+    vi.advanceTimersByTime(500);
+    expect(last().coast).toBe('coarse');
+  });
+
+  it('takes the foreground of a tilted chart when no boat is on screen', async () => {
+    vi.useFakeTimers();
+    const { map, tile, last } = await chart();
+    tilt(map);
+    tile('error', 'errored', 0);
+    tile('sourcedata', 'loaded', 1);
+    vi.advanceTimersByTime(500);
+    expect(last().coast).toBe('coarse');
+  });
+
+  it('says nothing of a tilted chart drawn as finely as the foreground asks, or of a flat one', async () => {
+    vi.useFakeTimers();
+    const fine = await chart();
+    tilt(fine.map);
+    // The tiles the foreground asks for are there; a failure elsewhere does not speak for them
+    fine.overlays.boat = () => ({ lat: 47.319, lon: -3.25 });
+    const n = (z: number, lat: number, lon: number) => ({ z, x: Math.floor(((lon + 180) / 360) * 2 ** z), y: Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z) });
+    const fire = (type: 'error' | 'sourcedata', state: string, canonical: object) =>
+      (fine.map.on as ReturnType<typeof vi.fn>).mock.calls.filter((c) => c[0] === type).forEach((c) => (c[1] as (e: unknown) => void)({ sourceId: 'openmaptiles', tile: { state, tileID: { canonical } } }));
+    fire('sourcedata', 'loaded', n(12, 47.319, -3.25));
+    fire('sourcedata', 'loaded', n(11, 47.317, -3.25));
+    fire('error', 'errored', n(12, 47.4, -3.0));
+    vi.advanceTimersByTime(500);
+    expect(fine.last().coast).toBeUndefined();
+
+    const flat = await chart();
+    flat.tile('error', 'errored', 0);
+    flat.tile('sourcedata', 'loaded', 1);
+    vi.advanceTimersByTime(500);
+    expect(flat.last().coast).toBeUndefined();
   });
 
   it('says so when a region saved at a lower zoom is stretched, with no tile failing', async () => {

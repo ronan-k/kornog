@@ -8,6 +8,7 @@ import { CHART_DEPTHS, CHART_SOUNDINGS, CHART_UNREAD, LAND_VEIL, SEAMARKS_ANCHOR
 import { FULL_DETAIL_ZOOM, type CoastState, type FeedTile } from '../map/basemap-feed';
 import { watchBasemapTiles, type BasemapWatch } from '../map/tile-fallback';
 import { basemapView, seamarksShown } from '../map/chart-view';
+import { placesToJudge } from '../map/tilted-scale';
 import { insideWater, readWater, type WaterTile } from '../map/water-tiles';
 import { boxOf, depthStore } from './chart-tiles';
 import { DEPTH_MAX_ZOOM, DEPTH_MIN_ZOOM, gridsIn, levelFor, type Box } from './depth/grid';
@@ -51,6 +52,8 @@ export class ChartOverlays {
   private basemap: BasemapWatch;
   private gapsDrawn = '';
   private coastTimer = 0;
+  /** Where the boat is, when a position is followed: a tilted chart is judged there. */
+  boat: () => { lat: number; lon: number } | null = () => null;
 
   constructor(
     private ctx: Pick<AppContext, 'store' | 'settings' | 'connectivity'>,
@@ -166,6 +169,8 @@ export class ChartOverlays {
       const b = this.map.getBounds();
       const read = feed.stateIn(this.map.getZoom(), { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() }, maxZoom);
       if (read.state !== 'exact') coast = read.state;
+      // Tilted, the boat or the foreground may be far larger than the zoom says: the worse of the two is told
+      else if (placesToJudge(this.map, this.boat()).some((p) => feed.stateAt(p.zoom, p, maxZoom) === 'coarse')) coast = 'coarse';
       // Only the chart paints what has no tile: under the weather colours the grey would hide the field
       if (this.view.chart) gaps = read.gaps;
     }
