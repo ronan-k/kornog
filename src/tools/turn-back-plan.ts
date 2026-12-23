@@ -117,7 +117,10 @@ interface Held {
 
 const wrap = (p: LatLon): LatLon => ({ lat: p.lat, lon: ((((p.lon + 180) % 360) + 360) % 360) - 180 });
 
-/** Wind and current along a line. The boat moves all the time: what was fetched serves while it is near enough. */
+/**
+ * Wind and current along a line. The boat moves all the time: what was fetched serves while it is near
+ * enough, and past its age too when the network is gone, as long as it covers the line and the hours.
+ */
 export function createLineForecast(ctx: AppContext): (line: LatLon[], toMs: number, now: number) => Promise<LineForecast> {
   let held: Held | null = null;
   return async (line, toMs, now) => {
@@ -129,7 +132,8 @@ export function createLineForecast(ctx: AppContext): (line: LatLon[], toMs: numb
     });
     const nearest = (h: Held, p: LatLon) => h.places.reduce((best, q, i) => (haversine(p, q) < haversine(p, h.places[best]) ? i : best), 0);
     const reach = Math.max(NEAR_KM, km / Math.max(1, n - 1) / 2);
-    if (!held || now - held.at > HELD_MS || held.toMs < toMs || samples.some((s) => haversine(s.place, held!.places[nearest(held!, s.place)]) > reach)) {
+    const covers = (h: Held) => h.toMs >= toMs && samples.every((s) => haversine(s.place, h.places[nearest(h, s.place)]) <= reach);
+    const fetchLine = async (): Promise<Held> => {
       const places = samples.map((s) => s.place);
       const r = await fetchRouteHourly(ctx.client, places, now, toMs, now);
       const lons = places.map((p) => p.lon);
@@ -138,10 +142,22 @@ export function createLineForecast(ctx: AppContext): (line: LatLon[], toMs: numb
       const across = Math.max(...lons) - Math.min(...lons) > 180;
       const grid = across ? null : await fetchCurrentGrid(ctx.client, planGrid({ lat: Math.min(...lats), lon: Math.min(...lons) }, { lat: Math.max(...lats), lon: Math.max(...lons) }, 9), now, toMs, now);
       const field = grid && new CurrentGrid(grid);
-      held = { places, series: r.blocks.map((b) => seriesFromBlock(b, KN_PER_MS)), current: field ? (p, t) => field.at(p, t) : null, at: now, toMs, fetchedAt: r.fetchedAt, stale: r.stale };
+      return { places, series: r.blocks.map((b) => seriesFromBlock(b, KN_PER_MS)), current: field ? (p, t) => field.at(p, t) : null, at: now, toMs, fetchedAt: r.fetchedAt, stale: r.stale };
+    };
+    const known = held && covers(held) ? held : null;
+    let h = known;
+    let offline = false;
+    if (!h || now - h.at > HELD_MS) {
+      try {
+        h = held = await fetchLine();
+      } catch (e) {
+        if (!known) throw e;
+        h = known;
+        offline = true;
+      }
     }
-    const h = held;
-    return { wind: alongRouteWind(samples, samples.map((s) => h.series[nearest(h, s.place)])), current: h.current, fetchedAt: h.fetchedAt, stale: h.stale };
+    const { series, current, fetchedAt } = h;
+    return { wind: alongRouteWind(samples, samples.map((s) => series[nearest(h, s.place)])), current, fetchedAt, stale: h.stale || offline };
   };
 }
 

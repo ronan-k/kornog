@@ -48,15 +48,16 @@ describe('the words of the turn-back time', () => {
 
 type State = { status: string; fix: { lat: number; lon: number; t: number; accuracy: number } | null; motion: unknown };
 let controls: TurnBackControl[] = [];
-function setup(fail = false) {
+function setup(fail = false, ms = 6) {
+  const net = { fail };
   const listeners = new Set<(s: State) => void>();
   const live = { state: { status: 'off', fix: null, motion: null } as State, subscribe: (l: (s: State) => void) => (listeners.add(l), l(live.state), () => listeners.delete(l)) };
   const hours = Array.from({ length: 72 }, (_, i) => NOW / 1000 + (i - 12) * 3600);
   const get = vi.fn(async (url: string) => {
-    if (fail) throw new Error('offline');
+    if (net.fail) throw new Error('offline');
     const n = (new URL(url).searchParams.get('latitude') ?? '').split(',').length;
     if (url.includes('marine')) throw new Error('no current');
-    const one = { timezone: TZ, hourly: { time: hours, wind_speed_10m: hours.map(() => 6), wind_direction_10m: hours.map(() => 270), wind_gusts_10m: hours.map(() => 8) } };
+    const one = { timezone: TZ, hourly: { time: hours, wind_speed_10m: hours.map(() => ms), wind_direction_10m: hours.map(() => 270), wind_gusts_10m: hours.map(() => ms * 1.4) } };
     return { data: n > 1 ? Array.from({ length: n }, () => one) : one, fetchedAt: NOW, stale: false };
   });
   const ctx = { map: null, client: { get }, announce: vi.fn(), store: { get: () => ({ point: null }) }, settings: { get: () => ({ units: DEFAULT_UNITS }) } };
@@ -69,7 +70,7 @@ function setup(fail = false) {
     live.state = { status: fix ? 'active' : 'locating', fix, motion };
     for (const l of [...listeners]) l(live.state);
   };
-  return { control, view, emit, ctx, get, water };
+  return { net, control, view, emit, ctx, get, water };
 }
 const at = (nm: number, t = Date.now()) => ({ ...destination(HOME, 0, nm * KM_PER_NM), t, accuracy: 5 });
 const settle = () => vi.advanceTimersByTimeAsync(20);
@@ -164,6 +165,54 @@ describe('the turn-back control', () => {
     two.emit(at(6, Date.now() - 10 * MIN));
     await settle();
     expect(plain(two.view.textContent)).toContain('GPS muet depuis 10 min');
+  });
+
+  const said = (view: HTMLElement) => ({ line: plain(view.querySelector('.next-event__line')!.textContent), detail: plain(view.querySelector('.next-event__detail')!.textContent), tone: view.dataset.tone });
+  /** The minutes go by, with or without a GPS and a network. */
+  async function pass(minutes: number, each: (nm: number) => void = () => {}) {
+    for (let i = 0; i < minutes; i++) {
+      await vi.advanceTimersByTimeAsync(MIN);
+      each(6 + i * 0.0001);
+      await settle();
+    }
+  }
+  const sailing = async (s: ReturnType<typeof setup>, time = '14:00') => {
+    s.emit(at(0));
+    s.emit(at(6));
+    choose(s.view, time);
+    await settle();
+  };
+
+  it('without a network, computes again with the forecast held, and still raises the alert', async () => {
+    const s = setup();
+    await sailing(s);
+    expect(said(s.view).line).toContain('Demi-tour au plus tard à 12:31');
+    s.net.fail = true;
+    s.ctx.announce.mockClear();
+    await pass(60, (nm) => s.emit(at(nm)));
+    expect(said(s.view).line).toMatch(/^Demi-tour au plus tard à 12:3\d/);
+    expect(plain(s.view.textContent)).toContain('prévision reçue à 11:00, hors ligne');
+    expect(plain(s.view.textContent)).toMatch(/Calculé à (11:5\d|12:00)/);
+    await pass(35, (nm) => s.emit(at(nm)));
+    expect(said(s.view).tone).toBe('watch');
+    expect(plain(s.ctx.announce.mock.calls.map((c) => c[0]).join(' '))).toMatch(/Demi-tour au plus tard à 12:\d\d, dans 1\d min/);
+  });
+
+  it('keeps the last answer, dated, when the forecast held does not cover the way back', async () => {
+    const s = setup();
+    await sailing(s);
+    s.net.fail = true;
+    await vi.advanceTimersByTimeAsync(6 * MIN);
+    // 60 NM away: no forecast was fetched there
+    s.emit(at(60));
+    await settle();
+    expect(said(s.view).line).toContain('Demi-tour au plus tard à 12:31');
+    expect(said(s.view).detail).toContain('Calculé à 11:00, prévision non rechargée depuis.');
+    s.net.fail = false;
+    await vi.advanceTimersByTimeAsync(3 * MIN);
+    s.emit(at(6));
+    await settle();
+    expect(said(s.view).detail).not.toContain('non rechargée');
   });
 
   it('forgets the goal of a past outing', () => {

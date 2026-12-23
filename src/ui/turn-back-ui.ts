@@ -57,6 +57,8 @@ interface Answer {
   at: number;
   from: LatLon;
   notes: string[];
+  /** When it was last asked for, and whether that failed: the answer is then that of `at`. */
+  triedAt: number;
   failed: boolean;
 }
 
@@ -153,7 +155,7 @@ export class TurnBackControl {
     const { fix } = this.live_;
     const now = Date.now();
     if (goal && fix && now - fix.t <= SILENT_MS && !this.busy && now < goal.deadlineMs + AFTER_MS) {
-      const due = !answer || now - answer.at >= (answer.failed ? RETRY_MS : AGAIN_MS) || (!answer.failed && now - answer.at > 60_000 && haversine(answer.from, fix) > AGAIN_NM * KM_PER_NM);
+      const due = !answer || now - answer.triedAt >= (answer.failed ? RETRY_MS : AGAIN_MS) || (!answer.failed && now - answer.at > 60_000 && haversine(answer.from, fix) > AGAIN_NM * KM_PER_NM);
       if (due) void this.compute(goal, { lat: fix.lat, lon: fix.lon }, now);
     }
     this.draw();
@@ -164,7 +166,10 @@ export class TurnBackControl {
     const mine = ++this.seq;
     const done = (result: TurnBackResult, notes: string[] = [], failed = false) => {
       if (mine !== this.seq) return;
-      this.answer = { result, at: now, from: here, notes, failed };
+      const kept = this.answer;
+      // Missing data never takes away an hour already given: it is dated, and its alert still comes
+      if ((failed || (!result.ok && result.kind === 'no-wind')) && kept && !('message' in kept.result)) this.answer = { ...kept, triedAt: now, failed: true };
+      else this.answer = { result, at: now, from: here, notes, triedAt: now, failed };
     };
     try {
       const route = this.route?.() ?? null;
@@ -221,8 +226,11 @@ export class TurnBackControl {
     if (!answer) return why ? { line: L('Demi-tour non calculé', 'Turn-back time not computed'), detail: why, tone: 'unknown' } : { line: L('Demi-tour : calcul en cours…', 'Turn-back time: computing…'), detail: '', tone: 'plain' };
     const w = turnBackWords(goal, answer.result, now);
     const old = now - answer.at > OLD_MS;
-    if (!why && !old) return w;
-    return { line: w.line, detail: `${w.detail} ${L(`Calculé à ${clockText(answer.at, now, goal.tz)}.`, `Computed at ${clockText(answer.at, now, goal.tz)}.`)} ${why}`.trim(), tone: old ? 'unknown' : w.tone };
+    const kept = answer.failed && !('message' in answer.result);
+    if (!why && !old && !kept) return w;
+    const at = clockText(answer.at, now, goal.tz);
+    const dated = kept ? L(`Calculé à ${at}, prévision non rechargée depuis.`, `Computed at ${at}, forecast not reloaded since.`) : L(`Calculé à ${at}.`, `Computed at ${at}.`);
+    return { line: w.line, detail: `${w.detail} ${dated} ${why}`.trim(), tone: old ? 'unknown' : w.tone };
   }
 
   private draw(): void {
