@@ -51,10 +51,10 @@ test('a pass at the wrong hour is said in one line, and one tap leaves at the ri
   await open(page, SOUTHBOUND);
   const gates = page.getByTestId('route-gates');
   await expect(gates).toContainText('Raz de Sein');
-  expect(await said(page, '.gates__list')).toMatch(/^Raz de Sein : vous y passez à \d\d:\d\d, .+\. Passez entre .*\d\d:\d\d et \d\d:\d\d\.$/);
+  expect(await said(page, '.gates__list')).toMatch(/^Raz de Sein : vous y seriez à \d\d:\d\d, courant contre vous \(\d,\d nd\) : arrivée non fiable\.$/);
   await expect(gates).toContainText('Marée prédite : vérifiez dans les documents officiels.');
   await expect(gates.locator('.gates__item')).toHaveCount(1);
-  const leave = page.getByTestId('route-gates-leave');
+  const leave = page.getByTestId('route-gates-hours').getByRole('button').first();
   await expect(leave).toBeVisible();
   await shot(page, 'desktop-wrong-hour');
   await gates.locator('summary').click();
@@ -64,7 +64,7 @@ test('a pass at the wrong hour is said in one line, and one tap leaves at the ri
   await leave.focus();
   await page.keyboard.press('Enter');
   await expect(gates).toContainText('bonne heure de marée');
-  await expect(leave).toHaveCount(0);
+  await expect(gates.locator('.gates__item--change')).toHaveCount(0);
   await expect(page.locator('.route-verdict')).toBeVisible();
   await shot(page, 'desktop-right-hour');
 });
@@ -106,7 +106,7 @@ for (const [name, width, query, zoom, scheme] of [
     if (query) await page.addInitScript(() => localStorage.setItem('kornog.lang.v1', 'en'));
     await open(page, SOUTHBOUND);
     if (zoom > 1) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-    const leave = page.getByTestId('route-gates-leave');
+    const leave = page.getByTestId('route-gates-hours').getByRole('button').first();
     await expect(leave).toBeVisible();
     expect((await leave.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     const wide = await page.locator('.gates, .arrive').evaluateAll((all) => all.some((el) => el.scrollWidth > el.clientWidth + 1));

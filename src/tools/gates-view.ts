@@ -56,10 +56,11 @@ export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units:
     turn: L('trop près de la renverse pour être sûr du courant', 'too close to the turn to be sure of the stream'),
     tight: L('heure trop juste : quelques minutes d’écart suffiraient à la manquer', 'too fine a time: a few minutes’ difference would miss it')
   }[c.state];
-  const what = w
-    ? L(`Passez entre ${from} et ${to}.`, `Pass between ${from} and ${to}.`)
-    : listed
-      ? ''
+  // Listed under it: one window for one tide, not the same one worked out in two ways
+  const what = listed
+    ? ''
+    : w
+      ? L(`Passez entre ${from} et ${to}.`, `Pass between ${from} and ${to}.`)
       : c.none === 'strong'
         ? NO_SURE_HOUR
         : passHoursText(c, startMs);
@@ -133,12 +134,17 @@ export function renderGates(input: GatesInput): GatesView | null {
       h('ul.gates__sources', null, ...sources.map((s) => h('li', null, h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.name))))
     )
   );
+  let listed: PassHours[] = [];
   return {
     root,
     wanted: items.some((x) => !x.fine),
     offer: (found, planned) => {
-      // The hours of the pass are listed under it: nothing to add
-      answer.hidden = !found;
+      // One pass, its hours listed: a second departure for the same tide would only cast doubt.
+      // It is given when it meets several passes at once, or alone stays within the limits.
+      const first = listed.length === 1 ? listed[0].hours.find((x) => x.leave) : undefined;
+      const known = !!found && !!first && listed[0].hours.some((x) => x.leave && x.leave.breaches.length <= found.breaches.length);
+      answer.hidden = !found || known;
+      if (known) return L(`${gates[0].gate.name}, prochaine bonne heure : ${windowWords(first!.window)}. Partir ${dayHm.format(first!.leave!.departureMs)}`, `${gates[0].gate.name}, next right time: ${windowWords(first!.window)}. Leave ${dayHm.format(first!.leave!.departureMs)}`);
       if (!found) return '';
       const when = (sameDay(found.departureMs, planned) ? hm : dayHm).format(found.departureMs);
       const unknown = found.breaches.every((b) => b.endsWith('Unknown'));
@@ -149,6 +155,7 @@ export function renderGates(input: GatesInput): GatesView | null {
       return L(`${gates[0].gate.name}, bonne heure proposée : ${[...answer.children].map((x) => x.textContent).join('. ')}`, `${gates[0].gate.name}, right time offered: ${[...answer.children].map((x) => x.textContent).join('. ')}`);
     },
     hours: (list) => {
+      listed = list;
       next.hidden = !list.length;
       next.replaceChildren(...list.map((p) => hoursNode(p, items.some((x) => !x.fine), onLeave)));
     }

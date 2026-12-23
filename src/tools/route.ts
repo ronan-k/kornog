@@ -1500,9 +1500,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const view = renderGates({ gates: gateCrossings(nodes, { notBeforeMs: Date.now() }), passages, units: units(), startMs: departure, onLeave: leaveAt });
     const [mine, planned] = [turn, departure];
     const isCancelled = () => stopped || mine !== turn;
-    if (view) void passHours(gateCrossings(nodes), planned, limits(), { sail, notBeforeMs: Date.now(), isCancelled }).then((list) => list.length && view.hours(list));
+    const listed = view && passHours(gateCrossings(nodes), planned, limits(), { sail, notBeforeMs: Date.now(), isCancelled }).then((list) => { if (list.length) view.hours(list); });
     if (view?.wanted && sail) {
-      void fittingDeparture(sail, planned, limits(), { notBeforeMs: Date.now(), isCancelled }).then((found) => {
+      void fittingDeparture(sail, planned, limits(), { notBeforeMs: Date.now(), isCancelled }).then(async (found) => {
+        await listed;
         if (!isCancelled() && found && found.departureMs !== planned) ctx.announce(view.offer(found, planned));
       });
     }

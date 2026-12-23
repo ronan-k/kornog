@@ -79,6 +79,26 @@ describe('told', () => {
     v.hours([{ ...list, hours: [], turns: [{ fromMs: at(24, 23, 5), toMs: at(24, 23, 40) }] }]);
     expect(plain(v.root.querySelector('.gates__hours')?.textContent)).toContain('Le courant tourne dans votre sens : jeu. 24 entre 23:05 et 23:40, selon les sources.');
   });
+  it('one answer for one pass: no second departure beside the list, unless it alone is within the limits', () => {
+    const ok = (dep: number, breaches: string[] = []) => ({ ok: true, departureMs: dep, breaches }) as never;
+    const w = { fromMs: at(24, 16, 50), toMs: at(24, 17, 40) };
+    const g = (n: number) => renderGates({ gates: Array.from({ length: n }, () => ({ gate: TIDE_GATES[0], way: 1 as const, atMs: at(24, 13), state: 'against' as const, window: w })), passages: [], onLeave: () => undefined })!;
+    const row = (breaches: string[]) => ({ gate: TIDE_GATES[0], way: 1 as const, hours: [{ window: w, leave: ok(at(24, 12, 35), breaches) }], turns: [], errorMin: 25 });
+    const button = (v: ReturnType<typeof g>) => v.root.querySelector('[data-testid="route-gates-leave"]');
+    const a = g(1);
+    a.hours([row([])]);
+    expect(a.offer(ok(at(24, 12, 10)), at(24, 9))).toContain('prochaine bonne heure');
+    expect(button(a)).toBeNull();
+    expect(a.root.textContent).not.toContain('Passez entre');
+    const b = g(1);
+    b.hours([row(['wave'])]);
+    b.offer(ok(at(24, 12, 10)), at(24, 9));
+    expect(button(b)).not.toBeNull();
+    const c = g(2);
+    c.hours([row([]), row([])]);
+    c.offer(ok(at(24, 12, 10)), at(24, 9));
+    expect(button(c)).not.toBeNull();
+  });
   it('no longer says that no departure fits', () => {
     const v = renderGates({ gates: [raz], passages: [], onLeave: vi.fn() })!;
     v.offer(null, at(24, 9));
