@@ -2,9 +2,11 @@
  * Pure helpers of the cockpit view: which hour to show, the 3-hour pressure trend, the next hours
  * of wind, the Beaufort name, and the grid cell a moving position is snapped to for requests.
  */
-import { L } from '../i18n';
+import { L, LOCALE } from '../i18n';
 import type { Values } from '../panels/charts';
 import { segmentAt, withRun, type Sources } from '../panels/sources';
+import { ageText } from '../tools/mob';
+import { clockText } from '../tools/nav-events';
 
 const H = 3600;
 
@@ -88,4 +90,34 @@ export function beaufortName(force: number): string {
 export function quantisePlace(lat: number, lon: number): { lat: number; lon: number } {
   const snap = (v: number) => Number((Math.round(v / 0.05) * 0.05).toFixed(2));
   return { lat: snap(lat), lon: snap(lon) };
+}
+
+/** A position older than this is not where the boat is now. */
+const SILENT_MS = 60_000;
+/** The timeline stands on « now » when it is this close: its steps are of an hour or more. */
+const NOW_MS = 30 * 60_000;
+
+export interface CockpitSource {
+  title: string;
+  detail: string;
+  /** The hour the figures are for. */
+  atMs: number;
+  /** True for the boat's own position. */
+  mine: boolean;
+}
+
+/** Where and when the figures of the cockpit are: my position is always now, the map is at the hour of the timeline. */
+export function cockpitSource(o: { now: number; tz: string; gps: 'on' | 'locating' | 'off'; fixAgeMs: number | null; point: string | null; timelineMs: number | null }): CockpitSource {
+  const { now } = o;
+  if (o.gps !== 'off' && o.fixAgeMs !== null) {
+    if (o.fixAgeMs <= SILENT_MS) return { title: L('Ma position, maintenant', 'My position, now'), detail: '', atMs: now, mine: true };
+    return { title: L(`Ma dernière position, il y a ${ageText(o.fixAgeMs)}`, `My last position, ${ageText(o.fixAgeMs)} ago`), detail: L('GPS muet : prévision de maintenant, à cet endroit', 'GPS silent: forecast for now, at that place'), atMs: now, mine: true };
+  }
+  const atMs = o.timelineMs !== null && Math.abs(o.timelineMs - now) > NOW_MS ? o.timelineMs : now;
+  const place = o.point ?? L('Centre de la carte', 'Centre of the map');
+  const day = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: o.tz }).format(ms);
+  const time = clockText(atMs, now, o.tz);
+  const when = atMs === now ? L('maintenant', 'now') : day(atMs) === day(now) ? L(`à ${time}`, `at ${time}`) : `${new Intl.DateTimeFormat(LOCALE, { timeZone: o.tz, weekday: 'short', day: 'numeric' }).format(atMs)} ${L('à ', 'at ')}${new Intl.DateTimeFormat(LOCALE, { timeZone: o.tz, hour: '2-digit', minute: '2-digit' }).format(atMs)}`;
+  const not = atMs === now ? L('Pas votre position', 'Not your position') : L('Ni votre position, ni maintenant', 'Neither your position nor now');
+  return { title: `${place}, ${when}`, detail: o.gps === 'locating' ? L(`${not} : recherche du GPS en cours`, `${not}: looking for the GPS`) : not, atMs, mine: false };
 }

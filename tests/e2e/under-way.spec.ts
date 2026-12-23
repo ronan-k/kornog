@@ -118,3 +118,15 @@ test('« Rentrer avant » gives the last moment to turn back, with the button of
   await expect(page.getByTestId('cockpit').getByTestId('mob-button')).toBeInViewport({ ratio: 0.9 });
   expect((await new AxeBuilder({ page }).include('.cockpit').analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
 });
+
+test('the cockpit says when it is not about me, then shows my position now', async ({ page }) => {
+  await mockForecast(page);
+  await page.goto('./?c=48.3,-4.75,11');
+  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+  await page.keyboard.press('c');
+  const source = page.getByTestId('cockpit-source');
+  await expect(source).toContainText('Centre de la carte');
+  await expect(source).toContainText('Pas votre position');
+  await page.getByTestId('cockpit-gps').click();
+  await expect(source).toContainText('Ma position, maintenant');
+});

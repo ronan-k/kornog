@@ -18,7 +18,7 @@ import { ICONS } from './icons';
 import { fetchSources, type Sources } from '../panels/sources';
 import { routeAhead } from '../tools/nav';
 import { NextEvent } from './next-event';
-import { beaufortName, indexAt, modelText, pressureTrend, quantisePlace, trendText, windStrip } from './cockpit-data';
+import { beaufortName, cockpitSource, indexAt, modelText, pressureTrend, quantisePlace, trendText, windStrip } from './cockpit-data';
 
 const NIGHT_KEY = 'kornog.cockpit.night';
 const REFRESH_MS = 10 * 60_000;
@@ -64,6 +64,10 @@ export class Cockpit {
   private body: HTMLElement;
   private nextEvent: NextEvent;
   private turnBack: HTMLElement | null;
+  private sourceTitle = h('strong');
+  private sourceDetail = h('span');
+  private gpsBtn: HTMLButtonElement;
+  private source: HTMLElement;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private nightBtn: HTMLButtonElement;
   private closeBtn: HTMLButtonElement;
@@ -78,12 +82,16 @@ export class Cockpit {
     this.body = h('div.cockpit__body');
     this.nextEvent = new NextEvent(ctx, live, routeAhead, 'cockpit-next-event');
     this.turnBack = live.turnBack?.view('cockpit-turn-back') ?? null;
+    // Outside the body, which is drawn again and again: a button there would lose the focus
+    this.gpsBtn = h('button.cockpit__btn', { type: 'button', 'data-testid': 'cockpit-gps', onclick: () => this.live.start() }, icon(ICONS.locate), L('Ma position', 'My position'));
+    this.source = h('div.cockpit__source', { 'data-testid': 'cockpit-source' }, h('p', null, this.sourceTitle, this.sourceDetail), this.gpsBtn);
     this.el = h(
       'section.cockpit',
       { hidden: true, role: 'region', 'aria-label': L('Vue cockpit', 'Cockpit view'), 'data-testid': 'cockpit', 'data-night': String(this.night) },
       h('header.cockpit__bar', null, h('h2.cockpit__title', null, 'Cockpit'), h('div.cockpit__actions', null, live.mob?.button(), this.nightBtn, this.closeBtn)),
       this.nextEvent.el,
       this.turnBack,
+      this.source,
       this.body
     );
     this.button = h(
@@ -160,7 +168,11 @@ export class Cockpit {
       this.refreshPlace();
       this.render();
       this.showNextEvent(true);
-      this.ticker = setInterval(() => this.showNextEvent(), TICK_MS);
+      this.ticker = setInterval(() => {
+        this.showNextEvent();
+        // « Now » moves on without any event; the hour of the timeline does not
+        if (this.liveState.fix) this.render();
+      }, TICK_MS);
       this.closeBtn.focus();
       this.ctx.announce(L('Vue cockpit ouverte. Touche C ou Échap pour la quitter.', 'Cockpit view open. Press C or Esc to leave it.'));
     } else {
@@ -188,6 +200,19 @@ export class Cockpit {
     this.nextEvent.el.hidden = this.liveState.status === 'off';
     if (this.turnBack) this.turnBack.hidden = this.liveState.status === 'off';
     if (!this.nextEvent.el.hidden) this.nextEvent.update(force);
+  }
+
+  /** Says where and when the figures are; returns that hour, ms. */
+  private showSource(tz: string): number {
+    const s = this.ctx.store.get();
+    const { fix, status } = this.liveState;
+    const now = Date.now();
+    const said = cockpitSource({ now, tz, gps: status === 'active' || fix ? 'on' : status === 'locating' ? 'locating' : 'off', fixAgeMs: fix ? now - fix.t : null, point: s.point ? (s.point.name ?? L('Point sélectionné', 'Selected point')) : null, timelineMs: s.time ? Date.parse(s.time) : null });
+    if (this.sourceTitle.textContent !== said.title) this.sourceTitle.textContent = said.title;
+    if (this.sourceDetail.textContent !== said.detail) this.sourceDetail.textContent = said.detail;
+    this.source.dataset.mine = String(said.mine);
+    this.gpsBtn.hidden = said.mine || status === 'locating';
+    return said.atMs;
   }
 
   private refreshPlace(): void {
@@ -276,11 +301,9 @@ export class Cockpit {
     const prefs = this.ctx.settings.get().units;
     const merged = mergeForecast(this.wind.result?.data ?? null, this.rest.result?.data ?? null);
     const nodes: Node[] = [];
-    const place = this.place;
-    const atMs = this.ctx.store.get().time ? Date.parse(this.ctx.store.get().time!) : Date.now();
-    const at = atMs / 1000;
     const m = merged ? prepareMeteogram(merged, prefs) : null;
-    const tz = merged?.timezone ?? 'UTC';
+    const tz = merged?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const at = this.showSource(tz) / 1000;
     const i = m ? indexAt(m.time, at) : -1;
     const stale = [this.wind.result, this.rest.result, this.sea.result].some((r) => r?.stale);
 
@@ -289,8 +312,7 @@ export class Cockpit {
       h(
         'p.cockpit__meta',
         null,
-        h('strong', null, place?.label ?? '…'),
-        m && i >= 0 ? L(` · prévision ${formatDayHour(m.time[i], tz)}`, ` · forecast ${formatDayHour(m.time[i], tz)}`) : '',
+        m && i >= 0 ? L(`Prévision pour ${formatDayHour(m.time[i], tz)}`, `Forecast for ${formatDayHour(m.time[i], tz)}`) : '',
         m && i >= 0 ? L(` · modèle : ${modelText(this.sources, m.time[i])}`, ` · model: ${modelText(this.sources, m.time[i])}`) : '',
         stale ? L(' · données hors ligne', ' · offline data') : ''
       )

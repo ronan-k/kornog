@@ -83,6 +83,10 @@
 }
 
 /* ---------- Rentrer avant ---------- */
+/* Not in use: one line, the wind matters more */
+.cockpit > .turn-back[data-on='false'] .next-event__detail {
+  display: none;
+}
 .turn-back__form {
   display: grid;
   gap: var(--space-3);
@@ -170,12 +174,44 @@
   border-width: 1px;
 }
 
+/* ---------- Where and when the figures of the cockpit are ---------- */
+.cockpit__source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.cockpit__source p {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+}
+.cockpit__source span:empty,
+.cockpit__source [hidden] {
+  display: none;
+}
+/* Another place or another hour: framed, so that it is not taken for here and now */
+.cockpit__source[data-mine='false'] {
+  padding: var(--space-2) var(--space-3);
+  border: 2px dashed var(--cockpit-gust);
+  border-radius: var(--radius-md);
+}
+.cockpit__source[data-mine='false'] span {
+  color: var(--cockpit-gust);
+}
+
 /* Lying phone: the buttons stand at the top right, the line beside them */
 @media (orientation: landscape) and (max-height: 500px) {
   .cockpit > .next-event:not(.turn-back) {
     margin-right: 21rem;
   }
-  .cockpit > .next-event:not([hidden]) ~ .cockpit__body > .cockpit__meta {
+  .cockpit > .next-event[hidden] ~ .cockpit__source {
+    margin-right: 21rem;
+  }
+  .cockpit > .cockpit__source ~ .cockpit__body > .cockpit__meta {
     max-width: none;
     min-height: 0;
   }
