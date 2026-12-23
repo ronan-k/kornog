@@ -221,3 +221,23 @@ describe('what changed, in the panel of a kept place', () => {
     tab.destroy();
   });
 });
+
+describe('a copy whose hours are all past', () => {
+  it('gives way to the wind of the map, and comes back when the map has none', async () => {
+    const { ctx, get } = harness(null, 'ok');
+    const fresh = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string) => ({ ...((await fresh(url)) as object), stale: true, fetchedAt: T0 * 1000 }) as never);
+    let answer!: (none: null) => void;
+    const runs = { resolve: () => new Promise((r) => (answer = r)) };
+    const tab = createForecastTab({ ...ctx, runs } as never, { lat: 48, lon: -4 });
+    await until(() => !!answer);
+    expect(tab.el.querySelector('.map-wind')).not.toBeNull();
+    expect(tab.el.querySelector('figure.chart')).toBeNull();
+    runs.resolve = async () => null;
+    answer(null);
+    await until(() => !!tab.el.querySelector('figure.chart'));
+    expect(tab.el.querySelector('.map-wind')).toBeNull();
+    expect(tab.el.querySelector('.tab-stale')).not.toBeNull();
+    tab.destroy();
+  });
+});
