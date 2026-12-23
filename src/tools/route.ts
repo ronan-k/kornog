@@ -22,6 +22,7 @@ import { formatDistance, formatNauticalMiles, haversine, KM_PER_MILE, KM_PER_NM,
 import { claimTool, convertTo, imperial, keepToolFocus, toolPanel, waypointList, Waypoints } from './measure';
 import { requestNavigation, setNavRoute } from './nav';
 import { markTurns, type NavPoint } from './nav-math';
+import type { NavPlan, RouteTrip } from './nav-session';
 import { windText } from './route-wind';
 import { createLimitFields } from './route-limits';
 import { guardSlider } from './route-slider';
@@ -394,7 +395,16 @@ function radios<T extends string | number>(label: string, items: readonly (reado
 let closedRoute: ClosedRoute | null = null;
 /** Set when the route opens again from « Annuler ». */
 let reopening = false;
-const CLOSED_NOTICE = 'route-closed';
+export const CLOSED_NOTICE = 'route-closed';
+
+/** A navigation gives its route back: the plan opens again as it was. */
+export function reopenTrip(t: RouteTrip): boolean {
+  closedRoute = { points: t.points, departure: t.departure, mode: MODES.find((m) => m.id === t.mode) ?? MODES[3], speed: t.speed };
+  reopening = true;
+  const opened = convertTo('route', t.points);
+  if (!opened) reopening = false;
+  return opened;
+}
 
 /** Without the position of the device: a route kept or saved must not call an old place « Ma position ». */
 const settled = (p: RoutePoint): RoutePoint => (p.here ? { lat: p.lat, lon: p.lon } : { ...p });
@@ -515,7 +525,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (last.departure !== null && last.departure > Date.now()) setDeparture(last.departure);
     openPoints(last.points);
     ctx.announce(L('Dernier itinéraire repris.', 'Last route restored.'));
-  } }, icon(ICONS.refresh), L('Reprendre le dernier itinéraire', 'Restore the last route'));
+  } }, icon(ICONS.refresh), h('span', null, L('Reprendre la route', 'Resume the route'), h('span.route__last', null)));
   const totalLine = h('p.tool__total');
   const optionHost = h('div.route__shown');
   const sweepBox = h('div.route__sweep', { hidden: true });
@@ -837,11 +847,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (beginNavigation(points, coast)) stop();
   }
 
+  /** What the navigation keeps of this plan: its hours, and what opens it again. */
+  const navPlan = (): NavPlan => ({ etasMs: chosen().plan?.etasMs ?? null, trip: { points: placed().map(settled), departure: when !== 'now' ? departure : null, mode: mode.id, speed } });
+
   /** Start navigating; a path not known to clear the coast says so, since this panel closes. */
   function beginNavigation(points: NavPoint[], coast: CoastStatus | undefined): boolean {
     const boat = mode.id === 'boat';
     // A copy: the reported list itself would come back here
-    if (!requestNavigation(points.slice())) return false;
+    if (!requestNavigation(points.slice(), navPlan())) return false;
     handedOn = true;
     if (boat && coast !== 'avoided') ctx.notices.show({ id: 'nav-coast', kind: 'warning', text: L(`Navigation sur un tracé à vérifier : ${COAST_CAUTION[coast ?? 'unchecked']}.`, `Navigating on a track that needs checking: ${COAST_CAUTION[coast ?? 'unchecked']}.`) });
     return true;
@@ -849,7 +862,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /** What the toolbar's navigation button starts: at once on a checked path, else through navigate(). */
   function reportNavRoute(points: LatLon[], coast: CoastStatus | undefined, names = chosen().plan ? chosen().plan!.names : followed?.names) {
-    setNavRoute(markTurns(points, names), mode.id === 'boat' && coast !== 'avoided' ? () => void navigate() : undefined);
+    setNavRoute(markTurns(points, names), mode.id === 'boat' && coast !== 'avoided' ? () => void navigate() : undefined, navPlan());
   }
 
   /** Once this tool is closed nothing is checked any more: say what is known of the path. */
@@ -857,7 +870,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const plan = chosen().plan;
     const points = markTurns(plan?.points ?? followed?.points ?? wp.points, plan ? plan.names : followed?.names);
     const coast = plan?.coast ?? followed?.status;
-    setNavRoute(points, mode.id === 'boat' && coast !== 'avoided' ? () => void beginNavigation(points, coast) : undefined);
+    setNavRoute(points, mode.id === 'boat' && coast !== 'avoided' ? () => void beginNavigation(points, coast) : undefined, navPlan());
   }
 
   /* Coast: the way round, looked for as soon as the points are laid */
@@ -1225,7 +1238,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     actions.hidden = !complete();
     const plan = chosen().plan;
     reportNavRoute(plan?.points ?? points, plan?.coast ?? followed?.status);
-    lastBtn.hidden = wp.points.length > 0 || !(closedRoute ?? draft);
+    const last = closedRoute ?? draft;
+    lastBtn.hidden = complete() || !last;
+    if (last) lastBtn.querySelector('.route__last')!.textContent = L(` : ${routeTitle(last.points)}`, `: ${routeTitle(last.points)}`);
     // The cards say it better
     totalLine.classList.toggle('sr-only', complete() && (chosen().state === 'ready' || tooLate));
     if (!complete()) {

@@ -41,7 +41,11 @@ test('navigation: HUD shows bearing and distance, then the boat arrives at the l
   await context.setGeolocation({ latitude: wp2.lat + 0.0002, longitude: wp2.lon, accuracy: 5 });
   await expect(page.getByTestId('nav-wp')).toContainText('Arrivée');
   await expect(page.getByTestId('nav-alerts')).toContainText('Arrivée au point 2');
-  await page.getByTestId('nav-stop').click();
+  // A press of a second: a tap must not end a navigation
+  await page.getByTestId('nav-stop').hover();
+  await page.mouse.down();
+  await page.waitForTimeout(1300);
+  await page.mouse.up();
   await expect(hud).toBeHidden();
 });
 

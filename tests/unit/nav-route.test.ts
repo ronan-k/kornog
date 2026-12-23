@@ -21,4 +21,15 @@ describe('navigation asked on the route tool’s points', () => {
     requestNavigation(lastNavRoute());
     expect(start).toHaveBeenCalledTimes(2);
   });
+
+  it('hands the plan of the route over with its points', () => {
+    const start = vi.fn();
+    setNavigator({ start } as unknown as Navigator);
+    const plan = { etasMs: [1, 2], trip: null };
+    setNavRoute([A, B], undefined, plan);
+    requestNavigation(lastNavRoute());
+    expect(start).toHaveBeenLastCalledWith([A, B], plan);
+    requestNavigation([B, A], null);
+    expect(start).toHaveBeenLastCalledWith([B, A], null);
+  });
 });

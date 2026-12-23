@@ -16,6 +16,9 @@ import { insertBetween, movePoint, takeHandoff, toRouteHandoff } from './waypoin
 
 let activeStop: (() => void) | null = null;
 
+/** Closes the tool that is open, whichever it is. */
+export const closeTool = (): void => activeStop?.();
+
 /**
  * Enter tool mode: stops the tool already running, marks `ctx.activeTool`, and wires Escape.
  * Returns the idempotent stop function, which runs `teardown` once.

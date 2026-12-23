@@ -501,6 +501,7 @@ async function boot() {
     createAnchorLogControls,
     startMeasure,
     Navigator,
+    keepRouteAtSea,
     lastNavRoute,
     requestNavigation,
     setNavigator,
@@ -650,6 +651,7 @@ async function boot() {
     const nav = new Navigator(ctx, live);
     setNavigator(nav);
     app.append(nav.el);
+    keepRouteAtSea(ctx, nav);
     const race = mountRace(ctx, live, map);
     keepWatchOnBack(live, () => nav.active);
     // Toolbar entry (the Outils sheet on phones): navigates the route being built, else asks for one

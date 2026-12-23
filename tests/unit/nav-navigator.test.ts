@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UNITS } from '../../src/data/units';
 import { destination, KM_PER_NM } from '../../src/tools/geo';
 import { Navigator } from '../../src/tools/nav';
+import { loadSession } from '../../src/tools/nav-session';
 import type { LiveState } from '../../src/tools/position';
 
 const A = { lat: 47.7, lon: -3.4 };
@@ -228,5 +229,47 @@ describe('Navigator started on an old position', () => {
     fix(nmFrom(A, 0, 0.5));
     expect(priv.next).toBe(1);
     expect(nav.el.querySelector('[data-testid="nav-dist"]')!.textContent).not.toBe('—');
+  });
+});
+
+describe('Navigator and the route it follows', () => {
+  const stopOf = (nav: Navigator) => nav.el.querySelector<HTMLButtonElement>('[data-testid="nav-stop"]')!;
+  const down = (b: HTMLElement) => b.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+  const up = (b: HTMLElement) => b.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+
+  it('does not stop on a tap, only on a press of a second', () => {
+    const { nav } = setup();
+    nav.start(POINTS);
+    down(stopOf(nav));
+    vi.advanceTimersByTime(200);
+    up(stopOf(nav));
+    stopOf(nav).dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+    expect(nav.active).toBe(true);
+    down(stopOf(nav));
+    vi.advanceTimersByTime(1100);
+    expect(nav.active).toBe(false);
+  });
+
+  it('keeps the route on the device while it is followed, and gives it back when stopped', () => {
+    const { nav } = setup();
+    const plan = { etasMs: [0, 1, 2, 3], trip: null };
+    const onStop = vi.fn();
+    nav.onStop = onStop;
+    nav.start(POINTS, plan);
+    expect(loadSession(Date.now())).toEqual({ points: POINTS, plan });
+    nav.stop();
+    expect(onStop).toHaveBeenCalledWith({ points: POINTS, plan });
+    expect(loadSession(Date.now())).toBeNull();
+  });
+
+  it('has nothing left to give back once arrived', () => {
+    const { nav, fix } = setup();
+    const onStop = vi.fn();
+    nav.onStop = onStop;
+    nav.start([A, P1]);
+    fix(P1);
+    expect(loadSession(Date.now())).toBeNull();
+    nav.stop();
+    expect(onStop).not.toHaveBeenCalled();
   });
 });

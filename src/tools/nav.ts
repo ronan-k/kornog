@@ -15,11 +15,13 @@ import { type ForecastResponse } from '../panels/meteogram';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle } from '../panels/sailing';
 import { beaufortName, indexAt, quantisePlace } from '../ui/cockpit-data';
 import { clear, h, icon, token } from '../ui/dom';
+import { createHoldButton } from '../ui/hold-button';
 import { ICONS } from '../ui/icons';
 import { NextEvent, type RouteAhead } from '../ui/next-event';
 import { createBoatFields } from './boat-id';
 import { densify, type LatLon } from './geo';
 import { advanceLegs, bearingDeg, crossTrack, distanceNm, etaMs, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint, startLeg } from './nav-math';
+import { clearSession, saveSession, type NavPlan, type NavSession } from './nav-session';
 import { activeAlerts, loadNavSettings, saveNavSettings, type AlertKind, type NavSettings } from './nav-settings';
 import { loadPolarPrefs, resolvePolar, sailSettings, sailSpeed } from './polars';
 import { formatCog, formatSog, type LivePosition, type LiveState } from './position';
@@ -28,6 +30,9 @@ export const NAV_DISCLAIMER = L('Aide à la navigation, ne remplace pas la veill
 export const NAV_SCREEN_NOTE = L('L’écran reste allumé pendant la navigation : sur iPhone, le GPS s’arrête dès que l’écran s’éteint ou que Kornog passe en arrière-plan.', 'The screen stays on while navigating: on iPhone, the GPS stops as soon as the screen turns off or Kornog goes into the background.');
 const SMOOTHING = 0.3;
 const WIND_RETRY_MS = 5 * 60_000;
+/** How often the kept route is marked as still sailed. */
+const KEEP_MS = 5 * 60_000;
+export const NAV_RESUME_NOTICE = 'nav-resume';
 
 const nm2 = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nm1 = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -42,6 +47,7 @@ const fmtEta = (ms: number | null) => (ms === null ? '—' : hm.format(ms));
 let navigator_: Navigator | null = null;
 let lastRoute: NavPoint[] = [];
 let beginLast: (() => void) | null = null;
+let lastPlan: NavPlan | null = null;
 
 export function setNavigator(n: Navigator | null): void {
   navigator_ = n;
@@ -49,11 +55,12 @@ export function setNavigator(n: Navigator | null): void {
 /**
  * The route tool reports its points here so the toolbar can start a navigation on them. `begin`
  * is given when they are not known to clear the coast: it then starts the navigation itself, once
- * the coast is checked or with a warning.
+ * the coast is checked or with a warning. `plan`: where the points come from, and their hours.
  */
-export function setNavRoute(points: NavPoint[], begin?: () => void): void {
+export function setNavRoute(points: NavPoint[], begin?: () => void, plan: NavPlan | null = null): void {
   lastRoute = points.map((p) => ({ ...p }));
   beginLast = begin ?? null;
+  lastPlan = plan;
 }
 export function lastNavRoute(): NavPoint[] {
   return lastRoute;
@@ -63,13 +70,13 @@ export function routeAhead(): RouteAhead | null {
   return navigator_?.ahead() ?? null;
 }
 /** Start navigating the given route. False when there is no navigator or fewer than two points. */
-export function requestNavigation(points: NavPoint[]): boolean {
+export function requestNavigation(points: NavPoint[], plan: NavPlan | null = points === lastRoute ? lastPlan : null): boolean {
   if (!navigator_ || points.length < 2) return false;
   if (points === lastRoute && beginLast) {
     beginLast();
     return true;
   }
-  navigator_.start(points);
+  navigator_.start(points, plan);
   return true;
 }
 
@@ -88,6 +95,10 @@ interface WindHere {
 export class Navigator {
   active = false;
   readonly el: HTMLElement;
+  /** Stopped before the arrival: receives the route. */
+  onStop: ((s: NavSession) => void) | null = null;
+  private plan: NavPlan | null = null;
+  private keptAt = 0;
   private settings = loadNavSettings();
   private points: NavPoint[] = [];
   private next = 1;
@@ -132,15 +143,18 @@ export class Navigator {
 
   /* ---------------------------------------------------------------- lifecycle */
 
-  start(points: NavPoint[]): void {
+  start(points: NavPoint[], plan: NavPlan | null = null): void {
     if (points.length < 2) return;
     // A restart keeps the ownership of a GPS watch this navigation started
     const ownsGps = this.active && this.startedGps;
     if (this.active) this.teardown(false);
     this.active = true;
+    this.plan = plan;
+    this.ctx.notices?.dismiss(NAV_RESUME_NOTICE);
     // Without a map there is no layer to switch
     if (this.ctx.map) this.restoreLayer ??= showChartForNavigation(this.ctx);
     this.points = points.map((p) => ({ ...p }));
+    this.keptAt = 0;
     this.next = 1;
     this.placed = false;
     this.finished = false;
@@ -194,7 +208,9 @@ export class Navigator {
   stop(): void {
     if (!this.active) return;
     this.teardown(true);
+    clearSession();
     this.ctx.announce(L('Navigation arrêtée.', 'Navigation stopped.'));
+    if (!this.finished) this.onStop?.({ points: this.points, plan: this.plan });
   }
 
   private teardown(final: boolean): void {
@@ -413,8 +429,21 @@ export class Navigator {
     return { points: this.points.slice(this.next), waypoint: etaMs === null ? null : { number: w.number, total: w.total, etaMs } };
   }
 
+  /** The route stays on the device as long as it is not sailed to its end. */
+  private keep(): void {
+    const now = Date.now();
+    if (this.finished) {
+      if (this.keptAt) clearSession();
+      this.keptAt = 0;
+    } else if (now - this.keptAt >= KEEP_MS) {
+      this.keptAt = now;
+      saveSession({ points: this.points, plan: this.plan }, now);
+    }
+  }
+
   private render(): void {
     if (!this.active) return;
+    this.keep();
     this.nextEvent.update();
     const r = this.r;
     const last = this.points.length - 1;
@@ -558,7 +587,16 @@ export class Navigator {
     r.toWp = h('span.nav-hud__sub', { 'data-testid': 'nav-to-wp' });
     r.prev = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-prev', onclick: () => this.manual(-1) }, icon(ICONS.prev), h('span', null, L('Précédent', 'Previous')));
     r.nextBtn = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-next', onclick: () => this.manual(1) }, h('span', null, L('Suivant', 'Next')), icon(ICONS.next));
-    const stopBtn = h('button.nav-hud__btn.nav-hud__btn--stop', { type: 'button', 'data-testid': 'nav-stop', onclick: () => this.stop() }, icon(ICONS.close), h('span', null, L('Arrêter', 'Stop'), h('span.nav-hud__long', null, L(' la navigation', ' navigation'))));
+    const stopBtn = createHoldButton({
+      label: L('Arrêter', 'Stop'),
+      name: L('Arrêter la navigation : garder appuyé une seconde', 'Stop navigation: keep pressing for one second'),
+      confirm: L('Confirmer l’arrêt', 'Confirm stop'),
+      icon: ICONS.close,
+      class: 'nav-hud__btn nav-hud__btn--stop',
+      testid: 'nav-stop',
+      announce: this.ctx.announce,
+      onHold: () => this.stop()
+    });
     r.collapse = h('button.nav-hud__btn', { type: 'button', 'aria-expanded': 'true', 'data-testid': 'nav-collapse', onclick: () => this.setCollapsed(!this.collapsed) }, icon(ICONS.chevron), h('span', null, L('Réduire', 'Collapse')));
     r.polar = h('span.nav-hud__sub', { 'data-testid': 'nav-eta-polar' });
     r.toEnd = h('span.nav-hud__sub', { 'data-testid': 'nav-to-end' });

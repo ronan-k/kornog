@@ -4,7 +4,8 @@ import { KN_PER_MS } from '../../src/data/units';
 import { DEFAULT_STATE } from '../../src/state/store';
 import { SettingsStore } from '../../src/state/settings';
 import { encodeState } from '../../src/state/url';
-import { startRoute } from '../../src/tools/route';
+import { setNavigator, type Navigator } from '../../src/tools/nav';
+import { reopenTrip, startRoute } from '../../src/tools/route';
 import { Notices } from '../../src/ui/notices';
 import { until } from './route-helpers';
 
@@ -548,8 +549,36 @@ describe('departure, arrival, go', () => {
     open(named).close();
     document.body.replaceChildren();
     const t = open([]);
-    t.press('Reprendre le dernier itinéraire');
+    t.press('Reprendre la route : La Trinité → Houat');
     expect(coords(t.host)).toHaveLength(2);
+    t.close();
+  });
+
+  it('the last route is still offered when only the departure is known', () => {
+    open(named).close();
+    document.body.replaceChildren();
+    const t = open([named[1]]);
+    t.press('Reprendre la route : La Trinité → Houat');
+    expect(coords(t.host)).toHaveLength(2);
+    t.close();
+  });
+
+  it('a navigation takes the plan with it, hours included, and can open it again', async () => {
+    const start = vi.fn();
+    setNavigator({ start } as unknown as Navigator);
+    const t = open(named);
+    await until(() => planOf(t.host));
+    t.press('Démarrer');
+    const [points, plan] = start.mock.calls[0] as Parameters<Navigator['start']>;
+    expect(plan!.etasMs).toHaveLength(points.length);
+    expect(plan!.etasMs![0]).toBe(Math.floor(NOW / 60_000) * 60_000);
+    expect(plan!.trip).toMatchObject({ points: named, departure: null, mode: 'boat' });
+    expect(t.ctx.activeTool).toBeNull();
+    expect(reopenTrip(plan!.trip!)).toBe(true);
+    await until(() => planOf(t.host));
+    expect(coords(t.host)).toHaveLength(2);
+    expect(t.text('.plan:not(.departures)')).toContain('Houat');
+    setNavigator(null);
     t.close();
   });
 });

@@ -80,6 +80,10 @@
   outline: 4px solid var(--cockpit-focus);
   outline-offset: 2px;
 }
+/* The press fills it as it goes; the red is kept for the man overboard */
+.nav-hud__btn--stop.hold::before {
+  background: var(--cockpit-line);
+}
 .nav-hud__btn .icon {
   width: var(--space-5);
   height: var(--space-5);
