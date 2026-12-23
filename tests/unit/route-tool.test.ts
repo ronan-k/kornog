@@ -1046,6 +1046,8 @@ describe('the settings of the route', () => {
   it('the means of travel and a fixed speed are counted, and put back', () => {
     const t = open();
     [...fold(t).querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => plain(b) === 'Vitesse fixe')!.click();
+    // No boat to compare departures with
+    expect(t.host.querySelector<HTMLElement>('[data-testid="route-departures"]')!.hidden).toBe(true);
     expect(title(t)).toBe('Réglages avancés · 1 modifié');
     fold(t).querySelector<HTMLButtonElement>('.advanced__reset')!.click();
     expect([...fold(t).querySelectorAll('[role="radio"]')].find((b) => plain(b) === 'Polaires')!.getAttribute('aria-checked')).toBe('true');

@@ -1409,7 +1409,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     myBoat.root.hidden = !polarMode();
     stepField.hidden = !polarMode();
     speedField.hidden = polarMode();
-    plannerBtn.hidden = !polarMode();
+    showPlanner();
     limitFields.root.hidden = !polarMode();
     // The optimised route always keeps off the coast
     roundField.hidden = !boat;
@@ -1419,14 +1419,18 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   /** Distance text: nautical miles in boat mode, else km or miles per the user's units. */
   const dstr = (km: number, mi: boolean) => (mode.id === 'boat' ? formatNauticalMiles(km) : formatDistance(km, mi));
 
+  /** Departures are compared with a polar, and by the hour: that says nothing of weeks at sea. */
+  function showPlanner() {
+    plannerBtn.hidden = !polarMode() || ocean();
+  }
+
   function renderSummaryLine() {
     const mi = imperial(ctx);
     const points = followed?.points ?? wp.points;
     const len = pathLength(points);
     navBtn.disabled = !complete();
     plannerBtn.disabled = !complete();
-    // Days compared by the hour say nothing of weeks at sea
-    plannerBtn.hidden = ocean();
+    showPlanner();
     actions.hidden = seeResult.hidden = !complete();
     panel.root.toggleAttribute('data-answer', complete());
     const plan = chosen().plan;
