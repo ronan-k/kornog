@@ -59,7 +59,7 @@ import { PlaceHour } from './ui/place-hour';
 import { createOfflineBadge, createOfflineNotice, isOffline } from './ui/offline-badge';
 import { StartNote, StillShownNote } from './ui/start-note';
 import { leaveLightMode, startBootGuard } from './boot-guard';
-import { registerServiceWorker, watchStaleVersion } from './pwa';
+import { holdPublishedVersion, registerServiceWorker, watchStaleVersion } from './pwa';
 
 function applyTheme(settings: SettingsStore) {
   document.documentElement.dataset.theme = settings.dark() ? 'dark' : 'light';
@@ -974,10 +974,16 @@ async function boot() {
     }
   });
 
-  // The chart code is a lazy chunk: with a saved region, have the service worker hold it even if
-  // no forecast panel was opened while there was a network
+  // Charts and the two workers of the route come only when they are used: with a saved region, have
+  // the service worker hold them even if nothing asked for them while there was a network
+  let versionAsked = false;
   const keepChartCode = () => {
-    if (regions.list().length && !isOffline(connectivity)) void loadUPlot().catch(() => {});
+    if (!regions.list().length || isOffline(connectivity)) return;
+    void loadUPlot().catch(() => {});
+    // The list of regions changes at each step of a download: asked once
+    if (versionAsked || !navigator.serviceWorker?.controller) return;
+    versionAsked = true;
+    void holdPublishedVersion().then((answered) => (versionAsked = answered));
   };
   regions.subscribe(keepChartCode);
   void navigator.serviceWorker?.ready.then(keepChartCode);

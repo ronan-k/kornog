@@ -26,8 +26,17 @@ class FakeCache {
   async put(req: string | Request, res: Response) {
     this.store.set(norm(req), res);
   }
+  async add(url: string) {
+    this.store.set(norm(url), new Response('precached ' + url));
+  }
   async addAll(urls: string[]) {
-    for (const u of urls) this.store.set(norm(u), new Response('precached ' + u));
+    for (const u of urls) await this.add(u);
+  }
+  async keys() {
+    return [...this.store.keys()].map((url) => ({ url }));
+  }
+  async delete(req: string | Request) {
+    return this.store.delete(norm(req));
   }
 }
 
@@ -65,15 +74,17 @@ function load(fetchImpl: (req: Request, init?: RequestInit) => Promise<Response>
     location: new URL('sw.js', BASE),
     addEventListener: (type: string, fn: Handler) => (handlers[type] = fn),
     skipWaiting: vi.fn(async () => undefined),
-    clients: { claim: vi.fn(async () => undefined) }
+    clients: { claim: vi.fn(async () => undefined), matchAll: vi.fn(async () => []) }
   };
   const fetchMock = vi.fn(fetchImpl);
   new Function('self', 'caches', 'fetch', SOURCE)(self, caches, fetchMock);
+  /** What the worker still does once it has answered. */
+  let behind: Promise<unknown> | undefined;
   const dispatch = async (url: string, init: { method?: string; mode?: string; headers?: Record<string, string> } = {}) => {
     const request = new Request(url, { method: init.method ?? 'GET', headers: init.headers });
     if (init.mode) Object.defineProperty(request, 'mode', { value: init.mode });
     let promise: Promise<Response> | undefined;
-    handlers.fetch({ request, respondWith: (p: Promise<Response>) => (promise = p) });
+    handlers.fetch({ request, waitUntil: (p: Promise<unknown>) => (behind = p), respondWith: (p: Promise<Response>) => (promise = p) });
     return promise ? { handled: true as const, response: await promise } : { handled: false as const, response: undefined };
   };
   const lifecycle = async (type: 'install' | 'activate') => {
@@ -81,7 +92,7 @@ function load(fetchImpl: (req: Request, init?: RequestInit) => Promise<Response>
     handlers[type]({ waitUntil: (p: Promise<unknown>) => (promise = p) });
     await promise;
   };
-  return { caches, self, fetchMock, dispatch, lifecycle };
+  return { caches, self, fetchMock, dispatch, lifecycle, settled: () => behind };
 }
 
 const ok = (body = 'net', headers: Record<string, string> = {}) => new Response(body, { status: 200, headers });
@@ -155,11 +166,27 @@ describe('service worker: network-first', () => {
     }
   });
 
-  it('stores a successful network answer in the shell cache', async () => {
+  it('stores the page of the network, with its files, in the shell cache', async () => {
+    vi.useFakeTimers();
+    try {
+      const page = '<script src="./assets/app-1.js"></script>';
+      const sw = load(async (req) => ok(norm(req) === BASE + 'index.html' ? page : 'code'));
+      await sw.dispatch(BASE + 'index.html', { mode: 'navigate' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await sw.settled();
+      const cache = await sw.caches.open('kornog-shell-v2');
+      expect(await (await cache.match(BASE + 'index.html'))!.text()).toBe(page);
+      expect(await (await cache.match(BASE + 'assets/app-1.js'))!.text()).toBe('code');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stores another file of the site as it comes', async () => {
     const sw = load(async () => ok('fresh'));
-    await sw.dispatch(BASE + 'index.html', { mode: 'navigate' });
+    await sw.dispatch(BASE + 'boats/list.json');
     const cache = await sw.caches.open('kornog-shell-v2');
-    expect(await (await cache.match(BASE + 'index.html'))!.text()).toBe('fresh');
+    expect(await (await cache.match(BASE + 'boats/list.json'))!.text()).toBe('fresh');
   });
 });
 

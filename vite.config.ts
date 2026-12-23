@@ -21,9 +21,23 @@ function preloadMap(): Plugin {
   };
 }
 
+/** The page names every file of its version: public/sw.js holds them all before it lets the version before go. */
+function listFiles(): Plugin {
+  return {
+    name: 'kornog-list-files',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle }) {
+        const files = Object.keys(bundle ?? {}).filter((file) => file.startsWith('assets/'));
+        return files.length ? [{ tag: 'meta', attrs: { name: 'kornog-files', content: files.map((file) => `./${file}`).join(' ') }, injectTo: 'head' as const }] : [];
+      }
+    }
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [preloadMap()],
+  plugins: [preloadMap(), listFiles()],
   build: { target: 'es2022', sourcemap: false },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['maplibre-gl', '@openmeteo/weather-map-layer', '@openmeteo/file-reader'] },

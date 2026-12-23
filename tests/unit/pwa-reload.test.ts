@@ -48,6 +48,15 @@ describe('service worker registration', () => {
     expect(urls).not.toContain('https://elsewhere.org/assets/b.js');
   });
 
+  it('asks a new worker to hold the whole version, on a first visit and after an update', async () => {
+    for (const controlled of [false, true]) {
+      const { claim } = setup(controlled);
+      await settle();
+      claim();
+      await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.map((c) => c[0])).toContain('./index.html'));
+    }
+  });
+
   it('offers a new version, and reloads only when the user says so', async () => {
     const { reload, reg, next, show } = setup(true);
     await settle();

@@ -27,9 +27,17 @@ export function watchStaleVersion(notices: Notices): void {
 }
 
 /**
+ * Has the worker hold the whole published version, the files not opened yet included (charts, route
+ * workers): asking for the page is enough, it names them all. The answer is not read, and the page
+ * on screen does not change. Resolves with whether there was an answer.
+ */
+export const holdPublishedVersion = (): Promise<boolean> => fetch('./index.html').then((r) => r.ok, () => false);
+
+/**
  * A first visit loads the app before the worker is in charge, so nothing of it is kept for offline
  * use. Once the worker controls the page, ask for the same files again (from the browser's own
- * cache): they pass through the worker, which keeps them.
+ * cache): they pass through the worker, which keeps them. A new worker is asked the same: the one
+ * before may have left a version half kept.
  */
 async function keepShell(): Promise<void> {
   const mine = performance
@@ -37,6 +45,7 @@ async function keepShell(): Promise<void> {
     .map((e) => e.name)
     .filter((u) => u.startsWith(location.origin) && u.includes('/assets/'));
   await Promise.all([...new Set([...mine, new URL(maplibreWorkerUrl, document.baseURI).href])].map((u) => fetch(u).catch(() => {})));
+  await holdPublishedVersion();
 }
 
 export function registerServiceWorker(notices: Notices): void {
@@ -46,7 +55,7 @@ export function registerServiceWorker(notices: Notices): void {
     const updating = !!navigator.serviceWorker.controller;
     try {
       const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-      if (!updating) navigator.serviceWorker.addEventListener('controllerchange', () => void keepShell(), { once: true });
+      navigator.serviceWorker.addEventListener('controllerchange', () => void keepShell(), { once: true });
       reg.addEventListener('updatefound', () => {
         const next = reg.installing;
         next?.addEventListener('statechange', () => {
