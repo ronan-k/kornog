@@ -412,6 +412,12 @@ for (const width of [390, 320]) {
     const found: Record<string, string[]> = {};
     const look = async (name: string) => {
       const out = await spill(page);
+      // Whatever message is showing, the man-overboard button is never under it
+      const hid = await page.evaluate(() => {
+        const t = document.querySelector('.race-toast:not([hidden])')?.getBoundingClientRect();
+        return !!t && [...document.querySelectorAll('.race .mob-btn')].map((b) => b.getBoundingClientRect()).some((b) => b.width > 0 && t.top < b.bottom && t.bottom > b.top && t.left < b.right && t.right > b.left);
+      });
+      if (hid) out.push('a message covers the man-overboard button');
       if (out.length) found[name] = [...new Set(out)];
       await page.screenshot({ path: `test-results/race-200/${width}-${name}.png` });
     };

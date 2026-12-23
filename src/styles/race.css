@@ -314,6 +314,15 @@ html[data-race-night] body {
 }
 .race-toast {
   top: calc(env(safe-area-inset-top) + var(--space-3));
+  margin: 0;
+  pointer-events: none;
+}
+.race-toast--foot {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom) + var(--race-foot) + var(--space-3));
+}
+.race-toast--mid {
+  top: 42%;
 }
 .race-pick {
   bottom: calc(env(safe-area-inset-bottom) + var(--space-3));

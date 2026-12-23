@@ -289,6 +289,11 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const say = (text: string) => {
     toast.textContent = text;
+    // Just above the tabs, never over the man-overboard button at the top; locked, that button is at the foot too: half-way
+    const foot = lock.hidden ? tablist.offsetHeight : 0;
+    toast.classList.toggle('race-toast--foot', foot > 0);
+    toast.classList.toggle('race-toast--mid', !lock.hidden);
+    toast.style.setProperty('--race-foot', `${foot}px`);
     toast.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast.hidden = true), 3500);
