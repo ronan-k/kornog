@@ -103,3 +103,11 @@ it('gate: the leg can go to either end, the closer one is named', () => {
   const gate = template('banane', { line, twd: 0, beatM: 1000, laps: 2 }).marks[1];
   expect(courseOptions(gate)).toHaveLength(2);
 });
+
+describe('the sail line of a leg', () => {
+  it('a mark dead upwind is a beat, not a course at 0° to the wind (persona re-test)', async () => {
+    const { legSail } = await import('../../src/race/ui-course');
+    expect(legSail(0, 10)).toBe('Génois léger ou medium, au près en tirant des bords (marque à 0° du vent)');
+    expect(legSail(-90, 10)).toBe('Code 0, ou génois (90° du vent)');
+  });
+});

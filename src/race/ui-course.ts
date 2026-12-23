@@ -134,7 +134,7 @@ export function createCourseView(ui: RaceUi): RaceView {
         'button.race-marks__head',
         { type: 'button', 'aria-expanded': String(expanded), onclick: () => ((open = expanded ? null : m.id), rebuild()) },
         h('span.race-marks__no', { 'aria-hidden': 'true' }, String(i + 1)),
-        h('span.race-marks__text', null, h('strong', null, `${MARK_KINDS[m.kind]}${side}`), h('span', null, what), leg.twa === null ? null : h('span.race-marks__sail', null, L(`${sailHint(leg.twa, wind?.twsKn ?? null)} (${num(Math.abs(leg.twa))}° du vent)`, `${sailHint(leg.twa, wind?.twsKn ?? null)} (${num(Math.abs(leg.twa))}° off the wind)`))),
+        h('span.race-marks__text', null, h('strong', null, `${MARK_KINDS[m.kind]}${side}`), h('span', null, what), leg.twa === null ? null : h('span.race-marks__sail', null, legSail(leg.twa, wind?.twsKn ?? null))),
         icon(ICONS.chevron)
       ),
       expanded ? editor(m, i, leg.from) : null
@@ -215,4 +215,14 @@ export function createCourseView(ui: RaceUi): RaceView {
   }
 
   return { el, update: () => undefined, rebuild };
+}
+
+/** Under this, the mark is too close to the wind to sail straight at it: the leg is a beat. */
+const BEAT_DEG = 40;
+
+/** « Génois léger (0° du vent) » read as a course to steer: a mark upwind is reached by tacking. */
+export function legSail(twa: number, twsKn: number | null): string {
+  const a = num(Math.abs(twa));
+  const hint = sailHint(twa, twsKn);
+  return Math.abs(twa) < BEAT_DEG ? L(`${hint}, au près en tirant des bords (marque à ${a}° du vent)`, `${hint}, beating (mark ${a}° off the wind)`) : L(`${hint} (${a}° du vent)`, `${hint} (${a}° off the wind)`);
 }

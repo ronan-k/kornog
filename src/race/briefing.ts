@@ -60,6 +60,8 @@ export function modelsFromResponse(r: BriefingResponse, models: { api: string; l
 export interface ModelBrief {
   label: string;
   fromDir: number;
+  /** Speed at the start of the window. */
+  fromKn: number;
   toDir: number;
   /** Signed rotation over the window, positive to the right. */
   rotationDeg: number;
@@ -84,6 +86,8 @@ export interface Briefing {
   swingDeg: number;
   /** « split »: models turn in opposite directions. */
   rotation: 'right' | 'left' | 'steady' | 'split';
+  /** The models at the start of the window: the wind the line and the first beat are set for, not the mean of the race. */
+  start: { twd: number; twsKn: number; spreadDeg: number };
 }
 
 /** Under this, a rotation over the window is not worth a plan. */
@@ -116,7 +120,7 @@ function brief(m: ModelWind, fromS: number, toS: number): ModelBrief | null {
   const swing = all.map((d, k) => (turned += k ? angleDiff(all[k - 1], d) : 0));
   const [left, right] = [Math.min(...swing), Math.max(...swing)];
   const gusts = m.gust.filter((g, i): g is number => g != null && m.time[i] > fromS - 3600 && m.time[i] < toS + 3600);
-  return { label: m.label, fromDir: s[0].dir, toDir: s[STEPS].dir, rotationDeg, meanKn: s.reduce((a, x) => a + x.kn, 0) / s.length, gustKn: gusts.length ? Math.max(...gusts) : null, meanDir: meanDirection(s.map((x) => x.dir)) ?? s[0].dir, leftDir: norm360(all[0] + left), rightDir: norm360(all[0] + right), swingDeg: right - left };
+  return { label: m.label, fromDir: s[0].dir, fromKn: s[0].kn, toDir: s[STEPS].dir, rotationDeg, meanKn: s.reduce((a, x) => a + x.kn, 0) / s.length, gustKn: gusts.length ? Math.max(...gusts) : null, meanDir: meanDirection(s.map((x) => x.dir)) ?? s[0].dir, leftDir: norm360(all[0] + left), rightDir: norm360(all[0] + right), swingDeg: right - left };
 }
 
 export function buildBriefing(models: ModelWind[], fromS: number, toS: number): Briefing | null {
@@ -127,5 +131,7 @@ export function buildBriefing(models: ModelWind[], fromS: number, toS: number): 
   const right = list.filter((b) => b.rotationDeg >= STEADY_DEG).length;
   const left = list.filter((b) => b.rotationDeg <= -STEADY_DEG).length;
   const rotation = right && left ? 'split' : right * 2 > list.length ? 'right' : left * 2 > list.length ? 'left' : 'steady';
-  return { models: list, twd, twsKn, spreadDeg: Math.max(...list.map((b) => Math.abs(angleDiff(twd, b.meanDir)))), spreadKn: Math.max(...list.map((b) => Math.abs(b.meanKn - twsKn))), swingDeg: Math.max(...list.map((b) => b.swingDeg)), rotation };
+  const startTwd = meanDirection(list.map((b) => b.fromDir)) ?? twd;
+  const start = { twd: startTwd, twsKn: list.reduce((a, b) => a + b.fromKn, 0) / list.length, spreadDeg: Math.max(...list.map((b) => Math.abs(angleDiff(startTwd, b.fromDir)))) };
+  return { start, models: list, twd, twsKn, spreadDeg: Math.max(...list.map((b) => Math.abs(angleDiff(twd, b.meanDir)))), spreadKn: Math.max(...list.map((b) => Math.abs(b.meanKn - twsKn))), swingDeg: Math.max(...list.map((b) => b.swingDeg)), rotation };
 }

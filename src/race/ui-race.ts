@@ -125,7 +125,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const applyBriefing = () => {
     if (brief.status !== 'ready' || !brief.briefing) return;
     const b = brief.briefing;
-    session.setForecast({ twd: b.twd, twsKn: b.twsKn, sigma: Math.max(10, b.spreadDeg), for: briefAt?.from });
+    session.setForecast({ twd: b.start.twd, twsKn: b.start.twsKn, sigma: Math.max(10, b.start.spreadDeg), for: briefAt?.from });
   };
 
   async function loadForecast(force = false): Promise<void> {

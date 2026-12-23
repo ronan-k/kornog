@@ -261,7 +261,7 @@ export function createStartView(ui: RaceUi): RaceView {
       mute.hidden = s.phase !== 'countdown' || !session.data.settings.sound || ui.sound.ready;
       const l = s.toLine;
       const state = s.status?.state;
-      dist.set(l ? num(l.distM) : '—', l ? 'm' : '', l ? `±${num(l.sigmaM)} m` : s.stale ? L('GPS muet', 'GPS silent') : '', state === 'over' ? 'bad' : state === 'doubt' ? 'warn' : 'plain');
+      dist.set(l ? num(l.distM) : '—', l ? 'm' : '', l ? `${l.distM < 0 ? L('côté parcours, ', 'course side, ') : ''}±${num(l.sigmaM)} m` : s.stale ? L('GPS muet', 'GPS silent') : '', state === 'over' ? 'bad' : state === 'doubt' ? 'warn' : 'plain');
       const outside = l?.within === false;
       time.set(l?.timeS == null ? '—' : duration(l.timeS), '', l?.timeS == null ? (l && l.distM > 0 && (s.sogKn ?? 0) > 1 ? L(`au plus court ${duration(l.distM / (s.sogKn! * MS_PER_KN))}`, `at best ${duration(l.distM / (s.sogKn! * MS_PER_KN))}`) : '') : `±${num(Math.max(1, l.sigmaS!))} s${outside ? L(', hors des bouts', ', outside the ends') : ''}`, outside ? 'warn' : 'plain');
       length.set(s.geometry ? num(s.geometry.lengthM) : '—', s.geometry ? 'm' : '', s.geometry ? L(`relevé ${deg3(s.geometry.bearingDeg)} vrai`, `bearing ${deg3(s.geometry.bearingDeg)} true`) : '');

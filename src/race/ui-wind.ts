@@ -43,7 +43,7 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   const force = stepper({ label: L('Force', 'Wind speed'), get: () => w()?.twsKn ?? null, initial: () => 10, set: (v) => void (session.setStrength(v) || ui.say(L('Donnez d’abord la direction du vent.', 'Enter the wind direction first.'))), step: 1, bigStep: 5, min: 0, max: 60, format: (v) => L(`${num(v)} nd`, `${num(v)} kn`), testId: 'race-tws' });
   const useForecast = button(L('Reprendre la prévision', 'Go back to the forecast'), () => {
     const s = deps.state();
-    if (s.status === 'ready' && s.briefing) session.setWind({ twd: s.briefing.twd, twsKn: s.briefing.twsKn, sigma: Math.max(10, s.briefing.spreadDeg), source: 'forecast', for: deps.window().from });
+    if (s.status === 'ready' && s.briefing) session.setWind({ twd: s.briefing.start.twd, twsKn: s.briefing.start.twsKn, sigma: Math.max(10, s.briefing.start.spreadDeg), source: 'forecast', for: deps.window().from });
   });
 
   /* ---------- both tacks ---------- */

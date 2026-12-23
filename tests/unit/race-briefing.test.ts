@@ -20,6 +20,15 @@ describe('briefing of the race window', () => {
     expect(b.models[0].toDir).toBeCloseTo(20, 0);
   });
 
+  it('the wind for the start is the models at the start, not the mean of the race', () => {
+    // Persona re-test: models veering 230 to 310 over two hours gave 270 « for 09:00 »
+    const b = buildBriefing([model('A', [230, 270, 310], [8, 10, 12]), model('B', [240, 280, 320], [10, 12, 14])], 0, 2 * H)!;
+    expect(b.twd).toBeGreaterThan(270);
+    expect(b.start.twd).toBeCloseTo(235, 0);
+    expect(b.start.twsKn).toBeCloseTo(9, 5);
+    expect(b.start.spreadDeg).toBeCloseTo(5, 0);
+  });
+
   it('spread: how far the models are from their common mean', () => {
     const b = buildBriefing([model('A', [350, 350]), model('B', [10, 10]), model('C', [0, 0])], 0, H)!;
     expect(b.spreadDeg).toBeCloseTo(10, 0);
