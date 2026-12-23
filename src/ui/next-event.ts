@@ -52,6 +52,9 @@ export class NextEvent {
   /** Other limits than « Mes limites », in knots, set for the outing. */
   limits: (() => { windKn: number; gustKn: number } | null) | null = null;
 
+  /** An alert beside this card already tells the wind of now. */
+  windSaid = false;
+
   constructor(private ctx: AppContext, private live: LivePosition, private route: () => RouteAhead | null, testid: string) {
     this.button = h('button.next-event__btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.toggle() }, h('span.next-event__text', null, this.line, this.detail), icon(ICONS.chevron));
     this.el = h('section.next-event', { 'aria-label': L('Prochain événement', 'Next event'), 'data-testid': testid, 'data-tone': 'plain' }, this.button, this.list);
@@ -87,7 +90,8 @@ export class NextEvent {
         waypoint: route?.waypoint ?? null,
         forecast: this.forecast,
         limits: own ? { windMax: own.windKn / KN_PER_MS, gustMax: own.gustKn / KN_PER_MS, chosen: true } : { windMax: limits.windMax, gustMax: limits.gustMax, chosen: windowChosen },
-        units
+        units,
+        windSaid: this.windSaid
       })
     );
   }

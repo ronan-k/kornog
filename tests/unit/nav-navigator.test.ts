@@ -502,6 +502,8 @@ describe('Navigator and its wind alert', () => {
   it('warns with the limit that is crossed, and stops when switched off', async () => {
     const { nav } = await blowing(15, 27);
     expect(alerts(nav)).toBe('Rafales de 27 nd prévues vers 10:00, limite 25 nd.Régler l’alerte');
+    // Said once
+    expect(said(nav, '[data-testid="nav-next-event"] .next-event__line')).not.toMatch(/Rafales/);
     const box = q<HTMLInputElement>(nav, SWITCH);
     box.checked = false;
     box.dispatchEvent(new Event('change'));

@@ -43,6 +43,16 @@ describe('the next event', () => {
     expect(o.line).toBe('Rafales prévues à 30 nd en ce moment, au-dessus de la limite par défaut de 25 nd');
   });
 
+  it('leaves to the alert above it the wind it tells already, and never calls that wind within the limits', () => {
+    const blowing = forecast({ gustAt: () => 15 });
+    const alone = run({ forecast: blowing, windSaid: true });
+    expect(alone.line).not.toMatch(/Rafales/);
+    expect(alone.line + alone.detail).not.toMatch(/sous vos limites|[Rr]ien dans/);
+    // Still in the list, and a wind that comes later is still news
+    expect(kinds(alone)).toContain('gust');
+    expect(run({ forecast: forecast({ gustAt: (h) => (h >= 2 ? 15 : 8) }), windSaid: true }).line).toContain('Rafales');
+  });
+
   it('takes the nearest of several, the waypoint aside', () => {
     const o = run({ waypoint: { number: 2, total: 4, etaMs: NOW + 0.5 * H, source: 'd’après le plan (19:00), à l’heure' }, forecast: forecast({ gustAt: (h) => (h >= 2 ? 15 : 8), windAt: (h) => (h >= 3 ? 11 : 5) }) });
     // A waypoint is known already on this screen: it does not hide a gust within three hours

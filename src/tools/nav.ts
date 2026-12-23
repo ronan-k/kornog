@@ -601,6 +601,10 @@ export class Navigator {
     const fresh = [...now].filter((k) => !this.alerts.has(k));
     this.alerts = now;
     if (fresh.length) this.signal();
+    if (this.nextEvent.windSaid !== now.has('wind')) {
+      this.nextEvent.windSaid = now.has('wind');
+      this.nextEvent.update(true);
+    }
     const msgs: string[] = [];
     if (this.event && Date.now() - this.eventAt > EVENT_MS) this.event = '';
     if (now.has('gps')) msgs.push(L(`Position GPS perdue depuis ${int.format(Math.floor(fixAge / 10_000) * 10)} s.`, `GPS position lost for ${int.format(Math.floor(fixAge / 10_000) * 10)} s.`));

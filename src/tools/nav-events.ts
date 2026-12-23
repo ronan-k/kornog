@@ -74,6 +74,8 @@ export interface OutlookInput {
   /** m/s */
   limits: { windMax: number; gustMax: number; chosen: boolean };
   units: UnitPrefs;
+  /** The wind of now is above the limits and an alert says so just above: not told twice. */
+  windSaid?: boolean;
 }
 
 export interface Outlook {
@@ -195,15 +197,18 @@ export function outlook(o: OutlookInput): Outlook {
   if (o.placeAgeMs > SILENT_MS) notes.push(L(`calculé depuis la position d’il y a ${ageText(o.placeAgeMs)}`, `computed from the position of ${ageText(o.placeAgeMs)} ago`));
   const soon = events.filter((e) => e.atMs <= now + LINE_H * HOUR * 1000);
   // The next waypoint is on the navigation screen already: it takes the line when nothing else does
-  const main = soon.find((e) => e.kind !== 'waypoint') ?? soon[0];
+  const isWind = (e: SeaEvent) => e.kind === 'gust' || e.kind === 'wind';
+  const told = (e: SeaEvent) => !!o.windSaid && isWind(e) && e.atMs <= now + HOUR * 1000;
+  const news = soon.filter((e) => !told(e));
+  const main = news.find((e) => e.kind !== 'waypoint') ?? news[0];
   const aged = old ? L(', prévision ancienne', ', old forecast') : '';
   const nothing = gap || L(`rien dans les ${LINE_H} prochaines heures, ${selon}${aged}`, `nothing in the next ${LINE_H} hours, ${selon}${aged}`);
   const unsure = Boolean(gap) || old;
-  const isWind = (e: SeaEvent) => e.kind === 'gust' || e.kind === 'wind';
   const glance = (unsure && f.status !== 'loading') || soon.some((e) => isWind(e) || e.kind === 'stream');
+  if (!main && soon.length) return { line: L(`Rien d’autre dans les ${LINE_H} prochaines heures`, `Nothing else in the next ${LINE_H} hours`), detail: upper([`${selon}${aged}`, ...notes].join(' · ')), tone: unsure ? 'unknown' : 'plain', glance, events, notes };
   if (!main) return { line: upper(nothing), detail: upper(notes.join(' · ')), tone: unsure ? 'unknown' : 'plain', glance, events, notes };
-  const later = soon.find(isWind);
-  const wind = isWind(main)
+  const later = news.find(isWind);
+  const wind = isWind(main) || (!later && soon.some(told))
     ? gap
     : later
       ? L(`puis ${lower(later.text)}`, `then ${lower(later.text)}`)
