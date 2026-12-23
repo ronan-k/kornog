@@ -95,17 +95,22 @@ export function decodeWater(bytes: Uint8Array): WaterShapes | null {
 /** Sub-cells per side of a cell: what decides that all of a cell is water. */
 const SUB = 4;
 
-/** Write one tile into the mask, replacing what its cells said. */
-export function paintTile(g: LandGrid, z: number, x: number, y: number, shapes: WaterShapes): void {
+/** Where a tile lies in the mask: its north-west cell (negative when the edge of the mask cuts it) and its side, in cells. */
+function tilePlace(g: LandGrid, { z, x, y }: TileId): { gx: number; gy: number; n: number } {
   const n = g.world / 2 ** z;
-  const size = n * SUB;
-  const wet = new Uint8Array(size * size);
-  for (const rings of shapes) fillRings(wet, size, rings);
   // The copy of the tile that falls in the grid, across the 180th meridian too
   let gx = x * n - g.x0;
   while (gx + n <= 0) gx += g.world;
   while (gx >= g.w && gx - g.world + n > 0) gx -= g.world;
-  const gy = y * n - g.y0;
+  return { gx, gy: y * n - g.y0, n };
+}
+
+/** Write one tile into the mask, replacing what its cells said. */
+export function paintTile(g: LandGrid, z: number, x: number, y: number, shapes: WaterShapes): void {
+  const { gx, gy, n } = tilePlace(g, { z, x, y });
+  const size = n * SUB;
+  const wet = new Uint8Array(size * size);
+  for (const rings of shapes) fillRings(wet, size, rings);
   for (let j = Math.max(0, -gy); j < n && gy + j < g.h; j++)
     for (let i = Math.max(0, -gx); i < n && gx + i < g.w; i++) {
       let all = WATER;
@@ -402,10 +407,8 @@ async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan,
 
 /** The mask under a tile, copied. */
 function landCells(g: LandGrid, t: TileId): Uint8Array {
-  const n = g.world / 2 ** t.z;
+  const { gx, gy, n } = tilePlace(g, t);
   const out = new Uint8Array(n * n);
-  const gx = (((t.x * n - g.x0) % g.world) + g.world) % g.world;
-  const gy = t.y * n - g.y0;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (gy + j >= 0 && gy + j < g.h && gx + i < g.w) out[j * n + i] = g.cells[(gy + j) * g.w + gx + i];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (gy + j >= 0 && gy + j < g.h && gx + i >= 0 && gx + i < g.w) out[j * n + i] = g.cells[(gy + j) * g.w + gx + i];
   return out;
 }

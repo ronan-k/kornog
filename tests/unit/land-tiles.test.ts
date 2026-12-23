@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PbfWriter } from 'pbf';
 import { samplePolyline } from '../../src/tools/geo';
 import { cellKm, createGrid, LAND, mercX, mercY, pathClear, pointOf, stateAt, UNKNOWN, WATER } from '../../src/tools/routing/land-grid';
-import { decodeWater, LandUnavailableError, MAX_BASE_TILES, MAX_CELLS, paintTile, planMask, routeByWater, type WaterShapes } from '../../src/tools/routing/land-tiles';
+import { decodeWater, LandUnavailableError, maskBox, MAX_BASE_TILES, MAX_CELLS, paintTile, planMask, routeByWater, type WaterShapes } from '../../src/tools/routing/land-tiles';
 
 const ring = (...xy: number[]) => Float32Array.from(xy);
 const rect = (x0: number, y0: number, x1: number, y1: number) => ring(x0, y0, x1, y0, x1, y1, x0, y1);
@@ -142,6 +142,28 @@ describe('routeByWater', () => {
     expect(pathClear(r.grid, Uint8Array.from(r.grid.cells, (c) => (c === LAND ? 0 : 1)), r.path)).toBe(true);
     expect(stateAt(r.grid, { lat: 46.549, lon: -4.4 })).toBe(LAND);
   });
+  for (const side of ['west', 'east'] as const)
+    it(`sees new land in a fine tile that the ${side} edge of the mask cuts`, async () => {
+      const [from, to] = [{ lat: 47, lon: -4 }, { lat: 47.3, lon: -4 }];
+      const edge = maskBox([from, to])[side];
+      const n = 2 ** 14;
+      const x = Math.floor(mercX(edge, n)) + (side === 'west' ? 1 : 0);
+      const inner = (x / n) * 360 - 180;
+      const island = (z: number, tx: number, ty: number, w: number, s: number, e: number, north: number) => {
+        const cut = (v: number) => Math.max(-0.1, Math.min(1.1, v));
+        const [x0, y0, x1, y1] = [cut(lonX(w, z) - tx), cut(latY(north, z) - ty), cut(lonX(e, z) - tx), cut(latY(s, z) - ty)];
+        return x1 > x0 && y1 > y0 ? [rect(x0, y0, x1, y1)] : [];
+      };
+      const mid = (edge + inner) / 2;
+      // A wall whose only gap is the tile on the edge, and in that gap an islet that only the finest tiles show
+      const readTile = async (z: number, tx: number, ty: number): Promise<WaterShapes> => [
+        [FULL, ...(side === 'west' ? island(z, tx, ty, inner - 0.001, 47.14, -3, 47.16) : island(z, tx, ty, -5, 47.14, inner + 0.001, 47.16)), ...(z === 14 ? island(z, tx, ty, mid - 0.0035, 47.1485, mid + 0.0035, 47.1515) : [])]
+      ];
+      const r = await routeByWater([from, to], src, { readTile, marginKm: 0.05 });
+      if (!r.ok) throw new Error(r.reason);
+      expect(r.fineZoom).toBe(14);
+      expect(pathClear(r.grid, Uint8Array.from(r.grid.cells, (c) => (c === LAND ? 0 : 1)), r.path)).toBe(true);
+    });
   for (const marginKm of [0.1852, 0.463, 1.852])
     it(`reads every fine tile the path crosses, corners included (${marginKm} km from the coast)`, async () => {
       for (let k = 0; k < 14; k++) {
