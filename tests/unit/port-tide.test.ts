@@ -62,6 +62,17 @@ describe('with the sill the sailor typed for this port', () => {
     saveSill(RE.lat, RE.lon, { sill: -5, draught: 1.8, margin: 0.5 });
     expect(portAccess(RE, LOW, 'arrival', DEFAULT_UNITS)!.kind).toBe('open');
   });
+  it('a sill typed elsewhere in the port may be that of another basin: said, and never « enough water »', () => {
+    // 0.6 km away
+    saveSill(RE.lat + 0.0054, RE.lon, { sill: 1.5, draught: 1.8, margin: 0.5 });
+    const open = portAccess(RE, HIGH, 'arrival', DEFAULT_UNITS)!;
+    expect(open.kind).toBe('check');
+    expect(plain(open.text)).toMatch(/^Arrivée à 18:00 : assez d’eau sur le seuil saisi à 600 m d’ici, de 1[56]:\d\d à 2\d:\d\d\. Vérifiez que c’est celui de votre bassin\.$/);
+    expect(plain(open.short)).toBe('seuil saisi à 600 m : à vérifier');
+    const shut = portAccess(RE, LOW, 'arrival', DEFAULT_UNITS)!;
+    expect(shut.kind).toBe('shut');
+    expect(plain(shut.text)).toMatch(/pas assez d’eau sur le seuil saisi à 600 m d’ici\. Vous passez de .*\. Vérifiez que c’est celui de votre bassin\.$/);
+  });
   it('the sill of another port is not used', () => {
     saveSill(46.159, -1.151, { sill: 1.5, draught: 1.8, margin: 0.5 });
     expect(portAccess(RE, LOW, 'arrival', DEFAULT_UNITS)!.kind).toBe('low');

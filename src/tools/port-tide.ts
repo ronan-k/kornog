@@ -12,12 +12,14 @@ import { L, LOCALE } from '../i18n';
 import { enclosedWater, nearestPort, portExtremes, tidalLevel } from '../data/tides';
 import type { TideExtreme } from '../data/turning-points';
 import { formatValue, type UnitPrefs } from '../data/units';
-import type { LatLon } from './geo';
+import { haversine, type LatLon } from './geo';
 import { sillAt, sillNear } from './sill';
 
 const HOUR = 3600;
 const LOW_SHARE = 1 / 8;
 const SMALL_RANGE_M = 2;
+/** Farther than this from where it was typed, a sill may be that of another basin of the port. */
+const SAME_BASIN_KM = 0.2;
 
 const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
 const dayHm = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -59,8 +61,8 @@ export function tideWords(tide: PortTide, units: UnitPrefs): string {
 }
 
 export interface PortAccess {
-  /** low: to be checked by the sailor; shut and open: judged on the sill they typed. */
-  kind: 'low' | 'shut' | 'open';
+  /** low: to be checked by the sailor; shut and open: judged on the sill they typed; check: enough water, on a sill typed elsewhere in the port. */
+  kind: 'low' | 'shut' | 'open' | 'check';
   text: string;
   /** In a few words, for the cards. */
   short: string;
@@ -79,13 +81,17 @@ export function portAccess(p: LatLon, atMs: number, end: 'arrival' | 'departure'
     if (r.status !== 'refused') {
       const at = clock(t, atMs);
       const start = arriving ? L(`Arrivée à ${at}`, `Arrival at ${at}`) : L(`Départ à ${at}`, `Departure at ${at}`);
+      const km = haversine(p, sill);
+      const away = km > SAME_BASIN_KM ? tied(`${Math.round(km * 10) * 100} m`) : null;
+      const which = away ? L(`sur le seuil saisi à ${away} d’ici`, `over the sill entered ${away} from here`) : L('sur le seuil que vous avez saisi', 'over the sill you entered');
+      const doubt = away ? L(' Vérifiez que c’est celui de votre bassin.', ' Check that it is the one of your basin.') : '';
       const now = r.windows.find((w) => w.open.safe <= t && w.close.safe >= t);
       const hours = (w: (typeof r.windows)[number]) => L(`de ${clock(w.open.safe, atMs)} à ${clock(w.close.safe, atMs)}`, `from ${clock(w.open.safe, atMs)} to ${clock(w.close.safe, atMs)}`);
-      if (now) return { kind: 'open', text: L(`${start} : assez d’eau sur le seuil que vous avez saisi${r.status === 'always' ? '' : `, ${hours(now)}`}.`, `${start}: enough water over the sill you entered${r.status === 'always' ? '' : `, ${hours(now)}`}.`), short: '' };
+      if (now) return { kind: away ? 'check' : 'open', text: L(`${start} : assez d’eau ${which}${r.status === 'always' ? '' : `, ${hours(now)}`}.`, `${start}: enough water ${which}${r.status === 'always' ? '' : `, ${hours(now)}`}.`) + doubt, short: away ? L(`seuil saisi à ${away} : à vérifier`, `sill entered ${away} away: to be checked`) : '' };
       const next = r.windows.find((w) => w.open.safe > t);
       return {
         kind: 'shut',
-        text: L(`${start} : pas assez d’eau sur le seuil que vous avez saisi. ${next ? `Vous passez ${hours(next)}.` : 'Aucun passage sûr dans les 24 h.'}`, `${start}: not enough water over the sill you entered. ${next ? `You can pass ${hours(next)}.` : 'No safe passage within 24 h.'}`),
+        text: L(`${start} : pas assez d’eau ${which}. ${next ? `Vous passez ${hours(next)}.` : 'Aucun passage sûr dans les 24 h.'}`, `${start}: not enough water ${which}. ${next ? `You can pass ${hours(next)}.` : 'No safe passage within 24 h.'}`) + doubt,
         short: arriving ? L('seuil : pas assez d’eau à l’arrivée', 'sill: not enough water on arrival') : L('seuil : pas assez d’eau au départ', 'sill: not enough water on departure')
       };
     }
