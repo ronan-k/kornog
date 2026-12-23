@@ -58,6 +58,31 @@ describe('the whole answer', () => {
   });
 });
 
+describe('the coast', () => {
+  /** A router whose finest tiles show more land the first `more` times. */
+  const fake = (more: number) => {
+    let left = more;
+    const way = (places: { lat: number; lon: number }[]) => ({ ok: true, path: places.map((p, user) => ({ ...p, user })) });
+    let asked: { lat: number; lon: number }[] = [];
+    return { solve: vi.fn(async (p: typeof asked) => way((asked = p))), again: vi.fn(async () => way(asked)), check: vi.fn(async () => ({ changed: left-- > 0 })), mask: vi.fn(async () => ({ marker: true })), destroy: vi.fn() };
+  };
+  const ask = (router: ReturnType<typeof fake>) => {
+    const search = vi.fn(async (r: Parameters<typeof runIsochroneInline>[0]) => runIsochroneInline({ ...r, land: null }));
+    return { search, answer: new RaceJudge({ client: client(), map: null, ...judge, search, router: router as never }).judge({ points: slow, marks: null, polar: POLAR, sail: SAIL }, signal(), () => undefined) };
+  };
+  it('is looked at again when finer tiles show more land, and lets the router go', async () => {
+    const router = fake(1);
+    const { answer, search } = ask(router);
+    expect(await answer).toMatchObject({ ok: true, coast: true });
+    expect(router.again).toHaveBeenCalledTimes(1);
+    expect(router.destroy).toHaveBeenCalled();
+    expect(search.mock.calls.every(([r]) => r.land)).toBe(true);
+  });
+  it('is said not to be read when it never settles', async () => {
+    expect(await ask(fake(9)).answer).toMatchObject({ ok: true, coast: false });
+  });
+});
+
 describe('the race inside the sail', () => {
   const store = (race: object) => ({ getItem: (k: string) => (k === RACE_KEY ? JSON.stringify(race) : null), setItem: () => undefined });
   const end = slow[slow.length - 1].t;

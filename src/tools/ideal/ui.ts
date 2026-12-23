@@ -243,6 +243,7 @@ export function createIdealPanel(deps: IdealPanelDeps): IdealPanel {
     const last = a.times.length - 1;
     overlay.show({ mine: points, best: a.ideal, places: a.times.map((t, i) => ({ at: placeAt(points, t), label: i === 0 ? L('D', 'S') : i === last ? L('A', 'F') : String(i), name: placeName(i, last) })) });
     const everything = [...points, ...a.ideal];
+    let inView: LatLon[] = everything;
     const title = h('h3', { tabindex: '-1', 'data-testid': 'ideal-gap' }, headline(c));
     const sail = sailSettings(loadPolarPrefs());
     const lossS = (f: Finding) => (f.way === 'run' ? sail.gybeLossS : sail.tackLossS);
@@ -252,16 +253,24 @@ export function createIdealPanel(deps: IdealPanelDeps): IdealPanel {
         for (const r of rows) r.setAttribute('aria-pressed', String(r === row && on));
         const lost = on ? between(points, f.from, f.to) : [];
         overlay.point(lost);
-        fit(on ? lost : everything);
+        fit((inView = on ? lost : everything));
       } }, h('strong', null, findingTitle(f, last)), h('span', null, findingText(f, c.legs[f.leg], lossS(f), units())));
       return row;
     });
     const parts = c.verdict === 'lost' ? shares(c) : '';
+    // On a phone the panel covers most of the map: fold it, its own button opens it again
+    const fold = root.closest('.live')?.querySelector<HTMLElement>('.live__toggle');
+    const seeMap = deps.map && fold && h('button.btn.ideal__map', { type: 'button', 'data-testid': 'ideal-map', onclick: () => {
+      fold.click();
+      fold.focus();
+      fit(inView);
+    } }, L('Voir les deux routes sur la carte', 'See both routes on the map'));
     append(result, [
       title,
       h('p', null, timesText(c)),
       h('p.ideal__doubt', { 'data-testid': 'ideal-doubt' }, doubt(c, units())),
       deps.map && h('p.ideal__key', null, h('span', null, h('span.ideal__line', { 'aria-hidden': 'true' }), L('votre trace', 'your track')), h('span', null, h('span.ideal__line.ideal__line--best', { 'aria-hidden': 'true' }), L('route idéale', 'ideal route'))),
+      seeMap,
       !a.coast && h('p.ideal__warn', null, L('Trait de côte non lu\u00a0: la route idéale peut couper la terre, et l’écart être trop grand.', 'Coastline not read: the ideal route may cut across land, and the gap be too large.')),
       rows.length > 0 && h('h4', null, L('Où le temps est parti', 'Where the time went')),
       rows.length > 0 && h('ol.ideal__losses', { 'data-testid': 'ideal-losses' }, ...rows.map((r) => h('li', null, r))),
@@ -296,10 +305,11 @@ export function createIdealPanel(deps: IdealPanelDeps): IdealPanel {
     const panel = (root.closest('.live') ?? root).getBoundingClientRect();
     const side = Math.min(60, box.width / 8);
     const above = panel.top - box.top > box.bottom - panel.bottom;
+    const free = panel.top - box.top;
     const padding =
       panel.width < box.width * 0.6
-        ? { top: 100, bottom: 130, left: Math.min(box.width / 2, panel.right - box.left + 40), right: side + 40 }
-        : { top: above ? Math.min(box.height * 0.2, 90) : Math.min(box.height * 0.6, panel.bottom - box.top + 24), bottom: above ? Math.min(box.height * 0.65, box.bottom - panel.top + 24) : 110, left: side, right: side };
+        ? { top: 150, bottom: 190, left: Math.min(box.width / 2, panel.right - box.left + 40), right: side + 40 }
+        : { top: above ? Math.min(210, free * 0.35) : Math.min(box.height * 0.6, panel.bottom - box.top + 24), bottom: above ? Math.min(box.height * 0.75, box.bottom - panel.top + 70) : 110, left: side, right: side };
     const [lats, lons] = [points.map((p) => p.lat), points.map((p) => p.lon)];
     map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding, maxZoom: 14, duration: deps.settings.reducedMotion() ? 0 : 600 });
   }

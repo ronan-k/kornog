@@ -130,6 +130,13 @@ for (const [width, height, scheme, lang] of [[390, 844, 'light', ''], [320, 640,
     await ideal.locator('.ideal__loss').first().click();
     await settled(page);
     await shot(page, `${name}-loss`);
+    await page.getByTestId('ideal-map').click();
+    await expect(page.locator('.live')).toHaveClass(/is-collapsed/);
+    await expect(page.getByTestId('live-toggle')).toBeFocused();
+    await settled(page);
+    await shot(page, `${name}-map`);
+    await page.getByTestId('live-toggle').click();
+    await expect(page.getByTestId('ideal-gap')).toBeVisible();
     for (const s of await ideal.locator('.ideal__more > summary').all()) await s.click();
     await ideal.getByTestId('ideal-marks').scrollIntoViewIfNeeded();
     await shot(page, `${name}-marks`);

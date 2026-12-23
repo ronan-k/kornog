@@ -1,8 +1,7 @@
 /* « Régate idéale » in the logbook, and its marks on the map. Only tokens, never raw colours. */
 .ideal,
 .ideal__form,
-.ideal__result,
-.ideal__more[open] {
+.ideal__result {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -49,7 +48,7 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  margin: 0;
+  margin-inline: 0;
   padding: 0;
   border: 0;
 }
@@ -98,6 +97,12 @@
   gap: var(--space-1) var(--space-4);
   font-size: var(--font-size-sm);
 }
+/* On a wide screen the map is beside the panel */
+@media (min-width: 900px) {
+  .ideal__map {
+    display: none;
+  }
+}
 .ideal__line {
   display: inline-block;
   width: var(--space-5);
@@ -135,6 +140,10 @@
   min-height: var(--touch-target);
   line-height: var(--touch-target);
   cursor: pointer;
+}
+/* The content of an open block is no flex item of it */
+.ideal__more[open] > * + * {
+  margin-top: var(--space-3);
 }
 .ideal__more ul {
   display: flex;

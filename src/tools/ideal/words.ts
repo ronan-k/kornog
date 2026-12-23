@@ -40,7 +40,7 @@ const WAY: Record<Way, string> = { beat: L('au près', 'upwind'), reach: L('au l
 
 export function headline(c: Comparison): string {
   if (c.verdict === 'faster') return L(`Plus vite que la polaire, d’environ ${rough(c.gapMs)}`, `Faster than the polar, by about ${rough(c.gapMs)}`);
-  if (c.verdict === 'lost') return L(`Environ ${rough(c.gapMs)} perdues sur la route idéale`, `About ${rough(c.gapMs)} lost on the ideal route`);
+  if (c.verdict === 'lost') return L(`Environ ${rough(c.gapMs)} perdues sur la route idéale`, `About ${rough(c.gapMs)} lost to the ideal route`);
   if (roughMin(c.gapMs) <= 3) return L('Aussi bien que la route idéale, à quelques minutes près', 'As good as the ideal route, give or take a few minutes');
   return L(`Environ ${rough(c.gapMs)} d’écart, trop peu pour conclure`, `About ${rough(c.gapMs)} apart, too little to conclude`);
 }

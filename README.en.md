@@ -64,7 +64,7 @@ On iPhone, Safari and the home screen app do not share their data: save your fav
   The track remains indicative: it knows nothing about depths, bridges or regulated areas.
 
   <p align="center"><img src="docs/screenshots/itineraire.jpg" width="720" alt="Route from the roadstead of Brest to Douarnenez bay: the track goes round the Crozon peninsula, the direct path remains dotted, the passage plan flags night and the tidal stream in the Goulet"></p>
-- **Navigate.** Starts from the route. Heading and distance to the next waypoint, GPS speed and course, anchoring (how much chain for the tide and the gusts, swinging circle, then alarm), logbook with GPX export. Keep Kornog open and the screen on: if it is closed, it cannot sound.
+- **Navigate.** Starts from the route. Heading and distance to the next waypoint, GPS speed and course, anchoring (how much chain for the tide and the gusts, swinging circle, then alarm), logbook with GPX export. After a coastal race, “Ideal race” compares the track with your boat's best route in the wind forecast that day. Keep Kornog open and the screen on: if it is closed, it cannot sound.
 - **Race.** A screen with five tabs, made to be read on deck:
   - **Start**: countdown, flags, start line and time to reach it;
   - **Course**: marks, rounding direction, saved courses;
