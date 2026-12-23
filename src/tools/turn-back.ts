@@ -1,6 +1,6 @@
 /**
  * « Rentrer avant »: the last moment to turn round and still be home by a given time. The boat goes
- * on along its route (or its course) at its present speed, then sails the same line back and the way
+ * on along its route at the pace of its arrival (or on its course at its present speed), then sails the same line back and the way
  * home, with its polar, the forecast wind and the stream, by the engine of the route planner. The
  * first moment that fails ends the search: a later one may work on paper (a calm that passes), but a
  * sailor cannot be told to leave in it.

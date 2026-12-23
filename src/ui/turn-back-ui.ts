@@ -48,6 +48,8 @@ const SPEEDS = 60;
 export interface FollowedLine {
   points: LatLon[];
   behind: LatLon[];
+  /** Mean speed along the route up to the arrival shown; null when no hour is. */
+  paceKn: number | null;
 }
 
 interface Answer {
@@ -165,9 +167,11 @@ export class TurnBackControl {
       this.answer = { result, at: now, from: here, notes, failed };
     };
     try {
-      const speedKn = median(this.speeds);
-      const reach = reachKm(speedKn, goal.deadlineMs - now);
       const route = this.route?.() ?? null;
+      // The speed of the moment, on the heading of the moment, says nothing of the legs ahead
+      const pace = route?.paceKn ?? null;
+      const speedKn = pace ?? median(this.speeds);
+      const reach = reachKm(speedKn, goal.deadlineMs - now);
       const { motion } = this.live_;
       const cog = motion?.moving ? motion.cogDeg : null;
       const out = before(route ? [here, ...route.points] : cog !== null && reach > 0 ? [here, destination(here, cog, reach)] : [here], reach);
@@ -183,7 +187,7 @@ export class TurnBackControl {
       const result = turnBack({ now, out, home: way.points, speedKn: out.length > 1 ? speedKn : 0, deadlineMs: goal.deadlineMs, marginMs: goal.marginMin * 60_000, polar, sail, wind: f.wind, current: f.current ?? undefined });
       const kn = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 }).format(speedKn);
       const notes = [
-        out.length === 1 ? L('Jusque-là, le bateau est supposé rester ici.', 'Until then, the boat is assumed to stay here.') : route ? L(`Jusque-là : suite de la route à ${kn} nd, votre vitesse actuelle, puis retour par le même chemin.`, `Until then: on along the route at ${kn} kn, your present speed, then back the same way.`) : L(`Jusque-là : même cap à ${kn} nd, puis retour par le même chemin.`, `Until then: same course at ${kn} kn, then back the same way.`),
+        out.length === 1 ? L('Jusque-là, le bateau est supposé rester ici.', 'Until then, the boat is assumed to stay here.') : route ? L(`Jusque-là : suite de la route à ${kn} nd, ${pace === null ? 'votre vitesse actuelle' : 'l’allure de l’arrivée affichée'}, puis retour par le même chemin.`, `Until then: on along the route at ${kn} kn, ${pace === null ? 'your present speed' : 'the pace of the arrival shown'}, then back the same way.`) : L(`Jusque-là : même cap à ${kn} nd, puis retour par le même chemin.`, `Until then: same course at ${kn} kn, then back the same way.`),
         L(`Retour à la voile : ${polar.label}, rendement ${Math.round(prefs.efficiency * 100)} %. Vent prévu, prévision reçue à ${clockText(f.fetchedAt, now, goal.tz)}${f.stale ? ', hors ligne' : ''}.`, `Sailing back: ${polar.label}, efficiency ${Math.round(prefs.efficiency * 100)}%. Forecast wind, received at ${clockText(f.fetchedAt, now, goal.tz)}${f.stale ? ', offline' : ''}.`),
         f.current ? L('Courant du modèle compté ; il sous-estime les passages resserrés.', 'Model current counted; it understates the narrows.') : L('Courant non pris en compte : pas de prévision ici.', 'Current not taken into account: no forecast here.'),
         ...(way.checked ? [] : [L('Côte non vérifiée : la ligne du retour peut traverser la terre, et le vrai chemin être plus long.', 'Coast not checked: the line back may cross land, and the real way be longer.')])

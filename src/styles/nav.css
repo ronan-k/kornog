@@ -122,7 +122,19 @@
   grid-template-columns: 1fr 1fr;
 }
 .nav-hud__grid {
-  grid-template-columns: 2fr 3fr;
+  grid-template-columns: 3fr 2fr;
+}
+/* The hour of arrival is read from afar, like the bearing */
+.nav-hud__grid > :first-child .nav-hud__value {
+  font-size: var(--cockpit-size-hero);
+  line-height: 1;
+}
+/* One hour alone takes the row */
+.nav-hud__tile[hidden] {
+  display: none;
+}
+.nav-hud__grid > :nth-last-child(2):has(+ [hidden]) {
+  grid-column: 1 / -1;
 }
 .nav-hud__tile {
   min-width: 0;

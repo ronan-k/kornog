@@ -140,11 +140,8 @@ describe('Navigator on a route that rounds the coast', () => {
     expect(text(nav, 'nav-bearing')).toBe('096°');
     expect(text(nav, 'nav-dist')).toMatch(/^1,0[01] NM$/);
     expect(text(nav, 'nav-xte')).toBe('0,10 NM à bâbord');
-    // 1 + 2 + 2 + 2 = 7 NM by the turns at 6 kn: 1 h 10, not the straight line
-    expect(text(nav, 'nav-to-wp')).toMatch(/7,0\d NM/);
-    const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    expect(text(nav, 'nav-eta-wp')).toBe(hm.format(Date.parse('2026-12-22T11:10:00Z')));
-    expect(text(nav, 'nav-eta-end')).toBe(text(nav, 'nav-eta-wp'));
+    // 1 + 2 + 2 + 2 = 7 NM by the turns, not the straight line
+    expect(text(nav, 'nav-to-end')).toMatch(/7,0\d NM/);
     sail(T1, 0);
     expect(text(nav, 'nav-turn')).toBe('Virage 2 sur 3 avant ce point');
     expect(text(nav, 'nav-bearing')).toBe('000°');
@@ -271,5 +268,63 @@ describe('Navigator and the route it follows', () => {
     expect(loadSession(Date.now())).toBeNull();
     nav.stop();
     expect(onStop).not.toHaveBeenCalled();
+  });
+});
+
+describe('Navigator: one arrival hour', () => {
+  const text = (nav: Navigator, id: string) => nav.el.querySelector(`[data-testid="${id}"]`)!.textContent!.replace(/[\u00a0\u202f]/g, ' ');
+  const hm = (iso: string) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(Date.parse(iso));
+  const T0 = Date.parse('2026-12-22T10:00:00Z');
+  const H = 3_600_000;
+  // The plan is slow on the last leg: 1 h, 1 h, 4 h
+  const plan = { etasMs: [T0, T0 + H, T0 + 2 * H, T0 + 6 * H], trip: null };
+  const sail = (s: ReturnType<typeof setup>, p: { lat: number; lon: number }, sogKt: number) => {
+    s.live.state = { ...s.live.state, motion: { sogKt, cogDeg: 0, moving: true, source: 'device' } };
+    s.fix(p);
+  };
+
+  it('is that of the plan, shifted by the delay, whatever the speed of the moment', () => {
+    vi.setSystemTime(T0 + 0.75 * H);
+    const s = setup();
+    s.nav.start(POINTS, plan);
+    sail(s, nmFrom(A, 0, 1), 6);
+    expect(text(s.nav, 'nav-eta-end')).toBe(hm('2026-12-22T16:15:00Z'));
+    expect(text(s.nav, 'nav-eta-wp')).toBe(hm('2026-12-22T11:15:00Z'));
+    expect(text(s.nav, 'nav-eta-from')).toBe(`D’après le plan (${hm('2026-12-22T16:00:00Z')}), avec 15 min de retard.`);
+    sail(s, nmFrom(A, 0, 1), 1);
+    expect(text(s.nav, 'nav-eta-end')).toBe(hm('2026-12-22T16:15:00Z'));
+    expect(s.nav.el.textContent).not.toContain('Aux polaires');
+    // The line of the next event says the same hour, from the same source
+    expect(s.nav.ahead()!.waypoint!.source.replace(/\u00a0/g, ' ')).toBe(`d’après le plan (${hm('2026-12-22T16:00:00Z')}), avec 15 min de retard`);
+    expect(Math.round((s.nav.ahead()!.waypoint!.etaMs - T0) / 60_000)).toBe(75);
+  });
+
+  it('shows one hour only on the way to the last point', () => {
+    vi.setSystemTime(T0);
+    const s = setup();
+    s.nav.start([A, P1], { etasMs: [T0, T0 + H], trip: null });
+    sail(s, nmFrom(A, 0, 0.1), 6);
+    expect(s.nav.el.querySelector<HTMLElement>('[data-testid="nav-eta-wp"]')!.closest<HTMLElement>('.nav-hud__tile')!.hidden).toBe(true);
+    s.fix(P1);
+    expect(text(s.nav, 'nav-eta-end')).toBe('—');
+  });
+
+  it('without a plan, waits for ten minutes of progress, then uses it', () => {
+    vi.setSystemTime(T0);
+    const s = setup();
+    s.nav.start(POINTS);
+    // 4 kn made good, whatever the 8 knots shown
+    for (let m = 0; m <= 9; m++) {
+      sail(s, nmFrom(A, 0, (4 * m) / 60), 8);
+      if (m < 9) vi.advanceTimersByTime(60_000);
+    }
+    expect(text(s.nav, 'nav-eta-end')).toBe('—');
+    expect(text(s.nav, 'nav-eta-from')).toBe('Sans plan : heure connue après 10 min de route.');
+    for (let m = 10; m <= 15; m++) {
+      vi.advanceTimersByTime(60_000);
+      sail(s, nmFrom(A, 0, (4 * m) / 60), 8);
+    }
+    // 1 NM done at 10:15, 5 left at 4 kn: 11:30
+    expect(text(s.nav, 'nav-eta-end')).toBe(hm('2026-12-22T11:30:00Z'));
   });
 });

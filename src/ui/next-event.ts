@@ -31,7 +31,7 @@ export const tieMarks = (s: string): string => s.replace(/ ([:;!?»%])/g, '\u00a
 /** What the navigation knows of the route: null when none is under way. */
 export interface RouteAhead {
   points: LatLon[];
-  waypoint: { number: number; total: number; etaMs: number } | null;
+  waypoint: { number: number; total: number; etaMs: number; source: string } | null;
 }
 
 export class NextEvent {

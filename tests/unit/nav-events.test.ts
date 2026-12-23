@@ -44,15 +44,16 @@ describe('the next event', () => {
   });
 
   it('takes the nearest of several, the waypoint aside', () => {
-    const o = run({ waypoint: { number: 2, total: 4, etaMs: NOW + 0.5 * H }, forecast: forecast({ gustAt: (h) => (h >= 2 ? 15 : 8), windAt: (h) => (h >= 3 ? 11 : 5) }) });
+    const o = run({ waypoint: { number: 2, total: 4, etaMs: NOW + 0.5 * H, source: 'd’après le plan (19:00), à l’heure' }, forecast: forecast({ gustAt: (h) => (h >= 2 ? 15 : 8), windAt: (h) => (h >= 3 ? 11 : 5) }) });
     // A waypoint is known already on this screen: it does not hide a gust within three hours
     expect(o.line).toContain('Rafales');
     expect(kinds(o)).toEqual(['waypoint', 'gust', 'wind', 'sunset']);
   });
 
   it('gives the line to the waypoint when nothing else comes, and still tells the forecast', () => {
-    const o = run({ waypoint: { number: 2, total: 4, etaMs: NOW + 0.5 * H } });
+    const o = run({ waypoint: { number: 2, total: 4, etaMs: NOW + 0.5 * H, source: 'd’après le plan (19:00), à l’heure' } });
     expect(o.line).toBe('Point 2 sur 4 vers 11:50');
+    expect(o.detail).toMatch(/^D’après le plan \(19:00\), à l’heure/);
     expect(o.detail).toContain('sinon rien dans les 3 prochaines heures, selon AROME de 06 h UTC');
   });
 

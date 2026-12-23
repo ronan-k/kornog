@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 // The screens used at sea, on a phone, with a mocked forecast and a boat that moves.
@@ -149,4 +150,29 @@ for (const [width, height] of SIZES)
       const close = sheet.getByRole('button', { name: 'Fermer les outils' });
       expect(await close.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), snap).toBe(true);
     }
+  });
+
+for (const [width, height] of SIZES)
+  test(`one arrival hour under way at ${width}x${height}: that of the plan, shifted by the advance`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height });
+    await sail(page);
+    await page.keyboard.press('c');
+    const from = page.getByTestId('nav-eta-from');
+    await expect(from).toHaveText(/^D’après le plan \(\d\d:\d\d( demain)?\), à l’heure\.$/);
+    const planned = (await from.textContent())!.match(/\d\d:\d\d/)![0];
+    // Two miles done at once: the plan had her there twenty minutes later
+    await context.setGeolocation({ ...START, latitude: 47.599 });
+    await page.waitForTimeout(1200);
+    await context.setGeolocation(UNDER_WAY);
+    await expect(from).toHaveText(/avec (1\d|2\d)\smin d’avance\.$/);
+    const min = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+    const shown = (await page.getByTestId('nav-eta-end').textContent())!.match(/\d\d:\d\d/)![0];
+    const early = Number((await from.textContent())!.match(/avec (\d+)/)![1]);
+    expect(Math.abs(((min(planned) - min(shown) + 1440) % 1440) - early)).toBeLessThanOrEqual(1);
+    // No second hour anywhere
+    await expect(page.getByTestId('nav-eta-wp')).toBeHidden();
+    await expect(hud(page)).not.toContainText('Aux polaires');
+    expect(await hud(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await shot(page, `eta-${width}`);
+    expect((await new AxeBuilder({ page }).include('.nav-hud').analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
   });

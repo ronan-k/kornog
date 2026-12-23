@@ -107,6 +107,20 @@ describe('the turn-back control', () => {
     expect(plain(again.view.textContent)).toMatch(/Demi-tour au plus tard/);
   });
 
+  it('on a route, goes on at the pace of the arrival shown, not at the speed of the moment', async () => {
+    const { control, view, emit } = setup();
+    control.route = () => ({ points: [destination(HOME, 0, 40 * KM_PER_NM)], behind: [HOME], paceKn: 4 });
+    emit(at(6), { sogKt: 7.5, cogDeg: 90, moving: true });
+    choose(view, '18:00');
+    await settle();
+    expect(plain(view.textContent)).toContain('suite de la route à 4 nd, l’allure de l’arrivée affichée');
+    control.route = () => ({ points: [destination(HOME, 0, 40 * KM_PER_NM)], behind: [HOME], paceKn: null });
+    vi.setSystemTime(NOW + 6 * MIN);
+    emit(at(6.5), { sogKt: 7.5, cogDeg: 90, moving: true });
+    await settle();
+    expect(plain(view.textContent)).toContain('suite de la route à 7,5 nd, votre vitesse actuelle');
+  });
+
   it('goes back to where the GPS was turned on, not to where it is after a reload', async () => {
     const { emit } = setup();
     emit(at(0));

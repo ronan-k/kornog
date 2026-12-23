@@ -64,7 +64,8 @@ export interface OutlookInput {
   tz: string;
   /** What remains of the route, or points ahead on the course; empty when neither is known. */
   ahead: LatLon[];
-  waypoint: { number: number; total: number; etaMs: number } | null;
+  /** `source`: where its hour comes from. */
+  waypoint: { number: number; total: number; etaMs: number; source: string } | null;
   forecast: SeaForecast;
   /** m/s */
   limits: { windMax: number; gustMax: number; chosen: boolean };
@@ -181,7 +182,7 @@ export function outlook(o: OutlookInput): Outlook {
   const set = sunEvents(nowSec, LIST_H, place.lat, place.lon).find((e) => e.kind === 'set');
   if (set) events.push({ kind: 'sunset', atMs: set.t * 1000, text: L(`Coucher du soleil à ${at(set.t * 1000)}`, `Sunset at ${at(set.t * 1000)}`), source: L('calculé pour votre position', 'computed for your position') });
   const w = o.waypoint;
-  if (w) events.push({ kind: 'waypoint', atMs: w.etaMs, text: L(`Point ${w.number} sur ${w.total} vers ${at(w.etaMs)}`, `Waypoint ${w.number} of ${w.total} around ${at(w.etaMs)}`), source: L('à votre vitesse actuelle', 'at your present speed') });
+  if (w) events.push({ kind: 'waypoint', atMs: w.etaMs, text: L(`Point ${w.number} sur ${w.total} vers ${at(w.etaMs)}`, `Waypoint ${w.number} of ${w.total} around ${at(w.etaMs)}`), source: w.source });
   events.sort((a, b) => a.atMs - b.atMs);
 
   /* ---- the line */

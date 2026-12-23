@@ -20,10 +20,11 @@ import { ICONS } from '../ui/icons';
 import { NextEvent, type RouteAhead } from '../ui/next-event';
 import { createBoatFields } from './boat-id';
 import { densify, type LatLon } from './geo';
-import { advanceLegs, bearingDeg, crossTrack, distanceNm, etaMs, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint, startLeg } from './nav-math';
+import { arrival, arrivalSource, arrivalWords, Progress } from './nav-eta';
+import { clockText } from './nav-events';
+import { advanceLegs, bearingDeg, crossTrack, distanceNm, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint, startLeg } from './nav-math';
 import { clearSession, saveSession, type NavPlan, type NavSession } from './nav-session';
 import { activeAlerts, loadNavSettings, saveNavSettings, type AlertKind, type NavSettings } from './nav-settings';
-import { loadPolarPrefs, resolvePolar, sailSettings, sailSpeed } from './polars';
 import { formatCog, formatSog, type LivePosition, type LiveState } from './position';
 
 export const NAV_DISCLAIMER = L('Aide à la navigation, ne remplace pas la veille ni les instruments du bord.', 'An aid to navigation: it does not replace the lookout or the boat’s instruments.');
@@ -40,7 +41,8 @@ const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' 
 const int = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 const deg3 = (d: number) => `${String(Math.round(d) % 360).padStart(3, '0')}°`;
 const nm = (v: number) => `${v < 10 ? nm2.format(v) : nm1.format(v)} NM`;
-const fmtEta = (ms: number | null) => (ms === null ? '—' : hm.format(ms));
+const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const fmtEta = (ms: number | null) => (ms === null ? '—' : clockText(ms, Date.now(), deviceZone()));
 
 /* ------------------------------------------------------------------ hand-over from the route tool */
 
@@ -99,6 +101,7 @@ export class Navigator {
   onStop: ((s: NavSession) => void) | null = null;
   private plan: NavPlan | null = null;
   private keptAt = 0;
+  private progress = new Progress();
   private settings = loadNavSettings();
   private points: NavPoint[] = [];
   private next = 1;
@@ -135,7 +138,7 @@ export class Navigator {
 
   constructor(private ctx: AppContext, private live: LivePosition) {
     this.nextEvent = new NextEvent(ctx, live, () => this.ahead(), 'nav-next-event');
-    if (live.turnBack) live.turnBack.route = () => (this.active && !this.finished ? { points: this.points.slice(this.next), behind: this.points.slice(0, this.next).reverse() } : null);
+    if (live.turnBack) live.turnBack.route = () => (this.active && !this.finished ? { points: this.points.slice(this.next), behind: this.points.slice(0, this.next).reverse(), paceKn: this.pace() } : null);
     this.el = this.build();
     this.el.hidden = true;
     live.covers.add(this.el);
@@ -157,6 +160,7 @@ export class Navigator {
     if (this.ctx.map) this.restoreLayer ??= showChartForNavigation(this.ctx);
     this.points = points.map((p) => ({ ...p }));
     this.keptAt = 0;
+    this.progress.reset();
     this.next = 1;
     this.placed = false;
     this.finished = false;
@@ -286,6 +290,7 @@ export class Navigator {
         this.finished = adv.finished;
       }
     }
+    if (!this.finished) this.progress.add(Date.now(), remainingRouteNm(this.points, this.next, distanceNm(boat, this.points[this.next])));
     this.maybeFetchWind(fix.lat, fix.lon);
     this.updateMap(boat);
   }
@@ -320,6 +325,7 @@ export class Navigator {
       this.ignoreArmed = false;
     }
     this.event = '';
+    this.progress.reset();
     this.ctx.announce(L(`Cap ${this.aim()}.`, `Heading ${this.aim()}.`));
     const fix = this.state?.fix;
     if (fix) this.updateMap({ lat: fix.lat, lon: fix.lon });
@@ -401,13 +407,8 @@ export class Navigator {
     const cog = this.state?.motion?.cogDeg ?? null;
     const now = Date.now();
     const toEnd = remainingRouteNm(this.points, this.next, dist);
-    const toWp = remainingRouteNm(this.points.slice(0, waypointAhead(this.points, this.next).index + 1), this.next, dist);
-    let polarKn: number | null = null;
-    if (this.wind && this.wind.dirFrom !== null) {
-      const prefs = loadPolarPrefs();
-      const kn = sailSpeed(resolvePolar(prefs), trueWindAngle(bearing, this.wind.dirFrom), this.wind.twsKn, sailSettings(prefs)).alongKn;
-      if (kn > 0.1) polarKn = kn;
-    }
+    const waypoint = waypointAhead(this.points, this.next).index;
+    const toWp = remainingRouteNm(this.points.slice(0, waypoint + 1), this.next, dist);
     return {
       bearing,
       dist,
@@ -415,20 +416,25 @@ export class Navigator {
       sog,
       vmg: sog === null ? null : vmgKn(sog, cog, bearing),
       toWp,
-      etaWp: etaMs(now, toWp, sog),
-      etaEnd: etaMs(now, toEnd, sog),
-      polarEtaEnd: etaMs(now, toEnd, polarKn),
+      arrival: arrival({ points: this.points, etasMs: this.plan?.etasMs ?? null, next: this.next, waypoint, boat, now, progress: this.progress }),
       toEnd
     };
   }
 
-  /** The waypoints left, and when the next is reached at the present speed. */
+  /** Mean speed along the route up to the arrival shown, for « Rentrer avant ». */
+  private pace(): number | null {
+    const c = this.compute();
+    const hours = c?.arrival.endMs ? (c.arrival.endMs - Date.now()) / 3_600_000 : 0;
+    return c && hours > 0 ? c.toEnd / hours : null;
+  }
+
+  /** The waypoints left, and when the next is reached. */
   ahead(): RouteAhead | null {
     if (!this.active || this.finished) return null;
     const w = waypointAhead(this.points, this.next);
     const fresh = this.state?.fix != null && Date.now() - this.lastFixAt <= SILENT_MS;
-    const etaMs = fresh ? this.compute()?.etaWp ?? null : null;
-    return { points: this.points.slice(this.next), waypoint: etaMs === null ? null : { number: w.number, total: w.total, etaMs } };
+    const a = fresh ? this.compute()?.arrival : null;
+    return { points: this.points.slice(this.next), waypoint: !a || a.pointMs === null ? null : { number: w.number, total: w.total, etaMs: a.pointMs, source: arrivalSource(a, Date.now(), deviceZone()) } };
   }
 
   /** The route stays on the device as long as it is not sailed to its end. */
@@ -462,22 +468,24 @@ export class Navigator {
     text('turn', turning ? L(`Virage ${w.turn} sur ${w.turns} avant ce point`, `Turn ${w.turn} of ${w.turns} before this waypoint`) : '');
     text('bearingLabel', turning ? L('Cap au virage', 'Bearing to turn') : L('Relèvement', 'Bearing'));
     text('distLabel', turning ? L('Au virage', 'To the turn') : L('Distance', 'Distance'));
+    // On the way to the last point there is one hour, not two
+    r.wpTile.hidden = w.index === last;
     (r.prev as HTMLButtonElement).disabled = !this.finished && this.next <= 1;
     (r.nextBtn as HTMLButtonElement).disabled = !this.finished && this.next >= last;
     if (!c) {
       for (const k of ['bearing', 'dist', 'etaWp', 'etaEnd', 'sog', 'cog', 'vmg']) text(k, '—');
       text('xte', silent ? L(`GPS muet depuis ${int.format(fixAge / 1000)} s`, `GPS silent for ${int.format(fixAge / 1000)} s`) : L('En attente du GPS…', 'Waiting for the GPS…'));
       r.bar.dataset.over = 'false';
-      text('polar', '');
+      text('from', '');
       text('toEnd', '');
       text('toWp', '');
     } else {
       text('bearing', deg3(c.bearing));
       text('dist', nm(c.dist));
       text('toWp', turning ? L(`${nm(c.toWp)} jusqu’au point ${w.number}`, `${nm(c.toWp)} to waypoint ${w.number}`) : '');
-      text('etaWp', fmtEta(c.etaWp));
-      text('etaEnd', fmtEta(c.etaEnd));
-      text('polar', c.polarEtaEnd ? L(`Aux polaires : ${fmtEta(c.polarEtaEnd)}`, `From the polars: ${fmtEta(c.polarEtaEnd)}`) : '');
+      text('etaWp', fmtEta(c.arrival.pointMs));
+      text('etaEnd', this.finished ? '—' : fmtEta(c.arrival.endMs));
+      text('from', this.finished ? '' : arrivalWords(c.arrival, Date.now(), deviceZone()));
       text('sog', formatSog(this.state?.motion ?? null));
       text('cog', formatCog(this.state?.motion ?? null));
       text('vmg', c.vmg === null ? '—' : L(`${nm1.format(c.vmg)} nd`, `${nm1.format(c.vmg)} kn`));
@@ -602,7 +610,7 @@ export class Navigator {
       onHold: () => this.stop()
     });
     r.collapse = h('button.nav-hud__btn', { type: 'button', 'aria-expanded': 'true', 'data-testid': 'nav-collapse', onclick: () => this.setCollapsed(!this.collapsed) }, icon(ICONS.chevron), h('span', null, L('Réduire', 'Collapse')));
-    r.polar = h('span.nav-hud__sub', { 'data-testid': 'nav-eta-polar' });
+    r.from = h('span.nav-hud__sub', { 'data-testid': 'nav-eta-from' });
     r.toEnd = h('span.nav-hud__sub', { 'data-testid': 'nav-to-end' });
     r.xte = h('span.nav-hud__xte-text', { 'data-testid': 'nav-xte' });
     r.marker = h('span.nav-hud__xte-marker', { 'aria-hidden': 'true' });
@@ -611,6 +619,7 @@ export class Navigator {
     r.windNote = h('p.nav-hud__note');
     r.alerts = h('div.nav-hud__alerts', { role: 'alert', 'data-testid': 'nav-alerts' });
     r.etaWp = h('span.nav-hud__value', { 'data-testid': 'nav-eta-wp' }, '—');
+    r.wpTile = h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Prochain point', 'Next waypoint')), r.etaWp, r.toWp);
     r.etaEnd = h('span.nav-hud__value', { 'data-testid': 'nav-eta-end' }, '—');
 
     const num = (label: string, key: 'xteNm' | 'windKn' | 'arrivalNm', min: number, max: number, step: number, unit: string) => {
@@ -670,8 +679,8 @@ export class Navigator {
       h('div.nav-hud__hero', null, tile(L('Relèvement', 'Bearing'), 'bearing', 'nav-bearing', true), tile(L('Distance', 'Distance'), 'dist', 'nav-dist', true)),
       h('div.nav-hud__hero', null, sogTile, tile(L('Cap fond', 'Course over ground'), 'cog', 'nav-cog', true)),
       h('div.nav-hud__grid', null,
-        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée point', 'ETA waypoint')), r.etaWp, r.toWp),
-        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée finale', 'ETA destination')), r.etaEnd, r.polar, r.toEnd)),
+        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée', 'Arrival')), r.etaEnd, r.from, r.toEnd),
+        r.wpTile),
       h('div.nav-hud__hero', null, tile(L('Vent prévu', 'Forecast wind'), 'tws', 'nav-tws', true), tile(L('Rafales prévues', 'Forecast gusts'), 'gust', 'nav-gust', true)),
       r.wind,
       r.windNote,
