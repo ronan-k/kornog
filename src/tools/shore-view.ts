@@ -7,6 +7,7 @@ import { safeStorage } from '../state/storage';
 import { dialogShell } from '../ui/dialogs';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import type { ArrivalDoubt } from './arrival';
 import { shoreText, zoneNote } from './board-data';
 import { loadBoat, saveBoat } from './boat-id';
 import { frenchWaters } from './french-waters';
@@ -23,6 +24,8 @@ export interface ShoreContext {
   stops: number;
   departureMs: number;
   etaMs: number;
+  /** Set when a contrary stream takes the hour of arrival away: the hour of the alarm is then the sailor's to choose. */
+  doubt?: ArrivalDoubt | null;
   /** The path followed, to know whose waters it crosses. */
   points: readonly LatLon[];
   /** Null when the route starts from the device's own position, which no link carries. */
@@ -47,7 +50,8 @@ export function openShore(ctx: ShoreContext, back: HTMLElement | null): void {
   const waters = frenchWaters(ctx.points);
   const who = h('input.input', { type: 'text', autocomplete: 'off', maxLength: 120, value: storedCrew() });
   const name = h('input.input', { type: 'text', autocomplete: 'off', maxLength: 40, value: loadBoat().name });
-  const alarm = h('input.input', { type: 'datetime-local', value: localValue(ctx.etaMs + ALARM_MS), min: localValue(ctx.etaMs) });
+  const after = ctx.doubt ? ctx.departureMs : ctx.etaMs;
+  const alarm = h('input.input', { type: 'datetime-local', value: ctx.doubt ? '' : localValue(ctx.etaMs + ALARM_MS), min: localValue(after) });
   const text = h('p.shore__text', { 'data-testid': 'shore-text' });
   const error = h('p.shore__error', { role: 'alert' });
   const said = h('p.shore__said', { role: 'status' });
@@ -78,8 +82,8 @@ export function openShore(ctx: ShoreContext, back: HTMLElement | null): void {
 
   const sync = () => {
     const at = new Date(alarm.value).getTime();
-    const ok = at > ctx.etaMs;
-    error.textContent = ok ? '' : L('Choisissez une heure après l’arrivée prévue.', 'Choose a time after the expected arrival.');
+    const ok = at > after;
+    error.textContent = ok ? '' : ctx.doubt ? L('L’arrivée n’est pas fiable : choisissez vous-même l’heure d’alerte, après le départ.', 'The arrival is not reliable: choose the time of the alarm yourself, after the departure.') : L('Choisissez une heure après l’arrivée prévue.', 'Choose a time after the expected arrival.');
     alarm.setAttribute('aria-invalid', String(!ok));
     text.hidden = !ok;
     copy.disabled = !ok;

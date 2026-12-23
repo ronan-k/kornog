@@ -2,6 +2,7 @@
 import { enclosedWater, nearestPort, portExtremes } from '../data/tides';
 import type { TideExtreme } from '../data/turning-points';
 import { L, LOCALE } from '../i18n';
+import type { ArrivalDoubt } from './arrival';
 import type { Waters } from './french-waters';
 import { bearing, KM_PER_NM, rad, type LatLon } from './geo';
 import type { PlanLeg } from './routing/plan';
@@ -134,6 +135,8 @@ export interface ShoreInput {
   stops: number;
   departureMs: number;
   etaMs: number;
+  /** Set when a contrary stream takes the hour of arrival away: it is then not written. */
+  doubt?: ArrivalDoubt | null;
   alarmMs: number;
   waters: Waters;
   /** Link to the route; null when it cannot be given. */
@@ -160,7 +163,7 @@ export function shoreText(i: ShoreInput): string {
     L(`Bateau : ${boat ? `${boat} (${i.model})` : i.model}`, `Boat: ${boat ? `${boat} (${i.model})` : i.model}`),
     L(`Trajet : ${line(i.from)} → ${line(i.to)}${stops}`, `Route: ${line(i.from)} → ${line(i.to)}${stops}`),
     L(`Départ : ${dayLong.format(i.departureMs)} à ${hm.format(i.departureMs)}`, `Departure: ${dayLong.format(i.departureMs)} at ${hm.format(i.departureMs)}`),
-    L(`Arrivée prévue : ${dayLong.format(i.etaMs)} vers ${hm.format(i.etaMs)}`, `Expected arrival: ${dayLong.format(i.etaMs)} around ${hm.format(i.etaMs)}`),
+    i.doubt ? L(`Arrivée : ${i.doubt.blocked ? 'pas d’heure' : 'heure non fiable'}, courant contraire ${i.doubt.where}`, `Arrival: ${i.doubt.blocked ? 'no time' : 'time not reliable'}, foul stream ${i.doubt.where}`) : L(`Arrivée prévue : ${dayLong.format(i.etaMs)} vers ${hm.format(i.etaMs)}`, `Expected arrival: ${dayLong.format(i.etaMs)} around ${hm.format(i.etaMs)}`),
     i.zone && L(`Heures données en ${i.zone}`, `Times are in ${i.zone}`),
     `${alarm}, ${call}`,
     i.url && L(`La route : ${i.url}`, `The route: ${i.url}`)

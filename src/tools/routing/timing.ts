@@ -75,6 +75,8 @@ export interface LatestResult {
   found: JudgedOk | null;
   /** Departures sailed that arrive in time, whatever they meet. */
   inTime: number;
+  /** Departures whose hour of arrival a contrary stream takes away: never counted as in time. */
+  held?: number;
   /** What stands in the way of those, the most frequent first. */
   breaches: Breach[];
   /** The soonest arrival of all, margin counted; null when no departure can be sailed. */
@@ -98,6 +100,10 @@ export async function latestDeparture(sail: Sail, q: LatestQuery, opts: SearchOp
     const e = sail(t);
     if (!e.ok) {
       out.reason = e.reason;
+      continue;
+    }
+    if (e.passages.some((p) => p.held)) {
+      out.held = (out.held ?? 0) + 1;
       continue;
     }
     const arrival = withMargin(t, e.etaMs, q.marginPct);

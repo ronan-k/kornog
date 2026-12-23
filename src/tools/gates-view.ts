@@ -30,6 +30,8 @@ export const passageOf = (c: GateCrossing, passages: readonly PassageCrossing[])
 export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units: UnitPrefs = DEFAULT_UNITS, startMs = c.atMs): string {
   const name = c.gate.name;
   const time = (sameDay(c.atMs, startMs) ? hm : dayHm).format(c.atMs);
+  // The stream holds the boat before it gets there: the hour is only the one planned
+  const you = p?.held ? L('vous y seriez', 'you would pass') : L('vous y passez', 'you pass');
   const w = c.window;
   const from = w && (sameDay(w.fromMs, c.atMs) ? hm : dayHm).format(w.fromMs);
   const to = w && hm.format(w.toMs);
@@ -56,7 +58,7 @@ export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units:
     : c.none === 'strong'
       ? L('Aucune heure sûre à ces marées : courant trop fort.', 'No sure time at these tides: stream too strong.')
       : L('Passage trop loin du départ pour garantir une heure : prévoyez une étape avant, ou refaites le calcul en approchant.', 'The pass is too far from the departure to give a sure time: plan a stop before it, or calculate again as you get closer.');
-  return L(`${name} : vous y passez à ${time}, ${why}. ${what}`, `${name}: you pass at ${time}, ${why}. ${what}`) + (wind && L(' Vent prévu contre le courant : mer dure.', ' Forecast wind against the stream: rough sea.'));
+  return L(`${name} : ${you} à ${time}, ${why}. ${what}`, `${name}: ${you} at ${time}, ${why}. ${what}`) + (wind && L(' Vent prévu contre le courant : mer dure.', ' Forecast wind against the stream: rough sea.'));
 }
 
 export interface GatesInput {

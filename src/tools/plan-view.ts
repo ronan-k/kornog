@@ -7,9 +7,11 @@
 import { L, LOCALE } from '../i18n';
 import { POINT_OF_SAIL_LABEL, type PointOfSail } from '../panels/sailing';
 import { DEFAULT_UNITS, formatValue, type UnitPrefs } from '../data/units';
-import { h, uid } from '../ui/dom';
+import { h, icon, uid } from '../ui/dom';
+import { ICONS } from '../ui/icons';
 import type { DepartureOk } from './routing/departures';
 import { KM_PER_MILE, KM_PER_NM } from './geo';
+import { lightInDoubt, WITHOUT_STREAM, type ArrivalDoubt } from './arrival';
 import { windNumber, windText, windUnit } from './route-wind';
 import { isDark, inTheDark, legNodes, lightSentence, passageLight } from './routing/daylight';
 import { SIDE_LABEL, type PlanLeg, type PlanSummary } from './routing/plan';
@@ -36,6 +38,8 @@ export interface PlanViewInput {
   verdict?: Node | null;
   /** Getting in or out of the ports, where the tide has something to say. */
   access?: HTMLElement[];
+  /** Set when a contrary stream takes the hour of arrival away. */
+  doubt?: ArrivalDoubt | null;
   /** The tide at both ends, under their hours. */
   tides?: { departure: string | null; arrival: string | null };
   /** The passes ruled by the stream, right under the verdict. */
@@ -87,10 +91,12 @@ export function legFlags(l: PlanLeg): string[] {
 const statTile = (label: string, value: string, sub?: string, lead = false) => h('div.plan__stat', { class: lead ? 'plan__stat--lead' : undefined }, h('dt', null, label), h('dd', null, value, sub ? h('span.plan__sub', null, sub) : null));
 
 /** Day or night, with the sun's times there: a passage that ends after sunset must say so. */
-function lightNode(legs: PlanLeg[], s: PlanSummary): HTMLElement | null {
+function lightNode(legs: PlanLeg[], s: PlanSummary, doubt?: ArrivalDoubt | null): HTMLElement | null {
   if (!legs.length) return null;
   const light = passageLight(legNodes(legs));
-  const late = !light.arrivalDark && s.marginPct > 0 && isDark(legs[legs.length - 1].to, s.etaMarginMs);
+  const unsure = lightInDoubt(light, doubt);
+  if (unsure) return h('p.plan__light', null, unsure);
+  const late = !doubt && !light.arrivalDark && s.marginPct > 0 && isDark(legs[legs.length - 1].to, s.etaMarginMs);
   const night = inTheDark(light) || late;
   return h('p.plan__light', { class: night ? 'plan__light--night' : undefined }, `${lightSentence(light, hm)}${late ? L(' Avec la marge, l’arrivée se ferait de nuit.', ' With the margin, you would arrive at night.') : ''}`);
 }
@@ -99,15 +105,18 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   const { legs, summary: s, distUnit } = input;
   const units = input.units ?? DEFAULT_UNITS;
   const c = input.conditions;
+  const doubt = input.doubt ?? null;
+  /** No hour once a contrary stream has made them all doubtful. */
+  const at = (ms: number, text: string) => (doubt && ms > doubt.fromMs ? '—' : text);
 
   /* Header */
   const stats = h(
     'dl.plan__stats',
     null,
     statTile(L('Départ', 'Departure'), dayHm.format(s.departureMs), input.tides?.departure ?? undefined, true),
-    statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), input.tides?.arrival ?? undefined, true),
-    s.marginPct > 0 ? statTile(L(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, `Arrival with ${int0.format(s.marginPct)}% margin`), dayHm.format(s.etaMarginMs)) : null,
-    statTile(L('Durée', 'Duration'), formatDurationH(s.durationH), input.boat),
+    doubt ? statTile(L('Arrivée', 'Arrival'), doubt.blocked ? L('impossible à cette heure', 'not possible at that time') : L('non fiable', 'not reliable'), L(`courant contraire ${doubt.where}`, `foul stream ${doubt.where}`), true) : statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), input.tides?.arrival ?? undefined, true),
+    s.marginPct > 0 && !doubt ? statTile(L(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, `Arrival with ${int0.format(s.marginPct)}% margin`), dayHm.format(s.etaMarginMs)) : null,
+    statTile(L('Durée', 'Duration'), formatDurationH(s.durationH), [doubt ? WITHOUT_STREAM : '', input.boat ?? ''].filter(Boolean).join(' · ') || undefined),
     statTile(L('Distance', 'Distance'), `${distNumber(s.distKm, distUnit)} ${distUnit}`),
     statTile(L('Vitesse moyenne', 'Average speed'), L(`${kn1.format(s.avgKn)} nd`, `${kn1.format(s.avgKn)} kn`)),
     statTile(s.maxGustKn !== null ? L('Vent / rafales max', 'Max wind / gusts') : L('Vent max', 'Max wind'), s.maxGustKn !== null ? `${windNumber(s.maxTwsKn, units)} / ${windText(s.maxGustKn, units)}` : windText(s.maxTwsKn, units)),
@@ -155,7 +164,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
       'tr.plan__row',
       null,
       h('th', { scope: 'row' }, goBtn, input.placeOf?.(l.toName ?? String(l.index + 2)) ? h('span.plan__place', null, input.placeOf(l.toName ?? String(l.index + 2))) : null),
-      h('td.plan__time', null, ...(input.multiDay ? [h('span.plan__day', null, dayOnly.format(l.endMs)), hm.format(l.endMs)] : [hm.format(l.endMs)])),
+      h('td.plan__time', null, ...(input.multiDay ? [h('span.plan__day', null, at(l.endMs, dayOnly.format(l.endMs))), at(l.endMs, hm.format(l.endMs))] : [at(l.endMs, hm.format(l.endMs))])),
       h('td', null, `${int0.format(l.headingDeg)}`),
       h('td', null, distNumber(l.distKm, distUnit)),
       h('td', null, l.gustKn !== null ? `${windNumber(l.twsKn, units)}/${windNumber(l.gustKn, units)}` : windNumber(l.twsKn, units)),
@@ -233,12 +242,13 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   return h(
     'div.plan',
     null,
+    doubt ? h('p.arrival-doubt', { 'data-testid': 'route-arrival-doubt' }, icon(ICONS.alert), h('span', null, doubt.text)) : null,
     ...(input.access ?? []),
     input.verdict ?? null,
     input.gates ?? null,
     input.warnings?.length ? h('ul.plan__warnings', { 'aria-label': L('À savoir avant de partir', 'What to know before you leave') }, ...input.warnings.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null,
     stats,
-    lightNode(legs, s),
+    lightNode(legs, s, doubt),
     h('div.plan__scroll', null, table),
     h('div.plan__sail', null, h('p.plan__caption.small', null, L('Allures (part du temps de navigation)', 'Points of sail (share of the time under way)')), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
     h('p.plan__key.muted.small', null, L('Route vraie : direction du tronçon par rapport au nord géographique ; au louvoyage, ce n’est pas le cap à tenir. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.', 'True course: direction of the leg from geographic north; when beating, not the heading to steer. Port: port tack, Stbd: starboard tack. Wind: average over the leg, then the strongest gust; the strongest wind of the passage is at the top of the plan. “To”: tap a leg to see it on the map and set the timeline to the time you pass.')),

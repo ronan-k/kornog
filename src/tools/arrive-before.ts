@@ -41,6 +41,7 @@ export function latestText(r: LatestResult, byMs: number, marginPct: number): st
     const soonest = (sameDay(r.soonestMs, byMs) ? hm : dayHm).format(r.soonestMs);
     return L(`Trop tôt : en partant maintenant ou plus tard, vous arrivez au mieux à ${soonest}${marginPct > 0 ? `, marge de ${margin} comprise` : ''}.`, `Too soon: leaving now or later, the earliest you arrive is ${soonest}${marginPct > 0 ? `, ${margin} margin included` : ''}.`);
   }
+  if (r.held) return L(`Aucun départ n’a d’heure d’arrivée fiable avant ${hm.format(byMs)} : courant contraire dans un passage.`, `No departure has a reliable time of arrival before ${hm.format(byMs)}: foul stream in a narrow passage.`);
   return L(`Le dernier départ ne peut pas être calculé. ${r.reason ?? ''}`, `The latest departure cannot be calculated. ${r.reason ?? ''}`).trim();
 }
 

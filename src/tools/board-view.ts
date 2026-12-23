@@ -8,6 +8,7 @@ import { L, LOCALE } from '../i18n';
 import { POINT_OF_SAIL_LABEL } from '../panels/sailing';
 import { dialogShell } from '../ui/dialogs';
 import { h } from '../ui/dom';
+import { WITHOUT_STREAM, type ArrivalDoubt } from './arrival';
 import { boardLegs, boardTides, forecastEnd, rescueLine } from './board-data';
 import { frenchWaters } from './french-waters';
 import { KM_PER_NM, type LatLon } from './geo';
@@ -35,8 +36,10 @@ export interface BoardInput {
   /** Day or night, with the sun's times. */
   light: string;
   units?: UnitPrefs;
-  /** The passes with a rule: hour, window, stream. */
-  gates: string[];
+  /** The passes with a rule: hour, window, stream. At the wrong hour (danger), they go to the top. */
+  gates: PlanWarning[];
+  /** Set when a contrary stream takes the hour of arrival away. */
+  doubt?: ArrivalDoubt | null;
   warnings: PlanWarning[];
   fetchedAt: number;
   stale: boolean;
@@ -57,10 +60,10 @@ const tied = (s: string) => s.replace(/\s/g, '\u00a0');
 
 function tidesNode(input: BoardInput): HTMLElement | null {
   const { legs } = input;
-  const ends: [string, LatLon, number][] = [
+  const ends = ([
     [L('Départ', 'Departure'), legs[0].from, input.departureMs],
     [L('Arrivée', 'Arrival'), legs[legs.length - 1].to, input.etaMs]
-  ];
+  ] as [string, LatLon, number][]).slice(0, input.doubt ? 1 : 2);
   const lines = ends.flatMap(([label, p, t]) => {
     const tides = boardTides(p, t);
     if (!tides) return [];
@@ -75,7 +78,7 @@ function legsNode(input: BoardInput): HTMLElement {
   const units = input.units ?? DEFAULT_UNITS;
   const legs = boardLegs(input.legs);
   const several = !sameDay(input.departureMs, input.etaMs);
-  const time = (ms: number) => h('td.board__time', { role: 'cell' }, (several ? dayHm : hm).format(ms));
+  const time = (ms: number) => h('td.board__time', { role: 'cell' }, input.doubt && ms > input.doubt.fromMs ? '—' : (several ? dayHm : hm).format(ms));
   const place = (label: string, p: LatLon) => {
     const name = input.nameOf(label);
     const at = formatDm(p.lat, p.lon);
@@ -119,16 +122,22 @@ export function renderBoard(input: BoardInput): HTMLElement {
   const fact = (label: string, value: string, sub?: string) => h('div', null, h('dt', null, label), h('dd', null, value, sub ? h('span', null, sub) : null));
   const arrival = sameDay(departureMs, etaMs) ? hm : dayHm;
   const why = end.why === 'before' ? L('donc avant votre départ', 'so before you leave') : end.why === 'past' ? L('heure déjà dépassée : recalculez la route', 'that time has passed: calculate the route again') : null;
+  const { doubt } = input;
+  const wrong = input.gates.filter((g) => g.danger).map((g) => g.text);
+  const passes = input.gates.filter((g) => !g.danger);
+  // What makes this passage unwise is read before its hours
+  const top = [...wrong, ...(doubt ? [doubt.text] : [])];
   return h(
     'article.board',
     null,
     h('header', null, h('h2', null, `${input.from} → ${input.to}`), h('p', null, `${dateLong.format(departureMs)} · ${input.boatName ? `${input.boatName} (${input.boatModel})` : input.boatModel}`)),
+    top.length ? h('section.board__passes.board__first', null, h('h3', null, L('Passages à courant', 'Tidal passages')), h('ul', null, ...top.map((t) => h('li.board__danger', null, t)))) : null,
     h(
       'dl.board__facts',
       null,
       fact(L('Départ', 'Departure'), hm.format(departureMs)),
-      fact(L('Arrivée', 'Arrival'), arrival.format(etaMs), input.marginPct > 0 ? L(`${arrival.format(input.etaMarginMs)} avec marge`, `${arrival.format(input.etaMarginMs)} with margin`) : undefined),
-      fact(L('Durée', 'Duration'), formatDurationH((etaMs - departureMs) / 3_600_000)),
+      doubt ? fact(L('Arrivée', 'Arrival'), '—', doubt.short) : fact(L('Arrivée', 'Arrival'), arrival.format(etaMs), input.marginPct > 0 ? L(`${arrival.format(input.etaMarginMs)} avec marge`, `${arrival.format(input.etaMarginMs)} with margin`) : undefined),
+      fact(L('Durée', 'Duration'), formatDurationH((etaMs - departureMs) / 3_600_000), doubt ? WITHOUT_STREAM : undefined),
       fact('Distance', `${dec1.format(input.distKm / KM_PER_NM)}\u00a0NM`)
     ),
     h('div.board__call', null, h('p.board__expiry', null, L('Prévision à renouveler après ', 'Renew the forecast after '), h('strong', null, tied(dayHm.format(end.ms))), why ? h('span', null, ` (${why})`) : null),
@@ -136,7 +145,7 @@ export function renderBoard(input: BoardInput): HTMLElement {
     legsNode(input),
     boardLegs(legs).length < legs.length ? h('p.board__model', null, L('Petits virages le long de la côte réunis, à 90 m au plus du tracé ; tracé complet dans l’app et le GPX.', 'Small turns along the coast are joined, within 90 m of the track; full track in the app and the GPX.')) : null,
     h('p.board__light', null, input.light),
-    input.gates.length ? h('section.board__passes', null, h('h3', null, L('Passages à courant', 'Tidal passages')), h('ul', null, ...input.gates.map((t) => h('li', null, t)))) : null,
+    passes.length ? h('section.board__passes', null, h('h3', null, L('Passages à courant', 'Tidal passages')), h('ul', null, ...passes.map((g) => h('li', null, g.text)))) : null,
     tidesNode(input),
     input.warnings.length ? h('section.board__warnings', null, h('h3', null, L('À savoir', 'To know')), h('ul', null, ...input.warnings.map((w) => h('li', { class: w.danger ? 'board__danger' : undefined }, w.text)))) : null,
     h(

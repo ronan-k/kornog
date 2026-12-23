@@ -9,6 +9,7 @@ import { DEFAULT_UNITS, formatValue, type UnitPrefs } from '../data/units';
 import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { formatDurationH } from './plan-view';
+import { arrivalDoubt, WITHOUT_STREAM } from './arrival';
 import { windNumber, windText, windUnit, windWords } from './route-wind';
 import { inTheDark, nightNote } from './routing/daylight';
 import { gateMissed } from './routing/gates';
@@ -81,7 +82,13 @@ function conditions(r: JudgedOk, units: UnitPrefs): string {
   return L(`Vent moyen jusqu’à ${windWords(r.maxWindKn, units)}, ${gusts}, ${sea}.`, `Mean wind up to ${windWords(r.maxWindKn, units)}, ${gusts}, ${sea}.`);
 }
 
-const passage = (r: JudgedOk) => L(`${dayHm.format(r.departureMs)} : arrivée ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} de mer, ${nightNote(r.light, hm) ?? 'de jour'}.`, `${dayHm.format(r.departureMs)}: arrival ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} at sea, ${nightNote(r.light, hm) ?? 'in daylight'}.`);
+const inDoubt = (r: JudgedOk) => arrivalDoubt(r.passages, DEFAULT_UNITS);
+const passage = (r: JudgedOk) => {
+  const d = inDoubt(r);
+  if (d) return L(`${dayHm.format(r.departureMs)} : ${d.short}, courant contraire ${d.where} ; ${formatDurationH(r.durationH)} de mer ${WITHOUT_STREAM}.`, `${dayHm.format(r.departureMs)}: ${d.short}, foul stream ${d.where}; ${formatDurationH(r.durationH)} at sea ${WITHOUT_STREAM}.`);
+  return passageAt(r);
+};
+const passageAt = (r: JudgedOk) => L(`${dayHm.format(r.departureMs)} : arrivée ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} de mer, ${nightNote(r.light, hm) ?? 'de jour'}.`, `${dayHm.format(r.departureMs)}: arrival ${dayHm.format(r.etaMs)}, ${formatDurationH(r.durationH)} at sea, ${nightNote(r.light, hm) ?? 'in daylight'}.`);
 
 /** The lead sentence: the recommended departure, or that there is none and why. */
 export function departureLead(v: DepartureVerdict, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS, period = PERIOD, track: string | null = null): string {
@@ -178,7 +185,7 @@ function row(r: JudgedDeparture, recommendedMs: number | null, units: UnitPrefs,
       'td',
       null,
       formatDurationH(r.durationH),
-      sub(L(`arr. ${arrival(r)}`, `arr. ${arrival(r)}`)),
+      ...(inDoubt(r) ? [sub(WITHOUT_STREAM), sub(inDoubt(r)!.short)] : [sub(L(`arr. ${arrival(r)}`, `arr. ${arrival(r)}`))]),
       inTheDark(r.light) ? sub(nightNote(r.light, hm)!) : null,
       ...r.passages.map((p) => sub(L(`${p.name} ${hm.format(p.fromMs)} : ${streamWords(p.stream, units)}`, `${p.name} ${hm.format(p.fromMs)}: ${streamWords(p.stream, units)}`))),
       beating > 0 ? sub(L(`${int0.format(beating)} % à louvoyer`, `${int0.format(beating)}% tacking`)) : null,

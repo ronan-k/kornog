@@ -228,7 +228,7 @@ const csvCell = (s: string) => (L(/[;"\n\r]/, /[,"\n\r]/).test(s) ? `"${s.replac
 const isoZ = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 /** Semicolon CSV with decimal commas in French, comma CSV with decimal points in English, UTF-8 with BOM, units in the header. */
-export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi'; units?: UnitPrefs }): string {
+export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi'; units?: UnitPrefs; sureUntilMs?: number }): string {
   const units = opts.units ?? DEFAULT_UNITS;
   // One decimal, except for a Beaufort force
   const wind = (kn: number) => (units.speed === 'bft' ? windNumber(kn, units) : dec(convert(kn / KN_PER_MS, 'speed', units), 1));
@@ -237,7 +237,7 @@ export function buildCsv(legs: PlanLeg[], opts: { distUnit: 'NM' | 'km' | 'mi'; 
   const rows = legs.map((l) =>
     [
       String(l.index + 1),
-      isoZ(l.endMs),
+      l.endMs > (opts.sureUntilMs ?? Infinity) ? '' : isoZ(l.endMs),
       String(Math.round(l.headingDeg)),
       dec(l.distKm / perUnit, 2),
       wind(l.twsKn),
@@ -269,9 +269,9 @@ const COAST_TURN = 'kornog-coast-turn';
 const isTurnName = (name: string | undefined) => /^\d+[a-z]+$/.test(name ?? '');
 
 /** A GPX 1.1 file: the points as waypoints and as one route, with the passage time of each in <time> when known. */
-export function buildGpx(plan: { name: string; points: (LatLon & { name?: string })[]; etasMs?: number[]; names?: string[] }): string {
+export function buildGpx(plan: { name: string; points: (LatLon & { name?: string })[]; etasMs?: (number | null)[]; names?: string[] }): string {
   const pt = (tag: 'wpt' | 'rtept', p: LatLon & { name?: string }, i: number, indent: string) =>
-    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i])}</time>\n` : ''}${indent}  <name>${p.name ? xml(p.name) : i === 0 ? L('Départ', 'Start') : `Point ${plan.names?.[i] ?? i + 1}`}</name>\n${isTurnName(plan.names?.[i]) ? `${indent}  <type>${COAST_TURN}</type>\n` : ''}${indent}</${tag}>`;
+    `${indent}<${tag} lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n${plan.etasMs?.[i] != null ? `${indent}  <time>${isoZ(plan.etasMs[i]!)}</time>\n` : ''}${indent}  <name>${p.name ? xml(p.name) : i === 0 ? L('Départ', 'Start') : `Point ${plan.names?.[i] ?? i + 1}`}</name>\n${isTurnName(plan.names?.[i]) ? `${indent}  <type>${COAST_TURN}</type>\n` : ''}${indent}</${tag}>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Kornog" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata><name>${xml(plan.name)}</name></metadata>

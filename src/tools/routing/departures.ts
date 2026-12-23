@@ -195,7 +195,7 @@ export function judge(d: DepartureOk, l: DepartureLimits): JudgedOk {
   if (waveUnknown) breaches.push('waveUnknown');
   // A passage all in the dark, a bad narrows or a value unknown weighs as much as twice the limit
   const dark = night ? (d.light.durationMs > 0 ? d.light.darkMs / d.light.durationMs : 1) : 0;
-  return { ...d, breaches, excess: wind + gust + wave + dark + (stream ? 1 : 0) + (across ? 1 : 0) + (windAgainst ? 1 : 0) + (gate ? 1 : 0) + (gustUnknown ? 1 : 0) + (waveUnknown ? 1 : 0) };
+  return { ...d, breaches, excess: wind + gust + wave + dark + (stream ? 1 : 0) + (d.passages.some((p) => p.held === 'stopped') ? 1 : 0) + (across ? 1 : 0) + (windAgainst ? 1 : 0) + (gate ? 1 : 0) + (gustUnknown ? 1 : 0) + (waveUnknown ? 1 : 0) };
 }
 
 const minutes = (d: DepartureOk) => Math.round(d.durationH * 60);

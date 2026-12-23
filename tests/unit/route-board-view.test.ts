@@ -13,7 +13,7 @@ const leg = (i: number, patch: Partial<PlanLeg> = {}): PlanLeg => ({ index: i, f
 const input = (patch: Partial<BoardInput> = {}): BoardInput => ({
   from: 'Brest', to: 'Camaret', boatName: 'Gwalarn', boatModel: 'First 31.7', legs: [leg(0, { toName: '1a' }), leg(1, { toName: '2' })], nameOf: (l) => ({ 1: 'Brest', 2: 'Camaret' })[l],
   departureMs: at(14), etaMs: at(16), etaMarginMs: at(16, 12), marginPct: 10, distKm: 18.52, light: 'Trajet de jour.', units: { ...DEFAULT_UNITS, speed: 'kt' },
-  gates: ['Goulet : vous y passez à 14:20.'], warnings: [{ text: 'Danger : roche.', danger: true }], fetchedAt: at(9), stale: false, models: Promise.resolve(null), nowMs: at(9, 5), ...patch
+  gates: [{ text: 'Goulet : vous y passez à 14:20.' }], warnings: [{ text: 'Danger : roche.', danger: true }], fetchedAt: at(9), stale: false, models: Promise.resolve(null), nowMs: at(9, 5), ...patch
 });
 
 beforeEach(() => {

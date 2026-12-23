@@ -240,7 +240,7 @@ export function countFutures(departureMs: number, runs: ScenarioRun[], limits: D
     kept: runs.length - breaks.length,
     arrived: arrived.length,
     first: main ? { ...byTime[(main.length - 1) >> 1], count: main.length } : null,
-    arrivals: spread(arrived.map((d) => d.etaMs)),
+    arrivals: spread(arrived.filter((d) => !d.passages.some((p) => p.held)).map((d) => d.etaMs)),
     gustKn: spread(gusts),
     gustMaxKn: gusts.length ? Math.max(...gusts) : null,
     gustUnchecked: arrived.some((d) => d.maxGustKn === null || d.gustGaps > 0),

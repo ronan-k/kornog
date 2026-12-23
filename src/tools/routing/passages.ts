@@ -1,8 +1,9 @@
 /**
  * The known narrows a route goes through (Raz de Sein, Chenal du Four…), when, and what the tidal
  * stream does there at that time. The atlas gives one figure per narrows, the strongest cell: right
- * to say what the boat will meet at worst, wrong as a current over the whole approach. It is
- * therefore told and judged, and never enters the time of arrival.
+ * to say what the boat will meet at worst, wrong as a current over the whole approach. It never
+ * enters the time of arrival, but it bounds the delay: when the narrows sailed at the worst against
+ * that stream could cost more than the error of the hour itself, the arrival is no longer given.
  */
 import { L } from '../../i18n';
 import { narrowsNear, streamAt } from '../../data/streams';
@@ -11,6 +12,7 @@ import { streamSpeed } from '../../panels/tide-view';
 import type { Narrows } from '../../data/stream-atlas';
 import { bearing, destination, haversine, KM_PER_NM, rad, type LatLon } from '../geo';
 import { windText } from '../route-wind';
+import { timingErrorMin } from './gates';
 import type { TrackPoint } from './timestep';
 
 const HOUR = 3_600_000;
@@ -26,6 +28,8 @@ export const ROUGH_WIND_KN = 15;
 export const ROUGH_STREAM_KN = 2;
 /** Share of the reach of a narrows a route must come within: farther out, it passes by. */
 const THROUGH_SHARE = 0.6;
+/** Slower than this over the ground, the boat is as good as stopped. */
+const STOPPED_KN = 0.5;
 /** Under this, there is no stream to speak of. */
 const SLACK_KN = 0.5;
 
@@ -48,6 +52,10 @@ export interface PassageCrossing {
   windAgainst: boolean;
   /** A stream on the beam too strong for the boat to hold its course easily. */
   across: boolean;
+  /** What the contrary stream does to the hour of arrival: late, nobody can say by how much, or no way through. */
+  held?: 'late' | 'stopped';
+  /** Since when the hours of the plan no longer hold. */
+  heldFromMs?: number;
 }
 
 /** Wind on the way: speed in knots and where it blows from; null when unknown. */
@@ -110,7 +118,26 @@ function turnAfter(n: Narrows, tMs: number): number | null {
   return null;
 }
 
-function crossing(n: Narrows, inside: Sample[], wind: PassageWind): PassageCrossing {
+/** The narrows itself sailed at the worst against its stream, hour by hour as the delay grows. */
+function heldIn(n: Narrows, inside: Sample[], startMs: number): Pick<PassageCrossing, 'held' | 'heldFromMs'> {
+  const core = inside.filter((x) => haversine(x.p, n) <= n.reachKm * THROUGH_SHARE);
+  if (core.length < 2) return {};
+  let t = core[0].tMs;
+  for (let i = 1; i < core.length; i++) {
+    const [a, b] = [core[i - 1], core[i]];
+    const ms = b.tMs - a.tMs;
+    if (ms <= 0) continue;
+    const s = along(n, t, b.heading);
+    // A fair stream here takes nothing back: how far it reaches is not known either
+    const kn = b.boatKn + Math.min(0, s?.along ?? 0);
+    if (kn < STOPPED_KN && b.boatKn >= STOPPED_KN) return { held: 'stopped', heldFromMs: core[0].tMs };
+    t += (ms * b.boatKn) / Math.max(kn, STOPPED_KN);
+  }
+  const end = core[core.length - 1].tMs;
+  return t - end > timingErrorMin(end - startMs) * 60_000 ? { held: 'late', heldFromMs: core[0].tMs } : {};
+}
+
+function crossing(n: Narrows, inside: Sample[], wind: PassageWind, startMs: number): PassageCrossing {
   const base = { name: n.name, fromMs: inside[0].tMs, toMs: inside[inside.length - 1].tMs };
   let top: { kn: number; way: 'against' | 'with' | 'across'; at: Sample } | null = null;
   /** The strongest contrary stream: told first when it is what makes the passage unwise. */
@@ -132,7 +159,7 @@ function crossing(n: Narrows, inside: Sample[], wind: PassageWind): PassageCross
     if (w && w.twsKn >= ROUGH_WIND_KN && s.kn >= ROUGH_STREAM_KN && Math.cos(rad(w.twd - s.to)) > 0.5) windAgainst = true;
   }
   const t = against ? contrary! : top!;
-  return { ...base, stream: { kn: t.kn, way: t.kn < SLACK_KN ? 'slack' : t.way, turnMs: turnAfter(n, t.at.tMs) }, against, windAgainst, across: swept };
+  return { ...base, stream: { kn: t.kn, way: t.kn < SLACK_KN ? 'slack' : t.way, turnMs: turnAfter(n, t.at.tMs) }, against, windAgainst, across: swept, ...(against ? heldIn(n, inside, startMs) : {}) };
 }
 
 /** The narrows met along the way, in order. */
@@ -142,7 +169,7 @@ export function crossings(nodes: RouteNode[], wind: PassageWind): PassageCrossin
   let inside: Sample[] = [];
   const flush = () => {
     const n = current;
-    if (n && inside.some((s) => haversine(s.p, n) <= n.reachKm * THROUGH_SHARE)) out.push(crossing(n, inside, wind));
+    if (n && inside.some((s) => haversine(s.p, n) <= n.reachKm * THROUGH_SHARE)) out.push(crossing(n, inside, wind, nodes[0].tMs));
     inside = [];
   };
   for (const s of samples(nodes)) {
@@ -176,6 +203,8 @@ export function crossingText(c: PassageCrossing, fmt: Intl.DateTimeFormat, units
 
 const SOURCE = L('Shom, atlas de courants de marée 2D, Licence Ouverte 2.0', 'Shom, 2D tidal stream atlas, Licence Ouverte 2.0');
 export const STREAMS_IGNORED = L(`L’heure d’arrivée ne tient pas compte de ces courants, donnés au plus fort du passage (${SOURCE}).`, `The arrival time does not allow for these streams, given at the strongest point of the passage (${SOURCE}).`);
+/** When the arrival itself is not given. */
+export const STREAMS_SOURCE = L(`Courants donnés au plus fort du passage (${SOURCE}).`, `Streams given at the strongest point of the passage (${SOURCE}).`);
 /** With the optimiser, which sails in the ocean model's current. */
 export const STREAMS_UNDERSTATED = L(`L’heure d’arrivée compte le courant du modèle, bien plus faible que ces courants, donnés au plus fort du passage (${SOURCE}).`, `The arrival time counts the model’s current, much weaker than these streams, given at the strongest point of the passage (${SOURCE}).`);
-export const streamRule = (units: UnitPrefs): string => L(`Un passage est déconseillé avec plus de ${speed(STREAM_AGAINST_KN, units)} de courant contraire, un courant contraire ou de travers de plus de la moitié de la vitesse du bateau, ou au moins ${windText(ROUGH_WIND_KN, units)} de vent contre au moins ${speed(ROUGH_STREAM_KN, units)} de courant. Le courant n’entre pas dans la durée ; il n’est vérifié que dans les passages connus (${SOURCE}).`, `A narrow passage is not advised with more than ${speed(STREAM_AGAINST_KN, units)} of foul stream, a foul or cross stream of more than half the boat’s speed, or at least ${windText(ROUGH_WIND_KN, units)} of wind against at least ${speed(ROUGH_STREAM_KN, units)} of stream. The stream is not counted in the duration; it is only checked in the passages Kornog knows (${SOURCE}).`);
+export const streamRule = (units: UnitPrefs): string => L(`Un passage est déconseillé avec plus de ${speed(STREAM_AGAINST_KN, units)} de courant contraire, un courant contraire ou de travers de plus de la moitié de la vitesse du bateau, ou au moins ${windText(ROUGH_WIND_KN, units)} de vent contre au moins ${speed(ROUGH_STREAM_KN, units)} de courant. Le courant n’entre pas dans la durée : contraire et fort, il retire l’heure d’arrivée. Il n’est vérifié que dans les passages connus (${SOURCE}).`, `A narrow passage is not advised with more than ${speed(STREAM_AGAINST_KN, units)} of foul stream, a foul or cross stream of more than half the boat’s speed, or at least ${windText(ROUGH_WIND_KN, units)} of wind against at least ${speed(ROUGH_STREAM_KN, units)} of stream. The stream is not counted in the duration: strong and foul, it takes the time of arrival away. It is only checked in the passages Kornog knows (${SOURCE}).`);

@@ -287,12 +287,12 @@ describe('best departure', () => {
 
 describe('passage plan through the Raz de Sein', () => {
   const RAZ = [{ lat: 48.12, lon: -4.76 }, { lat: 47.97, lon: -4.76 }];
-  it('says once when it is passed and whether the hour is right, and that the arrival ignores the stream', async () => {
+  it('says once when it is passed and whether the hour is right, and that the foul stream takes the arrival away', async () => {
     const t = open(RAZ);
     await until(() => t.host.querySelector('.gates'));
-    expect(t.text('.gates')).toMatch(/Raz de Sein : vous y passez à \d\d:\d\d, /);
+    expect(t.text('.gates')).toMatch(/Raz de Sein : vous y seriez à \d\d:\d\d, /);
     expect(t.text('.plan__warnings')).not.toContain('Raz de Sein');
-    expect(t.text('.plan__warnings')).toContain('L’heure d’arrivée ne tient pas compte de ces courants');
+    expect(t.text('.plan__warnings')).toContain('Courants donnés au plus fort du passage');
     t.close();
   });
   it('one tap takes the departure that fits, and the plan then passes at the right hour', async () => {
@@ -317,23 +317,25 @@ describe('passage plan through the Raz de Sein', () => {
   });
 });
 
+/** The tool opened on 24 December 2026, with a departure typed. */
+const leaving = async (points: Parameters<typeof open>[0], iso: string) => {
+  vi.setSystemTime(Date.UTC(2026, 11, 24, 8));
+  const t = open(points);
+  const dep = t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+  const at = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  dep.value = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}`;
+  dep.dispatchEvent(new Event('change'));
+  await until(() => planOf(t.host) );
+  return t;
+};
+
 describe('the tide at the ports', () => {
   const ROCHELLE = { lat: 46.1591, lon: -1.1517, name: 'La Rochelle' };
   const RE = { lat: 46.2033, lon: -1.3672, name: 'Saint-Martin-de-Ré' };
   // Low water at La Rochelle-Pallice, 26 December 2026: 12:14 in Paris, 0,8 m
-  const leaving = async (iso: string) => {
-    vi.setSystemTime(Date.UTC(2026, 11, 24, 8));
-    const t = open([ROCHELLE, RE]);
-    const dep = t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
-    const at = new Date(iso);
-    const p = (n: number) => String(n).padStart(2, '0');
-    dep.value = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}`;
-    dep.dispatchEvent(new Event('change'));
-    await until(() => planOf(t.host) && t.host.querySelector('.route-verdict'));
-    return t;
-  };
   it('no green tick on an arrival at low water: the port is to be checked, on the plan and on the card', async () => {
-    const t = await leaving('2026-12-26T09:30Z');
+    const t = await leaving([ROCHELLE, RE], '2026-12-26T09:30Z');
     expect(t.text('[data-testid="route-port-access"]')).toMatch(/Arrivée près de la basse mer \(\d\d:14, 0,8 m\) : vérifiez l’accès au port\. Calculer un seuil/);
     expect(t.host.querySelector('.route-verdict--neutral')).not.toBeNull();
     expect(t.text('.plan__stats')).toMatch(/Arrivée.*marée \d,\d m, basse mer \d\d:14 \(0,8 m\)/);
@@ -342,10 +344,33 @@ describe('the tide at the ports', () => {
     t.close();
   });
   it('near high water at both ends, nothing is added', async () => {
-    const t = await leaving('2027-01-02T10:00Z');
+    const t = await leaving([ROCHELLE, RE], '2027-01-02T10:00Z');
     expect(t.host.querySelector('[data-testid="route-port-access"]')).toBeNull();
     expect(t.host.querySelector('.route-verdict--neutral')).toBeNull();
     expect(t.text('.plan__stats')).toMatch(/pleine mer/);
+    t.close();
+  });
+});
+
+describe('a stream against the boat in the Raz de Sein', () => {
+  // The strongest hour of the stream that sets north, 24 December 2026: 13:00 in Paris
+  const POINTS = [{ lat: 48.25, lon: -4.76, name: 'Nord' }, { lat: 47.9, lon: -4.76, name: 'Sud' }];
+  it('no hour of arrival on the card, the plan, the sheet, the text ashore nor when navigation starts', async () => {
+    const t = await leaving(POINTS, '2026-12-24T10:00Z');
+    expect(t.text('[data-choice="short"]')).toMatch(/Pas d’arrivée.*courant contraire dans le Raz de Sein/);
+    expect(t.text('[data-choice="short"]')).not.toMatch(/arr\. /);
+    expect(t.text('[data-testid="route-arrival-doubt"]')).toMatch(/dans le Raz de Sein, le courant contraire \(\d,\d nd au plus fort\) dépasse la vitesse/);
+    expect(t.text('.plan__stat--lead:nth-child(2) dd')).toMatch(/^impossible à cette heure/);
+    expect(t.host.textContent).not.toMatch(/arrivée prévue/);
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    t.press('Partager');
+    t.press('Fiche de bord, à imprimer');
+    expect(document.querySelector('.board header + section')!.textContent).toMatch(/Raz de Sein : vous y seriez.*Pas d’heure d’arrivée/);
+    document.querySelector('.board-dialog')!.remove();
+    t.press('Prévenir quelqu’un à terre');
+    await until(() => document.querySelector('.shore'));
+    expect(document.querySelector<HTMLInputElement>('.shore input[type="datetime-local"]')!.value).toBe('');
+    document.querySelector('.shore')!.remove();
     t.close();
   });
 });
