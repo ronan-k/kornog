@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bearing, destination, haversine, KM_PER_NM } from '../../src/tools/geo';
-import { BUILTIN_POLARS, DEFAULT_SAIL, type Polar } from '../../src/tools/polars';
+import { BUILTIN_POLARS, DEFAULT_SAIL, directSpeed, type Polar } from '../../src/tools/polars';
 import { isochroneRoute } from '../../src/tools/routing/isochrone';
 import { timeStepRoute } from '../../src/tools/routing/timestep';
 import type { CurrentFn } from '../../src/tools/routing/current';
@@ -193,5 +193,20 @@ describe('the time lost in manoeuvres', () => {
     expect(r.tacks).toBeGreaterThan(0);
     // The speed told on a leg with a tack is the one of the boat under way
     expect(((r.etaMs - DEP) / H - sailedH) * 3600).toBeCloseTo(r.lostS, -1);
+  });
+  it('a manoeuvre longer than the first sub-step still costs all its time', () => {
+    // A wind that comes up fast is read every seven minutes and a half here; a tack takes ten
+    const wind: WindFn = (_p, t) => ({ twsKn: 5 + 6 * ((t - DEP) / H), twd: 0 });
+    const settings = { tackLossS: 600, gybeLossS: 600 };
+    const r = isochroneRoute({ start: START, end: destination(START, 0, 12 * KM_PER_NM), departureMs: DEP, polar: BUILTIN_POLARS[1], efficiency: 0.85, settings, wind, stepMs: H / 4 });
+    if (!r.ok) throw new Error(r.error.message);
+    expect(r.tacks).toBeGreaterThan(1);
+    // Each leg sailed again by steps of ten seconds, once its manoeuvre is over
+    r.path.slice(1).forEach((leg, i) => {
+      const from = r.path[i];
+      let t = from.tMs + (leg.maneuver ? 600_000 : 0);
+      for (let nm = haversine(from, leg) / KM_PER_NM; nm > 0; t += 10_000) nm -= directSpeed(BUILTIN_POLARS[1], leg.twa!, wind(from, t)!.twsKn, { ...DEFAULT_SAIL, ...settings }).kn / 360;
+      expect(Math.abs(t - leg.tMs) / 60_000).toBeLessThan(0.5);
+    });
   });
 });

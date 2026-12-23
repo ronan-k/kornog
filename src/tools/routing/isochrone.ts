@@ -308,7 +308,7 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
         let ok = true;
         const side = sideOf(w.twd, hd);
         // Changing tack costs a minute: without it the search zig-zags for nothing
-        const lost = turnMs(sail, node, side, twa);
+        let lost = turnMs(sail, node, side, twa);
         for (let k = 0; k < subSteps && ok; k++) {
           const tk = node.tMs + (k + 0.5) * subMs;
           const at = k === 0 ? node : halfAhead(from, p);
@@ -322,7 +322,8 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
           sumKn += kn;
           const ck = k === 0 ? c0 : current(at, tk);
           from = p;
-          p = destination(p, hd, (kn * KM_PER_NM * Math.max(0, k === 0 ? subMs - lost : subMs)) / HOUR);
+          p = destination(p, hd, (kn * KM_PER_NM * Math.max(0, subMs - lost)) / HOUR);
+          lost = Math.max(0, lost - subMs);
           // The water carries the boat for the whole sub-step, manoeuvre included
           p = driftDestination(p, ck, subMs);
           ok = clear(from, p);
