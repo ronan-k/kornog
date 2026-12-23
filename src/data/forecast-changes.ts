@@ -7,7 +7,8 @@
 import { L, LOCALE } from '../i18n';
 import { parseStoredObject, safeStorage, type KeyValueStorage } from '../state/storage';
 import { classifyHour, samplesFromResponses, type Factor, type WindowLimits } from '../panels/window';
-import { compass, formatValue, KN_PER_MS, type UnitPrefs } from './units';
+import { dayKey } from './day';
+import { beaufort, compass, formatNumber, formatValue, KN_PER_MS, unitLabel, type UnitPrefs } from './units';
 
 export interface SeenHour {
   /** Start of the hour, unix seconds. */
@@ -39,7 +40,9 @@ export type Quantity = 'wind' | 'gust' | 'wave' | 'dir';
 export type ForecastChange =
   | { quantity: 'wind' | 'gust' | 'wave' | 'direction'; at: number; before: number; after: number }
   /** The first lasting wind shift: its hour before and now (null: none), and where the wind then comes from. */
-  | { quantity: 'shift'; before: number | null; after: number | null; to: number };
+  | { quantity: 'shift'; before: number | null; after: number | null; to: number }
+  /** The first hour of a gale, before and now (null: none). */
+  | { quantity: 'gale'; before: number | null; after: number | null };
 
 export interface KeptCheck {
   start: number;
@@ -84,6 +87,8 @@ export const WAVE_STEP = 0.5;
 export const DIR_STEP = 45;
 /** A shift that moves by less than 2 h has not really moved. */
 const SHIFT_STEP = 2 * HOUR;
+/** Mean wind of a gale, Beaufort. */
+const GALE_FORCE = 8;
 /** Under 8 kt a change of direction changes little; under 5 kt it means nothing. */
 const DIR_WIND = 8 / KN_PER_MS;
 const LIGHT = 5 / KN_PER_MS;
@@ -138,6 +143,26 @@ function firstShift(hours: SeenHour[]): { at: number; to: number } | null {
   return i < 0 ? null : { at: blowing[i].t, to: blowing[i].dir as number };
 }
 
+/**
+ * A gale that moves by 2 h or more, appears or goes. A new one is always told; one that is gone only
+ * when the strongest wind really drops, since 33 kt after 34 is no relief. The hour before each
+ * start must be compared too: a gale could have begun in a gap.
+ */
+function galeChange(pairs: Pair[]): ForecastChange | null {
+  const air = pairs.filter((p) => value(p, 'wind'));
+  const start = (side: 'a' | 'b') => air.findIndex((p) => beaufort(p[side].wind as number) >= GALE_FORCE);
+  const before = start('a');
+  const after = start('b');
+  const certain = (i: number) => i < 0 || (i > 0 && air[i - 1].t === air[i].t - HOUR);
+  if (!certain(before) || !certain(after)) return null;
+  const at = (i: number) => (i < 0 ? null : air[i].t);
+  const out: ForecastChange = { quantity: 'gale', before: at(before), after: at(after) };
+  if (before < 0) return after < 0 ? null : out;
+  if (after >= 0) return Math.abs(air[after].t - air[before].t) >= SHIFT_STEP ? out : null;
+  const top = (side: 'a' | 'b') => Math.max(...air.map((p) => p[side].wind as number));
+  return top('a') - top('b') >= WIND_STEP - 1e-9 ? out : null;
+}
+
 function changesOf(pairs: Pair[]): ForecastChange[] {
   const out: ForecastChange[] = [];
   const abs = (a: number, b: number) => Math.abs(b - a);
@@ -147,6 +172,8 @@ function changesOf(pairs: Pair[]): ForecastChange[] {
   if (wind) out.push({ quantity: 'wind', ...wind });
   if (gust) out.push({ quantity: 'gust', ...gust });
   if (wave) out.push({ quantity: 'wave', ...wave });
+  const gale = galeChange(pairs);
+  if (gale) out.push(gale);
 
   // Both series are read on the same hours, so that a longer forecast does not invent a shift
   const air = pairs.filter((p) => value(p, 'dir') && value(p, 'wind'));
@@ -250,6 +277,11 @@ export function comparisonSentence(c: ForecastComparison, f: ChangeFormat): stri
       if (x.after === null) return L(`la bascule au ${to} prévue ${at(x.before)} n’y est plus`, `the shift to ${to} expected ${at(x.before)} is gone`);
       return L(`la bascule au ${to} passe de ${at(x.before)} à ${at(x.after)}`, `the shift to ${to} moves from ${at(x.before)} to ${at(x.after)}`);
     }
+    if (x.quantity === 'gale') {
+      if (x.before === null) return L(`nouveau coup de vent ${at(x.after!)}`, `new gale ${at(x.after!)}`);
+      if (x.after === null) return L(`le coup de vent prévu ${at(x.before)} n’y est plus`, `the gale expected ${at(x.before)} is gone`);
+      return L(`le coup de vent passe de ${at(x.before)} à ${at(x.after)}`, `the gale moves from ${at(x.before)} to ${at(x.after)}`);
+    }
     if (x.quantity === 'direction') return `${L('direction', 'direction')} ${compass(x.before)} → ${compass(x.after)} ${at(x.at)}`;
     const more = x.after > x.before;
     const show = x.quantity === 'wave' ? height : speed;
@@ -282,6 +314,75 @@ export function comparisonSentence(c: ForecastComparison, f: ChangeFormat): stri
   return parts.join(' ');
 }
 
+/** Under this many hours in common, « unchanged » would say more than was compared. */
+const MIN_STABLE_HOURS = 12;
+/** What a sailor reads first. */
+const ORDER: ForecastChange['quantity'][] = ['gale', 'gust', 'wind', 'wave', 'shift', 'direction'];
+
+/** « hier 21 h », « 9 h 40 », « lundi 21 h »: when the other forecast was seen. */
+export function sinceLabel(t: number, now: number, zone: string): string {
+  const part = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(LOCALE, { ...o, timeZone: zone }).format(t * 1000);
+  const [hours, minutes] = part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).split(':');
+  const clock = L(`${Number(hours)}\u00a0h${minutes === '00' ? '' : `\u00a0${minutes}`}`, `${hours}:${minutes}`);
+  const day = dayWords(t, now, zone);
+  return day === null ? clock : `${day} ${clock}`;
+}
+
+/** null for today; the date beyond the days whose name is enough. */
+function dayWords(t: number, now: number, zone: string): string | null {
+  const key = dayKey(t, zone);
+  if (key === dayKey(now, zone)) return null;
+  if (key === dayKey(now - 24 * HOUR, zone)) return L('hier', 'yesterday');
+  if (key === dayKey(now + 24 * HOUR, zone)) return L('demain', 'tomorrow');
+  return new Intl.DateTimeFormat(LOCALE, { ...(Math.abs(t - now) < 6 * 24 * HOUR ? { weekday: 'long' } : { day: 'numeric', month: 'long' }), timeZone: zone }).format(t * 1000);
+}
+
+/**
+ * The comparison in one line, at most `max` changes, the rest counted; null when nothing true and
+ * useful can be said (nothing to compare with, another model, too few hours in common).
+ */
+export function changeLine(c: ForecastComparison, f: ChangeFormat & { now: number }, max = 2): string | null {
+  if (c.since === null) return null;
+  const since = sinceLabel(c.since, f.now, f.zone);
+  if (c.status === 'same-run') return L(`Pas de nouveau calcul du modèle depuis ${since}.`, `The model has not run again since ${since}.`);
+  if (c.status === 'stable') {
+    const missing = c.notCompared.filter((q) => q !== 'dir');
+    if (c.compared < MIN_STABLE_HOURS || missing.includes('wind')) return null;
+    const names = missing.map((q) => (q === 'gust' ? L('rafales', 'gusts') : L('mer', 'sea'))).join(L(' et ', ' and '));
+    const limits = [
+      c.otherModelHours ? L(`, sur les ${c.compared} h comparables`, `, over the ${c.compared} h that can be compared`) : '',
+      names ? L(`, sauf ${names} (non comparée${missing[0] === 'gust' ? 's' : ''})`, `, except ${names} (not compared)`) : ''
+    ];
+    return `${L(`Prévision inchangée depuis ${since}`, `Forecast unchanged since ${since}`)}${limits.join('')}.`;
+  }
+  if (c.status !== 'changed' || !c.changes.length) return null;
+  const at = (t: number) => {
+    const hour = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: f.zone }).format(t * 1000);
+    const day = dayWords(t, f.now, f.zone);
+    return `${day === null ? '' : `${day} `}${L(`vers ${Number(hour.slice(0, 2))}\u00a0h`, `around ${hour}`)}`;
+  };
+  const moved = (what: string, x: { before: number | null; after: number | null }) => {
+    if (x.before === null) return L(`${what} ${at(x.after!)}, absent${what.startsWith('bascule') ? 'e' : ''} avant`, `${what} ${at(x.after!)}, not there before`);
+    if (x.after === null) return L(`plus de ${what} ${at(x.before)}`, `no more ${what} ${at(x.before)}`);
+    const h = Math.round(Math.abs(x.after - x.before) / HOUR);
+    const sooner = x.after < x.before;
+    const e = what.startsWith('bascule') ? 'e' : '';
+    return L(`${what} ${sooner ? `avancé${e}` : `retardé${e}`} de ${h}\u00a0h (${at(x.after)})`, `${what} ${h}\u00a0h ${sooner ? 'earlier' : 'later'} (${at(x.after)})`);
+  };
+  const say = (x: ForecastChange): string => {
+    if (x.quantity === 'gale') return moved(L('coup de vent', 'gale'), x);
+    if (x.quantity === 'shift') return moved(L(`bascule au ${compass(x.to)}`, `shift to ${compass(x.to)}`), x);
+    if (x.quantity === 'direction') return L(`vent de ${compass(x.before)} à ${compass(x.after)} ${at(x.at)}`, `wind from ${compass(x.before)} to ${compass(x.after)} ${at(x.at)}`);
+    const kind = x.quantity === 'wave' ? 'waveHeight' : 'speed';
+    const name = { gust: L('rafales', 'gusts'), wind: L('vent', 'wind'), wave: L('mer', 'sea') }[x.quantity];
+    return `${name} ${formatNumber(x.before, kind, f.units)}\u00a0→\u00a0${formatNumber(x.after, kind, f.units)}\u00a0${unitLabel(kind, f.units)} ${at(x.at)}`;
+  };
+  const list = [...c.changes].sort((a, b) => ORDER.indexOf(a.quantity) - ORDER.indexOf(b.quantity));
+  const rest = list.length - max;
+  const more = rest <= 0 ? '' : rest === 1 ? L(', et 1 autre changement', ', and 1 other change') : L(`, et ${rest} autres changements`, `, and ${rest} other changes`);
+  return L(`Depuis ${since} : `, `Since ${since}: `) + list.slice(0, max).map(say).join(', ') + more + '.';
+}
+
 function keptSentence(k: KeptCheck, at: (t: number) => string): string {
   const factor: Record<Factor, string> = {
     windMin: L('vent trop faible', 'too little wind'),
@@ -311,6 +412,8 @@ function keptSentence(k: KeptCheck, at: (t: number) => string): string {
 
 const KEY = 'kornog.seen.v1';
 export const MAX_PLACES = 20;
+/** The last forecast seen, and the one before: reopened in the morning, the night’s one is still there. */
+const PER_PLACE = 2;
 /** Five days: further out, two runs differ so much that the comparison says nothing. */
 export const MAX_HOURS = 120;
 /** Characters; the whole origin has about five million. */
@@ -367,8 +470,18 @@ function readPlaces(storage: KeyValueStorage | undefined): Stored[] {
 }
 
 export function loadSnapshot(lat: number, lon: number, storage: KeyValueStorage | undefined = safeStorage()): ForecastSnapshot | null {
-  const p = readPlaces(storage).find((x) => x.k === placeKey(lat, lon));
-  if (!p) return null;
+  return loadSnapshots(lat, lon, storage)[0] ?? null;
+}
+
+/** What is remembered for a place, the last one seen first. */
+export function loadSnapshots(lat: number, lon: number, storage: KeyValueStorage | undefined = safeStorage()): ForecastSnapshot[] {
+  return readPlaces(storage)
+    .filter((x) => x.k === placeKey(lat, lon))
+    .sort((a, b) => b.at - a.at)
+    .map(unpack);
+}
+
+function unpack(p: Stored): ForecastSnapshot {
   return {
     lat: p.lat,
     lon: p.lon,
@@ -389,9 +502,28 @@ export function loadSnapshot(lat: number, lon: number, storage: KeyValueStorage 
   };
 }
 
+/** Between two forecasts kept for a place. */
+const SAVE_EVERY = 6 * HOUR;
+/** Sooner than this the models have not run again. */
+const MIN_AGE = 3 * HOUR;
+
+/** The forecast that the one of `at` is compared with: the last seen six hours before or more, else the oldest kept. */
+export function baseFor(kept: ForecastSnapshot[], at: number): ForecastSnapshot | null {
+  const byAge = [...kept].sort((a, b) => b.seenAt - a.seenAt);
+  const base = byAge.find((s) => at - s.seenAt >= SAVE_EVERY) ?? byAge[byAge.length - 1];
+  return base && at - base.seenAt >= MIN_AGE ? base : null;
+}
+
+/** Whether `next` is worth keeping: a new run, six hours after the last one kept. */
+export function saveDue(kept: ForecastSnapshot[], next: ForecastSnapshot): boolean {
+  if (!next.hours.length) return false;
+  const last = [...kept].sort((a, b) => b.seenAt - a.seenAt)[0];
+  return !last || (next.seenAt - last.seenAt >= SAVE_EVERY && compareForecasts(last, next, { now: next.seenAt }).status !== 'same-run');
+}
+
 /**
- * Remember the forecast of a place, in place of the one kept; the places saved longest ago leave
- * first. Compare before saving, or there is nothing left to compare with.
+ * Remember the forecast of a place beside the one before it; the forecasts seen longest ago leave
+ * first.
  */
 export function saveSnapshot(s: ForecastSnapshot, storage: KeyValueStorage | undefined = safeStorage()): void {
   const names: string[] = [];
@@ -401,10 +533,13 @@ export function saveSnapshot(s: ForecastSnapshot, storage: KeyValueStorage | und
     .slice(0, MAX_HOURS)
     .map((x) => [x.t, round(x.wind), round(x.gust), round(x.dir), round(x.wave), round(x.rain), x.day === null ? null : x.day ? 1 : 0, index(x.model), x.run, index(x.waveModel), x.waveRun]);
   const key = placeKey(s.lat, s.lon);
-  const others = readPlaces(storage)
-    .filter((p) => p.k !== key)
-    .sort((a, b) => b.at - a.at);
-  const places: Stored[] = [{ k: key, at: s.seenAt, lat: s.lat, lon: s.lon, m: names, h }, ...others].slice(0, MAX_PLACES);
+  const count = new Map<string, number>();
+  const places = [{ k: key, at: s.seenAt, lat: s.lat, lon: s.lon, m: names, h }, ...readPlaces(storage).sort((a, b) => b.at - a.at)].filter((p) => {
+    const n = (count.get(p.k) ?? 0) + 1;
+    if (n > PER_PLACE || (n === 1 && count.size >= MAX_PLACES)) return false;
+    count.set(p.k, n);
+    return true;
+  });
   // A full storage is tried again with fewer places, then given up: the memory is a convenience
   while (places.length) {
     const text = JSON.stringify({ v: 1, places });

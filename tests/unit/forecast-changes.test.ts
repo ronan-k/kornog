@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  baseFor,
+  changeLine,
   compareForecasts,
   comparisonSentence,
   loadSnapshot,
+  loadSnapshots,
   MAX_HOURS,
   MAX_PLACES,
+  saveDue,
   saveSnapshot,
   snapshotFrom,
   type ForecastSnapshot,
@@ -239,5 +243,84 @@ describe('a window further out than what is remembered', () => {
     );
     const kept = { start: T0 + 150 * H, end: T0 + 154 * H };
     expect(compareForecasts(null, s, { now: T0, kept, limits: DEFAULT_WINDOW_LIMITS }).kept!.state).toBe('holds');
+  });
+});
+
+describe('a gale that comes sooner, later, or goes away', () => {
+  const gale = (from: number, to = 99) => (i: number) => (i >= from && i < to ? { wind: kn(36), gust: kn(48) } : { wind: kn(28), gust: kn(40) });
+  const compared = (a: (i: number) => Partial<SeenHour>, b: (i: number) => Partial<SeenHour>) => compareForecasts(snap(T0 - 10 * H, a, 24), snap(T0 - H, (i) => ({ ...newRun, ...b(i) }), 24), opts);
+  const found = (c: ReturnType<typeof compared>) => c.changes.find((x) => x.quantity === 'gale');
+
+  it('tells by how much it moved', () => {
+    const c = compared(gale(9), gale(6));
+    expect(found(c)).toEqual({ quantity: 'gale', before: T0 + 9 * H, after: T0 + 6 * H });
+    expect(comparisonSentence(c, fmt)).toMatch(/coup de vent/);
+  });
+  it('does not call one hour a move', () => expect(found(compared(gale(9), gale(8)))).toBeUndefined());
+  it('always tells a new one, and one that goes only when the wind drops for good', () => {
+    const under = () => ({ wind: kn(33), gust: kn(45) });
+    expect(found(compared(under, gale(6)))).toMatchObject({ before: null, after: T0 + 6 * H });
+    expect(found(compared(gale(6), under))).toBeUndefined();
+    expect(found(compared(gale(6), () => ({ wind: kn(25), gust: kn(35) })))).toMatchObject({ before: T0 + 6 * H, after: null });
+  });
+  it('gives no hour when the hour before is not compared: the gale may have begun in the gap', () => {
+    const c = compared(gale(9), (i) => ({ ...gale(6)(i), ...(i === 5 ? { model: 'arpege' } : {}) }));
+    expect(found(c)).toBeUndefined();
+  });
+});
+
+describe('the one line on the home card', () => {
+  // 25 December 21:00 in Paris; looked at on the 26th at 07:00
+  const night = Date.parse('2026-12-25T20:00:00Z') / 1000;
+  const now = T0;
+  const seen = (change: (i: number) => Partial<SeenHour> = () => ({}), n = 72) => snap(night, change, n);
+  const fresh = (change: (i: number) => Partial<SeenHour> = () => ({}), n = 72) => snap(now, (i) => ({ ...newRun, ...change(i) }), n);
+  const line = (a: ForecastSnapshot, b: ForecastSnapshot, max?: number) => changeLine(compareForecasts(a, b, { now }), { ...fmt, now }, max)?.replace(/[\u00a0\u202f]/g, ' ') ?? null;
+
+  it('says since when, what, from what to what, and when', () => {
+    expect(line(seen(() => ({ gust: kn(18) })), fresh((i) => ({ gust: kn(i === 32 ? 26 : 18) })))).toBe('Depuis hier 21 h : rafales 18 → 26 nd demain vers 15 h.');
+  });
+  it('puts the gale first and keeps to the number of changes asked for', () => {
+    const a = seen((i) => (i >= 30 ? { wind: kn(36), gust: kn(48) } : {}));
+    const b = fresh((i) => (i >= 27 ? { wind: kn(36), gust: kn(48), wave: 3 } : {}));
+    expect(line(a, b)).toBe('Depuis hier 21 h : coup de vent avancé de 3 h (demain vers 10 h), rafales 16 → 48 nd demain vers 10 h, et 2 autres changements.');
+    expect(line(a, b, 1)).toBe('Depuis hier 21 h : coup de vent avancé de 3 h (demain vers 10 h), et 3 autres changements.');
+  });
+  it('says unchanged, and on how many hours when some could not be compared', () => {
+    expect(line(seen(), fresh())).toBe('Prévision inchangée depuis hier 21 h.');
+    expect(line(seen(), fresh((i) => (i >= 60 ? { model: 'arpege', waveModel: 'x' } : {})))).toBe('Prévision inchangée depuis hier 21 h, sur les 60 h comparables.');
+    expect(line(seen(), fresh(() => ({ wave: null })))).toBe('Prévision inchangée depuis hier 21 h, sauf mer (non comparée).');
+  });
+  it('says that the model has not run again', () => expect(line(seen(), snap(now, () => ({}), 72))).toBe('Pas de nouveau calcul du modèle depuis hier 21 h.'));
+  it('says nothing rather than guess', () => {
+    expect(changeLine(compareForecasts(null, fresh(), { now }), { ...fmt, now })).toBeNull();
+    expect(line(seen(), fresh(() => ({ model: 'arpege', waveModel: 'x' })))).toBeNull();
+    // Too few hours in common to call the whole forecast unchanged; no wind compared at all
+    expect(line(seen(), fresh((i) => (i >= 8 ? { model: 'arpege', waveModel: 'x' } : {})))).toBeNull();
+    expect(line(seen(), fresh(() => ({ model: 'arpege' })))).toBeNull();
+  });
+});
+
+describe('which forecast is compared with', () => {
+  const at = (h: number, over: Partial<SeenHour> = {}) => snap(T0 + h * H, () => ({ run: T0 + h * H, waveRun: T0 + h * H, ...over }), 72);
+  it('takes the last one seen at least six hours ago, else the one before, else nothing', () => {
+    expect(baseFor([], T0)).toBeNull();
+    expect(baseFor([at(-1)], T0)).toBeNull();
+    expect(baseFor([at(-4)], T0)!.seenAt).toBe(T0 - 4 * H);
+    expect(baseFor([at(-1), at(-11)], T0)!.seenAt).toBe(T0 - 11 * H);
+    expect(baseFor([at(-7), at(-30)], T0)!.seenAt).toBe(T0 - 7 * H);
+  });
+  it('is saved once per run and per six hours', () => {
+    expect(saveDue([], at(0))).toBe(true);
+    expect(saveDue([at(-5)], at(0))).toBe(false);
+    expect(saveDue([at(-7)], at(0))).toBe(true);
+    expect(saveDue([at(-7)], { ...at(-7), seenAt: T0 })).toBe(false);
+    expect(saveDue([at(-7, { run: null, waveRun: null })], at(0, { run: null, waveRun: null }))).toBe(true);
+    expect(saveDue([], { ...at(0), hours: [] })).toBe(false);
+  });
+  it('keeps the one before beside the last, and no more', () => {
+    const store = memory();
+    for (const x of [-30, -20, -10]) saveSnapshot(at(x), store);
+    expect(loadSnapshots(48.38, -4.5, store).map((s) => (s.seenAt - T0) / H)).toEqual([-10, -20]);
   });
 });
