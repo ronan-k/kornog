@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createChoices } from '../../src/tools/route-choices';
+import { createChoices, noGain } from '../../src/tools/route-choices';
 import { createSavedList } from '../../src/tools/route-saved';
 import { SavedRoutes } from '../../src/tools/route-store';
 import { Notices } from '../../src/ui/notices';
@@ -102,5 +102,31 @@ describe('names in the plan and the GPX', () => {
     expect(back.ok && back.points).toEqual([points[0], points[2]]);
     const plain = parseGpx(buildGpx({ name: 'x', points: points.map(({ lat, lon }) => ({ lat, lon })) }));
     expect(plain.ok && plain.points[0]).toEqual({ lat: 47.58, lon: -3.02 });
+  });
+});
+
+describe('an optimiser that gains nothing', () => {
+  const late = { blocked: false };
+  const none = { blocked: true };
+  it('is judged on the duration, by more than the margin of the calculation', () => {
+    expect(noGain({ durationH: 5.25, doubt: null }, { durationH: 4.9, doubt: null })).toBe(true);
+    expect(noGain({ durationH: 4.89, doubt: null }, { durationH: 4.9, doubt: null })).toBe(true);
+    expect(noGain({ durationH: 4.5, doubt: null }, { durationH: 4.9, doubt: null })).toBe(false);
+  });
+  it('minutes gained on an arrival that does not hold are not a gain; an arrival that holds is one', () => {
+    expect(noGain({ durationH: 4, doubt: late }, { durationH: 5, doubt: late })).toBe(true);
+    expect(noGain({ durationH: 4, doubt: late }, { durationH: 5, doubt: null })).toBe(true);
+    expect(noGain({ durationH: 6, doubt: null }, { durationH: 5, doubt: late })).toBe(false);
+    expect(noGain({ durationH: 6, doubt: late }, { durationH: 5, doubt: none })).toBe(false);
+  });
+  it('is one line under the only card, which still opens it', () => {
+    const onChoose = vi.fn();
+    const c = createChoices(onChoose);
+    c.show([{ id: 'fast', title: 'Au plus rapide', state: 'ready', line: 'L’optimisation ne gagne rien ici (5 h 15).' }, { id: 'short', title: 'Au plus court et au plus rapide', main: '4 h 53', state: 'ready' }], 'short');
+    expect(c.root.querySelectorAll('.route-choice')).toHaveLength(1);
+    const line = c.root.lastElementChild as HTMLButtonElement;
+    expect(line.textContent).toBe('L’optimisation ne gagne rien ici (5 h 15). Voir cette route');
+    line.click();
+    expect(onChoose).toHaveBeenCalledWith('fast');
   });
 });

@@ -160,6 +160,22 @@
   gap: var(--space-2);
   width: 100%;
 }
+.route-choices__line {
+  grid-column: 1 / -1;
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: start;
+  cursor: pointer;
+}
+.route-choices__line span {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
 .route-choice {
   display: flex;
   flex-direction: column;

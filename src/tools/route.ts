@@ -36,7 +36,7 @@ import { createPolarPanel } from './polar-view';
 import { holdRouteStart, rememberRouteStart, takeHandedDeparture, takeHandoff, takeStartFirst } from './waypoint-ops';
 import { Favourites } from './favourites';
 import { createRouteFields, type Slot } from './route-fields';
-import { createChoices, type Choice } from './route-choices';
+import { createChoices, noGain, type Choice } from './route-choices';
 import { createSavedList } from './route-saved';
 import { loadDraft, pointLabel, recentPlaces, routeTitle, saveDraft, SavedRoutes } from './route-store';
 import { locationAllowed } from './place-search';
@@ -480,8 +480,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   let pressed = false;
   /** The optimiser works in steps: on a short passage the direct route may be as fast, or faster. */
   const notFaster = () => {
-    const [f, s] = [options.fast.result, options.short.result];
-    return wp.points.length === 2 && f !== null && s !== null && f.durationH > s.durationH - 2 / 60;
+    const [f, s] = [options.fast, options.short];
+    return wp.points.length === 2 && f.result !== null && s.result !== null && noGain({ ...f.result, doubt: f.doubt }, { ...s.result, doubt: s.doubt });
   };
   const chosenId = (): RouteChoice => (isoMode() && (pressed || !notFaster()) ? 'fast' : 'short');
   const chosen = () => options[chosenId()];
@@ -1499,7 +1499,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const unknown = judged && !judged.breaches.length && unknownStreams(judged.passages).length ? { short: L('courant non connu dans un passage', 'stream not known in a passage') } : null;
       const wary = unknown ?? (judged && !judged.breaches.length ? portsAt(judged.departureMs, judged.etaMs)?.caution : null);
       const even = notFaster();
-      const title = !even ? TITLE[id] : id === 'fast' ? L('Route optimisée', 'Optimised route') : L('Au plus court et au plus rapide', 'Shortest and fastest');
+      const title = !even ? TITLE[id] : id === 'fast' ? L('Route optimisée', 'Optimised route') : o.doubt ? TITLE.short : L('Au plus court et au plus rapide', 'Shortest and fastest');
+      if (even && id === 'fast' && chosenId() !== 'fast') return { id, title, state: 'ready', line: o.doubt ? L('L’optimisation ne change rien ici : arrivée non fiable aussi.', 'Optimising changes nothing here: arrival not reliable either.') : L(`L’optimisation ne gagne rien ici (${formatDuration(o.result.durationH)}).`, `Optimising gains nothing here (${formatDuration(o.result.durationH)}).`) };
       if (o.doubt) return { id, title, state: 'ready', main: o.doubt.blocked ? L('Pas d’arrivée', 'No arrival') : L('Arrivée non fiable', 'Arrival not reliable'), detail: [L(`courant contraire ${o.doubt.where}`, `foul stream ${o.doubt.where}`), formatNauticalMiles(o.result.distKm), steps ?? ''].filter(Boolean).join(' · '), note, fits: judged ? false : undefined };
       return { id, title, state: 'ready', main: formatDuration(o.result.durationH), detail: [L(`arr. ${clock(o.result.etaMs)}`, `arr. ${clock(o.result.etaMs)}`), formatNauticalMiles(o.result.distKm), steps ?? (even && id === 'fast' ? L('pas plus rapide ici', 'no faster here') : '')].filter(Boolean).join(' · '), note: wary?.short ?? note, fits: wary || (judged?.calm && !judged.breaches.length) ? undefined : !judged || (judged.breaches.length && !known) ? undefined : !judged.breaches.length };
     });
