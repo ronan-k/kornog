@@ -157,6 +157,22 @@ describe('plan view', () => {
   it('lists the assumptions', () => {
     expect(build().querySelector('.plan__assumptions')?.textContent).toContain('Virement');
   });
+  it('one closed fold for the limits of the calculation, and never a warning in it', () => {
+    const el = renderPlan({
+      legs, summary: summarize(legs, dep, 0), assumptions: [{ label: 'Virement', value: '30 s' }], distUnit: 'NM', multiDay: false, onSelect: vi.fn(),
+      warnings: [{ text: 'Danger, tronçon 1 → 2.', danger: true }, { text: 'Chenal du Four : courant 1,2 nd portant.' }, { text: 'Des dangers manquent dans OpenStreetMap.', note: true }],
+      notes: [document.createElement('hr')]
+    });
+    const folds = [...el.querySelectorAll<HTMLDetailsElement>('details')].filter((d) => !d.classList.contains('plan__legs'));
+    expect(folds).toHaveLength(1);
+    expect(folds[0].open).toBe(false);
+    expect(folds[0].querySelector('summary')!.textContent).toBe('Limites de ce calcul');
+    expect(folds[0].textContent).toContain('OpenStreetMap');
+    expect(folds[0].textContent).toContain('Virement');
+    expect(folds[0].querySelector('hr')).not.toBeNull();
+    expect(folds[0].textContent).not.toMatch(/Danger, tronçon|courant/);
+    expect(el.textContent).toMatch(/Danger, tronçon.*courant 1,2 nd/s);
+  });
   it('words the flags of a leg', () => {
     expect(legFlags({ ...legs[0], mode: 'tack', maneuvers: { tacks: 3, gybes: 0 }, motor: true })).toEqual(['louvoyage (3 virements)', 'moteur']);
     expect(legFlags({ ...legs[0], mode: 'direct', maneuvers: { tacks: 0, gybes: 0 }, motor: false })).toEqual([]);

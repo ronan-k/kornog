@@ -105,6 +105,12 @@ export function departureLead(v: DepartureVerdict, limits: DepartureLimits, unit
     const tooCalm = calm ? L(` Trop calme : ${calmWhy(limits, units)}`, ` Too calm: ${calmWhy(limits, units)}`) : '';
     return glue(L(`Départ ${calm ? 'possible' : 'conseillé'} ${passage(v.recommended)} ${conditions(v.recommended, units)}${tooCalm}${reserve && ` ${reserve}`}${track ? ` ${track}` : ''}`, `${calm ? 'Possible' : 'Recommended'} departure ${passage(v.recommended)} ${conditions(v.recommended, units)}${tooCalm}${reserve && ` ${reserve}`}${track ? ` ${track}` : ''}`));
   }
+  return L(`Aucun départ conseillé sur les ${period}.`, `No departure recommended over the ${period}.`);
+}
+
+/** How many departures each limit rules out, the most frequent first. */
+export function departureCounts(v: DepartureVerdict, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS): string {
+  const ok = calculable(v.results);
   const why: Record<Breach, string> = {
     wind: L(`vent moyen au-dessus de ${windWords(limits.windMaxKn, units)}`, `mean wind above ${windWords(limits.windMaxKn, units)}`),
     gust: L(`rafales au-dessus de ${windWords(limits.gustMaxKn, units)}`, `gusts above ${windWords(limits.gustMaxKn, units)}`),
@@ -124,7 +130,7 @@ export function departureLead(v: DepartureVerdict, limits: DepartureLimits, unit
     .sort((a, b) => b.n - a.n)
     .map(({ b, n }, i) => L(`${why[b]} pour ${n}${i === 0 ? ` départ${n > 1 ? 's' : ''} sur ${ok.length}` : ''}`, `${why[b]} for ${n}${i === 0 ? ` of ${ok.length} departure${ok.length > 1 ? 's' : ''}` : ''}`));
   const failed = v.results.length - ok.length;
-  return glue(L(`Aucun départ conseillé sur les ${period}. ${capital(reasons.join(', '))}.${failed ? ` ${failed} départ${failed > 1 ? 's' : ''} non calculable${failed > 1 ? 's' : ''}.` : ''}`, `No departure recommended over the ${period}. ${capital(reasons.join(', '))}.${failed ? ` ${failed} departure${failed > 1 ? 's' : ''} could not be calculated.` : ''}`));
+  return glue(L(`${capital(reasons.join(', '))}.${failed ? ` ${failed} départ${failed > 1 ? 's' : ''} non calculable${failed > 1 ? 's' : ''}.` : ''}`, `${capital(reasons.join(', '))}.${failed ? ` ${failed} departure${failed > 1 ? 's' : ''} could not be calculated.` : ''}`));
 }
 
 /** The departure closest to the limits when none respects them, each excess beside its limit. */
@@ -239,6 +245,8 @@ export function renderDepartures(input: DepartureViewInput): HTMLElement {
     recommended && input.portNote?.(recommended) ? h('p.departures__least', null, input.portNote(recommended)) : null,
     recommended?.passages.length ? h('ul.departures__passages', null, ...recommended.passages.map((p) => h('li', null, crossingText(p, hm, units)))) : null,
     leastBad ? h('p.departures__least', null, leastBadText(leastBad, limits, units)) : null,
+    // Without a least bad one, they are the only reason given
+    recommended || !calculable(results).length ? null : h('details.departures__counts', { open: !leastBad }, h('summary', null, leastBad ? L('Pourquoi les autres non plus', 'Why not the others either') : L('Pourquoi', 'Why')), h('p', null, departureCounts(input, limits, units))),
     input.wavesKnown ? null : h('p.departures__least', null, L('La prévision de vagues n’a pas pu être obtenue : aucun départ ne peut être conseillé sans elle. Relancez la comparaison dans un moment.', 'The wave forecast could not be loaded: no departure can be recommended without it. Run the comparison again in a moment.')),
     h(
       'div.departures__limits',

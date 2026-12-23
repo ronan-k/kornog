@@ -23,6 +23,8 @@ import { SIDE_LABEL, type PlanLeg, type PlanSummary } from './routing/plan';
 export interface PlanWarning {
   text: string;
   danger?: boolean;
+  /** Where the figures come from or what they leave out: folded with the limits of the calculation. */
+  note?: boolean;
 }
 
 export interface PlanViewInput {
@@ -37,6 +39,8 @@ export interface PlanViewInput {
   boat?: string;
   /** Whether the passage spans several days (then the day is shown). */
   multiDay: boolean;
+  /** What else limits the calculation, in the closing fold. */
+  notes?: Node[];
   /** Judged against the sailor's limits, shown first. */
   verdict?: Node | null;
   /** Getting in or out of the ports, where the tide has something to say. */
@@ -245,15 +249,18 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     ...bodies
   );
 
+  const list = (items: PlanWarning[], label: string) => (items.length ? h('ul.plan__warnings', { 'aria-label': label }, ...items.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null);
+  const warnings = input.warnings ?? [];
+
   const assumptionList = h(
     'details.plan__assumptions',
     null,
-    h('summary', null, L('Hypothèses de ce calcul', 'Assumptions behind this calculation')),
+    h('summary', null, L('Limites de ce calcul', 'Limits of this calculation')),
+    list(warnings.filter((w) => !w.danger && w.note), L('Limites de ces contrôles', 'Limits of these checks')),
+    ...(input.notes ?? []),
+    h('h4', null, L('Hypothèses', 'Assumptions')),
     h('dl.plan__dl.plan__dl--stack', null, ...input.assumptions.map((a) => h('div', a.key ? { 'data-key': a.key } : null, h('dt', null, a.label), h('dd', null, a.value))))
   );
-
-  const list = (items: PlanWarning[], label: string) => (items.length ? h('ul.plan__warnings', { 'aria-label': label }, ...items.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null);
-  const warnings = input.warnings ?? [];
 
   return h(
     'div.plan',
@@ -277,7 +284,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
       h('div.plan__sail', null, h('p.plan__caption.small', null, L('Allures (part du temps de navigation)', 'Points of sail (share of the time under way)')), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
       h('p.plan__key.muted.small', null, L('Route vraie : direction du tronçon par rapport au nord géographique ; au louvoyage, ce n’est pas le cap à tenir. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.', 'True course: direction of the leg from geographic north; when beating, not the heading to steer. Port: port tack, Stbd: starboard tack. Wind: average over the leg, then the strongest gust; the strongest wind of the passage is at the top of the plan. “To”: tap a leg to see it on the map and set the timeline to the time you pass.'))
     ),
-    list(warnings.filter((w) => !w.danger), L('Limites de ces contrôles', 'Limits of these checks')),
+    list(warnings.filter((w) => !w.danger && !w.note), L('Bon à savoir', 'Good to know')),
     assumptionList
   );
 }

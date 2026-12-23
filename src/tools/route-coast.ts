@@ -74,7 +74,22 @@ export const COAST_CAUTION: Record<CoastStatus, string> = {
 const metres = (km: number) => (km < 1 ? `${Math.round((km * 1000) / 10) * 10} m` : formatNauticalMiles(km));
 
 /** What to tell the user about the coast, most important first; empty when the straight route is clear. */
-export function coastSentences(f: FollowedRoute): string[] {
+export const coastSentences = (f: FollowedRoute): string[] => coastParts(f).map((x) => x.text);
+
+/** Farther than this from the place asked, the end of the route is not a detail, km. */
+const FAR_SNAP_KM = 0.5;
+
+/** The same, with what only describes the track (`note`): it may be folded, a warning may not. */
+export function coastParts(f: FollowedRoute): { text: string; note: boolean }[] {
+  const notes = new Set<string>();
+  const note = (text: string) => {
+    notes.add(text);
+    return text;
+  };
+  return sentences(f, note).map((text) => ({ text, note: notes.has(text) }));
+}
+
+function sentences(f: FollowedRoute, note: (text: string) => string): string[] {
   const { answer, status } = f;
   const pointName = (i: number, n = f.points.length) => (i === 0 ? L('Départ', 'Start') : i === n - 1 ? L('Arrivée', 'Destination') : L(`Étape ${i + 1}`, `Waypoint ${i + 1}`));
   if (!answer) return [L('Côte non vérifiée : le trait de côte n’a pas pu être chargé. Contrôlez vous-même que chaque tronçon reste en mer.', 'Coast not checked: the coastline could not be loaded. Check for yourself that every leg stays at sea.')];
@@ -94,11 +109,11 @@ export function coastSentences(f: FollowedRoute): string[] {
   }
   // Named only when a leg was bent for them, and never as avoided: a forced passage may still cross their ground
   const dangers = answer.zoneLegs.length > 0;
-  if (f.added > 0) out.push(L(`Tracé dévié pour contourner la côte ou s’en écarter de ${nm(askedNm)} NM${dangers ? ', et pour tenir compte des dangers connus d’OpenStreetMap (roches, épaves, cardinales)' : ''} : ${f.added} point${f.added > 1 ? 's' : ''} de passage ajouté${f.added > 1 ? 's' : ''}, ${formatNauticalMiles(pathLength(f.points))} au lieu de ${formatNauticalMiles(f.directKm)} en ligne droite. Vos étapes restent où vous les avez posées.`, `Track bent to go round the coast or keep ${nm(askedNm)} NM off it${dangers ? ', and to allow for the dangers known to OpenStreetMap (rocks, wrecks, cardinal marks)' : ''}: ${f.added} point${f.added > 1 ? 's' : ''} added on the way, ${formatNauticalMiles(pathLength(f.points))} instead of ${formatNauticalMiles(f.directKm)} in a straight line. Your waypoints stay where you placed them.`));
+  if (f.added > 0) out.push(note(L(`Tracé dévié pour contourner la côte ou s’en écarter de ${nm(askedNm)} NM${dangers ? ', et pour tenir compte des dangers connus d’OpenStreetMap (roches, épaves, cardinales)' : ''} : ${f.added} point${f.added > 1 ? 's' : ''} de passage ajouté${f.added > 1 ? 's' : ''}, ${formatNauticalMiles(pathLength(f.points))} au lieu de ${formatNauticalMiles(f.directKm)} en ligne droite. Vos étapes restent où vous les avez posées.`, `Track bent to go round the coast or keep ${nm(askedNm)} NM off it${dangers ? ', and to allow for the dangers known to OpenStreetMap (rocks, wrecks, cardinal marks)' : ''}: ${f.added} point${f.added > 1 ? 's' : ''} added on the way, ${formatNauticalMiles(pathLength(f.points))} instead of ${formatNauticalMiles(f.directKm)} in a straight line. Your waypoints stay where you placed them.`)));
   if (f.points.length === answer.path.length)
-    for (const s of answer.snaps) out.push(L(`${pointName(s.index, users)} : la route ${s.index === 0 ? 'commence à' : s.index === users - 1 ? 's’arrête à' : 'passe par'} l’eau navigable la plus proche, à ${metres(s.km)} du lieu. L’entrée du port n’est pas vérifiée.`, `${pointName(s.index, users)}: the route ${s.index === 0 ? 'starts at' : s.index === users - 1 ? 'ends at' : 'goes through'} the nearest navigable water, ${metres(s.km)} from the place. The harbour entrance is not checked.`));
+    for (const s of answer.snaps) out.push((s.km <= FAR_SNAP_KM ? note : String)(L(`${pointName(s.index, users)} : la route ${s.index === 0 ? 'commence à' : s.index === users - 1 ? 's’arrête à' : 'passe par'} l’eau navigable la plus proche, à ${metres(s.km)} du lieu. L’entrée du port n’est pas vérifiée.`, `${pointName(s.index, users)}: the route ${s.index === 0 ? 'starts at' : s.index === users - 1 ? 'ends at' : 'goes through'} the nearest navigable water, ${metres(s.km)} from the place. The harbour entrance is not checked.`)));
   const straight = f.points.length === users && f.points.length !== answer.path.length;
-  out.push(...clearanceSentences(straight ? answer.direct : answer.reduced, askedNm, pathLength(f.points), straight));
+  out.push(...clearanceParts(straight ? answer.direct : answer.reduced, askedNm, pathLength(f.points), straight).map((x) => (x.note ? note(x.text) : x.text)));
   if (answer.marksUnread) out.push(L('Une partie des dangers et des balises n’a pas pu être lue : le contournement a été cherché sans tout ou partie d’entre eux.', 'Some of the dangers and marks could not be read: the way round was found without some or all of them.'));
   if (status === 'partial') out.push(L('Une partie du trait de côte n’a pas pu être lue : contrôlez le tracé vous-même.', 'Part of the coastline could not be read: check the track yourself.'));
   return out;
@@ -112,6 +127,12 @@ const NEAR_END_KM = 1;
 /** Up to this length, such a stretch is told as « près du départ » or « près de l’arrivée », km. */
 const SHORT_KM = 2 * KM_PER_NM;
 const nm = (v: number, digits = 0) => v.toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: 2 });
+
+/** The same, told apart: leaving and reaching a port is always close to the shore, anywhere else it is a warning. */
+export function clearanceParts(cuts: Reduced[], askedNm: number, totalKm: number, straight = false): { text: string; note: boolean }[] {
+  const note = !straight && cuts.every((c) => c.toKm - c.fromKm <= SHORT_KM && (c.fromKm <= NEAR_END_KM || c.toKm >= totalKm - NEAR_END_KM));
+  return clearanceSentences(cuts, askedNm, totalKm, straight).map((text) => ({ text, note }));
+}
 
 /** Where the clearance asked for was not kept, in one sentence; nothing when it was kept all along. */
 export function clearanceSentences(cuts: Reduced[], askedNm: number, totalKm: number, straight = false): string[] {

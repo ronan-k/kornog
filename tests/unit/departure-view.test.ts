@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UNITS } from '../../src/data/units';
-import { departureLead, leastBadText, limitsText, planLimitsText, renderDepartures, trackNote } from '../../src/tools/departure-view';
+import { departureCounts, departureLead, leastBadText, limitsText, planLimitsText, renderDepartures, trackNote } from '../../src/tools/departure-view';
 import type { PassageCrossing } from '../../src/tools/routing/passages';
 import type { PassageLight } from '../../src/tools/routing/daylight';
 import { judge, judgeDepartures, type DepartureEval, type DepartureLimits, type DepartureOk } from '../../src/tools/routing/departures';
@@ -140,7 +140,7 @@ describe('passages with a stream', () => {
   it('says why the departure is not recommended, and never recommends it', () => {
     const { node } = view([ok(0, 4, { passages: [RAZ] })]);
     expect(node.textContent).not.toMatch(/Recommandé|Départ conseillé/);
-    expect(text(node.querySelector('.departures__lead'))).toContain('Courant contraire dans un passage pour 1 départ sur 1, vent contre courant dans un passage pour 1');
+    expect(text(node.querySelector('.departures__counts'))).toContain('Courant contraire dans un passage pour 1 départ sur 1, vent contre courant dans un passage pour 1');
     expect(text(node.querySelector('.departures__least'))).toMatch(/déconseillé.*Raz de Sein.*6,0 nd contre/i);
     const row = text(node.querySelector('table tbody tr'));
     expect(row).toContain('déconseillé : courant contraire, vent contre courant');
@@ -170,8 +170,19 @@ describe('departureLead', () => {
     expect(kt([ok(0, 4, { light: DUSK })], { ...LIMITS, daylightOnly: false })).toContain(`arrivée de nuit, coucher du soleil ${hm.format(SUNSET)}`);
   });
   it('says why when none fits, most frequent reason first', () => {
-    const s = kt([ok(0, 4, { maxGustKn: 31, light: DUSK }), ok(1, 4, { maxGustKn: 28 }), { ok: false, departureMs: T0, reason: 'x' }]);
-    expect(s).toBe('Aucun départ conseillé sur les 5 prochains jours. Rafales au-dessus de 17 nœuds pour 2 départs sur 2, de nuit pour 1. 1 départ non calculable.');
+    const evals: DepartureEval[] = [ok(0, 4, { maxGustKn: 31, light: DUSK }), ok(1, 4, { maxGustKn: 28 }), { ok: false, departureMs: T0, reason: 'x' }];
+    expect(kt(evals)).toBe('Aucun départ conseillé sur les 5 prochains jours.');
+    expect(departureCounts(judgeDepartures(evals, LIMITS), LIMITS, { ...DEFAULT_UNITS, speed: 'kt' }).replace(/\s/g, ' ')).toBe('Rafales au-dessus de 17 nœuds pour 2 départs sur 2, de nuit pour 1. 1 départ non calculable.');
+  });
+  it('the counts are folded under the least bad departure, which says why it is not advised', () => {
+    const { node } = view([ok(0, 4, { maxGustKn: 31 }), ok(1, 4, { maxGustKn: 28 })]);
+    const counts = node.querySelector<HTMLDetailsElement>('details.departures__counts')!;
+    expect(counts.open).toBe(false);
+    expect(text(counts.querySelector('summary'))).toBe('Pourquoi les autres non plus');
+    const least = node.querySelector('.departures__least')!;
+    expect(text(least)).toContain('hors limites');
+    expect(least.compareDocumentPosition(counts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(view([ok(0)]).node.querySelector('.departures__counts')).toBeNull();
   });
   it('keeps a number and its unit on one line', () => {
     expect(departureLead(judgeDepartures([ok(0)], LIMITS), LIMITS, { ...DEFAULT_UNITS, speed: 'kt' })).toMatch(/10\u00a0nœuds.*14\u00a0nœuds.*0,6\u00a0m\./);

@@ -512,3 +512,20 @@
   margin: 0;
   font-size: var(--font-size-sm);
 }
+
+/* The closing fold: what the calculation leaves out, then its assumptions */
+.plan__assumptions h4 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--font-size-sm);
+}
+.plan__assumptions p {
+  margin: 0 0 var(--space-2);
+}
+.departures__counts > summary {
+  min-height: var(--touch-target);
+  align-content: center;
+  cursor: pointer;
+}
+.departures__counts p {
+  margin: 0;
+}

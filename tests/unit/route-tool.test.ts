@@ -308,7 +308,7 @@ describe('passage plan through the Raz de Sein', () => {
     await until(() => t.host.querySelector('.gates'));
     expect(t.text('.gates')).toMatch(/Raz de Sein : vous y seriez à \d\d:\d\d, /);
     expect(t.text('.plan__warnings')).not.toContain('Raz de Sein');
-    expect(t.text('.plan__warnings')).toContain('Courants donnés au plus fort du passage');
+    expect(t.text('.plan__assumptions')).toContain('Courants donnés au plus fort du passage');
     t.close();
   });
   it('one tap takes the departure that fits, and the plan then passes at the right hour', async () => {

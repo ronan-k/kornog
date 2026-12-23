@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { coastSentences, followedRoute, type CoastStatus } from '../../src/tools/route-coast';
+import { coastParts, coastSentences, followedRoute, type CoastStatus } from '../../src/tools/route-coast';
 import { routingCaution } from '../../src/tools/route';
 import { DEFAULT_SAIL } from '../../src/tools/polars';
 import { assumptions, buildGpx, legsFromIsochrone, type AssumptionInput } from '../../src/tools/routing/plan';
@@ -57,6 +57,16 @@ describe('honest wording', () => {
     expect(coastSentences(f).join(' ')).toMatch(/Départ.*350 m/);
     // A harbour is where routes start: said as a fact
     expect(coastSentences(f).join(' ')).toMatch(/Départ : la route commence à l’eau navigable la plus proche/);
+  });
+  it('only what describes the track may be folded: a missing check, a crossing or a coast shaved on the way may not', () => {
+    const kept = (over: Parameters<typeof answer>[0], round = true) => coastParts(followedRoute([A, B], answer(over), round)).filter((x) => !x.note).map((x) => x.text).join(' ');
+    const near = { fromKm: 0, toKm: 1, minKm: 0.01 };
+    expect(kept({ snaps: [{ index: 0, to: A, km: 0.16 }], reduced: [near] })).toBe('');
+    expect(kept({ reduced: [near, { fromKm: 12, toKm: 13, minKm: 0.1 }] })).toMatch(/Distance à la côte réduite/);
+    expect(kept({ snaps: [{ index: 0, to: A, km: 1.4 }] })).toMatch(/Départ/);
+    expect(kept({}, false)).toMatch(/traverse la terre/);
+    expect(kept({ unknown: true })).toMatch(/n’a pas pu être lue/);
+    expect(coastParts(followedRoute([A, B], null, true)).every((x) => !x.note)).toBe(true);
   });
   it('names charted dangers only when a leg was bent for them, and never as avoided', () => {
     const plain = coastSentences(followedRoute([A, B], answer(), true)).join(' ');
