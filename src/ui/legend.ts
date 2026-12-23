@@ -10,7 +10,8 @@ import type { MapStatus, WeatherController } from '../layers/controller';
 import { paletteStops, rgba } from '../layers/palettes';
 import { particleLabel } from '../layers/particle-look';
 import { lightMode } from '../boot-guard';
-import { h } from './dom';
+import { h, icon } from './dom';
+import { ICONS } from './icons';
 import { layerNumber, layerPrefs } from './layer-units';
 
 const CYCLE: Partial<Record<UnitKind, { key: keyof UnitPrefs; values: string[] }>> = {
@@ -45,6 +46,7 @@ export class Legend {
   private bar: HTMLElement;
   private ticks: HTMLElement;
   private unit: HTMLButtonElement;
+  private unitText = h('span');
   private title: HTMLElement;
   private source: HTMLElement;
   private moving = h('span.legend__moving');
@@ -52,7 +54,7 @@ export class Legend {
 
   constructor(private ctx: AppContext, controller: WeatherController) {
     this.title = h('span.legend__title');
-    this.unit = h('button.legend__unit', { type: 'button', onclick: () => this.cycleUnit() });
+    this.unit = h('button.legend__unit', { type: 'button', onclick: () => this.cycleUnit() }, this.unitText, icon(ICONS.swap));
     this.bar = h('div.legend__bar', { 'aria-hidden': 'true' });
     this.ticks = h('div.legend__ticks', { 'aria-hidden': 'true' });
     this.source = h('span.legend__source');
@@ -91,10 +93,11 @@ export class Legend {
     );
     this.title.textContent = layer.label;
     const label = unitLabel(layer.unit, prefs, layer.rate);
-    this.unit.textContent = label;
+    this.unitText.textContent = label;
     const cyclable = Boolean(CYCLE[layer.unit]);
     this.unit.disabled = !cyclable;
-    this.unit.setAttribute('aria-label', cyclable ? L(`Unité ${label}, cliquer pour changer`, `Unit ${label}, click to change`) : L(`Unité ${label}`, `Unit ${label}`));
+    this.unit.title = cyclable ? L('Changer d’unité', 'Change the unit') : '';
+    this.unit.setAttribute('aria-label', cyclable ? L(`Unité ${label}, changer d’unité`, `Unit ${label}, change the unit`) : L(`Unité ${label}`, `Unit ${label}`));
     const grid = s.source?.domain.endsWith('025') ? L(', grille 0,25°', ', 0.25° grid') : s.source?.domain.endsWith('013') ? L(', grille 0,13°', ', 0.13° grid') : '';
     this.source.textContent = s.kind === 'unavailable' ? (s.reason ?? '') : `${model.label}${grid}`;
     // What moves on the map is not always what is coloured
