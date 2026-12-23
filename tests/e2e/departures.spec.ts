@@ -65,7 +65,9 @@ test('departure planner: recommends a departure after the calm and plans it on �
   await limit.fill('3');
   await limit.press('Tab');
   await expect(section.locator('.departures__lead')).toContainText('Aucun départ conseillé');
-  await expect(section.locator('.departures__lead')).toContainText(/Rafales au-dessus de 3\snœuds/);
+  await section.locator('.departures__counts summary').click();
+  await expect(section.locator('.departures__counts p')).toBeVisible();
+  await expect(section.locator('.departures__counts p')).toContainText(/Rafales au-dessus de 3\snœuds/);
   await expect(section.locator('.departures__least')).toContainText('hors limites');
   await expect(section).not.toContainText('Recommandé');
   expect(asked).toBe(0);

@@ -534,3 +534,8 @@
 .departures__counts p {
   margin: 0;
 }
+
+/* Brought into sight whole, not to the half pixel */
+.route-share {
+  scroll-margin-block: var(--space-2);
+}

@@ -69,6 +69,7 @@ test('a leg across land is deviated by default, everywhere the route is used, an
 
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
   await expect(page.locator('.plan__go').first()).toHaveText('→1a');
+  await page.locator('.plan__assumptions:visible > summary').click();
   await expect(page.locator('.route__caution:visible').first()).toContainText('fonds, roches, balisage, ponts, écluses');
   expect((await rtept(page)).text).toContain('<time>');
 });
@@ -89,6 +90,7 @@ test('the optimised route goes round too', async ({ page }) => {
   await page.locator('[data-choice="fast"]').click();
   await expect(page.locator('[data-choice="fast"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-choice="fast"]')).toHaveAttribute('data-state', 'ready');
+  await page.locator('.plan__assumptions:visible > summary').click();
   await expect(page.locator('.route__caution:visible').first()).toContainText('trait de côte du fond de carte évité');
   expect(Math.min(...(await rtept(page)).points.map((p) => p[1]))).toBeLessThan(-4.62);
 });
@@ -121,6 +123,7 @@ test('without the tiles, routing works and says the coast was not checked', asyn
   await lay(page);
   await expect(page.getByTestId('route-coast')).toContainText('Côte non vérifiée');
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
+  await page.locator('.plan__assumptions:visible > summary').click();
   await expect(page.locator('.route__caution:visible').first()).toContainText('côte non vérifiée');
 });
 
