@@ -72,6 +72,10 @@ export interface RaceData {
   course: Course;
   /** Set while the course stands where the boat was, not on the line. */
   laid: LaidCourse | null;
+  /** What goes with the course: VHF channel, instructions. */
+  notes: string;
+  /** The version of the course last sent or received; `key` is what it held. */
+  shared: { rev: number; at: number; key: string } | null;
   /** Index of the mark being sailed to. */
   leg: number;
   wind: RaceWind | null;
@@ -95,6 +99,8 @@ export const emptyRace = (): RaceData => ({
   line: { pin: null, committee: null },
   course: { name: '', marks: [] },
   laid: null,
+  notes: '',
+  shared: null,
   leg: 0,
   wind: null,
   log: [],
@@ -140,6 +146,7 @@ export function loadRace(storage: KeyValueStorage | undefined): RaceData {
   const c = obj(o.current);
   const g = obj(o.atGun);
   const d = obj(o.laid);
+  const sh = obj(o.shared);
   const course = parseCourse(o.course) ?? base.course;
   return {
     timer: { sequence: (['5410', '3210', 'free'] as SequenceId[]).includes(t.sequence as SequenceId) ? (t.sequence as SequenceId) : '5410', freeMin: Math.round(clamp(t.freeMin, 1, 60, 5)), gunAt: orNull(t.gunAt) },
@@ -147,6 +154,8 @@ export function loadRace(storage: KeyValueStorage | undefined): RaceData {
     line: { pin: lineEnd(l.pin), committee: lineEnd(l.committee) },
     course,
     laid: Object.hasOwn(TEMPLATES, String(d.id)) && finite(d.beatM) && finite(d.laps) ? { id: d.id as TemplateId, beatM: clamp(d.beatM, 50, 50_000, 1500), laps: Math.round(clamp(d.laps, 1, 20, 1)) } : null,
+    notes: typeof o.notes === 'string' ? o.notes.slice(0, 280) : '',
+    shared: finite(sh.rev) && finite(sh.at) && typeof sh.key === 'string' ? { rev: sh.rev, at: sh.at, key: sh.key } : null,
     leg: Math.round(clamp(o.leg, 0, Math.max(0, course.marks.length - 1), 0)),
     wind: finite(w.twd) && isSource(w.source) ? { twd: w.twd, twsKn: orNull(w.twsKn), sigma: clamp(w.sigma, 1, 90, 10), source: w.source, at: orNull(w.at) ?? 0, ...(finite(w.for) ? { for: w.for } : {}) } : null,
     log: list(o.log).flatMap((e) => (finite(e.t) && finite(e.twd) && isSource(e.source) ? [{ t: e.t, twd: e.twd, twsKn: orNull(e.twsKn), source: e.source }] : [])),

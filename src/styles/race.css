@@ -882,6 +882,65 @@ html[data-motion='reduce'] .race-flag {
   gap: var(--space-3);
   padding: var(--space-2) 0 var(--space-4);
 }
+.race-share-notes {
+  min-height: calc(var(--cockpit-touch) * 1.4);
+  padding: var(--space-3);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-normal);
+  resize: vertical;
+}
+.race-dialog {
+  width: min(30rem, calc(100vw - 2 * var(--space-3)));
+  max-height: calc(100dvh - 2 * var(--space-3));
+  overflow-y: auto;
+  padding: var(--space-4);
+  border: 2px solid var(--race-line);
+  border-radius: var(--radius-lg);
+  background: var(--race-bg);
+  color: var(--race-fg);
+  pointer-events: auto;
+}
+.race-dialog[open],
+.race-dialog__body {
+  display: grid;
+  gap: var(--space-3);
+}
+.race-dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.race-dialog__title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  overflow-wrap: anywhere;
+}
+.race-dialog__start {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+}
+.race-dialog .race-dialog__marks {
+  display: grid;
+  gap: var(--space-2);
+  padding-left: 1.5em;
+  list-style: decimal;
+}
+/* Written by someone else: kept apart from what the app says */
+.race-dialog__notes {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--race-line);
+  line-height: var(--line-height-normal);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.race-dialog__warn {
+  color: var(--race-warn);
+  font-weight: var(--font-weight-bold);
+}
+/* Always black on white, night included: cameras do not read it otherwise */
+.race-qr__code svg {
+  display: block;
+  width: 100%;
+  background: var(--marker-ring);
+}
 .race-saved {
   display: grid;
   gap: var(--space-2);

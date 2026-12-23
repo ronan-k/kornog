@@ -4,7 +4,8 @@ import { LivePosition } from '../../src/tools/position';
 import { newMark } from '../../src/race/course';
 import { distanceM, fromLocal } from '../../src/race/plane';
 import { bearing } from '../../src/tools/geo';
-import { emptyRace, RACE_KEY, TRACK_KEY, type RaceData } from '../../src/race/store';
+import { decodeCourse, encodeCourse } from '../../src/race/link';
+import { emptyRace, loadCourses, RACE_KEY, TRACK_KEY, type RaceData } from '../../src/race/store';
 import { SignalSound } from '../../src/race/ui-sound';
 import { clockTime } from '../../src/race/ui-parts';
 import { mountRace, type Race } from '../../src/race/ui-race';
@@ -31,6 +32,7 @@ function phone(stored: Partial<RaceData> = {}) {
     }
   });
   const urls: string[] = [];
+  const shown: unknown[] = [];
   const midnight = Math.floor(NOW / (24 * HOUR)) * 24 * HOUR;
   const time = Array.from({ length: 72 }, (_, i) => midnight / 1000 + (i - 24) * 3600);
   const client = {
@@ -47,7 +49,7 @@ function phone(stored: Partial<RaceData> = {}) {
     store: { get: () => ({ ...O }), update: () => undefined },
     settings: { reducedMotion: () => true },
     client,
-    notices: { show: () => undefined, dismiss: () => undefined },
+    notices: { show: (n: unknown) => void shown.push(n), dismiss: () => undefined },
     loading: { begin: () => undefined, end: () => undefined },
     announce: () => undefined,
     activeTool: null,
@@ -64,7 +66,7 @@ function phone(stored: Partial<RaceData> = {}) {
   };
   const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
   const data = (): RaceData => JSON.parse(localStorage.getItem(RACE_KEY)!) as RaceData;
-  return { race, live, urls, $, click, gps, pass, data, watches: () => watches.size, locks: () => locks };
+  return { race, live, urls, shown, $, click, gps, pass, data, watches: () => watches.size, locks: () => locks };
 }
 
 beforeEach(() => {
@@ -475,4 +477,84 @@ it('once the line is crossed the leg comes up by itself, and the review at the f
   p.click('race-finish');
   await p.pass(300);
   expect(p.$('race-tab-review').getAttribute('aria-selected')).toBe('true');
+});
+
+describe('a course received in a link', () => {
+  const sent = { name: 'Banane du samedi', notes: '<b>VHF 72</b>', sequence: '3210' as const, startAt: NOW + 2 * HOUR, line: { pin: at(-60, 0), committee: at(60, 0) }, marks: [{ ...newMark('windward', at(0, 1500)), side: 'starboard' as const }, newMark('leeward', at(0, 100))], writtenAt: NOW - HOUR, rev: 2 };
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+  });
+  afterEach(() => history.replaceState(null, '', '/'));
+  const openWith = async (code: string, stored?: Partial<RaceData>) => {
+    history.replaceState(null, '', `/?c=1,2,3#regate=${code}`);
+    const p = mount(stored);
+    await p.pass(100);
+    return p;
+  };
+
+  it('is shown to be checked, then opens ready to start; the course it replaces is kept', async () => {
+    const p = await openWith(encodeCourse(sent), { course: { name: 'À moi', marks: [newMark('waypoint', at(5, 5))] } });
+    const box = p.$('race-received');
+    expect((box as HTMLDialogElement).open).toBe(true);
+    expect(box.textContent).toContain('Banane du samedi');
+    expect(box.textContent).toContain('Version 2');
+    expect(box.textContent).toContain('Bouée au vent, à laisser à tribord');
+    expect(box.textContent).toContain('Vérifiez avec les instructions de course');
+    // Text, never markup
+    expect(p.$('race-received-notes').textContent).toBe('<b>VHF 72</b>');
+    // Nothing changes before the sailor says so, and the address no longer holds it
+    expect(p.data().course.name).toBe('À moi');
+    expect(location.hash).toBe('');
+    expect(location.search).toBe('?c=1,2,3');
+    p.click('race-received-take');
+    await p.pass(300);
+    expect(p.data()).toMatchObject({ plannedAt: NOW + 2 * HOUR, notes: '<b>VHF 72</b>', leg: 0, timer: { sequence: '3210', gunAt: null } });
+    expect(p.data().course.marks.map((m) => m.side)).toEqual(['starboard', 'port']);
+    expect(p.$('race-length').textContent).toBe('120');
+    expect(p.$('race-count-to').textContent).toContain(clockTime(NOW + 2 * HOUR));
+    expect(loadCourses(localStorage).map((c) => c.name)).toEqual(['À moi']);
+  });
+
+  it('never replaces a race under way', async () => {
+    const p = await openWith(encodeCourse(sent), { line, timer: { sequence: '5410', freeMin: 5, gunAt: NOW + 60_000 } });
+    expect(p.$('race-received').textContent).toContain('Une régate est en cours');
+    expect(p.$('race-received').querySelector('[data-testid="race-received-take"]')).toBeNull();
+  });
+
+  it('damaged, it is said and nothing opens', async () => {
+    const p = await openWith(encodeCourse(sent).slice(0, 20));
+    expect(document.querySelector<HTMLElement>('.race')!.hidden).toBe(true);
+    expect(p.shown).toEqual([expect.objectContaining({ kind: 'error', text: expect.stringContaining('incomplet') })]);
+    expect(p.data().course.marks).toEqual([]);
+  });
+
+  it('sent again unchanged it keeps its version, changed it is the next one; not during the race', async () => {
+    const p = await openWith(encodeCourse(sent));
+    p.click('race-received-take');
+    const links: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => void links.push(x) } });
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    p.click('race-tab-course');
+    const sendIt = async () => {
+      p.click('race-share-link');
+      await p.pass(10);
+      const r = decodeCourse(new URL(links.at(-1)!).hash.split('=')[1]);
+      if (!r.ok) throw new Error(r.error);
+      return r.course;
+    };
+    expect((await sendIt()).rev).toBe(2);
+    const notes = p.$('race-notes') as HTMLTextAreaElement;
+    notes.value = 'VHF 77';
+    notes.dispatchEvent(new Event('change'));
+    expect(await sendIt()).toMatchObject({ rev: 3, notes: 'VHF 77', writtenAt: NOW });
+    p.click('race-go');
+    p.click('race-tab-course');
+    expect((p.$('race-share-link') as HTMLButtonElement).disabled).toBe(true);
+    vi.unstubAllGlobals();
+  });
 });

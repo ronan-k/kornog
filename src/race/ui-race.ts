@@ -24,7 +24,9 @@ import { button, holdButton } from './ui-parts';
 import { createCourseView } from './ui-course';
 import { createLegView } from './ui-leg';
 import { RaceMap } from './ui-map';
+import { courseCodeOf } from './link';
 import { createReviewView } from './ui-review';
+import { createReceived } from './ui-share';
 import { SignalSound } from './ui-sound';
 import { createStartView } from './ui-start';
 import type { MapMode, RaceUi, RaceView, ViewId } from './ui-types';
@@ -54,6 +56,9 @@ const CURRENT_MS = 5 * 60_000;
 
 const FLAG = '<path d="M5 21V4"/><path d="M5 4h13l-4 4.5L18 13H5" fill="currentColor"/>';
 const LOCK = '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>';
+
+/** The address as the page was opened: the map rewrites it, without this part, before the module is ready. */
+const openedWith = location.hash;
 
 export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap | null): Race {
   const storage = safeStorage();
@@ -307,6 +312,12 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const lock = h('div.race-lock', { hidden: true }, holdButton(L('Déverrouiller', 'Unlock'), () => setLocked(false), 'race-unlock'));
   const panel = h('div.race-panel', null, bar, gps, alerts, body, tablist);
   const el = h('section.race', { hidden: true, 'aria-label': L('Régate', 'Race'), 'data-testid': 'race' }, panel, pickBar, recentre, toast, lock);
+  const received = createReceived(ui, () => {
+    ui.fit();
+    show('start');
+    void loadForecast();
+  });
+  el.append(received.el);
   const veil = h('div.race-veil', { hidden: true, 'aria-hidden': 'true' });
   map?.getContainer().append(veil);
   (document.getElementById('app') ?? document.body).append(el);
@@ -615,11 +626,28 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     if (session.data.settings.sound && !sound.ready) sound.unlock();
   });
 
+  /* ---------------------------------------------------------------- a course in the address */
+
+  /** Reads the course the page was opened with, then takes it out of the address: a link shared later is not this one. */
+  function readLink(hash: string): void {
+    const code = courseCodeOf(hash);
+    if (code === null) return;
+    if (courseCodeOf(location.hash) !== null) history.replaceState(history.state, '', `${location.pathname}${location.search}`);
+    open();
+    const error = received.read(code);
+    if (error) {
+      close();
+      ctx.notices.show({ id: 'race-link', kind: 'error', text: error });
+    }
+  }
+  addEventListener('hashchange', () => readLink(location.hash));
+
   schedule();
   if (ticker !== undefined) {
     // Reloaded in the middle of a race: the clock is right, the GPS and the sound need the sailor
     ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 0, text: L('Une régate est en cours.', 'A race is under way.'), actions: [{ label: L('Reprendre', 'Resume'), run: () => (sound.unlock(), open()) }] });
   }
 
+  readLink(location.hash || openedWith);
   return { open, close, button: toolbarButton };
 }

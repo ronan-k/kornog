@@ -310,3 +310,41 @@ test('long times fit, alerts follow from screen to screen, and the leg reads wit
   await expect(page.locator('.race-boat--own svg')).toBeVisible();
   await expect(page.locator('.race-boat--own')).toHaveText('');
 });
+
+test('a course sent in a link opens ready to start on another phone, and a damaged link is told', async ({ page, browser }) => {
+  await rig(page);
+  await page.evaluate(() => Object.defineProperty(navigator, 'share', { configurable: true, value: async (x: { url: string }) => void Object.assign(window, { __sent: x.url }) }));
+  await open(page);
+  await pingLine(page);
+  await page.getByTestId('race-tab-course').click();
+  await page.getByTestId('race-template-banane').click();
+  await page.getByTestId('race-notes').fill('VHF 72');
+  await page.getByTestId('race-share-link').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __sent?: string }).__sent)).toContain('/#regate=');
+  const url = await page.evaluate(() => (window as unknown as { __sent: string }).__sent);
+  expect(url.length).toBeLessThan(200);
+  const marks = (await stored(page)).course.marks.length;
+
+  await page.getByTestId('race-share-qr').click();
+  await expect(page.getByTestId('race-qr').locator('svg')).toBeVisible();
+  expect((await new AxeBuilder({ page }).include('[data-testid="race-qr"]').analyze()).violations).toEqual([]);
+
+  const other = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })).newPage();
+  await rig(other);
+  await other.goto('about:blank');
+  await other.goto(new URL(url).hash.replace(/^/, '/'));
+  await expect(other.getByTestId('race-received')).toBeVisible();
+  await expect(other.getByTestId('race-received')).toContainText('Vérifiez avec les instructions de course');
+  await expect(other.getByTestId('race-received-notes')).toHaveText('VHF 72');
+  expect((await new AxeBuilder({ page: other }).include('[data-testid="race-received"]').analyze()).violations).toEqual([]);
+  expect(new URL(other.url()).hash).toBe('');
+  await other.getByTestId('race-received-take').click();
+  await expect(other.getByTestId('race-length')).toHaveText('120');
+  expect((await stored(other)).course.marks).toHaveLength(marks);
+
+  await other.goto('about:blank');
+  await other.goto(`/${new URL(url).hash.slice(0, 40)}`);
+  await expect(other.getByText('Ce lien de parcours est incomplet ou abîmé.')).toBeVisible();
+  await expect(other.getByTestId('race')).toBeHidden();
+  await other.context().close();
+});

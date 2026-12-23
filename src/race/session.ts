@@ -11,6 +11,7 @@ import { courseOptions, hasTwoEnds, markTarget, midpoint, otherSide, requiredSid
 import { timeToLayline, solveLaylines, type LaylineInput, type LaylineSolution, type ToLayline } from './laylines';
 import { behindM, crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
 import { OwnSailing, type Steady } from './own-sailing';
+import type { SharedCourse } from './link';
 import { bearingTo, distanceM, MS_PER_KN, norm360, offset } from './plane';
 import { loadRace, RACE_KEY, RaceTrack, writeJson, type LaidCourse, type RaceData, type RaceSettings, type RaceWind } from './store';
 import { TackWatch } from './tack-watch';
@@ -329,6 +330,55 @@ export class RaceSession {
   setCourse(course: Course, laid: LaidCourse | null = null): void {
     this.newLeg();
     this.set({ course, laid, leg: Math.min(this.data.leg, Math.max(0, course.marks.length - 1)) });
+  }
+
+  setNotes(notes: string): void {
+    this.set({ notes });
+  }
+
+  /** What a version of the course is made of, whatever its date and the ids of its marks. */
+  private static keyOf(c: Omit<SharedCourse, 'rev' | 'writtenAt'>): string {
+    const p = (x: LatLon | null | undefined) => (x ? [Math.round(x.lat * 1e5), Math.round(x.lon * 1e5)] : 0);
+    return JSON.stringify([c.name, c.notes, c.sequence, c.startAt, c.line && [p(c.line.pin), p(c.line.committee)], c.marks.map((m) => [m.kind, m.side, p(m.at), p(m.at2)])]);
+  }
+
+  private get content(): Omit<SharedCourse, 'rev' | 'writtenAt'> {
+    const { course, notes, timer, plannedAt } = this.data;
+    const { line } = this;
+    const minute = (t: number) => Math.round(t / 60_000) * 60_000;
+    return { name: course.name, notes, sequence: timer.sequence, startAt: plannedAt !== null && plannedAt > this.deps.now() ? minute(plannedAt) : null, line, marks: course.marks };
+  }
+
+  /** The course to send: the same version while nothing changed, the next one after a change. */
+  share(): SharedCourse {
+    const { content } = this;
+    const key = RaceSession.keyOf(content);
+    const old = this.data.shared;
+    if (old?.key !== key) this.set({ shared: { rev: (old?.rev ?? 0) + 1, at: Math.floor(this.deps.now() / 60_000) * 60_000, key } });
+    const { rev, at } = this.data.shared!;
+    return { ...content, rev, writtenAt: at };
+  }
+
+  sameCourse(c: SharedCourse): boolean {
+    const only = (x: Pick<SharedCourse, 'marks'>) => RaceSession.keyOf({ name: '', notes: '', sequence: '5410', startAt: null, line: null, marks: x.marks });
+    return only(c) === only(this.data.course);
+  }
+
+  /** A course sent by another crew takes the place of this one, ready to start; the wind and the settings stay. */
+  receive(c: SharedCourse): void {
+    const now = this.deps.now();
+    const end = (p: LatLon) => ({ ...p, acc: 0, at: now, by: 'map' as const });
+    this.newLeg();
+    this.cancel();
+    this.set({
+      course: { name: c.name, marks: c.marks },
+      laid: null,
+      notes: c.notes,
+      line: c.line ? { pin: end(c.line.pin), committee: end(c.line.committee) } : { pin: null, committee: null },
+      plannedAt: c.startAt !== null && c.startAt > now ? c.startAt : null,
+      timer: { ...this.data.timer, sequence: c.sequence, gunAt: null }
+    });
+    this.set({ shared: { rev: c.rev, at: c.writtenAt, key: RaceSession.keyOf(this.content) } });
   }
 
   /** The standard course laid too early, laid again from the line now taken. */

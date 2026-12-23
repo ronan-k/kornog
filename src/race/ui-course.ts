@@ -7,6 +7,7 @@ import { KM_PER_NM, type LatLon } from '../tools/geo';
 import { courseLegs, courseName, hasTwoEnds, MARK_KINDS, newMark, POINTS_OF_SAIL, sailHint, TEMPLATES, template, type CourseMark, type Leg, type MarkKind, type TemplateId } from './course';
 import { offset } from './plane';
 import { deleteCourse, loadCourses, saveCourse } from './store';
+import { createShare } from './ui-share';
 import { block, button, choice, deg3, distanceText, holdButton, note, num, stepper } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
 
@@ -167,13 +168,15 @@ export function createCourseView(ui: RaceUi): RaceView {
     rebuild();
   }, { testId: 'race-save-course' });
 
+  const share = createShare(ui);
   const el = h(
     'div.race-view.race-view--course',
     null,
     block(L('Parcours', 'Course'), list, total, adders),
     block(L('Poser un parcours type', 'Lay a standard course'), templates, missing, beat.el, rounds.el),
+    share.el,
     block(L('Mes parcours', 'My courses'), h('div.race-row', null, name, keep), saved),
-    note(L('Les parcours restent sur cet appareil. L’idée de voile est une indication générale : votre plan de voilure passe avant.', 'Courses stay on this device. The sail suggested is a general guide: your own sail plan comes first.'))
+    note(L('Les parcours restent sur cet appareil tant que vous ne les partagez pas. L’idée de voile est une indication générale : votre plan de voilure passe avant.', 'Courses stay on this device until you share them. The sail suggested is a general guide: your own sail plan comes first.'))
   );
 
   // Holding a stepper repeats it: the list waits for the finger to leave before being rebuilt
@@ -200,6 +203,7 @@ export function createCourseView(ui: RaceUi): RaceView {
     const sum = courseLegs(course(), session.line, null).reduce((a, l) => a + (Number.isFinite(l.distM) ? l.distM : 0), 0);
     total.textContent = marks.length && sum > 0 ? L(`Route directe : ${distanceText(sum)} (la distance parcourue au près et au portant est plus longue).`, `Direct route: ${distanceText(sum)} (the distance sailed upwind and downwind is longer).`) : '';
     keep.disabled = marks.length === 0;
+    share.refresh();
     const all = loadCourses(storage);
     saved.replaceChildren(
       ...(all.length
