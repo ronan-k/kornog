@@ -37,12 +37,11 @@ export const NAV_RESUME_NOTICE = 'nav-resume';
 
 const nm2 = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nm1 = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const hm = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
 const int = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 const deg3 = (d: number) => `${String(Math.round(d) % 360).padStart(3, '0')}°`;
 const nm = (v: number) => `${v < 10 ? nm2.format(v) : nm1.format(v)} NM`;
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const fmtEta = (ms: number | null) => (ms === null ? '—' : clockText(ms, Date.now(), deviceZone()));
+const fmtEta = (ms: number | null, tz: string) => (ms === null ? '—' : clockText(ms, Date.now(), tz));
 
 /* ------------------------------------------------------------------ hand-over from the route tool */
 
@@ -345,6 +344,9 @@ export class Navigator {
 
   /* ---------------------------------------------------------------- wind at the boat */
 
+  /** The clock of the place, as in « Prochain événement »; the device's until its forecast has named it. */
+  private tz = deviceZone();
+
   private maybeFetchWind(lat: number, lon: number): void {
     const now: WindPoint = { lat, lon, t: Date.now() };
     if (!shouldRefetchWind(this.lastWind, now)) return;
@@ -355,6 +357,7 @@ export class Navigator {
       .get<ForecastResponse>(forecastWindUrl(place.lat, place.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000, nearKm: NEAR_KM })
       .then((res) => {
         if (seq !== this.windSeq || !this.active) return;
+        this.tz = res.data.timezone ?? this.tz;
         const hourly = res.data.hourly;
         const time = (hourly.time ?? []).map((t) => Number(t));
         const i = indexAt(time, Date.now() / 1000);
@@ -445,7 +448,7 @@ export class Navigator {
     const w = waypointAhead(this.points, this.next);
     const fresh = this.state?.fix != null && Date.now() - this.lastFixAt <= SILENT_MS;
     const a = fresh ? this.compute()?.arrival : null;
-    return { points: this.points.slice(this.next), waypoint: !a || a.pointMs === null ? null : { number: w.number, total: w.total, etaMs: a.pointMs, source: arrivalSource(a, Date.now(), deviceZone()) } };
+    return { points: this.points.slice(this.next), waypoint: !a || a.pointMs === null ? null : { number: w.number, total: w.total, etaMs: a.pointMs, source: arrivalSource(a, Date.now(), this.tz) } };
   }
 
   /** The route stays on the device as long as it is not sailed to its end. */
@@ -494,9 +497,9 @@ export class Navigator {
       text('bearing', deg3(c.bearing));
       text('dist', nm(c.dist));
       text('toWp', turning ? L(`${nm(c.toWp)} jusqu’au point ${w.number}`, `${nm(c.toWp)} to waypoint ${w.number}`) : '');
-      text('etaWp', fmtEta(c.arrival.pointMs));
-      text('etaEnd', this.finished ? '—' : fmtEta(c.arrival.endMs));
-      text('from', this.finished ? '' : arrivalWords(c.arrival, Date.now(), deviceZone()));
+      text('etaWp', fmtEta(c.arrival.pointMs, this.tz));
+      text('etaEnd', this.finished ? '—' : fmtEta(c.arrival.endMs, this.tz));
+      text('from', this.finished ? '' : arrivalWords(c.arrival, Date.now(), this.tz));
       text('sog', formatSog(this.state?.motion ?? null));
       text('cog', formatCog(this.state?.motion ?? null));
       text('vmg', c.vmg === null ? '—' : L(`${nm1.format(c.vmg)} nd`, `${nm1.format(c.vmg)} kn`));
@@ -521,7 +524,7 @@ export class Navigator {
         const twa = trueWindAngle(cog, w.dirFrom);
         parts.push(`TWA ${int.format(twa)}° (${POINT_OF_SAIL_LABEL[pointOfSail(twa)]})`);
       }
-      text('wind', L(`Vent prévu ici à ${hm.format(w.atMs)} : ${parts.join(' · ')}`, `Forecast wind here at ${hm.format(w.atMs)}: ${parts.join(' · ')}`));
+      text('wind', L(`Vent prévu ici à ${clockText(w.atMs, w.atMs, this.tz)} : ${parts.join(' · ')}`, `Forecast wind here at ${clockText(w.atMs, w.atMs, this.tz)}: ${parts.join(' · ')}`));
     } else text('wind', this.windNote || L('Vent prévu : en attente de la position…', 'Forecast wind: waiting for the position…'));
     text('windNote', this.wind ? this.windNote : '');
     // Alerts: a new condition signals once, a standing one stays displayed

@@ -68,6 +68,23 @@ describe('Navigator lifecycle', () => {
   });
 });
 
+describe('Navigator in another time zone than the device', () => {
+  it('gives the hours of arrival and of the wind by the clock of the place', async () => {
+    vi.setSystemTime(Date.UTC(2026, 11, 22, 8));
+    const { nav, fix, client } = setup();
+    const at = Date.UTC(2026, 11, 22, 8) / 1000;
+    client.get.mockResolvedValue({ stale: false, fetchedAt: Date.now(), data: { timezone: 'Atlantic/Azores', hourly: { time: [at], wind_speed_10m: [6], wind_gusts_10m: [8], wind_direction_10m: [270] } } } as never);
+    nav.start(POINTS, { etasMs: [8, 9, 10, 11].map((h) => Date.UTC(2026, 11, 22, h)), trip: null });
+    fix(A);
+    await vi.advanceTimersByTimeAsync(10);
+    fix(A);
+    const said = nav.el.textContent!;
+    // 11:00 UTC is 10:00 in the Azores
+    expect(said).toContain('D’après le plan (10:00)');
+    expect(said).toContain('Vent prévu ici à 07:00');
+  });
+});
+
 describe('Navigator without network', () => {
   it('dates the wind kept for the route, and says how far from the boat it was asked', async () => {
     const { nav, fix, client } = setup();
