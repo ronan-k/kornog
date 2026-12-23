@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadCoast, nightWind, nightWindow, OPEN_M, shelter } from '../../src/tools/anchor-night';
+import { loadCoast, nightSwell, nightWind, nightWindow, OPEN_M, shelter } from '../../src/tools/anchor-night';
 import { destination } from '../../src/tools/geo';
 import type { ReadTile } from '../../src/tools/routing/land-tiles';
 import { syntheticGrid } from './land-helpers';
@@ -111,5 +111,16 @@ describe('the coastline at the anchorage', () => {
     expect((await loadCoast(HOUAT, [270], async () => null)).state).toBe('unreadable');
     expect((await loadCoast(HOUAT, [270], async () => [])).state).toBe('on-land');
     expect((await loadCoast(HOUAT, [270], (z, x, y) => (z < 14 ? SEA(z, x, y) : Promise.resolve(null)))).state).toBe('unreadable');
+  });
+});
+
+describe('the swell of the night', () => {
+  const sea = { time: [T0, T0 + 3600, T0 + 7200], height: [0.4, 0.9, null], period: [9, 11, null], dir: [240, 250, null] };
+  it('gives the highest of the night with its period, direction and hour', () => {
+    expect(nightSwell(sea, T0, T0 + 7200)).toEqual({ m: 0.9, t: T0 + 3600, period: 11, dir: 250 });
+  });
+  it('says nothing without data', () => {
+    expect(nightSwell({ time: [T0], height: [null], period: [null], dir: [null] }, T0, T0)).toBeNull();
+    expect(nightSwell(null, T0, T0)).toBeNull();
   });
 });

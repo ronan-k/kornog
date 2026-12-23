@@ -168,3 +168,29 @@ export async function loadCoast(at: LatLon, dirs: number[], readTile: ReadTile):
   const here = stateAt(grid, at);
   return here === LAND ? { state: 'on-land' } : here === UNKNOWN ? { state: 'unreadable' } : { state: 'ok', grid };
 }
+
+/* ------------------------------------------------------------------ swell */
+
+export interface SwellSeries {
+  time: number[];
+  height: Values;
+  period: Values;
+  dir: Values;
+}
+export interface Swell {
+  m: number;
+  t: number;
+  period: number | null;
+  dir: number | null;
+}
+
+/** The highest swell of the night, with what goes with it at that hour. */
+export function nightSwell(s: SwellSeries | null, from: number, to: number): Swell | null {
+  let best: Swell | null = null;
+  for (const [i, t] of (s?.time ?? []).entries()) {
+    const m = s!.height[i] ?? null;
+    if (t < Math.floor(from / HOUR) * HOUR || t > Math.ceil(to / HOUR) * HOUR || m === null) continue;
+    if (!best || m > best.m) best = { m, t, period: s!.period[i] ?? null, dir: s!.dir[i] ?? null };
+  }
+  return best;
+}
