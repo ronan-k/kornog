@@ -9,6 +9,7 @@ import type { WindowLimits } from '../../panels/window';
 import { parseStoredObject, safeStorage } from '../../state/storage';
 import { KM_PER_NM, type LatLon } from '../geo';
 import { inTheDark, passageLight, type PassageLight } from './daylight';
+import { gateCrossings, gateMissed, type GateCrossing } from './gates';
 import { crossings, trackNodes, type PassageCrossing } from './passages';
 import type { PlanLeg } from './plan';
 import { timeStepRoute, timeAtDistance, type TimeStepInput } from './timestep';
@@ -51,6 +52,8 @@ export interface DepartureOk {
   light: PassageLight;
   /** Known narrows on the way, with the tidal stream at the time the boat is there. */
   passages: PassageCrossing[];
+  /** Passes with a sourced rule on the way, and whether their hour is right. */
+  gates?: GateCrossing[];
   /** Share of the passage time spent tacking (0-1). */
   beatingShare: number;
   motorH: number;
@@ -77,9 +80,9 @@ export const departureLimits = (l: WindowLimits): DepartureLimits => ({ windMaxK
 
 /**
  * What forbids recommending a departure: outside the limits, unknown (which cannot be inside them),
- * or a narrows crossed against a strong stream or with the wind against it.
+ * a narrows crossed against a strong stream or with the wind against it, or a pass at the wrong hour.
  */
-export type Breach = 'wind' | 'gust' | 'wave' | 'night' | 'stream' | 'crossStream' | 'windAgainstStream' | 'gustUnknown' | 'waveUnknown';
+export type Breach = 'wind' | 'gust' | 'wave' | 'night' | 'stream' | 'crossStream' | 'windAgainstStream' | 'gate' | 'gustUnknown' | 'waveUnknown';
 
 export type JudgedOk = DepartureOk & {
   breaches: Breach[];
@@ -130,8 +133,9 @@ export function evaluateDeparture(input: SweepInput, departureMs: number, gustAt
   const beatingH = res.legs.reduce((s, l) => s + l.tackH, 0);
   const motorH = res.legs.reduce((s, l) => s + l.motorH, 0);
   const light = passageLight([{ ...input.points[0], tMs: departureMs }, ...res.legs.map((l) => ({ ...input.points[l.index + 1], tMs: l.endMs }))]);
-  const passages = crossings(trackNodes(input.points, res.track), input.wind);
-  return { ok: true, departureMs, etaMs: res.etaMs, durationH, maxWindKn, maxGustKn, gustGaps, maxWaveM, waveGaps, light, passages, beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0, motorH };
+  const nodes = trackNodes(input.points, res.track);
+  const passages = crossings(nodes, input.wind);
+  return { ok: true, departureMs, etaMs: res.etaMs, durationH, maxWindKn, maxGustKn, gustGaps, maxWaveM, waveGaps, light, passages, gates: gateCrossings(nodes), beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0, motorH };
 }
 
 /** A plan already sailed (the optimised route) read as a departure, so that the same limits judge it. */
@@ -157,6 +161,7 @@ export function evaluatePlan(legs: PlanLeg[], wind: SweepInput['wind'], waveAt: 
     waveGaps: waves.length - sea.length,
     light: passageLight(nodes),
     passages: crossings(nodes, wind),
+    gates: gateCrossings(nodes),
     beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0,
     motorH: legs.reduce((s, l) => s + l.motorH, 0)
   };
@@ -176,6 +181,7 @@ export function judge(d: DepartureOk, l: DepartureLimits): JudgedOk {
   const stream = d.passages.some((p) => p.against);
   const across = d.passages.some((p) => p.across);
   const windAgainst = d.passages.some((p) => p.windAgainst);
+  const gate = (d.gates ?? []).some(gateMissed);
   const breaches: Breach[] = [];
   if (wind > 0) breaches.push('wind');
   if (gust > 0) breaches.push('gust');
@@ -184,11 +190,12 @@ export function judge(d: DepartureOk, l: DepartureLimits): JudgedOk {
   if (stream) breaches.push('stream');
   if (across) breaches.push('crossStream');
   if (windAgainst) breaches.push('windAgainstStream');
+  if (gate) breaches.push('gate');
   if (gustUnknown) breaches.push('gustUnknown');
   if (waveUnknown) breaches.push('waveUnknown');
   // A passage all in the dark, a bad narrows or a value unknown weighs as much as twice the limit
   const dark = night ? (d.light.durationMs > 0 ? d.light.darkMs / d.light.durationMs : 1) : 0;
-  return { ...d, breaches, excess: wind + gust + wave + dark + (stream ? 1 : 0) + (across ? 1 : 0) + (windAgainst ? 1 : 0) + (gustUnknown ? 1 : 0) + (waveUnknown ? 1 : 0) };
+  return { ...d, breaches, excess: wind + gust + wave + dark + (stream ? 1 : 0) + (across ? 1 : 0) + (windAgainst ? 1 : 0) + (gate ? 1 : 0) + (gustUnknown ? 1 : 0) + (waveUnknown ? 1 : 0) };
 }
 
 const minutes = (d: DepartureOk) => Math.round(d.durationH * 60);

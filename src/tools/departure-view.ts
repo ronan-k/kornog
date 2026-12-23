@@ -11,6 +11,7 @@ import { ICONS } from '../ui/icons';
 import { formatDurationH } from './plan-view';
 import { windNumber, windText, windUnit, windWords } from './route-wind';
 import { inTheDark, nightNote } from './routing/daylight';
+import { gateMissed } from './routing/gates';
 import { crossingText, streamRule, streamWords } from './routing/passages';
 import { byPreference, type Breach, type DepartureLimits, type DepartureVerdict, type JudgedDeparture, type JudgedOk } from './routing/departures';
 
@@ -94,6 +95,7 @@ export function departureLead(v: DepartureVerdict, limits: DepartureLimits, unit
     stream: L('courant contraire dans un passage', 'foul stream in a narrow passage'),
     crossStream: L('courant de travers trop fort dans un passage', 'cross stream too strong in a narrow passage'),
     windAgainstStream: L('vent contre courant dans un passage', 'wind against stream in a narrow passage'),
+    gate: L('mauvaise heure dans un passage à courant', 'wrong hour in a tidal passage'),
     gustUnknown: L('rafales inconnues', 'gusts unknown'),
     waveUnknown: L('vagues inconnues', 'waves unknown')
   };
@@ -134,13 +136,14 @@ function breachReasons(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs): 
     gust: () => beside(L('rafales', 'gusts'), windWords(r.maxGustKn!, units), windWords(limits.gustMaxKn, units)),
     wave: () => beside(L('vagues', 'waves'), waves(r.maxWaveM!, units), waves(limits.waveMaxM, units)),
     night: () => L('de nuit alors que vous naviguez de jour uniquement', 'at night, although you sail in daylight only'),
+    gate: () => { const names = [...new Set((r.gates ?? []).filter(gateMissed).map((g) => g.gate.name))].join(', '); return L(`mauvaise heure de passage (${names})`, `wrong hour of passage (${names})`); },
     gustUnknown: () => L('rafales inconnues sur tout ou partie du trajet', 'gusts unknown over all or part of the passage'),
     waveUnknown: () => L('vagues inconnues sur tout ou partie du trajet', 'waves unknown over all or part of the passage')
   };
   return r.breaches.flatMap((b) => said[b]?.() ?? []);
 }
 
-const SHORT: Record<Breach, string> = { wind: L('vent', 'wind'), gust: L('rafales', 'gusts'), wave: L('vagues', 'waves'), night: L('nuit', 'night'), stream: L('courant contraire', 'foul stream'), crossStream: L('courant de travers trop fort', 'cross stream too strong'), windAgainstStream: L('vent contre courant', 'wind against stream'), gustUnknown: L('rafales inconnues', 'gusts unknown'), waveUnknown: L('vagues inconnues', 'waves unknown') };
+const SHORT: Record<Breach, string> = { wind: L('vent', 'wind'), gust: L('rafales', 'gusts'), wave: L('vagues', 'waves'), night: L('nuit', 'night'), stream: L('courant contraire', 'foul stream'), crossStream: L('courant de travers trop fort', 'cross stream too strong'), windAgainstStream: L('vent contre courant', 'wind against stream'), gate: L('heure du passage', 'hour of the passage'), gustUnknown: L('rafales inconnues', 'gusts unknown'), waveUnknown: L('vagues inconnues', 'waves unknown') };
 
 function badge(r: JudgedOk, best: boolean): HTMLElement | null {
   if (best) return h('span.departures__badge.departures__badge--best', null, L('Recommandé', 'Recommended'));
