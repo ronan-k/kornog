@@ -1440,7 +1440,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     refreshExport();
     ready?.show(o.plan && o.board ? { name: routeTitle(placed()), track: o.plan.points, answers: o.asked, fetchedAt: o.board.fetchedAt, stale: o.board.stale } : null);
     sayHazardsOnce();
-    openShare(false);
+    // Shown again when a calculation ends: the menu stays under the finger of who is choosing
+    if (!o.plan || shareMenu.hidden) openShare(false);
   }
 
   function choose(id: RouteChoice) {

@@ -115,6 +115,19 @@ describe('« Partager » once the route is computed', () => {
     expect(text).toContain('2026-12-22T08');
     t.close();
   });
+  it('stays open when the other route starts or ends its calculation while the choice is being made', async () => {
+    const t = open();
+    const state = (id: string) => t.host.querySelector<HTMLElement>(`.route-choices [data-choice="${id}"]`)?.dataset.state;
+    await until(() => planOf(t.host));
+    const other = t.host.querySelector<HTMLElement>('.route-choices [aria-pressed="false"]')!.dataset.choice!;
+    button(t, 'Partager').click();
+    const before = state(other);
+    await until(() => state(other) !== before);
+    expect(planOf(t.host)).toBeTruthy();
+    expect(t.host.querySelector<HTMLElement>('.route-share')!.hidden).toBe(false);
+    expect(button(t, 'Partager').getAttribute('aria-expanded')).toBe('true');
+    t.close();
+  });
   it('shares the link at once while there is no plan', () => {
     const t = open();
     expect(button(t, 'Partager').hasAttribute('aria-expanded')).toBe(false);
