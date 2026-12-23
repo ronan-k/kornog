@@ -164,14 +164,12 @@ function windPart(s: DaySeries, idx: number[], when: (t: number) => string, f: S
   const t = windTrend(known.map((i) => ({ t: s.time[i], v: s.wind[i] as number })));
   if (!t) return L('Vent : données manquantes.', 'Wind: data missing.');
   if (t.kind === 'calm') return L(`Presque pas de vent, ${f.speed(t.max)} au plus.`, `Hardly any wind, ${f.speed(t.max)} at most.`);
-  const dirs = known.filter((i) => ok(s.dir[i])).map((i) => s.dir[i] as number);
-  const a = dirs[0];
-  const b = dirs[dirs.length - 1];
-  const from = dirs.length ? L(` de ${compass(a)}${turn(a, b) >= 45 ? ` tournant ${compass(b)}` : ''}`, ` from ${compass(a)}${turn(a, b) >= 45 ? ` turning ${compass(b)}` : ''}`) : '';
+  const from = windFrom(s, known, when);
+  const shift = from.includes(',');
   const at = t.extreme ? L(` vers ${when(t.extreme.t)}`, ` around ${when(t.extreme.t)}`) : '';
   const last = when(s.time[known[known.length - 1]]);
   const told: Record<Exclude<Trend['kind'], 'calm'>, string> = {
-    steady: L(` stable autour de ${f.speed(t.mean)}`, `${from ? ',' : ''} steady around ${f.speed(t.mean)}`),
+    steady: L(`${shift ? ',' : ''} stable autour de ${f.speed(t.mean)}`, `${from ? ',' : ''} steady around ${f.speed(t.mean)}`),
     variable: L(`, entre ${f.speed(t.min)} et ${f.speed(t.max)}, au plus fort${at}`, `, between ${f.speed(t.min)} and ${f.speed(t.max)}, strongest${at}`),
     rising: L(`, de ${f.speed(t.from)} fraîchissant à ${f.speed(t.to)} d’ici ${last}`, `, ${f.speed(t.from)} increasing to ${f.speed(t.to)} by ${last}`),
     falling: L(`, de ${f.speed(t.from)} mollissant à ${f.speed(t.to)} d’ici ${last}`, `, ${f.speed(t.from)} easing to ${f.speed(t.to)} by ${last}`),
@@ -179,6 +177,20 @@ function windPart(s: DaySeries, idx: number[], when: (t: number) => string, f: S
     dip: L(`, de ${f.speed(t.from)} mollissant à ${f.speed(t.extreme?.v ?? t.min)}${at}, puis fraîchissant à ${f.speed(t.to)}`, `, ${f.speed(t.from)} easing to ${f.speed(t.extreme?.v ?? t.min)}${at}, then increasing to ${f.speed(t.to)}`)
   };
   return L(`Vent${from}${told[t.kind]}${known.length < idx.length ? ' (données incomplètes)' : ''}.`, `Wind${from}${told[t.kind]}${known.length < idx.length ? ' (incomplete data)' : ''}.`);
+}
+
+/** « de NO », « d’OSO tournant NO » ; a turn there and back, which start and end alone miss, says its hour. */
+function windFrom(s: DaySeries, known: number[], when: (t: number) => string): string {
+  const withDir = known.filter((i) => ok(s.dir[i]));
+  if (!withDir.length) return '';
+  const dir = (i: number) => s.dir[i] as number;
+  const [first, last] = [withDir[0], withDir[withDir.length - 1]];
+  const far = withDir.reduce((m, i) => (turn(dir(first), dir(i)) > turn(dir(first), dir(m)) ? i : m), first);
+  const de = (c: string) => (/^[EO]/.test(c) ? `d’${c}` : `de ${c}`);
+  const [a, b, c] = [compass(dir(first)), compass(dir(last)), compass(dir(far))];
+  if (turn(dir(first), dir(last)) >= 45) return L(` ${de(a)} tournant ${b}`, ` from ${a} turning ${b}`);
+  if (turn(dir(first), dir(far)) >= 45) return L(` ${de(a)} tournant ${c} vers ${when(s.time[far])}, puis ${b}`, ` from ${a} turning ${c} around ${when(s.time[far])}, then ${b}`);
+  return L(` ${de(a)}`, ` from ${a}`);
 }
 
 function gustPart(s: DaySeries, idx: number[], when: (t: number) => string, f: SummaryFormat): string {

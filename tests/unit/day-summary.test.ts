@@ -83,6 +83,14 @@ describe('the sentence of the day', () => {
       'Vent de NO tournant SO, de 3 m/s fraîchissant à 9 m/s vers 15 h, puis mollissant à 4 m/s. Rafales jusqu’à 16 m/s vers 19 h. Pluie de 17 h à 19 h (4.2 mm).'
     );
   });
+  it('a wind that turns and comes back says the turn and its hour (persona re-test: « stable » with NO at midday)', () => {
+    const dir = Array.from({ length: 48 }, (_, i) => (i >= 12 && i <= 13 ? 315 : 250));
+    expect(daySentence(series({ dir }), now, TZ, f)).toBe('Vent d’OSO tournant NO vers 12 h, puis OSO, stable autour de 6 m/s. Rafales jusqu’à 8 m/s. Pas de pluie prévue.');
+  });
+  it('elides « de » before a vowel: d’O, d’ENE', () => {
+    expect(daySentence(series({ dir: Array<number>(48).fill(270) }), now, TZ, f)).toMatch(/^Vent d’O stable/);
+    expect(daySentence(series({ dir: Array<number>(48).fill(68) }), now, TZ, f)).toMatch(/^Vent d’ENE stable/);
+  });
   it('says when data are missing instead of calling it calm or dry', () => {
     const none = Array<number | null>(48).fill(null);
     expect(daySentence(series({ wind: none, gust: none, dir: none, rain: none }), now, TZ, f)).toBe('Vent : données manquantes. Rafales : données manquantes. Pluie : données manquantes.');
