@@ -117,7 +117,7 @@ for (const width of [390, 1400]) {
     const service = await refuse(page);
     await mapFiles(page);
     await page.addInitScript(() => localStorage.setItem('kornog.home.v1', JSON.stringify({ name: 'Quiberon', lat: 47.58, lon: -3.02 })));
-    await page.goto('./?couche=chart&c=47.5,-3,8');
+    await page.goto('./');
     const wind = page.locator('.home .map-wind');
     await expect(wind.locator('td .observed__speed')).toHaveCount(18);
     // The wind of now is in sight without a gesture

@@ -11,7 +11,7 @@ const margin = () => 2.25 * (parseFloat(getComputedStyle(document.documentElemen
 /** A place closer than this to the edge of the free part is about to leave it. */
 const EDGE = 12;
 /** Whatever may be drawn over the map while a boat is followed. */
-const PANELS = '.nav-hud, .mob-bar, .mob-float, .anchor-alarm, .top-left, .toolbar, .top-right, .drawer, .tool-sheet, .point-panel, .live, .bottom > *, .notices';
+const PANELS = '.nav-hud, .anchor-alarm, .top-left, .toolbar, .top-right, .drawer, .tool-sheet, .point-panel, .live, .bottom > *, .notices';
 
 interface Place {
   lat: number;

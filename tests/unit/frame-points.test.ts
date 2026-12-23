@@ -39,7 +39,7 @@ describe('the side of the map a panel takes', () => {
     expect(sideOf(MAP, rect(0, 0, 390, 350))).toBe('top');
     expect(sideOf(MAP, rect(0, 780, 390, 844))).toBe('bottom');
     expect(sideOf({ left: 0, top: 0, right: 844, bottom: 390 }, rect(0, 0, 304, 390))).toBe('left');
-    // The man-overboard button, high on the left of an upright phone
+    // A small box, high on the left of an upright phone
     expect(sideOf(MAP, rect(12, 68, 152, 132))).toBe('top');
   });
 });

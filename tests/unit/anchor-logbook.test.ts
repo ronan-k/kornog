@@ -379,7 +379,7 @@ describe('anchor and logbook controls', () => {
     };
     afterEach(() => {
       delete document.documentElement.dataset.navigating;
-      Object.assign(live, { framing: undefined, mob: undefined });
+      Object.assign(live, { framing: undefined });
     });
 
     it('frames the circle and the boat, once, and follows them until weighed', () => {
@@ -407,13 +407,8 @@ describe('anchor and logbook controls', () => {
       expect(framing.keep).not.toHaveBeenCalled();
     });
 
-    it('leaves it to the navigation and to a man overboard', () => {
+    it('leaves it to the navigation', () => {
       document.documentElement.dataset.navigating = 'on';
-      drag();
-      expect(framing.show).not.toHaveBeenCalled();
-      delete document.documentElement.dataset.navigating;
-      localStorage.clear();
-      Object.assign(live, { mob: { active: true } });
       drag();
       expect(framing.show).not.toHaveBeenCalled();
     });

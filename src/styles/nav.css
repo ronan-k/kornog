@@ -26,7 +26,7 @@
 .nav-hud[data-alert='true'] {
   border-bottom-color: var(--cockpit-gust);
 }
-/* The ways out and the man overboard stay in sight over the whole scroll, well apart */
+/* The ways out stay in sight over the whole scroll */
 .nav-hud__head {
   position: sticky;
   top: env(safe-area-inset-top);
@@ -101,7 +101,7 @@
   line-height: var(--line-height-tight);
   text-align: start;
 }
-/* The press fills it as it goes; the red is kept for the man overboard */
+/* The press fills it as it goes */
 .nav-hud__btn--stop.hold::before {
   background: var(--cockpit-line);
 }

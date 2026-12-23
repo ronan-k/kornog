@@ -5,7 +5,7 @@
 import { L, LOCALE } from '../i18n';
 import type { Values } from '../panels/charts';
 import { segmentAt, withRun, type Sources } from '../panels/sources';
-import { ageText } from '../tools/mob';
+import { ageText } from '../tools/fix-words';
 import { clockText } from '../tools/nav-events';
 
 const H = 3600;

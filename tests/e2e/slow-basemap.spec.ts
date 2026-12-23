@@ -27,14 +27,6 @@ async function colourAt(page: Page, x: number, y: number): Promise<number[]> {
   }, png.toString('base64'));
 }
 const apart = (a: number[], b: number[]) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0);
-async function hold(page: Page, id: string, ms: number) {
-  const b = (await page.locator(`[data-testid="${id}"]:visible`).first().boundingBox())!;
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await page.mouse.down();
-  await page.waitForTimeout(ms);
-  await page.mouse.up();
-}
-
 async function everythingIsThere(page: Page) {
   await expect(page.getByRole('button', { name: 'Reprendre la route' })).toBeVisible(SOON);
   await expect(page.getByRole('button', { name: 'Outils', exact: true })).toBeVisible(SOON);
@@ -44,11 +36,6 @@ async function everythingIsThere(page: Page) {
   await expect(tools.getByRole('button', { name: /Mouillage/ })).toBeVisible();
   await tools.getByTestId('live-position').click();
   await expect(page.getByTestId('live-sog')).toBeVisible();
-  await hold(page, 'mob-button', 1300);
-  await expect(page.getByTestId('mob')).toBeVisible();
-  await expect(page.getByTestId('mob-position')).toContainText('48° 18,00′ N');
-  await hold(page, 'mob-end', 1900);
-  await expect(page.getByTestId('mob')).toBeHidden();
   await page.getByRole('button', { name: 'Reprendre la route' }).click();
   await expect(page.getByTestId('nav-hud')).toBeVisible();
   await expect(page.getByTestId('nav-bearing')).toHaveText(/^\d{3}°$/);
@@ -57,7 +44,7 @@ async function everythingIsThere(page: Page) {
 test.describe('cold', () => {
   test.use({ serviceWorkers: 'block' });
 
-  test('no style ever: tools, position, man overboard and the interrupted route are there at once', async ({ page }) => {
+  test('no style ever: tools, position and the interrupted route are there at once', async ({ page }) => {
     await mockForecast(page);
     await mockBasemap(page, { styleDelay: Infinity, tiles: false });
     await leaveUnderWay(page);

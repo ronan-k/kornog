@@ -31,63 +31,6 @@ async function gpsOn(page: Page, at = './?c=48.3,-4.75,11') {
   await expect(page.getByTestId('live-sog')).toBeVisible();
 }
 
-async function hold(page: Page, id: string, ms: number) {
-  const b = (await page.locator(`[data-testid="${id}"]:visible`).first().boundingBox())!;
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await page.mouse.down();
-  await page.waitForTimeout(ms);
-  await page.mouse.up();
-}
-
-test('man overboard: a long press marks the place, a reload keeps it, a long press ends it', async ({ page, context }) => {
-  await gpsOn(page);
-  const button = page.locator('[data-testid="mob-button"]:visible');
-  await expect(button).toHaveCount(1);
-  const box = (await button.boundingBox())!;
-  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(64);
-  await hold(page, 'mob-button', 300);
-  await expect(page.getByTestId('mob')).toBeHidden();
-  await hold(page, 'mob-button', 1300);
-  const mob = page.getByTestId('mob');
-  await expect(mob).toBeVisible();
-  await expect(page.getByTestId('mob-position')).toContainText('48° 18,00′ N');
-  await expect(page.getByTestId('mob-call')).toContainText('Homme à la mer');
-
-  await context.setGeolocation({ latitude: 48.303, longitude: -4.75, accuracy: 8 });
-  await expect(page.getByTestId('mob-bearing')).toHaveText('180°');
-  await expect(page.getByTestId('mob-distance')).toHaveText('330 m');
-  expect((await new AxeBuilder({ page }).include('.mob').analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
-
-  await page.reload();
-  await expect(mob).toBeVisible();
-  await expect(page.getByTestId('mob-position')).toContainText('48° 18,00′ N');
-  await page.keyboard.press('Escape');
-  await expect(mob).toBeHidden();
-  await page.getByTestId('mob-bar').click();
-  await expect(mob).toBeVisible();
-  await hold(page, 'mob-end', 1900);
-  await expect(mob).toBeHidden();
-  await expect(page.getByTestId('mob-bar')).toBeHidden();
-  await page.getByTestId('live-toggle').click();
-  await page.locator('summary', { hasText: 'Journal de bord' }).click();
-  await expect(page.getByTestId('log-marks')).toContainText('homme à la mer, 48° 18,00′ N');
-});
-
-test('man overboard from the cockpit, with the keyboard, in red', async ({ page }) => {
-  await gpsOn(page);
-  await page.keyboard.press('c');
-  await page.getByTestId('cockpit').getByRole('button', { name: 'Mode nuit' }).click();
-  const button = page.getByTestId('cockpit').getByTestId('mob-button');
-  await button.focus();
-  await page.keyboard.press('Enter');
-  await expect(button).toContainText('Confirmer');
-  await expect(page.getByTestId('mob')).toBeHidden();
-  await page.waitForTimeout(400);
-  await page.keyboard.press('Enter');
-  await expect(page.getByTestId('mob')).toBeVisible();
-  await expect(page.getByTestId('mob')).toHaveAttribute('data-night', 'true');
-});
-
 test('the cockpit tells the next event, with the forecast it comes from', async ({ page }) => {
   await gpsOn(page);
   await page.keyboard.press('c');
@@ -99,30 +42,7 @@ test('the cockpit tells the next event, with the forecast it comes from', async 
   await expect(next.getByRole('list')).toContainText('Les 12 prochaines heures');
 });
 
-for (const [width, height] of [[390, 844], [320, 640]] as const) {
-  test(`man overboard at ${width} px: a silent GPS leaves no distance on the screen, only the mark`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    // A GPS that answers once, then never again
-    await page.addInitScript(() => {
-      const once = { sent: false };
-      const answer = (ok: PositionCallback) => {
-        if (once.sent) return;
-        once.sent = true;
-        setTimeout(() => ok({ coords: { latitude: 48.3, longitude: -4.75, accuracy: 6, speed: 4, heading: 90 }, timestamp: Date.now() } as GeolocationPosition), 50);
-      };
-      Object.defineProperty(navigator, 'geolocation', { value: { watchPosition: (ok: PositionCallback) => (answer(ok), 1), getCurrentPosition: answer, clearWatch: () => undefined } });
-    });
-    await gpsOn(page);
-    await hold(page, 'mob-button', 1300);
-    await expect(page.getByTestId('mob-side')).toHaveText('Direction et distance inconnues', { timeout: 20_000 });
-    await expect(page.getByTestId('mob-distance')).toHaveText('—');
-    await expect(page.getByTestId('mob-position')).toContainText('48° 18,00′ N');
-    expect(await page.getByTestId('mob').evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
-    await expect(page.getByTestId('mob-side')).toBeInViewport({ ratio: 1 });
-  });
-}
-
-test('« Rentrer avant » gives the last moment to turn back, with the button of a man overboard in sight', async ({ page, context }) => {
+test('« Rentrer avant » gives the last moment to turn back', async ({ page, context }) => {
   await context.setGeolocation({ latitude: 47.79, longitude: -4.3, accuracy: 8 });
   await gpsOn(page, './?c=47.75,-4.3,10');
   await context.setGeolocation({ latitude: 47.7, longitude: -4.4, accuracy: 8 });
@@ -135,11 +55,6 @@ test('« Rentrer avant » gives the last moment to turn back, with the button of
   await back.getByTestId('cockpit-turn-back-start').click();
   await expect(back).toContainText('Demi-tour au plus tard à', { timeout: 30_000 });
   await expect(back).toContainText('de marge avant');
-  const bar = (await page.getByTestId('cockpit').getByTestId('mob-button').boundingBox())!;
-  await page.getByTestId('cockpit').evaluate((e) => (e.scrollTop = 500));
-  // The vital button does not scroll away
-  expect((await page.getByTestId('cockpit').getByTestId('mob-button').boundingBox())!.y).toBeLessThanOrEqual(bar.y);
-  await expect(page.getByTestId('cockpit').getByTestId('mob-button')).toBeInViewport({ ratio: 0.9 });
   expect((await new AxeBuilder({ page }).include('.cockpit').analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
 });
 

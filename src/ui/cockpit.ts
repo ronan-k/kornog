@@ -90,7 +90,7 @@ export class Cockpit {
     this.el = h(
       'section.cockpit',
       { hidden: true, role: 'region', 'aria-label': L('Vue cockpit', 'Cockpit view'), 'data-testid': 'cockpit', 'data-night': String(this.night) },
-      h('header.cockpit__bar', null, h('h2.cockpit__title', null, 'Cockpit'), h('div.cockpit__actions', null, live.mob?.button(), this.nightBtn, this.closeBtn)),
+      h('header.cockpit__bar', null, h('h2.cockpit__title', null, 'Cockpit'), h('div.cockpit__actions', null, this.nightBtn, this.closeBtn)),
       this.nextEvent.el,
       this.turnBack,
       this.source,
@@ -109,7 +109,6 @@ export class Cockpit {
       },
       icon(ICONS.gauge)
     );
-    live.mob?.frees.add(() => this.setOpen(false));
     document.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey) return;

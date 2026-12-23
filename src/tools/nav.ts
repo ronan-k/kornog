@@ -18,7 +18,6 @@ import { clear, h, icon, token } from '../ui/dom';
 import { createHoldButton } from '../ui/hold-button';
 import { ICONS } from '../ui/icons';
 import { NextEvent, type RouteAhead } from '../ui/next-event';
-import { createBoatFields } from './boat-id';
 import { densify, type LatLon } from './geo';
 import { arrival, arrivalSource, arrivalWords, Progress } from './nav-eta';
 import { clockText } from './nav-events';
@@ -151,7 +150,6 @@ export class Navigator {
     this.el = this.build();
     this.el.hidden = true;
     live.covers.add(this.el);
-    live.mob?.frees.add(() => this.active && this.setCollapsed(true));
     // On a phone the sheets of the map stop under the panel: their close button stays in sight
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => document.documentElement.style.setProperty('--nav-h', `${this.collapsed ? this.el.offsetHeight : 0}px`)).observe(this.el);
   }
@@ -776,11 +774,10 @@ export class Navigator {
       h('div.nav-hud__xte', null, h('span.nav-hud__label', null, L('Écart de route', 'Cross-track error')), r.xte, h('div.nav-hud__xte-row', null, h('span', null, L('Bâbord', 'Port')), r.bar, h('span', null, L('Tribord', 'Starboard')))),
       h('div.nav-hud__row', null, headingBtn, followBtn, nightBtn),
       settings,
-      createBoatFields(),
       h('p.nav-hud__note', null, NAV_SCREEN_NOTE),
       h('p.nav-hud__disclaimer', { 'data-testid': 'nav-disclaimer' }, NAV_DISCLAIMER)
     );
-    return h('section.nav-hud', { role: 'region', 'aria-label': 'Navigation', 'data-testid': 'nav-hud', 'data-night': 'false' }, h('header.nav-hud__head', null, h('div.nav-hud__top', null, h('div.nav-hud__where', null, r.wp, r.turn), this.live.mob?.button()), h('div.nav-hud__row', null, stopBtn, r.prev, r.nextBtn, r.collapse)), body);
+    return h('section.nav-hud', { role: 'region', 'aria-label': 'Navigation', 'data-testid': 'nav-hud', 'data-night': 'false' }, h('header.nav-hud__head', null, h('div.nav-hud__top', null, h('div.nav-hud__where', null, r.wp, r.turn)), h('div.nav-hud__row', null, stopBtn, r.prev, r.nextBtn, r.collapse)), body);
   }
 
   /** The panel is the cockpit view of a navigation: false when none runs. */

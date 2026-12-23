@@ -78,10 +78,6 @@
   --cockpit-gust: #ffd84d;
   --cockpit-focus: #ffd84d;
   --cockpit-skeleton: rgb(255 255 255 / 0.14);
-  /* Man overboard: the only filled red of the app */
-  --mob-fill: #c4161c;
-  --mob-fill-held: #7a0b0f;
-  --mob-text: #ffffff;
   /* Vital targets, for wet fingers */
   --touch-vital: 64px;
 
@@ -305,8 +301,6 @@
 
 /* Cockpit night mode: red on black keeps the night vision. Only reds, no blue or white. */
 .cockpit[data-night='true'],
-.mob[data-night='true'],
-.mob-bar[data-night='true'],
 :root:has(:is(.cockpit, .nav-hud)[data-night='true']:not([hidden])) .notices,
 .nav-hud[data-night='true'],
 .race[data-night='true'] {
@@ -319,9 +313,6 @@
   --cockpit-gust: #ff8f7f;
   --cockpit-focus: #ff8f7f;
   --cockpit-skeleton: rgb(255 90 74 / 0.18);
-  --mob-fill: #ff5a4a;
-  --mob-fill-held: #b8382c;
-  --mob-text: #000000;
 }
 
 /* Phones and tablets: a blurred backdrop over the always-animating map is costly on mobile GPUs.

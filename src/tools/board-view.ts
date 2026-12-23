@@ -12,7 +12,7 @@ import { WITHOUT_STREAM, type ArrivalDoubt } from './arrival';
 import { boardLegs, boardTides, forecastEnd, JOINED_NOTE, rescueLine } from './board-data';
 import { frenchWaters } from './french-waters';
 import { KM_PER_NM, type LatLon } from './geo';
-import { formatDm } from './mob';
+import { formatDm } from './fix-words';
 import { formatDurationH, legFlags, type PlanWarning } from './plan-view';
 import { arrivalLocal, dateLong, dayHm, hm, offsetName, sameDay, stamp, zoneShort } from './route-time';
 import { windNumber, windUnit } from './route-wind';

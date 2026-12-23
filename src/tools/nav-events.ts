@@ -10,7 +10,7 @@ import { narrowsNear, streamAt, weakestStreams } from '../data/streams';
 import { formatValue, type UnitPrefs } from '../data/units';
 import { sunEvents } from '../panels/day-summary';
 import { densify, haversine, type LatLon } from './geo';
-import { ageText } from './mob';
+import { ageText } from './fix-words';
 import { angleDiff } from './nav-math';
 
 const HOUR = 3600;

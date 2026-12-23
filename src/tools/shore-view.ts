@@ -99,7 +99,7 @@ export function openShore(ctx: ShoreContext, back: HTMLElement | null): void {
       // private mode: typed again next time
     }
   });
-  // The same name as in the distress call; an empty field here must not erase it there
+  // An empty field here must not erase the name kept for the next outing
   name.addEventListener('change', () => {
     if (name.value.trim()) saveBoat({ ...loadBoat(), name: name.value.trim() });
   });

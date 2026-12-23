@@ -6,7 +6,6 @@
 import { L } from '../i18n';
 import type { KeyValueStorage } from '../state/storage';
 import { haversine } from './geo';
-import { markWaypoints, type LogMark } from './log-marks';
 import type { Fix } from './position';
 
 export interface TrackPoint {
@@ -135,12 +134,12 @@ export function trackStats(points: TrackPoint[]): { distanceKm: number; duration
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** GPX 1.1: one track, one segment per stretch without a long GPS gap. */
-export function toGpx(points: TrackPoint[], name: string, marks: LogMark[] = []): string {
+export function toGpx(points: TrackPoint[], name: string): string {
   const segs = segments(points)
     .map((s) => `    <trkseg>\n${s.map((p) => `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"><time>${new Date(p.t).toISOString()}</time></trkpt>`).join('\n')}\n    </trkseg>`)
     .join('\n');
   const time = points.length ? `\n  <metadata><name>${esc(name)}</name><time>${new Date(points[0].t).toISOString()}</time></metadata>` : `\n  <metadata><name>${esc(name)}</name></metadata>`;
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Kornog" xmlns="http://www.topografix.com/GPX/1/1">${time}${markWaypoints(marks)}\n  <trk>\n    <name>${esc(name)}</name>\n${segs}\n  </trk>\n</gpx>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Kornog" xmlns="http://www.topografix.com/GPX/1/1">${time}\n  <trk>\n    <name>${esc(name)}</name>\n${segs}\n  </trk>\n</gpx>\n`;
 }
 
 /** File name of the export: kornog-trace-2026-12-22.gpx (date of the first point, local). */

@@ -14,7 +14,7 @@ import type { ForecastResponse } from '../panels/meteogram';
 import { parseStoredObject, safeStorage } from '../state/storage';
 import { Favourites } from '../tools/favourites';
 import { destination, haversine, KM_PER_NM, type LatLon } from '../tools/geo';
-import { ageText } from '../tools/mob';
+import { ageText } from '../tools/fix-words';
 import { clockText } from '../tools/nav-events';
 import { loadPolarPrefs, resolvePolar, sailSettings } from '../tools/polars';
 import type { LivePosition, LiveState } from '../tools/position';

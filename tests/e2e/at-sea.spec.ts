@@ -109,7 +109,7 @@ async function gap(a: ReturnType<Page['locator']>, b: ReturnType<Page['locator']
 }
 
 for (const [width, height] of SIZES)
-  test(`under way at ${width}x${height}: one screen of large figures, its way out in sight and clear of the man overboard`, async ({ page }) => {
+  test(`under way at ${width}x${height}: one screen of large figures, its ways out in sight`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await sail(page);
     // The cockpit has no door here: its key enlarges the panel
@@ -121,17 +121,13 @@ for (const [width, height] of SIZES)
     await expect(page.getByTestId('nav-tws')).toHaveText(/^12/);
     await expect(page.getByTestId('nav-gust')).toHaveText(/^16/);
     await shot(page, `big-${width}`);
-    const mob = hud(page).getByTestId('mob-button');
     await hud(page).evaluate((e) => (e.scrollTop = e.scrollHeight));
     await shot(page, `big-end-${width}`);
-    for (const b of [out, page.getByTestId('nav-stop')]) {
-      await expect(b).toBeInViewport({ ratio: 1 });
-      expect(await gap(b, mob)).toBeGreaterThanOrEqual(12);
-    }
-    await expect(mob).toBeInViewport({ ratio: 1 });
+    for (const b of [out, page.getByTestId('nav-stop')]) await expect(b).toBeInViewport({ ratio: 1 });
+    expect(await gap(out, page.getByTestId('nav-stop'))).toBeGreaterThanOrEqual(8);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     // Nothing lies over them
-    for (const id of ['nav-collapse', 'nav-stop', 'mob-button']) {
+    for (const id of ['nav-collapse', 'nav-stop']) {
       const el = hud(page).getByTestId(id);
       expect(await el.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), id).toBe(true);
     }

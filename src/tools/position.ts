@@ -13,9 +13,7 @@ import { compass, KN_PER_MS } from '../data/units';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { Framing } from '../map/frame-points';
-import { createBoatFields } from './boat-id';
 import { bearing, haversine, rad } from './geo';
-import { MobControl } from './mob-ui';
 import { TurnBackControl } from '../ui/turn-back-ui';
 
 /** iOS asks twice, for Safari then for the site: one refusal blocks everything, silently, from then on. */
@@ -150,8 +148,6 @@ export class LivePosition {
   private askedAt = 0;
   /** An anchor is down: ending a navigation or a race must not stop its watch. */
   anchored = false;
-  /** Man overboard, set by the live controls: the GPS and the screen stay on until it is over. */
-  mob: MobControl | null = null;
   /** « Rentrer avant », set by the live controls: one goal, shown by each screen used under way. */
   turnBack: TurnBackControl | null = null;
   /**
@@ -271,7 +267,7 @@ export class LivePosition {
 
   /** `byUser`: asked on the position panel itself, the only way to stop it while an anchor is watched. */
   stop(byUser = false): void {
-    if ((this.anchored || this.mob?.active) && !byUser) return;
+    if (this.anchored && !byUser) return;
     this.teardown();
     this.set({ status: 'off', fix: null, motion: null, error: null, following: false, wakeLock: false });
     this.ctx.announce(L('Position arrêtée.', 'Position stopped.'));
@@ -302,7 +298,7 @@ export class LivePosition {
   }
 
   async setWakeLock(on: boolean, byUser = false): Promise<void> {
-    if (!on && (this.anchored || this.mob?.active) && !byUser) return;
+    if (!on && this.anchored && !byUser) return;
     if (on) {
       this.set({ wakeLock: true });
       await this.acquire();
@@ -425,7 +421,6 @@ const ANCHOR_ICON = '<circle cx="12" cy="5" r="2"/><path d="M12 7v13M8 11h8M4 14
  * only present while a position is wanted or an anchor is down.
  */
 export function createLiveControls(ctx: AppContext, live: LivePosition): { button: DocumentFragment; readout: HTMLElement } {
-  live.mob = new MobControl(ctx, live);
   live.turnBack = new TurnBackControl(ctx, live);
   const titled = (text: string) => (live.supported ? text : L('La localisation n’est pas disponible sur cet appareil', 'Location is not available on this device'));
   const button = h(
@@ -485,7 +480,6 @@ export function createLiveControls(ctx: AppContext, live: LivePosition): { butto
     error,
     h('div.live__actions', null, follow, wake, retry, stop),
     live.turnBack.view('live-turn-back'),
-    createBoatFields(),
     h('p.live__privacy', null, L('Votre position reste sur cet appareil : Kornog ne l’envoie nulle part.', 'Your position stays on this device: Kornog sends it nowhere.'))
   );
   function setCollapsed(on: boolean) {

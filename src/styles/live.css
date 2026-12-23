@@ -624,31 +624,14 @@ html[data-cockpit='on'] body {
   color: var(--color-text);
   font-weight: var(--font-weight-bold);
 }
-/*
- * Never over the button for a man overboard: under it on a phone held upright, beside it lying down, at
- * the foot of the screens used under way, which have theirs at the top.
- */
-@media (max-width: 899px) {
-  :root:has(.mob-float:not([hidden])) .anchor-alarm {
-    top: calc(env(safe-area-inset-top) + 3 * var(--space-3) + var(--touch-target) + var(--mob-float-h, var(--touch-vital)));
-  }
-}
-@media (orientation: landscape) and (max-height: 500px) {
-  :root:has(.mob-float:not([hidden])) .anchor-alarm {
-    --beside: calc(env(safe-area-inset-left) + 2 * var(--space-3) + var(--mob-float-w, 10rem));
-    top: calc(env(safe-area-inset-top) + 2 * var(--space-3) + var(--touch-target));
-    left: var(--beside);
-    translate: none;
-    width: min(30rem, calc(100% - var(--beside) - var(--space-3)));
-  }
-}
+/* At the foot of the screens used under way, whose ways out are at the top */
 :root:is([data-navigating='on'], [data-cockpit='on'], [data-race='on']) .anchor-alarm.anchor-alarm {
   top: auto;
-  bottom: calc(env(safe-area-inset-bottom) + var(--space-3) + var(--mob-bar-h, 0px));
+  bottom: calc(env(safe-area-inset-bottom) + var(--space-3));
 }
 /* The race: above its tabs; its screen locked, the button is at the foot */
 :root[data-race='on'] .anchor-alarm.anchor-alarm {
-  bottom: calc(env(safe-area-inset-bottom) + var(--space-3) + max(5rem, var(--mob-bar-h, 0px)));
+  bottom: calc(env(safe-area-inset-bottom) + var(--space-3) + 5rem);
 }
 :root[data-race='on']:has(.race-lock:not([hidden])) .anchor-alarm.anchor-alarm {
   top: calc(env(safe-area-inset-top) + var(--space-2));

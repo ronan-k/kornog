@@ -1,8 +1,8 @@
 import type { Locator } from '@playwright/test';
 import { expect, test, type Page } from './fixtures';
 
-// Under way, what counts stays in reach: the map with the person and the boat, the vital buttons with
-// text at 200 %, the anchor alarm beside the man-overboard button and never over it.
+// Under way, what counts stays in reach: the vital buttons with text at 200 %, the anchor and the boat
+// in sight while the alarm sounds.
 
 const START = { latitude: 47.6, longitude: -4.3, accuracy: 8 };
 const ROUTE = '47.6,-4.3,Penmarch;47.4,-4.3,Large';
@@ -41,15 +41,6 @@ async function sail(page: Page) {
   await expect(page.getByTestId('nav-dist')).toContainText('NM');
 }
 
-async function press(page: Page, target: Locator, ms: number) {
-  const b = (await target.boundingBox())!;
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await page.mouse.down();
-  await page.waitForTimeout(ms);
-  await page.mouse.up();
-}
-const mobButton = (page: Page) => page.locator('[data-testid="mob-button"]:visible').first();
-
 /** What lies over the middle of a marker, `null` when it is the bare map. The markers let the touch through. */
 const over = (l: Locator) => l.evaluate((e) => {
   const r = e.getBoundingClientRect();
@@ -62,7 +53,7 @@ const over = (l: Locator) => l.evaluate((e) => {
 async function inReach(l: Locator) {
   const said = await l.evaluate((e) => {
     const r = e.getBoundingClientRect();
-    const box = e.closest('.nav-hud, .mob')!.getBoundingClientRect();
+    const box = e.closest('.nav-hud')!.getBoundingClientRect();
     const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     const label = e.getAttribute('data-testid') ?? e.textContent;
     if (r.left < box.left - 0.5 || r.right > Math.min(box.right, innerWidth) + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) return `${label} out: ${Math.round(r.left)}-${Math.round(r.right)} x ${Math.round(r.top)}-${Math.round(r.bottom)} in ${Math.round(box.right)}`;
@@ -71,55 +62,6 @@ async function inReach(l: Locator) {
   });
   expect(said).toBeNull();
 }
-
-/* ---------------------------------------------------------------- man overboard: the map */
-
-for (const [width, height, large] of [[390, 844, false], [320, 568, false], [844, 390, false], [1400, 900, false], [390, 844, true]] as const)
-  test(`man overboard, « Carte » from the enlarged navigation at ${width}x${height}${large ? ', text 200 %' : ''}: the mark and the boat on the map`, async ({ page, context }) => {
-    await page.setViewportSize({ width, height });
-    await sail(page);
-    if (large) await largeText(page);
-    if ((await page.getByTestId('nav-collapse').getAttribute('aria-expanded')) === 'false') await page.keyboard.press('c');
-    await press(page, mobButton(page), 1300);
-    await expect(page.getByTestId('mob')).toBeVisible();
-    await context.setGeolocation({ ...START, latitude: 47.603 });
-    await expect(page.getByTestId('mob-distance')).toHaveText('330 m');
-    await page.getByTestId('mob').getByRole('button', { name: 'Carte' }).click();
-    await expect(page.getByTestId('mob')).toBeHidden();
-    // Settled, not on its way
-    await page.waitForTimeout(1500);
-    const seen = async () => [await over(page.locator('.mob-mark')), await over(page.locator('.boat'))];
-    await expect.poll(seen, { timeout: 8000 }).toEqual([null, null]);
-    await shot(page, `mob-map-${width}x${height}${large ? '-200' : ''}`);
-    // The boat goes on: both stay in sight
-    await context.setGeolocation({ ...START, latitude: 47.609 });
-    await expect(page.getByTestId('mob-bar')).toContainText('0,54 NM', { timeout: 15_000 });
-    await page.waitForTimeout(1500);
-    await expect.poll(seen, { timeout: 8000 }).toEqual([null, null]);
-
-    await page.getByTestId('mob-bar').click();
-    await press(page, page.getByTestId('mob-end'), 1900);
-    await expect(page.getByTestId('mob-bar')).toBeHidden();
-    await expect(hud(page).locator('button', { hasText: 'Suivre' })).toHaveAttribute('aria-pressed', 'true');
-  });
-
-test('man overboard, « Carte » from the cockpit view: the mark and the boat on the map', async ({ page, context }) => {
-  await mockForecast(page);
-  await page.goto('./?c=47.6,-4.3,11');
-  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Outils', exact: true }).click();
-  await page.getByTestId('live-position').click();
-  await expect(page.getByTestId('live-sog')).toBeVisible();
-  await page.keyboard.press('c');
-  await expect(page.getByTestId('cockpit')).toBeVisible();
-  await press(page, page.getByTestId('cockpit').getByTestId('mob-button'), 1300);
-  await context.setGeolocation({ ...START, latitude: 47.603 });
-  await expect(page.getByTestId('mob-distance')).toHaveText('330 m');
-  await page.getByTestId('mob').getByRole('button', { name: 'Carte' }).click();
-  await page.waitForTimeout(1500);
-  await expect.poll(async () => [await over(page.locator('.mob-mark')), await over(page.locator('.boat'))], { timeout: 8000 }).toEqual([null, null]);
-  await shot(page, 'mob-map-from-cockpit');
-});
 
 /* ---------------------------------------------------------------- text at 200 % */
 
@@ -130,7 +72,7 @@ for (const [width, height] of [[390, 844], [320, 568], [568, 320], [844, 390]] a
     await largeText(page);
     await page.waitForTimeout(300);
     await shot(page, `nav-200-${width}x${height}`);
-    const vital = [mobButton(page), page.getByTestId('nav-stop'), page.getByTestId('nav-collapse'), page.getByTestId('nav-next')];
+    const vital = [page.getByTestId('nav-stop'), page.getByTestId('nav-collapse'), page.getByTestId('nav-next')];
     for (const b of vital) await inReach(b);
     // Reduced, some of the map is left
     expect(await page.evaluate(() => { const r = document.querySelector('.nav-hud')!.getBoundingClientRect(); return 1 - (r.width * r.height) / (innerWidth * innerHeight); })).toBeGreaterThan(width === 390 ? 0.2 : 0);
@@ -138,17 +80,8 @@ for (const [width, height] of [[390, 844], [320, 568], [568, 320], [844, 390]] a
     await expect(page.getByTestId('nav-collapse')).toHaveAttribute('aria-expanded', 'true');
     await hud(page).evaluate((e) => (e.scrollTop = 300));
     await shot(page, `nav-big-200-${width}x${height}`);
-    await inReach(mobButton(page));
     await inReach(page.getByTestId('nav-collapse'));
     expect(await hud(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
-
-    await press(page, mobButton(page), 1300);
-    await expect(page.getByTestId('mob')).toBeVisible();
-    await shot(page, `mob-200-${width}x${height}`);
-    for (const b of [page.getByTestId('mob-end'), page.getByTestId('mob').getByRole('button', { name: 'Carte' }), page.getByTestId('mob').getByRole('button', { name: 'Nuit' })]) await inReach(b);
-    expect(await page.getByTestId('mob').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
-    // The first order to give is on the first screen
-    await expect(page.locator('.mob__first strong')).toBeInViewport({ ratio: 0.3 });
   });
 
 for (const [width, height] of [[320, 568], [390, 844]] as const)
@@ -221,7 +154,7 @@ for (const [width, height, large] of [[390, 844, false], [320, 568, false], [390
 /* ---------------------------------------------------------------- the anchor alarm */
 
 for (const [width, height, large] of [[390, 844, false], [320, 568, false], [844, 390, false], [390, 844, true]] as const)
-  test(`the drag alarm at ${width}x${height}${large ? ', text 200 %' : ''}: beside the man-overboard button, the anchor and the boat in sight`, async ({ page, context }) => {
+  test(`the drag alarm at ${width}x${height}${large ? ', text 200 %' : ''}: the anchor and the boat in sight`, async ({ page, context }) => {
     await page.setViewportSize({ width, height });
     await mockForecast(page);
     await page.goto('./?c=47.6,-4.3,13');
@@ -239,11 +172,6 @@ for (const [width, height, large] of [[390, 844, false], [320, 568, false], [844
     await page.waitForTimeout(1500);
     await context.setGeolocation({ ...START, latitude: 47.60121 });
     await expect(alarm).toBeVisible();
-    const gap = async () => {
-      const [a, b] = [(await alarm.boundingBox())!, (await mobButton(page).boundingBox())!];
-      return Math.max(b.x - a.x - a.width, a.x - b.x - b.width, b.y - a.y - a.height, a.y - b.y - b.height);
-    };
-    expect(await gap()).toBeGreaterThanOrEqual(8);
     await expect(alarm).toBeInViewport({ ratio: 1 });
     // Settled, not on its way
     await page.waitForTimeout(1500);
@@ -266,7 +194,7 @@ for (const [width, height, large] of [[390, 844, false], [320, 568, false], [844
     expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(2);
   });
 
-test('under way, the drag alarm leaves the man-overboard button and the figures free', async ({ page, context }) => {
+test('under way, the drag alarm leaves the figures and the ways out free', async ({ page, context }) => {
   await page.addInitScript((a) => localStorage.setItem('kornog.anchor', JSON.stringify(a)), { lat: 47.6, lon: -4.3, radiusM: 50, setAt: Date.now() });
   await sail(page);
   await context.setGeolocation({ ...START, latitude: 47.598 });
@@ -275,7 +203,6 @@ test('under way, the drag alarm leaves the man-overboard button and the figures 
   const alarm = page.getByTestId('anchor-alarm');
   await expect(alarm).toBeVisible();
   await shot(page, 'anchor-alarm-under-way');
-  await inReach(hud(page).getByTestId('mob-button'));
   await inReach(page.getByTestId('nav-stop'));
   expect((await alarm.boundingBox())!.y).toBeGreaterThan((await hud(page).boundingBox())!.height - 1);
 });

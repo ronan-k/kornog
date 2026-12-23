@@ -275,9 +275,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const nightButton = top(L('Nuit', 'Night'), ICONS.moon, () => session.setSetting('night', !session.data.settings.night), 'race-night');
   const lockButton = top(L('Verrou', 'Lock'), LOCK, () => setLocked(true), 'race-lock');
   const closeButton = top(L('Fermer', 'Close'), ICONS.close, () => close(), 'race-close');
-  // The race covers the map and its emergency button: it has its own, and one more over the lock
-  const mobs = [h('div.race-mob', { hidden: true }, live.mob?.button()), h('div.race-mob', { hidden: true }, live.mob?.button())];
-  const bar = h('header.race-bar', null, strip, mobs[0], h('div.race-tops', null, mapButton.b, nightButton.b, lockButton.b, closeButton.b));
+  const bar = h('header.race-bar', null, strip, h('div.race-tops', null, mapButton.b, nightButton.b, lockButton.b, closeButton.b));
 
   /* ---------- body, tabs, messages ---------- */
   const body = h('div.race-body', { id: 'race-body', role: 'tabpanel', tabindex: '-1' }, Object.values(views).map((v) => v.el));
@@ -294,7 +292,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const say = (text: string) => {
     toast.textContent = text;
-    // Just above the tabs, never over the man-overboard button at the top; locked, that button is at the foot too: half-way
+    // Just above the tabs; locked, half-way: the button that unlocks is at the foot
     const foot = lock.hidden ? tablist.offsetHeight : 0;
     toast.classList.toggle('race-toast--foot', foot > 0);
     toast.classList.toggle('race-toast--mid', !lock.hidden);
@@ -347,7 +345,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     fit();
   }, { cls: 'race-recentre', testId: 'race-recentre' });
   recentre.hidden = true;
-  const lock = h('div.race-lock', { hidden: true }, mobs[1], holdButton(L('Déverrouiller', 'Unlock'), () => setLocked(false), 'race-unlock'));
+  const lock = h('div.race-lock', { hidden: true }, holdButton(L('Déverrouiller', 'Unlock'), () => setLocked(false), 'race-unlock'));
   const panel = h('div.race-panel', null, bar, gps, alerts, body, tablist);
   const el = h('section.race', { hidden: true, 'aria-label': L('Régate', 'Race'), 'data-testid': 'race' }, panel, pickBar, recentre, toast, lock);
   const received = createReceived(ui, () => {
@@ -641,7 +639,6 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
       if (opened && s.following && mode !== 'off') queueMicrotask(() => view !== 'review' && fit());
     }
     if (!s.fix) session.forgetFix();
-    for (const m of mobs) m.hidden = !live.mob || s.status === 'off';
     const { track } = session;
     const text =
       s.status === 'error'

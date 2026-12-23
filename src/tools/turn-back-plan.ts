@@ -5,7 +5,7 @@
 import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { KN_PER_MS, type UnitPrefs } from '../data/units';
-import { ageText } from './mob';
+import { ageText } from './fix-words';
 import { clockText } from './nav-events';
 import { haversine, KM_PER_NM, type LatLon } from './geo';
 import { fetchRouteHourly } from './route';

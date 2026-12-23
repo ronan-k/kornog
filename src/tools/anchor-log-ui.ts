@@ -15,7 +15,6 @@ import { ICONS } from '../ui/icons';
 import { anchorHealth, AnchorWatch, DEFAULT_RADIUS_M, loadAnchor, RADII_M, saveAnchor, STALE_MS, type AnchorLine, type AnchorState, type Interruption } from './anchor';
 import { createScopeDialog, type Place, type WatchOrder } from './anchor-scope-ui';
 import { destination, KM_PER_NM } from './geo';
-import { clearMarks, markLine, readMarks } from './log-marks';
 import { harvest } from './lived-store';
 import { connectLived } from './lived-ui';
 import { gpxFileName, Logbook, toGpx } from './logbook';
@@ -332,7 +331,6 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
 
   /* ---------- Journal de bord ---------- */
   const logStatus = h('p.anchor__status', { 'data-testid': 'log-status' });
-  const logMarks = h('ul.log-marks', { hidden: true, 'data-testid': 'log-marks' });
   const record = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', 'data-testid': 'log-record', onclick: () => {
     if (log.recording) {
       log.stop();
@@ -348,22 +346,21 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     refresh();
   } }, L('Enregistrer la trace', 'Record the track'));
   const exportLink = h('a.btn.live__btn', { href: '#', 'data-testid': 'log-export', onclick: (e: Event) => {
-    if (!log.points.length && !readMarks().length) {
+    if (!log.points.length) {
       e.preventDefault();
       return;
     }
-    const url = URL.createObjectURL(new Blob([toGpx(log.points, L('Trace Kornog', 'Kornog track'), readMarks())], { type: 'application/gpx+xml' }));
+    const url = URL.createObjectURL(new Blob([toGpx(log.points, L('Trace Kornog', 'Kornog track'))], { type: 'application/gpx+xml' }));
     exportLink.setAttribute('href', url);
     exportLink.setAttribute('download', gpxFileName(log.points, Date.now()));
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } }, icon(ICONS.download), L('Exporter GPX', 'Export GPX'));
   const wipe = h('button.btn.live__btn', { type: 'button', 'data-testid': 'log-clear', onclick: () => {
-    if (!log.points.length && !readMarks().length) return;
+    if (!log.points.length) return;
     if (!window.confirm(L('Effacer la trace enregistrée sur cet appareil ? Exportez-la d’abord pour la garder. Les vitesses mesurées pour « Mon bateau » restent.', 'Delete the track saved on this device? Export it first if you want to keep it. The speeds measured for “My boat” stay.'))) return;
     log.save();
     harvest(storage);
     log.clear();
-    clearMarks();
     ctx.announce(L('Trace effacée.', 'Track deleted.'));
     refresh();
   } }, icon(ICONS.trash), L('Effacer', 'Delete'));
@@ -372,7 +369,6 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     { open: log.recording },
     h('summary', null, L('Journal de bord', 'Logbook')),
     logStatus,
-    logMarks,
     h('div.live__actions', null, record, exportLink, wipe),
     h('p.live__sub', null, L('La trace reste sur cet appareil (un point par minute ou tous les 15 m) ; l’export GPX s’ouvre dans les traceurs et les autres apps de navigation.', 'The track stays on this device (one point a minute or every 15 m); the GPX export opens in chartplotters and other navigation apps.'))
   );
@@ -442,14 +438,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     record.textContent = log.recording ? L('Arrêter l’enregistrement', 'Stop recording') : log.points.length ? L('Reprendre l’enregistrement', 'Resume recording') : L('Enregistrer la trace', 'Record the track');
     record.disabled = !log.recording && !live.state.fix;
     const gpsOn = live.state.status === 'active' || live.state.status === 'locating';
-    const marks = readMarks().map(markLine);
-    const marksKey = marks.join('|');
-    logMarks.hidden = marks.length === 0;
-    if (logMarks.dataset.key !== marksKey) {
-      logMarks.dataset.key = marksKey;
-      logMarks.replaceChildren(...marks.map((m) => h('li', null, m)));
-    }
-    exportLink.hidden = wipe.hidden = log.points.length === 0 && marks.length === 0;
+    exportLink.hidden = wipe.hidden = log.points.length === 0;
     const since = log.points.length ? L(` depuis ${timeFmt.format(log.points[0].t)}`, ` since ${timeFmt.format(log.points[0].t)}`) : '';
     logStatus.textContent = log.points.length
       ? L(`${log.recording ? (gpsOn ? 'Enregistrement en cours' : 'Enregistrement en pause (GPS arrêté)') : 'Trace enregistrée'}${since} : ${nf.format(st.distanceKm / KM_PER_NM)} NM en ${duration(st.durationMs)}, ${log.points.length} point${log.points.length > 1 ? 's' : ''}.${log.full ? ' Journal plein : exportez puis effacez.' : ''}${log.saved ? '' : ' Mémoire de l’appareil pleine : la trace n’est plus sauvegardée, exportez-la.'}`, `${log.recording ? (gpsOn ? 'Recording' : 'Recording paused (GPS stopped)') : 'Track saved'}${since}: ${nf.format(st.distanceKm / KM_PER_NM)} NM in ${duration(st.durationMs)}, ${log.points.length} point${log.points.length > 1 ? 's' : ''}.${log.full ? ' Logbook full: export, then delete.' : ''}${log.saved ? '' : ' The device’s storage is full: the track is no longer being saved, export it.'}`)
@@ -467,8 +456,8 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     const a = watch.anchor;
     if (!framing || (!rings && !framed)) return;
     const screen = document.documentElement.dataset;
-    // The navigation, the race and a man overboard have the map for themselves
-    const taken = Boolean(live.mob?.active) || [screen.navigating, screen.race, screen.cockpit].includes('on');
+    // The navigation and the race have the map for themselves
+    const taken = [screen.navigating, screen.race, screen.cockpit].includes('on');
     const places = a ? [...[0, 90, 180, 270].map((b) => destination(a, b, a.radiusM / 1000)), ...(live.state.fix ? [live.state.fix] : [])] : [];
     if (rings && a && !taken) {
       followed ||= live.state.following;

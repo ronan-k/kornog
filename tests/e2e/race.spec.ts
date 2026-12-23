@@ -301,9 +301,6 @@ test('every control is big enough for a wet thumb, nothing scrolls sideways, and
       });
       expect(small, `${tab} ${width}`).toEqual([]);
       expect(wide, `${tab} ${width}`).toBeLessThanOrEqual(0);
-      // Man overboard: one button, in sight, never the map's on top of it
-      await expect(page.getByTestId('mob-button').filter({ visible: true })).toHaveCount(1);
-      await expect(page.getByTestId('mob-button').filter({ visible: true })).toBeInViewport({ ratio: 1 });
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
@@ -328,40 +325,6 @@ test('screens have no accessibility fault, by day and by night', async ({ page }
       const { violations } = await new AxeBuilder({ page }).include('.race').analyze();
       expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`), `${tab} ${night ? 'night' : 'day'}`).toEqual([]);
     }
-  }
-});
-
-test('man overboard stands in the top row, at full size, and takes nothing from the figures', async ({ page }) => {
-  await rig(page);
-  await open(page);
-  await page.getByTestId('race-go').click();
-  const mob = page.getByTestId('mob-button').filter({ visible: true });
-  for (const [width, height, text] of [[390, 844, 100], [320, 568, 100], [390, 844, 200], [320, 640, 200], [844, 390, 100]]) {
-    await page.setViewportSize({ width, height });
-    await page.evaluate((t) => (document.documentElement.style.fontSize = `${t}%`), text);
-    for (const tab of ['start', 'leg', 'course']) {
-      await page.getByTestId(`race-tab-${tab}`).click();
-      const at = `${tab} ${width} ${text} %`;
-      const m = (await mob.boundingBox())!;
-      const bar = (await page.locator('.race-bar').boundingBox())!;
-      const label = await mob.locator('.hold__label').evaluate((e) => ({ cut: e.scrollWidth - e.clientWidth, h: e.clientHeight }));
-      expect(m.height, at).toBeGreaterThanOrEqual(64);
-      expect(m.width, at).toBeGreaterThanOrEqual(64);
-      expect(m.x + m.width, at).toBeLessThanOrEqual(width);
-      expect(m.y - bar.y, at).toBeLessThan(12);
-      expect(label.cut, at).toBeLessThanOrEqual(0);
-      expect(label.h, at).toBeGreaterThan(0);
-      if (text === 100 && width === 390) expect(bar.height, at).toBeLessThan(80);
-    }
-  }
-  // The clock long after the gun keeps to the same row
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
-  for (const s of [900, 3600]) {
-    await page.evaluate((x) => (window as unknown as Rig).__sleep(x), s);
-    await page.getByTestId('race-tab-leg').click();
-    await expect(page.getByTestId('race-strip')).toHaveText(s === 900 ? /^\+1\d:\d\d$/ : /^\+1:1\d:\d\d$/);
-    expect((await page.locator('.race-bar').boundingBox())!.height, `${s} s`).toBeLessThan(80);
   }
 });
 
@@ -504,12 +467,6 @@ for (const width of [390, 320]) {
     const found: Record<string, string[]> = {};
     const look = async (name: string) => {
       const out = await spill(page);
-      // Whatever message is showing, the man-overboard button is never under it
-      const hid = await page.evaluate(() => {
-        const t = document.querySelector('.race-toast:not([hidden])')?.getBoundingClientRect();
-        return !!t && [...document.querySelectorAll('.race .mob-btn')].map((b) => b.getBoundingClientRect()).some((b) => b.width > 0 && t.top < b.bottom && t.bottom > b.top && t.left < b.right && t.right > b.left);
-      });
-      if (hid) out.push('a message covers the man-overboard button');
       if (out.length) found[name] = [...new Set(out)];
       await page.screenshot({ path: `test-results/race-200/${width}-${name}.png` });
     };
@@ -556,3 +513,16 @@ for (const width of [390, 320]) {
     expect(found).toEqual({});
   });
 }
+
+test('the clock long after the gun keeps to one row', async ({ page }) => {
+  await rig(page);
+  await open(page);
+  await page.getByTestId('race-go').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const s of [900, 3600]) {
+    await page.evaluate((x) => (window as unknown as Rig).__sleep(x), s);
+    await page.getByTestId('race-tab-leg').click();
+    await expect(page.getByTestId('race-strip')).toHaveText(s === 900 ? /^\+1\d:\d\d$/ : /^\+1:1\d:\d\d$/);
+    expect((await page.locator('.race-bar').boundingBox())!.height, `${s} s`).toBeLessThan(80);
+  }
+});

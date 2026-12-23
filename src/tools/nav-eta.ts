@@ -9,7 +9,7 @@
 import { L, LOCALE } from '../i18n';
 import type { ArrivalDoubt } from './arrival';
 import type { LatLon } from './geo';
-import { ageText } from './mob';
+import { ageText } from './fix-words';
 import { clockText } from './nav-events';
 import { crossTrack, etaMs, legDistanceNm, ON_ROUTE_NM, remainingRouteNm, distanceNm } from './nav-math';
 

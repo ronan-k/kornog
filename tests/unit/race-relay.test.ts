@@ -32,7 +32,6 @@ function open(stored: Partial<RaceData>) {
     map: null
   } as unknown as AppContext;
   const live = new LivePosition(ctx, null);
-  live.mob = { active: false, button: () => document.createElement('button') } as unknown as LivePosition['mob'];
   race = mountRace(ctx, live, null);
   race.open();
 }

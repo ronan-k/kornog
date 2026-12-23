@@ -384,32 +384,7 @@ html[data-race-night] body {
   pointer-events: auto;
   touch-action: none;
 }
-/* Man overboard: its own row on a phone held upright, inside the bar when the screen is wide */
-.race-mob {
-  flex: 4 1 0;
-  min-width: calc(var(--touch-vital) + var(--space-2));
-}
-.race-mob[hidden] {
-  display: none;
-}
-.race-mob > * {
-  width: 100%;
-}
-.race-mob .mob-btn .hold__label {
-  max-width: none;
-}
-/* In the top row between the clock and the buttons: icon over words, so that it keeps its name in a narrow place */
 @media (orientation: portrait) {
-  .race-bar .race-mob .mob-btn {
-    flex-direction: column;
-    gap: 0;
-    height: 100%;
-    padding: 2px;
-    font-size: var(--font-size-xs);
-  }
-  .race-bar .race-mob .mob-btn .hold__label {
-    text-align: center;
-  }
   .race-strip {
     padding: 0 var(--space-1);
     font-size: min(var(--cockpit-size-big), 7cqi);
@@ -426,7 +401,6 @@ html[data-race-night] body {
   }
 }
 @media (orientation: landscape) {
-  .race-bar .race-mob,
   .race-tops {
     flex: none;
   }
@@ -435,9 +409,6 @@ html[data-race-night] body {
   flex-wrap: wrap;
   align-content: flex-end;
   gap: var(--space-2);
-}
-.race-lock .race-mob {
-  flex: 1 0 100%;
 }
 .race-lock .race-btn {
   width: 100%;
@@ -1437,9 +1408,6 @@ html[data-race-night] .race-boat--other path {
   .race-strip {
     min-height: var(--touch-target);
   }
-  .race-bar .race-mob .mob-btn {
-    padding-block: 0;
-  }
   .race-top {
     flex-direction: row;
     gap: var(--space-1);
@@ -1487,7 +1455,7 @@ html[data-race-night] .race-boat--other path {
   .race[data-map='off'] .race-num--hero .race-num__value {
     font-size: 3rem;
   }
-  /* The man-overboard button keeps its height: the room comes from around it and from the two arrows */
+  /* Lying down, the room comes from around the bar and from the two arrows */
   .race-bar {
     padding-block: 0;
   }
@@ -1583,8 +1551,7 @@ html[data-race='on'] .loadbar {
   .race[data-view='start'][data-map='off'] .race-strip {
     display: none;
   }
-  .race-strip,
-  .race-mob .mob-btn {
+  .race-strip {
     font-size: min(var(--font-size-lg), 7cqi);
   }
   .race-tab {
