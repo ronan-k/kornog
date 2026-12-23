@@ -270,7 +270,9 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const nightButton = top(L('Nuit', 'Night'), ICONS.moon, () => session.setSetting('night', !session.data.settings.night), 'race-night');
   const lockButton = top(L('Verrou', 'Lock'), LOCK, () => setLocked(true), 'race-lock');
   const closeButton = top(L('Fermer', 'Close'), ICONS.close, () => close(), 'race-close');
-  const bar = h('header.race-bar', null, strip, mapButton.b, nightButton.b, lockButton.b, closeButton.b);
+  // The race covers the map and its emergency button: it has its own, and one more over the lock
+  const mobs = [h('div.race-mob', { hidden: true }, live.mob?.button()), h('div.race-mob', { hidden: true }, live.mob?.button())];
+  const bar = h('header.race-bar', null, strip, mobs[0], mapButton.b, nightButton.b, lockButton.b, closeButton.b);
 
   /* ---------- body, tabs, messages ---------- */
   const body = h('div.race-body', { id: 'race-body', role: 'tabpanel', tabindex: '-1' }, Object.values(views).map((v) => v.el));
@@ -328,7 +330,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     fit();
   }, { cls: 'race-recentre', testId: 'race-recentre' });
   recentre.hidden = true;
-  const lock = h('div.race-lock', { hidden: true }, holdButton(L('Déverrouiller', 'Unlock'), () => setLocked(false), 'race-unlock'));
+  const lock = h('div.race-lock', { hidden: true }, mobs[1], holdButton(L('Déverrouiller', 'Unlock'), () => setLocked(false), 'race-unlock'));
   const panel = h('div.race-panel', null, bar, gps, alerts, body, tablist);
   const el = h('section.race', { hidden: true, 'aria-label': L('Régate', 'Race'), 'data-testid': 'race' }, panel, pickBar, recentre, toast, lock);
   const received = createReceived(ui, () => {
@@ -345,7 +347,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     lock.hidden = !on;
     panel.inert = on;
     if (on) say(L('Écran verrouillé contre la pluie et les faux gestes.', 'Screen locked against rain and stray touches.'));
-    (on ? lock.querySelector('button') : lockButton.b)?.focus();
+    (on ? lock.querySelector<HTMLElement>('[data-testid="race-unlock"]') : lockButton.b)?.focus();
   };
 
   /* ---------------------------------------------------------------- map frame */
@@ -606,6 +608,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
       if (opened && s.following && mode !== 'off') queueMicrotask(() => view !== 'review' && fit());
     }
     if (!s.fix) session.forgetFix();
+    for (const m of mobs) m.hidden = !live.mob || s.status === 'off';
     const { track } = session;
     const text =
       s.status === 'error'

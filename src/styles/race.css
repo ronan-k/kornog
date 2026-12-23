@@ -346,6 +346,34 @@ html[data-race-night] body {
   pointer-events: auto;
   touch-action: none;
 }
+/* Man overboard: its own row on a phone held upright, inside the bar when the screen is wide */
+.race-mob {
+  order: 1;
+  flex: 1 0 100%;
+}
+.race-mob[hidden] {
+  display: none;
+}
+.race-mob > * {
+  width: 100%;
+}
+.race-mob .hold__label {
+  max-width: none;
+}
+@media (orientation: landscape) {
+  .race-bar .race-mob {
+    order: 0;
+    flex: none;
+  }
+}
+.race-lock {
+  flex-wrap: wrap;
+  align-content: flex-end;
+  gap: var(--space-2);
+}
+.race-lock .race-mob {
+  order: 0;
+}
 .race-lock .race-btn {
   width: 100%;
   background: var(--race-fg);

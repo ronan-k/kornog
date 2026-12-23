@@ -66,6 +66,8 @@ function phone(stored: Partial<RaceData> = {}) {
     map: null
   } as unknown as AppContext;
   const live = new LivePosition(ctx, null);
+  // Where the emergency button of the real app would be
+  live.mob = { active: false, button: () => Object.assign(document.createElement('button'), { className: 'mob-btn' }) } as unknown as LivePosition['mob'];
   const race: Race = mountRace(ctx, live, null);
   const $ = (testId: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)].at(-1)!;
   /** A click without a pointer: buttons to hold act at once. */
@@ -656,5 +658,29 @@ describe('right or left on the first beat', () => {
     document.body.replaceChildren();
     const q = await open({ course: upwind(5000), timer: { sequence: '5410', freeMin: 5, gunAt: NOW - 60_000 }, startedAt: NOW - 55_000 });
     expect(q.$('race-first-beat').hidden).toBe(true);
+  });
+});
+
+describe('man overboard during a race', () => {
+  const seen = () => [...document.querySelectorAll<HTMLElement>('.race .mob-btn')].filter((b) => !b.closest('[hidden], [inert]')).length;
+
+  it('has its button on every race screen as soon as the GPS runs, screen locked or not', () => {
+    const p = mount();
+    p.race.open();
+    expect(p.live.state.status).not.toBe('off');
+    for (const tab of ['start', 'course', 'leg', 'wind', 'review']) {
+      p.click(`race-tab-${tab}`);
+      expect(seen(), tab).toBe(1);
+    }
+    p.click('race-lock');
+    // The panel no longer answers: the button over the lock does
+    expect(document.querySelector('.race-lock:not([hidden]) .race-mob:not([hidden]) .mob-btn')).not.toBeNull();
+  });
+
+  it('goes when the GPS is off: there would be no place to mark', () => {
+    const p = mount();
+    p.race.open();
+    p.live.stop();
+    expect(seen()).toBe(0);
   });
 });
