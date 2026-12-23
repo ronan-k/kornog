@@ -48,6 +48,9 @@ export function markText(m: MobState): string {
   return `${where}${radius > COARSE_M ? L(' Peu précise : cherchez autour.', ' Not accurate: search around it.') : ''}`;
 }
 
+/** A mark never ended this long ago is that of another event: it stays in the logbook, the new fall is marked. */
+const FORGOTTEN_MS = 6 * 3_600_000;
+
 export class MobControl {
   private state: MobState | null = loadMob();
   private kept = true;
@@ -105,8 +108,9 @@ export class MobControl {
   }
 
   private mark(pressMs: number): void {
-    // Pressed again: the first place is the one that counts
-    if (this.state) return this.show();
+    // Pressed again: the first place is the one that counts, unless that mark was forgotten long ago
+    if (this.state && pressMs - this.state.atMs < FORGOTTEN_MS) return this.show();
+    if (this.state) this.keep(pressMs);
     this.state = markMob(pressMs, this.live_.fix ?? this.held, this.heldSpeed);
     this.keep();
     try {

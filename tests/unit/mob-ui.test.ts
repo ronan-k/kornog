@@ -169,6 +169,30 @@ describe('with someone overboard', () => {
     expect(readMarks()[0].endedAt).toBeGreaterThan(T0);
     expect(toGpx([], 'x', readMarks())).toContain('<wpt lat="48.360000" lon="-4.600000">');
   });
+  it('a mark forgotten since the day before does not hide a new fall; pressed again within hours, the first place stays', () => {
+    const { button, fix } = setup();
+    const hold = () => {
+      press(button);
+      vi.advanceTimersByTime(1100);
+      release(button);
+    };
+    fix(SPOT);
+    hold();
+    const first = JSON.parse(localStorage.getItem(MOB_KEY)!);
+    vi.setSystemTime(T0 + 2 * 3_600_000);
+    fix(destination(SPOT, 90, 5));
+    hold();
+    expect(JSON.parse(localStorage.getItem(MOB_KEY)!).atMs).toBe(first.atMs);
+    vi.setSystemTime(T0 + 20 * 3_600_000);
+    const there = destination(SPOT, 90, 30);
+    fix(there);
+    hold();
+    const second = JSON.parse(localStorage.getItem(MOB_KEY)!);
+    expect(second.atMs).toBeGreaterThan(T0 + 19 * 3_600_000);
+    expect(second.fix.lon).toBeCloseTo(there.lon, 4);
+    // The first one is still in the logbook
+    expect(readMarks().filter((m) => m.kind === 'mob')).toHaveLength(2);
+  });
   it('gives the mark its true error, and does not call the place very close when the fall may be far', () => {
     const s = setup();
     s.fix(SPOT);
