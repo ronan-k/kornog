@@ -44,6 +44,8 @@ test('the tools speak English', async ({ page }) => {
   expect(n).toBeGreaterThan(9);
   for (let i = 0; i < n; i++) {
     const name = await buttons.nth(i).getAttribute('aria-label');
+    // Those under « More » open with it
+    if (!(await buttons.nth(i).isVisible())) await page.getByRole('button', { name: 'More tools' }).click();
     await buttons.nth(i).click();
     await page.waitForTimeout(600);
     expect(await french(page), name ?? String(i)).toEqual([]);
@@ -54,12 +56,13 @@ test('the tools speak English', async ({ page }) => {
 
 test('the language is chosen in the settings, and kept', async ({ page }) => {
   await page.goto('./');
+  await page.getByRole('button', { name: 'More tools' }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   await page.getByText('Français', { exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
-  await expect(page.getByRole('button', { name: 'Réglages', exact: true }).first()).toBeAttached();
+  await expect(page.locator('.toolbar button[aria-label="Réglages"]')).toBeAttached();
 });
 
 test('the search stays clear of the tools, beside the navigation too', async ({ page }) => {

@@ -333,8 +333,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const problem = h('div');
   const strip = h('div.day-strip-host');
   const sourceNote = h('p.forecast-source');
-  const today = createToday(ctx, place, { provenance: sourceNote });
   const table = createForecastTable(ctx, place);
+  const today = createToday(ctx, place, { provenance: [table.provenance, sourceNote] });
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
   const content = h('div.tab-content');

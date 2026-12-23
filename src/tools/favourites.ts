@@ -251,7 +251,7 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
   return el;
 }
 
-export function createFavouriteToggle(ctx: AppContext, favs: Favourites): HTMLElement {
+export function createFavouriteToggle(ctx: AppContext, favs: Favourites, nameNear: (lat: number, lon: number) => string | null = () => null): HTMLElement {
   const btn = h('button.btn.btn--icon.fav-toggle', { type: 'button', 'aria-label': L('Favori', 'Favourite'), 'aria-pressed': 'false' }, icon(ICONS.star));
 
   const sync = () => {
@@ -266,7 +266,7 @@ export function createFavouriteToggle(ctx: AppContext, favs: Favourites): HTMLEl
     const p = ctx.store.get().point;
     if (!p) return;
     const existing = favs.find(p.lat, p.lon);
-    const name = p.name ?? formatLatLon(p.lat, p.lon);
+    const name = p.name ?? nameNear(p.lat, p.lon) ?? formatLatLon(p.lat, p.lon);
     if (existing) {
       favs.remove(existing.id);
       ctx.announce(L(`${existing.name} retiré des favoris.`, `${existing.name} removed from favourites.`));

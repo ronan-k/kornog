@@ -30,7 +30,7 @@ for (const phone of [false, true]) {
       await mock(page);
       await page.goto('./?pt=48.3,-4.75');
       await expect(page.locator('.today__source')).toContainText(/Vent et temps : .+ \(run\s22\/12, 03\sUTC\)/);
-      await expect(page.locator('.forecast-table__note').first()).toContainText(/run\s22\/12, 03\sUTC/);
+      await expect(page.locator('.forecast-table__blend').first()).toContainText(/run\s22\/12, 03\sUTC/);
       await expect(page.locator('.today__sentence strong')).toContainText(/D’ici minuit|Ce soir et demain/);
       await expect(page.locator('.day-strip__scope').first()).toHaveText('jour entier');
 

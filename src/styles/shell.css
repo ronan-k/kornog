@@ -120,27 +120,84 @@
   align-items: flex-end;
   gap: var(--space-2);
 }
-/* Tools share the search bar's row on wide screens; below 1096 px they stack under it */
-@media (max-width: 1095px) {
+/* Tools: icon over its word, as in the rail of layers. One bar on the search's row on wide screens;
+   a column under it below 1200 px, or when a place or the navigation takes the right side */
+.toolbar {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-md);
+}
+.toolbar .btn--icon {
+  flex-direction: column;
+  gap: 2px;
+  width: auto;
+  min-width: 4.25rem;
+  height: auto;
+  min-height: 52px;
+  padding: var(--space-1);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-text);
+}
+.toolbar .btn--icon::after {
+  content: attr(data-label);
+  font-size: var(--font-size-xs);
+  line-height: 1.15;
+}
+.toolbar .btn--icon:hover {
+  background: var(--color-surface-hover);
+}
+.toolbar .btn--icon:is([aria-pressed='true'], [aria-expanded='true']),
+.toolbar:has(.toolbar__more [aria-pressed='true']) .toolbar__more-btn {
+  background: var(--color-accent-soft-solid);
+  color: var(--color-accent);
+}
+.toolbar__more {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: var(--z-overlay);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 15rem;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-overlay);
+}
+.toolbar__more.is-open {
+  display: flex;
+}
+.toolbar .toolbar__more .btn--icon {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+}
+.toolbar .toolbar__more .btn--icon::after {
+  font-size: var(--font-size-sm);
+}
+@media (max-width: 1199px) {
   .top-right {
     top: calc(var(--space-3) + var(--touch-target) + var(--space-2));
   }
   .toolbar {
     flex-direction: column;
   }
-  .toolbar__gap {
-    width: auto;
-    height: 1px;
-    margin: var(--space-1) var(--space-2);
+  .toolbar__more {
+    top: auto;
+    bottom: 0;
+    right: calc(100% + var(--space-2));
   }
-}
-.toolbar {
-  display: flex;
-  gap: var(--space-1);
-}
-.toolbar .btn--icon {
-  background: var(--color-surface);
-  border-color: var(--color-border);
 }
 /* Point panel open: the tools sit to its left, still visible and reachable (wide screens).
    Narrower than 1100 px the toolbar is made inert in main.ts instead. */
@@ -150,7 +207,7 @@
   }
 }
 /* Not enough room beside the panel, or beside the column of the navigation, for search and tools on one row: tools drop under the search */
-@media (min-width: 1096px) and (max-width: 1499px) {
+@media (min-width: 1200px) and (max-width: 1599px) {
   :root[data-navigating='on'] .top-right,
   .has-point-panel .top-right {
     top: calc(var(--space-3) + var(--touch-target) + var(--space-2));
@@ -159,23 +216,18 @@
   .has-point-panel .toolbar {
     flex-direction: column;
   }
-  :root[data-navigating='on'] .toolbar__gap,
-  .has-point-panel .toolbar__gap {
-    width: auto;
-    height: 1px;
-    margin: var(--space-1) var(--space-2);
+  :root[data-navigating='on'] .toolbar__more,
+  .has-point-panel .toolbar__more {
+    top: auto;
+    bottom: 0;
+    right: calc(100% + var(--space-2));
   }
 }
-/* One column of tools would run under the bottom bar on a laptop screen */
-@media (min-width: 1096px) and (max-width: 1499px) and (max-height: 860px) {
-  :root[data-navigating='on'] .toolbar,
-  .has-point-panel .toolbar {
-    display: grid;
-    grid-template-columns: auto auto;
-  }
-  :root[data-navigating='on'] .toolbar__gap,
-  .has-point-panel .toolbar__gap {
-    display: none;
+/* One column of tools would run under the bottom bar on a low screen */
+@media (max-height: 680px) {
+  .toolbar .btn--icon {
+    min-height: 44px;
+    gap: 0;
   }
 }
 .model-chip {
@@ -1113,22 +1165,6 @@
   border-color: var(--color-border-strong);
 }
 
-/* Toolbar groups: my places and views | measuring and comparing | app */
-.toolbar__gap {
-  align-self: stretch;
-  flex: none;
-  width: 1px;
-  margin: var(--space-2) var(--space-1);
-  background: var(--color-border-strong);
-}
-@media (max-width: 767px) {
-  .toolbar__gap {
-    width: auto;
-    height: 1px;
-    margin: var(--space-1) var(--space-2);
-  }
-}
-
 /* Panels over the map are opaque (no map or toolbar ghosting through the text) and share one elevation */
 .tool.surface,
 .drawer.surface,
@@ -1316,45 +1352,7 @@ input[type='file']::file-selector-button {
   }
 }
 
-/* ---------- First visit and help ---------- */
-.welcome {
-  position: absolute;
-  top: calc(var(--space-3) + var(--touch-target) + var(--space-3));
-  left: calc(var(--space-3) + var(--rail-width) + var(--space-2));
-  width: min(21rem, calc(100% - 2 * var(--space-3)));
-  max-height: calc(100% - var(--timeline-height) - 9rem);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  background: var(--color-surface-solid);
-}
-.welcome p {
-  margin: 0;
-}
-.welcome__title {
-  margin: 0;
-  padding-right: var(--touch-target);
-  font-size: var(--font-size-lg);
-}
-.welcome__close {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-}
-.welcome__actions {
-  display: flex;
-  gap: var(--space-2);
-}
-.welcome__actions > * {
-  flex: 1;
-}
-:root[data-compact] .welcome {
-  top: calc(var(--space-2) + var(--touch-target) + var(--space-2) + env(safe-area-inset-top));
-  left: calc(var(--space-3) + env(safe-area-inset-left));
-}
-
+/* ---------- Help ---------- */
 .help__safety {
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-warning);
@@ -1428,10 +1426,6 @@ input[type='file']::file-selector-button {
 .still-note[hidden] {
   display: none;
 }
-.welcome {
-  z-index: 1;
-}
-
 /* Phones: the folded timeline says its step only, « pas de 3 h », and only when it is not the hour */
 :root[data-compact] .chrome:not(.has-point-panel) .bottom:not(.is-expanded) .timeline__sub {
   display: flex;
@@ -1440,22 +1434,6 @@ input[type='file']::file-selector-button {
 :root[data-compact] .bottom:not(.is-expanded) .timeline:not(.is-offline) .timeline__run {
   display: none;
 }
-@media (orientation: landscape) and (max-height: 500px) {
-  :root[data-compact] .welcome {
-    width: min(34rem, calc(100% - 2 * var(--space-3)));
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: end;
-    gap: var(--space-1) var(--space-3);
-  }
-  :root[data-compact] .welcome > :is(h2, p) {
-    grid-column: 1 / -1;
-  }
-  :root[data-compact] .welcome > .small {
-    display: none;
-  }
-}
-
 /* ---------- Text at 200 %: rows wrap instead of running off the screen ---------- */
 :root[data-compact] .bottom__actions {
   flex-wrap: wrap;

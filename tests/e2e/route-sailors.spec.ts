@@ -25,6 +25,7 @@ async function open(page: Page, at = '47.45,-3.0,10', units?: string) {
   await page.goto(`./?c=${at}`);
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
   if (units) {
+    await page.getByRole('button', { name: 'Plus d’outils' }).click();
     await page.getByRole('button', { name: 'Réglages' }).click();
     await page.locator('dialog[open]').getByText('Beaufort', { exact: false }).first().click();
     await page.keyboard.press('Escape');

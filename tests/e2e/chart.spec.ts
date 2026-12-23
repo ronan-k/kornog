@@ -71,6 +71,7 @@ test('chart view: comes back after a lost graphics context and in the other them
 test('browser Back closes the open panel, then leaves', async ({ page }) => {
   await page.goto('about:blank');
   await page.goto('./?couche=chart&c=47.565,-3.01,13');
+  await page.getByRole('button', { name: 'Plus d’outils' }).click();
   await page.getByRole('button', { name: 'Aide' }).click();
   await expect(page.locator('dialog[open]')).toBeVisible();
   await page.goBack();

@@ -51,14 +51,16 @@ for (const [name, viewport] of [
 test.describe('first visit', () => {
   test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
 
-  test('a card says what to do, leaves room to do it, and does not come back', async ({ page }) => {
+  test('one question, room to do something else, and it does not come back', async ({ page }) => {
     await page.goto('./?c=47.5,-3,8');
-    const card = page.locator('.welcome');
+    const card = page.locator('.home-question');
     await expect(card).toBeVisible();
     expect((await card.boundingBox())!.height).toBeLessThan(330);
     expect(await reachable(page, '.search input')).toBe(true);
     await expect.poll(() => reachable(page, '.timeline__ruler')).toBe(true);
-    await card.getByRole('button', { name: 'Aide' }).tap();
+    await page.getByRole('button', { name: 'Outils', exact: true }).tap();
+    await expect(card).toBeHidden();
+    await page.getByRole('button', { name: 'Aide', exact: true }).tap();
     const help = page.getByRole('dialog', { name: 'Aide' });
     await expect(help).toContainText('bulletin marine officiel');
     await help.getByText('Nœuds et Beaufort').tap();
@@ -68,7 +70,7 @@ test.describe('first visit', () => {
     await page.reload();
     await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
     await expect(page.locator('.search input')).toBeVisible();
-    await expect(card).toHaveCount(0);
+    await expect(card).toBeHidden();
   });
 });
 

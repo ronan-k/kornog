@@ -5,6 +5,7 @@ import { L, LANG, setLang, type Lang } from '../i18n';
 import type { AppContext } from '../app';
 import { CEILINGS } from '../data/point-client';
 import type { UnitPrefs } from '../data/units';
+import type { HomePort } from '../state/home';
 import type { MotionPref, ThemePref } from '../state/settings';
 import { h, icon, uid } from './dom';
 import { ICONS, brandMarkElement } from './icons';
@@ -40,7 +41,23 @@ export function radioRow<T extends string>(name: string, label: string, options:
   );
 }
 
-export function createSettingsDialog(ctx: AppContext): HTMLDialogElement {
+/** `ask` opens the search of the home port. */
+function homeRow({ home, ask }: { home: HomePort; ask: () => void }, close: () => void): HTMLElement {
+  const name = h('span');
+  const change = h('button.btn', { type: 'button', onclick: () => (close(), ask()) });
+  const remove = h('button.btn.btn--quiet', { type: 'button', onclick: () => (home.set(null), change.focus()) }, L('Retirer', 'Remove'));
+  const sync = () => {
+    const place = home.get();
+    name.textContent = place?.name ?? L('Aucun pour l’instant', 'None yet');
+    change.textContent = place ? L('Changer', 'Change') : L('Choisir', 'Choose');
+    remove.hidden = !place;
+  };
+  home.subscribe(sync);
+  sync();
+  return h('div.settings__home', null, name, change, remove);
+}
+
+export function createSettingsDialog(ctx: AppContext, homePort?: { home: HomePort; ask: () => void }): HTMLDialogElement {
   const s = () => ctx.settings.get();
   const unit = <K extends keyof UnitPrefs>(key: K) => (v: UnitPrefs[K]) => ctx.settings.update({ units: { ...s().units, [key]: v } });
   const density = h('input', {
@@ -60,8 +77,10 @@ export function createSettingsDialog(ctx: AppContext): HTMLDialogElement {
       `Detailed forecast requests used on this device: ${hour} of ${CEILINGS.hour} this hour, ${day} of ${CEILINGS.day} today. Maps do not count.`
     );
   };
-  const dialog = dialogShell(
+  const dialog: HTMLDialogElement = dialogShell(
     L('Réglages', 'Settings'),
+    homePort ? h('h3', null, L('Mon port', 'My port')) : null,
+    homePort ? homeRow(homePort, () => dialog.close()) : null,
     h('h3', null, L('Unités', 'Units')),
     radioRow('t', L('Température', 'Temperature'), [['C', '°C'], ['F', '°F']], () => s().units.temperature, unit('temperature')),
     radioRow('w', L('Vent', 'Wind'), [['kmh', 'km/h'], ['ms', 'm/s'], ['kt', L('nœuds', 'knots')], ['bft', 'Beaufort'], ['mph', 'mph']], () => s().units.speed, unit('speed')),
@@ -111,7 +130,7 @@ export function createAboutDialog(): HTMLDialogElement {
     h('h3', null, L('Ce que Kornog ne propose pas', 'What Kornog does not offer')),
     h('p', null, L('Les webcams, la foudre en direct et le suivi des avions n’ont pas de source ouverte utilisable depuis un navigateur. Les cartes du modèle ICON ne sont pas publiées : ICON reste disponible en prévision détaillée et en comparaison.', 'Webcams, live lightning and aircraft tracking have no open source that a browser can use. Maps of the ICON model are not published: ICON is still available in the detailed forecast and in comparisons.')),
     h('h3', null, L('Votre position', 'Your position')),
-    h('p', null, L('Le bouton « Ma position » lit le GPS de votre appareil pour afficher votre bateau, votre vitesse et votre cap sur la carte. Cette position n’est jamais envoyée : ni à Kornog, ni à Open-Meteo, ni à personne. Elle n’est ni enregistrée ni placée dans le lien de partage. Pour la prévision à votre position, Kornog n’envoie à Open-Meteo qu’un point arrondi à environ 5 km, comme pour n’importe quel lieu choisi sur la carte.', 'The “My position” button reads your device’s GPS to show your boat, your speed and your course on the map. This position is never sent: not to Kornog, not to Open-Meteo, not to anyone. It is neither saved nor put in the share link. For the forecast at your position, Kornog only sends Open-Meteo a point rounded to about 5 km, as for any place chosen on the map.')),
+    h('p', null, L('Le bouton « Ma position » lit le GPS de votre appareil pour afficher votre bateau, votre vitesse et votre cap sur la carte. Cette position n’est jamais envoyée : ni à Kornog, ni à Open-Meteo, ni à personne. Elle n’est ni enregistrée ni placée dans le lien de partage. Seule exception, si vous en faites votre port : ce point, arrondi à environ 1 km, reste sur cet appareil et sert à demander sa prévision. Pour la prévision à votre position, Kornog n’envoie à Open-Meteo qu’un point arrondi à environ 5 km, comme pour n’importe quel lieu choisi sur la carte.', 'The “My position” button reads your device’s GPS to show your boat, your speed and your course on the map. This position is never sent: not to Kornog, not to Open-Meteo, not to anyone. It is neither saved nor put in the share link. The one exception is making it your home port: that point, rounded to about 1 km, stays on this device and is used to ask for its forecast. For the forecast at your position, Kornog only sends Open-Meteo a point rounded to about 5 km, as for any place chosen on the map.')),
     h('p', null, L('Pour le vent observé, winds.mobi reçoit un point arrondi à environ 10 km, ou la zone que montre la carte ; le service des marégraphes du Shom ne reçoit que le numéro du marégraphe.', 'For the observed wind, winds.mobi receives a point rounded to about 10 km, or the area the map shows; the Shom tide gauge service only receives the number of the gauge.')),
     h('h3', null, L('Raccourcis clavier', 'Keyboard shortcuts')),
     h(

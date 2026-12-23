@@ -51,8 +51,8 @@ export interface TodayOptions {
   compact?: boolean;
   /** Opens the limits; the Fenêtre tab of the open place by default. */
   openLimits?: () => void;
-  /** Kept with the sources (which model draws the curves). */
-  provenance?: HTMLElement;
+  /** Kept with the sources: models behind the table and the curves. */
+  provenance?: HTMLElement[];
 }
 
 export interface TodayView {
@@ -96,7 +96,7 @@ export function createToday(ctx: AppContext, place: { lat: number; lon: number }
   // Folded: where the numbers come from, and the limits in figures. Built once, so that a refresh
   // never closes it under the reader; the safety warning stays above, in the open
   const more = h('div.today-more__body');
-  const fold = h('details.today-more', { hidden: true }, h('summary', null, L('Sources et limites', 'Sources and limits')), more, options.provenance);
+  const fold = h('details.today-more', { hidden: true }, h('summary', null, L('Sources et limites', 'Sources and limits')), more, options.provenance ?? []);
   const el = h('div.today-block', null, day, options.compact ? null : fold);
   let data: TodayData | null = null;
 

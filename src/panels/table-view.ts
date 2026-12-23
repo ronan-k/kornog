@@ -61,6 +61,8 @@ export interface TableData {
 
 export interface TableView {
   el: HTMLElement;
+  /** Models behind the automatic blend, shown with the other sources. */
+  provenance: HTMLElement;
   update(d: TableData): void;
   refresh(): void;
   /** Mark the hour shown on the map. */
@@ -153,6 +155,8 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
   });
 
   const note = h('p.forecast-table__note');
+  // The automatic blend says where it comes from under « Sources et limites »; a chosen model, here
+  const provenance = h('p.forecast-table__blend');
   const wide = createWideTable({
     label: L('Prévision heure par heure, défilement horizontal', 'Forecast hour by hour, scrolls sideways'),
     onPick: (k) => {
@@ -234,6 +238,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     const at = keep;
     wide.clear();
     clear(note);
+    clear(provenance);
     clear(footer);
     columns = [];
     const auto = choice.model === AUTO;
@@ -261,7 +266,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
       note.append(h('strong', null, `${model.short}${run ? `, ${run}` : ''}`), L(` : s’arrête ${end}. Rien n’est ajouté au-delà.`, `: ends ${end}. Nothing is added beyond.`));
     } else {
       const src = data?.sources;
-      note.append(
+      provenance.append(
         h('strong', null, L('Automatique', 'Automatic')),
         src
           ? L(` : ${sourceText(src.segments, src.runs, tz)}, jusqu’à ${end}.`, `: ${sourceText(src.segments, src.runs, tz)}, until ${end}.`)
@@ -269,7 +274,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
         L(' Choisissez un modèle pour n’en lire qu’un.', ' Choose a model to read only one.')
       );
     }
-    if (data?.sea) note.append(L(` Mer : ${withRun(WAVE_MODEL.label, data.sources?.runs ?? {})}, modèle de vagues.`, ` Sea: ${withRun(WAVE_MODEL.label, data.sources?.runs ?? {})}, wave model.`));
+    if (data?.sea) (model ? note : provenance).append(L(` Mer : ${withRun(WAVE_MODEL.label, data.sources?.runs ?? {})}, modèle de vagues.`, ` Sea: ${withRun(WAVE_MODEL.label, data.sources?.runs ?? {})}, wave model.`));
 
     columns = buildColumns(s.time, choice.step, tz, last);
     if (!columns.length) return;
@@ -454,6 +459,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
   if (choice.model !== AUTO) void loadModel();
   return {
     el,
+    provenance,
     update: (d) => {
       data = d;
       // Another model's table only takes the sea from this

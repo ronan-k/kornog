@@ -5,6 +5,8 @@ import { expect, test, type Page } from '@playwright/test';
 async function openTool(page: Page, name: string) {
   await page.goto('./?c=47.5,-3.5,8');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+  // Measuring is under « Plus »
+  if (name.startsWith('Mesurer')) await page.getByRole('button', { name: 'Plus d’outils' }).click();
   await page.getByRole('button', { name: name }).click();
 }
 

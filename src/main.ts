@@ -16,31 +16,39 @@ import './styles/mobile.css';
 import './styles/offline.css';
 import './styles/race.css';
 import './styles/chart.css';
+import './styles/home.css';
 import type { AppContext } from './app';
 import { createCache } from './data/cache';
 import { EarlyWeather, type EarlyStart } from './data/early';
 import { PointClient } from './data/point-client';
 import { RunResolver, storedRunsProvider } from './data/runs';
+import { nearName } from './data/near-name';
 import { WEATHER_ANCHOR, loadBasemap, setBasemapRegionProvider, setPoleFade } from './map/basemap';
 import { firstWeather } from './layers/first-weather';
 import { basemapView, offerChartAtSea } from './map/chart-view';
+import { flyTo } from './map/map';
 import { Connectivity, reportingFetch } from './offline/connectivity';
 import { blockCacheUrl, PinnedBlockCache, setPinnedFileStore } from './offline/pinned-blocks';
 import { PinnedResponseCache, pin } from './offline/pinned-responses';
 import { RegionStore } from './offline/store';
 import { ScreenWakeLock } from './offline/wake-lock';
 import { loadUPlot } from './panels/charts';
+import { HomeCard } from './panels/home-card';
 import { PointPanel } from './panels/point-panel';
+import { HomePort } from './state/home';
+import { HOME_ZOOM, openingView, saveView } from './state/last-view';
 import { SettingsStore } from './state/settings';
 import { DEFAULT_STATE, Store } from './state/store';
-import { bindUrl, decodeState, encodeState } from './state/url';
+import { bindUrl, encodeState } from './state/url';
 import { Favourites, createFavouriteToggle, createFavouritesMenu } from './tools/favourites';
+import { createHomeToggle } from './tools/home-toggle';
 import { lastRouteStart, placeRoutePoints, setStartFirst, toRouteHandoff } from './tools/waypoint-ops';
 import { createSearch } from './tools/search';
 import { createAboutDialog, createSettingsDialog } from './ui/dialogs';
 import { debounced, h, icon } from './ui/dom';
 import { BackGuard, holdWhile, LEAVE_MS, type Closable } from './ui/back-guard';
 import { createHelpDialog } from './ui/help';
+import { HomeQuestion } from './ui/home-question';
 import { createNoMapBanner } from './ui/nomap';
 import { attachSheet } from './ui/sheet';
 import { ICONS, brandMarkElement } from './ui/icons';
@@ -49,7 +57,6 @@ import { Notices } from './ui/notices';
 import { PlaceHour } from './ui/place-hour';
 import { createOfflineBadge, createOfflineNotice, isOffline } from './ui/offline-badge';
 import { StartNote, StillShownNote } from './ui/start-note';
-import { createWelcome } from './ui/welcome';
 import { leaveLightMode, startBootGuard } from './boot-guard';
 import { registerServiceWorker, watchStaleVersion } from './pwa';
 
@@ -58,8 +65,14 @@ function applyTheme(settings: SettingsStore) {
   document.documentElement.dataset.motion = settings.reducedMotion() ? 'reduce' : 'full';
 }
 
-/** Thin rule between groups of tools in the toolbar (my places · measuring · app). */
-const toolGap = () => h('span.toolbar__gap', { role: 'separator', 'aria-orientation': 'vertical' });
+/** The word shown with a tool's icon, on desktop and in the « Outils » sheet of phones. Its accessible name contains it. */
+const worded = <T extends HTMLElement>(el: T, word: string): T => {
+  el.dataset.label = word;
+  return el;
+};
+
+/** Set for this tab: the home card does not open by itself (closed with its button, or a shared link). */
+const CARD_OFF_KEY = 'kornog.home-card.off';
 
 /** Phones: narrow screens, or a touch device turned sideways (short viewport). */
 const COMPACT_QUERY = '(max-width: 767px), (pointer: coarse) and (max-height: 500px)';
@@ -80,14 +93,26 @@ async function boot() {
   document.documentElement.lang = LANG;
   document.title = L('Kornog, carte météo libre', 'Kornog, free weather map');
   const settings = new SettingsStore();
+  const notices = new Notices();
   applyTheme(settings);
   const compactMq = matchMedia(COMPACT_QUERY);
   const syncCompact = () => document.documentElement.toggleAttribute('data-compact', compactMq.matches);
   compactMq.addEventListener('change', syncCompact);
   syncCompact();
 
-  const { state, invalid } = decodeState(location.search);
-  const store = new Store({ ...DEFAULT_STATE, ...state });
+  const live = h('div.sr-only', { 'aria-live': 'polite', role: 'status' });
+  // Persist the API budget ledger and the 429 block across reloads; storage can throw (private mode)
+  let storage: Storage | undefined;
+  try {
+    storage = window.localStorage;
+  } catch {
+    storage = undefined;
+  }
+  const home = new HomePort(storage);
+  // The address first, else the last view of this device, on the home port
+  const opening = openingView(location.search, storage, home.get());
+  const { invalid } = opening;
+  const store = new Store({ ...DEFAULT_STATE, ...opening.state });
   // The first weather is asked for now, while the code that draws it is loading
   const early = new EarlyWeather({
     fetch: (u, i) => fetch(u, i),
@@ -97,17 +122,29 @@ async function boot() {
   });
   const first = navigator.onLine ? firstWeather(store.get()) : null;
   const firstFile = first ? early.begin(first.domain, store.get().time) : null;
-  const notices = new Notices();
-  const live = h('div.sr-only', { 'aria-live': 'polite', role: 'status' });
-  // Persist the API budget ledger and the 429 block across reloads; storage can throw (private mode)
-  let storage: Storage | undefined;
+  let session: Storage | undefined;
   try {
-    storage = window.localStorage;
+    session = window.sessionStorage;
   } catch {
-    storage = undefined;
+    session = undefined;
   }
-  // Before anything else is stored: what is there tells a first visit from a return
-  const welcome = createWelcome({ store, settings }, storage, () => helpDialog.showModal());
+  const cardOff = (off: boolean) => {
+    try {
+      if (off) session?.setItem(CARD_OFF_KEY, '1');
+      else session?.removeItem(CARD_OFF_KEY);
+    } catch {
+      // the card may open once more
+    }
+  };
+  const cardIsOff = () => {
+    try {
+      return session?.getItem(CARD_OFF_KEY) === '1';
+    } catch {
+      return false;
+    }
+  };
+  if (opening.centred) cardOff(false);
+  else if (!opening.home) cardOff(true);
   const boot = startBootGuard(storage);
   watchStaleVersion(notices);
   if (boot.light) {
@@ -191,8 +228,9 @@ async function boot() {
 
   // Point panel and tools work without the map
   const favourites = new Favourites();
-  const panel = new PointPanel(ctx);
-  panel.headerActions.append(createFavouriteToggle(ctx, favourites));
+  const nameNear = (lat: number, lon: number) => nearName(lat, lon, [...(home.get() ? [home.get()!] : []), ...favourites.list()]);
+  const panel = new PointPanel(ctx, nameNear);
+  panel.headerActions.append(createHomeToggle(ctx, home, nameNear), createFavouriteToggle(ctx, favourites, nameNear));
   let stopTool: (() => void) | null = null;
   const toolHost = h('div.tool-host');
   // Phones: the tool panel is a bottom sheet. Its handle lives on this wrapper, outside toolHost,
@@ -203,6 +241,7 @@ async function boot() {
   // A tool can end from its own panel: when its panel is gone, release the toolbar buttons
   new MutationObserver(() => {
     toolSheet.toggleAttribute('data-open', toolHost.childElementCount > 0);
+    if (toolHost.childElementCount > 0) homeCard.close();
     if (toolHost.childElementCount === 0 && !ctx.activeTool) {
       stopTool = null;
       const pressed = document.querySelectorAll<HTMLElement>('.toolbar [data-tool][aria-pressed="true"]');
@@ -212,7 +251,49 @@ async function boot() {
     }
   }).observe(toolHost, { childList: true });
 
-  const settingsDialog = createSettingsDialog(ctx);
+  const root = document.documentElement;
+  const homeCard = new HomeCard(ctx, {
+    home,
+    favourites,
+    busy: () => ctx.activeTool !== null || Boolean(root.dataset.navigating || root.dataset.race) || root.dataset.cockpit === 'on',
+    onDismiss: () => cardOff(true),
+    onToggle: (open) => chrome.classList.toggle('has-home-card', open),
+    openPlace: (spot, tab, time) => {
+      flyTo(ctx, spot.lon, spot.lat, HOME_ZOOM);
+      store.update({ time, point: { lat: spot.lat, lon: spot.lon, tab, name: spot.name, region: spot.region } });
+      // Keyboard users land on the forecast: the panel renders after the store update
+      setTimeout(() => document.querySelector<HTMLElement>('.point-panel__title')?.focus({ preventScroll: true }), 0);
+    }
+  });
+  // Navigation, race and cockpit take the screen
+  new MutationObserver(() => {
+    if (root.dataset.navigating || root.dataset.race || root.dataset.cockpit === 'on') homeCard.close();
+  }).observe(root, { attributes: true, attributeFilter: ['data-navigating', 'data-race', 'data-cockpit'] });
+  /** The home port in the part of the map that the card leaves free. */
+  const centreOnHome = (animate: boolean) => {
+    const place = home.get();
+    const map = ctx.map;
+    if (!place || !map) return;
+    const card = homeCard.el.getBoundingClientRect();
+    const host = mapHost.getBoundingClientRect();
+    const wide = card.width < host.width * 0.8;
+    const top = topLeft.getBoundingClientRect().bottom;
+    const offset: [number, number] = !homeCard.isOpen() ? [0, 0] : wide ? [(card.right + host.right) / 2 - (host.left + host.width / 2), 0] : [0, (top + card.top) / 2 - (host.top + host.height / 2)];
+    map.easeTo({ center: [place.lon, place.lat], zoom: HOME_ZOOM, offset, duration: animate && !settings.reducedMotion() ? 600 : 0 });
+  };
+  /** Back to the home port: whatever is open goes, the card answers. */
+  const goHome = () => {
+    stopTool?.();
+    cardOff(false);
+    store.update({ point: null, time: null });
+    // After the panel has gone: the card is measured in its place
+    setTimeout(() => {
+      homeCard.open();
+      centreOnHome(true);
+    }, 0);
+  };
+  const homeQuestion = new HomeQuestion(ctx, { home, storage, nameNear, onChosen: goHome });
+  const settingsDialog = createSettingsDialog(ctx, { home, ask: () => (homeCard.close(), store.update({ point: null }), setTimeout(() => homeQuestion.open(), 0)) });
   const aboutDialog = createAboutDialog();
   const helpDialog = createHelpDialog(() => aboutDialog.showModal());
   const helpButton = () => h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Aide', 'Help'), title: L('Aide', 'Help'), onclick: () => helpDialog.showModal() }, icon(ICONS.help));
@@ -223,7 +304,18 @@ async function boot() {
     { isOpen: () => ctx.activeTool !== null, close: () => stopTool?.() },
     { isOpen: () => Boolean(store.get().point), close: () => store.update({ point: null }) }
   ];
-  const favPopover = h('div.popover.surface', { hidden: true, id: 'favourites-menu' }, favMenu);
+  const homeEntry = h('button.btn.btn--quiet.favs__home', { type: 'button', onclick: () => (closeFavourites(), goHome()) }, icon(ICONS.home), h('span'));
+  const syncHomeEntry = () => {
+    homeEntry.hidden = !home.get();
+    homeEntry.lastElementChild!.textContent = L(`Mon port : ${home.get()?.name}`, `My port: ${home.get()?.name}`);
+  };
+  home.subscribe(syncHomeEntry);
+  syncHomeEntry();
+  const favPopover = h('div.popover.surface', { hidden: true, id: 'favourites-menu' }, homeEntry, favMenu);
+  const closeFavourites = () => {
+    favPopover.hidden = true;
+    favButton.setAttribute('aria-expanded', 'false');
+  };
 
   // Built with the map part; asked for earlier, it opens as soon as it can
   let offlineDialog: { el: HTMLElement; open: () => void } | null = null;
@@ -237,8 +329,8 @@ async function boot() {
   const offlineButton = () =>
     h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Zones hors ligne', 'Offline areas'), title: L('Zones hors ligne', 'Offline areas'), onclick: openOffline }, icon(ICONS.offline));
 
-  /** The toolbar button of a tool, or « Outils » where the toolbar is folded away (phones). */
-  const focusToolButton = (b: HTMLElement) => (b.offsetParent ? b : document.querySelector<HTMLElement>('.tools-btn'))?.focus({ preventScroll: true });
+  /** The toolbar button of a tool, or the « Plus » or « Outils » it is folded under. */
+  const focusToolButton = (b: HTMLElement) => [b, ...document.querySelectorAll<HTMLElement>('.toolbar__more-btn, .tools-btn')].find((x) => x.offsetParent)?.focus({ preventScroll: true });
   const toolButton = (name: 'measure' | 'route', label: string, ic: keyof typeof ICONS, start: (ctx: AppContext, host: HTMLElement) => () => void) => {
     const b = h('button.btn.btn--icon.surface', {
       type: 'button',
@@ -297,7 +389,21 @@ async function boot() {
   }, icon(ICONS.star));
 
   const search = createSearch(ctx);
-  const brand = h('a.brand', { href: './', 'aria-label': L('Kornog, revenir à la vue par défaut', 'Kornog, back to the default view') }, brandMarkElement(), h('span.brand__name', null, 'Kornog'));
+  const brand = h(
+    'a.brand',
+    {
+      href: './',
+      'aria-label': L('Kornog, revenir à l’accueil', 'Kornog, back to the start'),
+      onclick: (e: MouseEvent) => {
+        // With a home port the start is its card; without one, the page as it opens
+        if (!home.get() || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        goHome();
+      }
+    },
+    brandMarkElement(),
+    h('span.brand__name', null, 'Kornog')
+  );
 
   const topLeft = h('div.top-left', null, brand, offlineBadge.el, search);
   const startNote = new StartNote();
@@ -318,7 +424,10 @@ async function boot() {
   });
 
   // The search and the forecast of a place work at once, before the map is there
-  chrome.append(topLeft, ...(welcome ? [welcome] : []), startNote.el, panel.el, settingsDialog, helpDialog, aboutDialog);
+  chrome.append(topLeft, homeQuestion.el, homeCard.el, startNote.el, panel.el, settingsDialog, helpDialog, aboutDialog);
+
+  if (opening.home && !cardIsOff()) homeCard.open();
+  else homeQuestion.askOnce();
 
   // Before the map too: Back closes the place, and the address keeps it for a reload
   const back = new BackGuard(window, closables, () => `${location.pathname}?${encodeState(store.get())}`);
@@ -343,6 +452,12 @@ async function boot() {
 
   const writeUrl = bindUrl(() => store.get(), 400);
   store.subscribe(() => writeUrl());
+  // A view brought back from the last visit is in the address too, or « Partager » would send the default one
+  if (!location.search && encodeState(store.get()) !== encodeState(DEFAULT_STATE)) writeUrl();
+  const keepView = debounced(() => saveView(store.get(), storage), 500);
+  store.subscribe(() => keepView());
+  // A phone closes the page without a word
+  addEventListener('pagehide', () => keepView.flush());
 
   const part = await import('./map-part').catch((e: unknown) => {
     console.error(e);
@@ -477,6 +592,7 @@ async function boot() {
     const observations = new Observations(ctx, WEATHER_ANCHOR);
     const chart = new ChartOverlays(ctx, map);
     const chartKey = new ChartKey(ctx, chart);
+    if (opening.centred && homeCard.isOpen()) centreOnHome(false);
     const timeline = new Timeline(ctx, controller);
     // Phones: with a place open the timeline stays in sight, with the wind of that place
     const placeHour = new PlaceHour(ctx, () => compactMq.matches);
@@ -531,7 +647,7 @@ async function boot() {
     // Toolbar entry (the Outils sheet on phones): navigates the route being built, else asks for one
     const navButton = h('button.btn.btn--icon.surface', {
       type: 'button',
-      'aria-label': L('Démarrer la navigation', 'Start navigation'),
+      'aria-label': L('Naviguer : démarrer la navigation', 'Navigate: start navigation'),
       title: L('Démarrer la navigation', 'Start navigation'),
       'aria-pressed': 'false',
       'data-testid': 'nav-start',
@@ -563,24 +679,61 @@ async function boot() {
       h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-to', onclick: () => routeFromPlace('to') }, icon(ICONS.route), L('Itinéraire vers ce lieu', 'Route to this place')),
       h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-from', onclick: () => routeFromPlace('from') }, icon(ICONS.route), L('Partir d’ici', 'Leave from here'))
     );
+    const [positionButton, anchorButton] = [...liveControls.button.children] as HTMLElement[];
+    // Both need the map in sight, and the anchor panel grows from the bottom bar
+    for (const b of [positionButton, anchorButton]) b.addEventListener('click', () => homeCard.close());
+    // The tools used less often: a menu on desktop, more tiles in the « Outils » sheet of phones
+    const moreButton = worded(h('button.btn.btn--icon.surface.toolbar__more-btn', { type: 'button', 'aria-label': L('Plus d’outils', 'More tools'), 'aria-expanded': 'false', 'aria-controls': 'more-tools', onclick: () => setMore(!moreMenu.classList.contains('is-open')) }, icon(ICONS.more)), L('Plus', 'More'));
+    const moreMenu = h('div.toolbar__more', { id: 'more-tools', role: 'group', 'aria-label': L('Plus d’outils', 'More tools') });
+    const setMore = (open: boolean) => {
+      moreMenu.classList.toggle('is-open', open);
+      moreButton.setAttribute('aria-expanded', String(open));
+    };
+    // Before the tool itself runs: a dialog gives the focus back to what had it, which must still be in sight
+    moreMenu.addEventListener(
+      'click',
+      () => {
+        if (!moreMenu.classList.contains('is-open')) return;
+        moreButton.focus({ preventScroll: true });
+        setMore(false);
+      },
+      { capture: true }
+    );
+    moreMenu.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !moreMenu.classList.contains('is-open')) return;
+      e.stopPropagation();
+      setMore(false);
+      moreButton.focus();
+    });
+    moreButton.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !moreMenu.classList.contains('is-open')) return;
+      e.stopPropagation();
+      setMore(false);
+    });
+    document.addEventListener('click', (e) => {
+      if (!moreMenu.contains(e.target as Node) && !moreButton.contains(e.target as Node)) setMore(false);
+    });
     const toolbar = h('div.toolbar', { role: 'toolbar', 'aria-label': L('Outils', 'Tools') },
-      favButton,
-      liveControls.button,
-      cockpit.button,
-      navButton,
-      race.button,
-      toolGap(),
+      worded(favButton, L('Favoris', 'Favourites')),
+      worded(positionButton, L('Ma position', 'My position')),
+      worded(toolButton('route', L('Météo sur un itinéraire', 'Weather along a route'), 'route', startRoute), L('Itinéraire', 'Route')),
+      worded(navButton, L('Naviguer', 'Navigate')),
+      worded(anchorButton, L('Mouillage', 'Anchor')),
+      worded(race.button, L('Régate', 'Race')),
+      moreButton,
+      moreMenu
+    );
+    moreMenu.append(
       toolButton('measure', L('Mesurer une distance', 'Measure a distance'), 'ruler', startMeasure),
-      toolButton('route', L('Météo sur un itinéraire', 'Weather along a route'), 'route', startRoute),
       splitButton,
-      toolGap(),
+      cockpit.button,
       offlineButton(),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Partager cette vue', 'Share this view'), title: L('Partager cette vue', 'Share this view'), onclick: share }, icon(ICONS.share)),
       h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Réglages', 'Settings'), title: L('Réglages', 'Settings'), onclick: () => settingsDialog.showModal() }, icon(ICONS.settings)),
       helpButton()
     );
-    // Phones: the toolbar folds into one "Outils" bottom sheet; every button keeps its name as a visible label
-    toolbar.querySelectorAll<HTMLElement>('button').forEach((b) => (b.dataset.label = b.getAttribute('aria-label') ?? ''));
+    // Phones: the toolbar folds into one "Outils" bottom sheet, with the same words
+    moreMenu.querySelectorAll<HTMLElement>('button').forEach((b) => (b.dataset.label = b.getAttribute('aria-label') ?? ''));
     const toolsTop = h('div.top-right');
     const toolsClose = h('button.btn.btn--icon.tools-sheet__close', { type: 'button', 'aria-label': L('Fermer les outils', 'Close the tools'), onclick: () => setToolsOpen(false, true) }, icon(ICONS.close));
     const toolsSheet = attachSheet(toolsTop, 'half');
@@ -738,15 +891,16 @@ async function boot() {
       if (st.fix && !hadFix) store.update({ point: { lat: st.fix.lat, lon: st.fix.lon, tab: 'forecast', name: L('Ma position', 'My position') } });
       hadFix = Boolean(st.fix);
     });
-    const home = h('section.nomap__home', null, h('h2', null, L('Prévisions pour un lieu', 'Forecast for a place')), h('p.muted', null, L('Cherchez un port, une plage ou une ville, ou touchez « Ma position ». Vos favoris sont dans l’étoile.', 'Search for a port, a beach or a town, or tap “My position”. Your favourites are under the star.')));
+    const intro = h('section.nomap__home', null, h('h2', null, L('Prévisions pour un lieu', 'Forecast for a place')), h('p.muted', null, L('Cherchez un port, une plage ou une ville, ou touchez « Ma position ». Vos favoris sont dans l’étoile.', 'Search for a port, a beach or a town, or tap “My position”. Your favourites are under the star.')));
     const syncHome = () => {
-      home.hidden = Boolean(store.get().point);
+      intro.hidden = Boolean(store.get().point) || homeCard.isOpen();
       page.classList.toggle('has-point', Boolean(store.get().point));
     };
     store.on(['point'], () => {
       syncHome();
       if (store.get().point) page.scrollTo({ top: 0 });
     });
+    new MutationObserver(syncHome).observe(homeCard.el, { attributes: true, attributeFilter: ['hidden'] });
     syncHome();
     const bar = h('div.nomap__bar', null, brand, offlineBadge.el, search);
     const tools = h(
@@ -762,7 +916,7 @@ async function boot() {
       helpButton()
     );
     tools.querySelectorAll<HTMLElement>('button').forEach((b) => (b.dataset.label = b.getAttribute('aria-label') ?? ''));
-    page.append(bar, createNoMapBanner(), h('div.nomap__toolwrap', null, tools, favPopover), liveControls.readout, home, panel.el, settingsDialog, helpDialog, aboutDialog, offlineDialog.el);
+    page.append(bar, createNoMapBanner(), h('div.nomap__toolwrap', null, tools, favPopover), liveControls.readout, homeQuestion.el, homeCard.el, intro, panel.el, settingsDialog, helpDialog, aboutDialog, offlineDialog.el);
     app.append(page);
   }
 
@@ -777,8 +931,7 @@ async function boot() {
     if (e.key === 'Escape' && !t.closest('dialog')) {
       if (ctx.activeTool) stopTool?.();
       else if (!favPopover.hidden) {
-        favPopover.hidden = true;
-        favButton.setAttribute('aria-expanded', 'false');
+        closeFavourites();
         favButton.focus();
       } else if (store.get().point && !typing && !t.closest('.point-panel')) {
         // Escape from the map closes the forecast too (from inside the panel it closes itself)
@@ -788,8 +941,7 @@ async function boot() {
   });
   document.addEventListener('click', (e) => {
     if (!favPopover.hidden && !favPopover.contains(e.target as Node) && !favButton.contains(e.target as Node)) {
-      favPopover.hidden = true;
-      favButton.setAttribute('aria-expanded', 'false');
+      closeFavourites();
     }
   });
 

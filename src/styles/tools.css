@@ -82,14 +82,14 @@
   right: auto;
   left: 0;
 }
-@media (max-width: 1095px) {
+@media (max-width: 1199px) {
   .top-right > .popover {
     top: 0;
     right: calc(100% + var(--space-2));
     left: auto;
   }
 }
-@media (min-width: 1096px) and (max-width: 1499px) {
+@media (min-width: 1200px) and (max-width: 1599px) {
   :root[data-navigating='on'] .top-right > .popover,
   .has-point-panel .top-right > .popover {
     top: 0;
@@ -156,12 +156,12 @@
   gap: var(--space-2);
 }
 
-.fav-toggle[aria-pressed='true'] {
+:is(.fav-toggle, .home-toggle)[aria-pressed='true'] {
   background: transparent;
   border-color: transparent;
   color: var(--color-accent);
 }
-.fav-toggle[aria-pressed='true'] .icon {
+:is(.fav-toggle, .home-toggle)[aria-pressed='true'] .icon {
   fill: currentColor;
 }
 

@@ -14,8 +14,8 @@ export default defineConfig({
     viewport: { width: 1400, height: 900 },
     locale: 'fr-FR',
     timezoneId: 'Europe/Paris',
-    // A returning visitor: the first-visit card has its own tests
-    storageState: { cookies: [], origins: [{ origin: 'http://localhost:4180', localStorage: [{ name: 'kornog.welcome.v1', value: 'seen' }] }] }
+    // A returning visitor: the opening question has its own tests
+    storageState: { cookies: [], origins: [{ origin: 'http://localhost:4180', localStorage: [{ name: 'kornog.home-question.v1', value: 'seen' }] }] }
   },
   webServer: {
     command: 'npm run preview',

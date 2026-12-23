@@ -139,7 +139,8 @@ describe('hour table', () => {
     t.update(data);
     expect(get).not.toHaveBeenCalled();
     expect(text(t.el.querySelector('thead .is-now'))).toBe('09');
-    expect(text(t.el.querySelector('.forecast-table__note'))).toContain('met bout à bout');
+    expect(text(t.provenance)).toContain('met bout à bout');
+    expect(text(t.el.querySelector('.forecast-table__note'))).toBe('');
     expect(rowOf(t.el, 'Rafales').querySelectorAll('td.is-coloured').length).toBeGreaterThan(24);
   });
 

@@ -1,0 +1,307 @@
+/* Home port: the card the app opens on, « Où naviguer ? » and the one opening question. Tokens only. */
+
+.home,
+.home-question {
+  position: absolute;
+  top: calc(var(--space-3) + var(--touch-target) + var(--space-3));
+  left: calc(var(--space-3) + var(--rail-width) + var(--space-2));
+  z-index: 1;
+  background: var(--color-surface-solid);
+}
+.home[hidden],
+.home-question[hidden] {
+  display: none;
+}
+
+/* ---------- The question ---------- */
+.home-question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(21rem, calc(100% - 2 * var(--space-3)));
+  padding: var(--space-4);
+}
+.home-question p {
+  margin: 0;
+}
+.home-question__title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+.home-question .search {
+  width: 100%;
+}
+.home-question .search__input {
+  padding-right: var(--space-3);
+  background: var(--color-surface-solid);
+  box-shadow: none;
+}
+.home-question__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.home-question__actions > :first-child {
+  flex: 1 1 auto;
+}
+.chrome:has(> .home-question:not([hidden])) > .start-note {
+  top: 60%;
+}
+
+/* ---------- The card ---------- */
+.home {
+  display: flex;
+  flex-direction: column;
+  width: min(26rem, calc(100% - 2 * var(--space-3)));
+  /* Above the bottom bar, whatever its height */
+  max-height: calc(100% - var(--bottom-h, 8rem) - var(--touch-target) - 5 * var(--space-3));
+}
+.home__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+}
+.home__title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  overflow-wrap: anywhere;
+}
+.home__title .icon {
+  flex: none;
+  color: var(--color-accent);
+}
+.home__open {
+  flex: none;
+  gap: var(--space-1);
+  padding-right: var(--space-2);
+}
+.home__close {
+  flex: none;
+}
+.home__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-4) var(--space-4);
+  container: home / inline-size;
+}
+/* Narrow phones: the direction stays, in words. Large text: one column */
+@container home (max-width: 19rem) {
+  .today__dial {
+    display: none;
+  }
+}
+@container home (max-width: 14rem) {
+  .today__now {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.home .today {
+  margin-bottom: var(--space-2);
+}
+.home .today__tile:not(.skeleton) {
+  cursor: pointer;
+}
+.today__next {
+  font-size: var(--font-size-sm);
+}
+.home__date {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.home__date.is-stale {
+  color: var(--color-warning);
+}
+.home__retry {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------- « Où naviguer ? » ---------- */
+.spots {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+.spots h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-md);
+}
+.spots__pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.spots__pick:empty,
+.spots__note:empty {
+  display: none;
+}
+.spots__pick .segmented {
+  flex-wrap: wrap;
+  margin: 0;
+  border: 0;
+}
+.spots .segmented__opt input:disabled + span {
+  opacity: 0.5;
+  cursor: default;
+}
+.spots__list {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.spots__note {
+  margin: 0;
+}
+.spot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-1);
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.spots__list > :last-child .spot {
+  border-bottom: 0;
+}
+.spot:hover {
+  background: var(--color-surface-hover);
+}
+.spot__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+}
+.spot__name {
+  min-width: 0;
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+.spot__home {
+  align-self: center;
+  color: var(--color-accent);
+}
+.spot__home .icon {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.1em;
+}
+.spot__wind,
+.spot__facts {
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.spot__wind {
+  font-weight: var(--font-weight-medium);
+}
+.spot__facts,
+.spot__verdict {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.spot__verdict .icon {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: var(--space-1);
+  vertical-align: -0.2em;
+}
+.spot[data-kind='good'] .spot__verdict {
+  color: var(--color-success);
+  font-weight: var(--font-weight-medium);
+}
+.spot[data-kind='danger'] .spot__verdict {
+  color: var(--color-danger);
+}
+
+/* The list of layers opens where the card is */
+.chrome:has(> .drawer:not([hidden])) > :is(.home, .home-question) {
+  display: none;
+}
+.favs__home {
+  justify-content: flex-start;
+  width: 100%;
+  margin-bottom: var(--space-1);
+}
+
+/* ---------- Phones ---------- */
+:root[data-compact] .home-question {
+  top: calc(var(--space-2) + var(--touch-target) + var(--space-2) + env(safe-area-inset-top));
+  left: calc(var(--space-3) + env(safe-area-inset-left));
+}
+:root[data-compact] .home-question .search__list {
+  max-height: 40dvh;
+}
+/* Portrait: a sheet that stands on the bottom bar, so the map, the timeline and the tools stay in reach.
+   Heights mirror SNAPS in panels/home-card.ts */
+@media (max-width: 767px) {
+  .home {
+    top: auto;
+    right: var(--space-2);
+    bottom: calc(var(--bottom-h, 7.5rem) + var(--space-4) + env(safe-area-inset-bottom));
+    left: var(--space-2);
+    width: auto;
+    height: 46dvh;
+    max-height: calc(100% - var(--bottom-h, 7.5rem) - var(--touch-target) - 5 * var(--space-3));
+    border-radius: var(--radius-lg);
+  }
+  .home[data-snap='peek'] {
+    height: 20dvh;
+  }
+  .home[data-snap='full'] {
+    height: 74dvh;
+  }
+  .home[style*='--sheet-h'] {
+    height: var(--sheet-h);
+  }
+  .home .sheet__handle {
+    display: flex;
+    min-height: 28px;
+  }
+  .home__head {
+    padding-top: 0;
+  }
+}
+@media (min-width: 768px) {
+  :root[data-compact] .home {
+    top: calc(var(--space-2) + var(--touch-target) + var(--space-2) + env(safe-area-inset-top));
+    left: calc(var(--space-3) + env(safe-area-inset-left));
+    max-height: calc(100% - var(--bottom-h, 8rem) - var(--touch-target) - 4 * var(--space-2));
+  }
+  :root[data-compact] .home__head {
+    padding-block: 0;
+  }
+}
+
+/* ---------- No map: the card is the page ---------- */
+.nomap :is(.home, .home-question) {
+  position: static;
+  width: auto;
+  height: auto;
+  max-height: none;
+}
+.nomap .home .sheet__handle {
+  display: none;
+}

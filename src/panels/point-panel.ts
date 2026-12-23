@@ -79,7 +79,11 @@ export class PointPanel {
   /** What had focus when the panel opened, so Escape or Fermer can give it back. */
   private opener: HTMLElement | null = null;
 
-  constructor(private ctx: AppContext) {
+  /** `nameNear`: name of a known place close to coordinates, for a place opened on the map. */
+  constructor(
+    private ctx: AppContext,
+    private nameNear: (lat: number, lon: number) => string | null = () => null
+  ) {
     const titleId = uid('point-title');
     this.title = h('h2.point-panel__title', { id: titleId, tabindex: '-1' });
     this.region = h('span.point-panel__region');
@@ -265,7 +269,7 @@ export class PointPanel {
     }
     this.renderHeader(point);
     this.show(point.tab);
-    if (wasHidden) this.ctx.announce(L(`Prévision ouverte pour ${point.name ?? formatCoordinates(point.lat, point.lon)}`, `Forecast open for ${point.name ?? formatCoordinates(point.lat, point.lon)}`));
+    if (wasHidden) this.ctx.announce(L(`Prévision ouverte pour ${this.title.textContent}`, `Forecast open for ${this.title.textContent}`));
   }
 
   private openAtSea(sea: Place): void {
@@ -277,11 +281,12 @@ export class PointPanel {
 
   private renderHeader(point: PointState): void {
     const coords = formatCoordinates(point.lat, point.lon);
-    this.title.textContent = point.name ?? coords;
+    const name = point.name ?? this.nameNear(point.lat, point.lon);
+    this.title.textContent = name ?? coords;
     // « Saint-Malo » exists on several coasts: say which one was found
     this.region.textContent = (point.name && point.region) || '';
-    this.coords.textContent = point.name ? coords : '';
-    this.coords.hidden = !point.name;
+    this.coords.textContent = name ? coords : '';
+    this.coords.hidden = !name;
     this.renderElevation();
   }
 

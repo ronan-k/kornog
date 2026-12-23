@@ -10,7 +10,7 @@ describe('name of a place opened by its coordinates', () => {
     expect(nearName(45, 5, [])).toBeNull();
   });
   it('is the nearest one, a favourite before a port at the same distance', () => {
-    expect(nearName(48.383, -4.495, [{ name: 'Mon mouillage', lat: 48.383, lon: -4.495 }])).toBe('Près de Mon mouillage');
+    expect(nearName(48.3836, -4.495, [{ name: 'Mon mouillage', lat: 48.384, lon: -4.495 }])).toBe('Près de Mon mouillage');
   });
   it('elides, and does not say « près de près de »', () => {
     expect(nearName(47, -3, [{ name: 'Audierne', lat: 47.001, lon: -3 }])).toBe('Près d’Audierne');

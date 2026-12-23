@@ -45,8 +45,11 @@ test('a route is drawn and closed without the mouse', async ({ page }) => {
 
 test('« Terminer » gives the focus back to the button of the tool', async ({ page }) => {
   await ready(page);
-  const button = page.locator('.toolbar [data-tool="measure"]');
+  // Measuring is under « Plus », which gets the focus back: its own button is folded away again
+  const button = page.getByRole('button', { name: 'Plus d’outils' });
   await button.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.toolbar [data-tool="measure"]').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.tool-host .tool__title')).toBeFocused();
   await page.locator('.tool-host [data-tool-add]').focus();

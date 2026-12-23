@@ -24,24 +24,13 @@ export interface HomeQuestionOptions {
 
 export class HomeQuestion {
   readonly el: HTMLElement;
-  private input: HTMLInputElement;
+  private titleId = uid('home-question');
 
   constructor(
     private ctx: AppContext,
     private o: HomeQuestionOptions
   ) {
-    const title = uid('home-question');
-    const search = createSearch(ctx, { label: L('Chercher votre port', 'Search for your port'), placeholder: L('Votre port', 'Your port'), locate: false, onPick: (p) => this.choose(p) });
-    this.input = search.querySelector('input')!;
-    const position = h('button.btn', { type: 'button', onclick: () => locateUser(ctx, position, (lat, lon) => this.choosePosition(lat, lon)) }, icon(ICONS.locate), L('Utiliser ma position', 'Use my position'));
-    this.el = h(
-      'section.home-question.surface',
-      { 'aria-labelledby': title, hidden: true },
-      h('h2.home-question__title', { id: title }, L('D’où naviguez-vous ?', 'Where do you sail from?')),
-      h('p.small.muted', null, L('Kornog s’ouvrira sur la météo de votre port.', 'Kornog will open on the weather at your port.')),
-      search,
-      h('div.home-question__actions', null, position, h('button.btn.btn--quiet', { type: 'button', onclick: () => this.leave() }, L('Plus tard', 'Later')))
-    );
+    this.el = h('section.home-question.surface', { 'aria-labelledby': this.titleId, hidden: true });
     this.el.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
@@ -74,10 +63,24 @@ export class HomeQuestion {
   /** Asked for, from the settings. */
   open(): void {
     this.show();
-    this.input.focus();
+    this.el.querySelector('input')?.focus();
+  }
+
+  /** Built when asked: a second search field, even hidden, would stand in the page for nothing. */
+  private fill() {
+    const { ctx } = this;
+    const search = createSearch(ctx, { label: L('Chercher votre port', 'Search for your port'), placeholder: L('Votre port', 'Your port'), locate: false, onPick: (p) => this.choose(p) });
+    const position = h('button.btn', { type: 'button', onclick: () => locateUser(ctx, position, (lat, lon) => this.choosePosition(lat, lon)) }, icon(ICONS.locate), L('Utiliser ma position', 'Use my position'));
+    this.el.replaceChildren(
+      h('h2.home-question__title', { id: this.titleId }, L('D’où naviguez-vous ?', 'Where do you sail from?')),
+      h('p.small.muted', null, L('Kornog s’ouvrira sur la météo de votre port.', 'Kornog will open on the weather at your port.')),
+      search,
+      h('div.home-question__actions', null, position, h('button.btn.btn--quiet', { type: 'button', onclick: () => this.leave() }, L('Plus tard', 'Later')))
+    );
   }
 
   private show() {
+    if (this.el.hidden) this.fill();
     this.el.hidden = false;
     for (const type of ELSEWHERE) document.addEventListener(type, this.onElsewhere, { capture: true, passive: true });
   }
@@ -86,6 +89,7 @@ export class HomeQuestion {
     for (const type of ELSEWHERE) document.removeEventListener(type, this.onElsewhere, { capture: true });
     if (this.el.hidden) return;
     this.el.hidden = true;
+    this.el.replaceChildren();
     if (!forGood) return;
     try {
       this.o.storage?.setItem(KEY, 'seen');

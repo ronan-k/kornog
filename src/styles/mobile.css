@@ -141,23 +141,31 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+/* Everything is in the sheet: « Plus » would open what is already there */
+:root[data-compact] .toolbar__more-btn {
+  display: none;
+}
+:root[data-compact] .toolbar__more {
+  display: contents;
 }
 :root[data-compact] .toolbar .btn--icon {
-  width: auto;
-  height: auto;
-  min-height: calc(var(--touch-target) + var(--space-5));
   flex-direction: column;
+  justify-content: center;
   gap: var(--space-1);
+  min-width: 0;
+  min-height: calc(var(--touch-target) + var(--space-5));
   padding: var(--space-2);
-  font-size: var(--font-size-sm);
+  border-color: var(--color-border);
   text-align: center;
 }
 :root[data-compact] .toolbar .btn--icon::after {
-  content: attr(data-label);
+  font-size: var(--font-size-sm);
   line-height: 1.2;
-}
-:root[data-compact] .toolbar__gap {
-  display: none;
 }
 :root[data-compact] .top-right .popover {
   position: static;
