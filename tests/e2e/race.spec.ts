@@ -140,16 +140,25 @@ test('course placed on the map comes back after a theme change and a lost map co
   await page.getByTestId('race-save-course').click();
   await expect(page.locator('.race-saved__name')).toHaveCount(1);
 
-  // Drawn lines are read from the canvas's own style through a screenshot of the leg
+  // The leg is looked for by its own colour half-way between the marks: what the map shows around does not count
   const lineDrawn = async () => {
-    const box = await page.evaluate(() => {
+    const clip = await page.evaluate(() => {
       const [a, b] = [...document.querySelectorAll('.race-mark')].map((m) => m.getBoundingClientRect());
-      return { x: (a.x + b.x) / 2 + a.width / 2, y: (a.y + b.y) / 2 + a.height / 2 };
+      return { x: (a.x + b.x) / 2 + a.width / 2 - 8, y: (a.y + b.y) / 2 + a.height / 2 - 8, width: 16, height: 16 };
     });
-    const clip = { x: box.x - 6, y: box.y - 6, width: 12, height: 12 };
-    const away = { ...clip, x: clip.x + 40 };
-    const [on, off] = [await page.screenshot({ clip }), await page.screenshot({ clip: away })];
-    return on.length > off.length * 1.3;
+    const png = (await page.screenshot({ clip })).toString('base64');
+    return page.evaluate(async (data) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+      const ctx = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const { data: px } = ctx.getImageData(0, 0, image.width, image.height);
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--color-text').trim();
+      ctx.fillRect(0, 0, 1, 1);
+      const ink = ctx.getImageData(0, 0, 1, 1).data;
+      let seen = 0;
+      for (let i = 0; i < px.length; i += 4) if (Math.hypot(px[i] - ink[0], px[i + 1] - ink[1], px[i + 2] - ink[2]) < 40) seen++;
+      return seen >= 4;
+    }, png);
   };
   await expect.poll(lineDrawn).toBe(true);
   await page.emulateMedia({ colorScheme: 'dark' });

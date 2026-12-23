@@ -93,7 +93,8 @@ test('the cockpit tells the next event, with the forecast it comes from', async 
   await page.keyboard.press('c');
   const next = page.getByTestId('cockpit-next-event');
   await expect(next).toContainText(/(Rafales|rafales) prévues à 30/);
-  await expect(next).toContainText('Selon');
+  // On the first line, or in the list when the sunset comes before the gusts
+  await expect(next).toContainText(/selon /i);
   await next.getByRole('button').click();
   await expect(next.getByRole('list')).toContainText('Les 12 prochaines heures');
 });
