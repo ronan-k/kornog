@@ -26,9 +26,21 @@
 .nav-hud[data-alert='true'] {
   border-bottom-color: var(--cockpit-gust);
 }
-/* Its rows are laid out by the panel, so that the first can stay in sight over the whole scroll */
+/* The ways out and the man overboard stay in sight over the whole scroll, well apart */
 .nav-hud__head {
-  display: contents;
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-bottom: var(--space-2);
+  background: var(--cockpit-bg);
+  box-shadow: 0 calc(-1 * var(--space-4)) 0 var(--cockpit-bg);
+}
+/* The panel is the cockpit view of a navigation: no second screen under it */
+:root[data-navigating='on'] [data-testid='cockpit-toggle'] {
+  display: none;
 }
 .nav-hud__title {
   margin: 0;
@@ -80,6 +92,12 @@
   outline: 4px solid var(--cockpit-focus);
   outline-offset: 2px;
 }
+/* Its words change while it is pressed: on two lines, the row does not move */
+.nav-hud__btn--stop .hold__label {
+  max-width: 5.5em;
+  line-height: var(--line-height-tight);
+  text-align: start;
+}
 /* The press fills it as it goes; the red is kept for the man overboard */
 .nav-hud__btn--stop.hold::before {
   background: var(--cockpit-line);
@@ -92,6 +110,7 @@
   display: grid;
   gap: var(--space-2);
 }
+.nav-hud.is-collapsed .nav-hud__hero ~ .nav-hud__hero,
 .nav-hud.is-collapsed .nav-hud__body > :not(.nav-hud__hero):not(.nav-hud__alerts):not(.next-event),
 .nav-hud.is-collapsed .turn-back[data-on='false'] {
   display: none;
@@ -103,10 +122,7 @@
   grid-template-columns: 1fr 1fr;
 }
 .nav-hud__grid {
-  grid-template-columns: repeat(3, 1fr);
-}
-.nav-hud__grid > :nth-child(2) {
-  grid-column: span 2;
+  grid-template-columns: 2fr 3fr;
 }
 .nav-hud__tile {
   min-width: 0;
@@ -197,8 +213,7 @@
 }
 .nav-hud__wind {
   margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size-md);
   color: var(--cockpit-wind);
 }
 .nav-hud__alerts:empty {
@@ -278,11 +293,10 @@
     min-width: var(--touch-target);
     padding-inline: var(--space-2);
   }
-  .nav-hud__head > .nav-hud__row > .nav-hud__btn--stop {
+  .nav-hud__head > .nav-hud__row > .nav-hud__btn:is(.nav-hud__btn--stop, [data-testid='nav-collapse']) {
     flex: none;
   }
-  .nav-hud__head > .nav-hud__row > .nav-hud__btn:not(.nav-hud__btn--stop) > span,
-  .nav-hud__long {
+  .nav-hud__head > .nav-hud__row > .nav-hud__btn:is([data-testid='nav-prev'], [data-testid='nav-next']) > span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -300,6 +314,23 @@
     rotate: 180deg;
   }
 }
+/* Little width: the way out keeps its icon and its name */
+@media (max-width: 379px), (orientation: landscape) and (max-height: 500px) and (max-width: 899px) {
+  .nav-hud__btn[data-testid='nav-collapse'] > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* The sheets of the map stop under the panel */
+@media (max-width: 899px) and (orientation: portrait) {
+  :root[data-navigating='on'][data-compact] :is(.top-right, .drawer, .tool-sheet, .point-panel) {
+    max-height: calc(100dvh - var(--nav-h, 0px));
+  }
+}
 /* Landscape phones: a column on the left, or the HUD would hide the map */
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 899px) {
   .nav-hud {
@@ -311,6 +342,28 @@
   }
   :root[data-navigating='on'] .chrome {
     left: 19rem;
+  }
+  /* Enlarged, it takes the whole screen: two columns of figures, and the buttons on one line */
+  .nav-hud:not(.is-collapsed) {
+    --cockpit-size-hero: 2.5rem;
+    right: 0;
+    width: auto;
+    border-right: 0;
+  }
+  .nav-hud:not(.is-collapsed) .nav-hud__head {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .nav-hud:not(.is-collapsed) .nav-hud__top {
+    flex: 1;
+  }
+  .nav-hud:not(.is-collapsed) .nav-hud__body {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+  .nav-hud:not(.is-collapsed) :is(.nav-hud__alerts, .nav-hud__wind, .nav-hud__note, .nav-hud__settings) {
+    grid-column: 1 / -1;
   }
 }
 @media (prefers-reduced-motion: reduce) {

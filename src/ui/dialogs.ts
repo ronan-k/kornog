@@ -146,7 +146,7 @@ export function createAboutDialog(): HTMLDialogElement {
       h('dt', null, '/'),
       h('dd', null, L('rechercher un lieu', 'search for a place')),
       h('dt', null, 'C'),
-      h('dd', null, L('ouvrir ou fermer la vue cockpit', 'open or close the cockpit view')),
+      h('dd', null, L('ouvrir ou fermer la vue cockpit ; en navigation, agrandir ou réduire les chiffres', 'open or close the cockpit view; under way, enlarge or collapse the figures')),
       h('dt', null, L('Échap', 'Esc')),
       h('dd', null, L('fermer le panneau ou l’outil ouvert', 'close the open panel or tool'))
     ),

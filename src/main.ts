@@ -651,6 +651,7 @@ async function boot() {
     const nav = new Navigator(ctx, live);
     setNavigator(nav);
     app.append(nav.el);
+    cockpit.instead = () => nav.toggleLarge();
     keepRouteAtSea(ctx, nav);
     const race = mountRace(ctx, live, map);
     keepWatchOnBack(live, () => nav.active);
@@ -669,7 +670,11 @@ async function boot() {
         toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
       }
     }, icon(ICONS.navigate));
-    const syncNavButton = () => navButton.setAttribute('aria-pressed', String(nav.active));
+    const syncNavButton = () => {
+      navButton.setAttribute('aria-pressed', String(nav.active));
+      // One screen of large figures at a time
+      if (nav.active) cockpit.setOpen(false);
+    };
     new MutationObserver(syncNavButton).observe(document.documentElement, { attributes: true, attributeFilter: ['data-navigating'] });
 
     // Point panel shortcuts: route to this place, or from it. The route tool opens in boat mode

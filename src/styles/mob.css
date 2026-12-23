@@ -100,8 +100,7 @@
   color: var(--cockpit-fg);
 }
 /* It stays in sight when the screen scrolls */
-.cockpit > .cockpit__bar,
-.nav-hud__head > .nav-hud__top {
+.cockpit > .cockpit__bar {
   position: sticky;
   top: env(safe-area-inset-top);
   z-index: 2;
@@ -112,6 +111,9 @@
 .cockpit,
 .nav-hud {
   scroll-padding-top: calc(var(--touch-vital) + var(--space-4));
+}
+.nav-hud {
+  scroll-padding-top: calc(var(--touch-vital) + var(--cockpit-touch) + var(--space-6));
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .cockpit > .cockpit__bar {

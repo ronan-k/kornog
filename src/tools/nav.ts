@@ -139,6 +139,8 @@ export class Navigator {
     this.el = this.build();
     this.el.hidden = true;
     live.covers.add(this.el);
+    // On a phone the sheets of the map stop under the panel: their close button stays in sight
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => document.documentElement.style.setProperty('--nav-h', `${this.collapsed ? this.el.offsetHeight : 0}px`)).observe(this.el);
   }
 
   /* ---------------------------------------------------------------- lifecycle */
@@ -488,10 +490,12 @@ export class Navigator {
       text('toEnd', L(`Reste ${nm(c.toEnd)} jusqu’à l’arrivée`, `${nm(c.toEnd)} to go to the destination`));
     }
     // Forecast wind where the boat is
+    text('tws', this.wind ? L(`${int.format(this.wind.twsKn)} nd`, `${int.format(this.wind.twsKn)} kn`) : '—');
+    text('gust', this.wind?.gustKn != null ? L(`${int.format(this.wind.gustKn)} nd`, `${int.format(this.wind.gustKn)} kn`) : '—');
     if (this.wind) {
       const w = this.wind;
       const f = beaufort(w.twsKn / KN_PER_MS);
-      const parts = [L(`${int.format(w.twsKn)} nd${w.gustKn !== null ? `, rafales ${int.format(w.gustKn)}` : ''}`, `${int.format(w.twsKn)} kn${w.gustKn !== null ? `, gusts ${int.format(w.gustKn)}` : ''}`), `force ${f} (${beaufortName(f)})`];
+      const parts = [`force ${f} (${beaufortName(f)})`];
       if (w.dirFrom !== null) parts.push(L(`du ${compass(w.dirFrom)} ${deg3(w.dirFrom)}`, `from ${compass(w.dirFrom)} ${deg3(w.dirFrom)}`));
       const cog = this.state?.motion?.cogDeg ?? null;
       if (w.dirFrom !== null && cog !== null) {
@@ -656,29 +660,39 @@ export class Navigator {
       h('p.nav-hud__note', null, L('Seuil de vent : 22 nd correspond à la force 6.', 'Wind threshold: 22 kn is the start of force 6.'))
     );
 
+    r.vmg = h('span', { 'data-testid': 'nav-vmg' }, '—');
+    const sogTile = tile(L('Vitesse fond', 'Speed over ground'), 'sog', 'nav-sog', true);
+    sogTile.append(h('span.nav-hud__sub', null, 'VMG ', r.vmg));
     const body = h(
       'div.nav-hud__body',
       null,
       r.alerts,
       h('div.nav-hud__hero', null, tile(L('Relèvement', 'Bearing'), 'bearing', 'nav-bearing', true), tile(L('Distance', 'Distance'), 'dist', 'nav-dist', true)),
+      h('div.nav-hud__hero', null, sogTile, tile(L('Cap fond', 'Course over ground'), 'cog', 'nav-cog', true)),
+      h('div.nav-hud__grid', null,
+        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée point', 'ETA waypoint')), r.etaWp, r.toWp),
+        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée finale', 'ETA destination')), r.etaEnd, r.polar, r.toEnd)),
+      h('div.nav-hud__hero', null, tile(L('Vent prévu', 'Forecast wind'), 'tws', 'nav-tws', true), tile(L('Rafales prévues', 'Forecast gusts'), 'gust', 'nav-gust', true)),
+      r.wind,
+      r.windNote,
       this.nextEvent.el,
       this.live.turnBack?.view('nav-turn-back'),
       h('div.nav-hud__xte', null, h('span.nav-hud__label', null, L('Écart de route', 'Cross-track error')), r.xte, h('div.nav-hud__xte-row', null, h('span', null, L('Bâbord', 'Port')), r.bar, h('span', null, L('Tribord', 'Starboard')))),
-      h('div.nav-hud__grid', null,
-        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée point', 'ETA waypoint')), r.etaWp, r.toWp),
-        h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée finale', 'ETA destination')), r.etaEnd, r.polar, r.toEnd),
-        tile(L('Vitesse fond', 'Speed over ground'), 'sog', 'nav-sog'),
-        tile(L('Cap fond', 'Course over ground'), 'cog', 'nav-cog'),
-        tile('VMG', 'vmg', 'nav-vmg')),
-      r.wind,
-      r.windNote,
       h('div.nav-hud__row', null, headingBtn, followBtn, nightBtn),
       settings,
       createBoatFields(),
       h('p.nav-hud__note', null, NAV_SCREEN_NOTE),
       h('p.nav-hud__disclaimer', { 'data-testid': 'nav-disclaimer' }, NAV_DISCLAIMER)
     );
-    return h('section.nav-hud', { role: 'region', 'aria-label': 'Navigation', 'data-testid': 'nav-hud', 'data-night': 'false' }, h('header.nav-hud__head', null, h('div.nav-hud__top', null, h('div.nav-hud__where', null, r.wp, r.turn), this.live.mob?.button()), h('div.nav-hud__row', null, r.prev, r.nextBtn, r.collapse, stopBtn)), body);
+    return h('section.nav-hud', { role: 'region', 'aria-label': 'Navigation', 'data-testid': 'nav-hud', 'data-night': 'false' }, h('header.nav-hud__head', null, h('div.nav-hud__top', null, h('div.nav-hud__where', null, r.wp, r.turn), this.live.mob?.button()), h('div.nav-hud__row', null, stopBtn, r.prev, r.nextBtn, r.collapse)), body);
+  }
+
+  /** The panel is the cockpit view of a navigation: false when none runs. */
+  toggleLarge(): boolean {
+    if (!this.active) return false;
+    this.setCollapsed(!this.collapsed);
+    this.ctx.announce(this.collapsed ? L('Chiffres réduits.', 'Figures collapsed.') : L('Grands chiffres. Touche C pour réduire.', 'Large figures. Press C to collapse.'));
+    return true;
   }
 
   private setCollapsed(on: boolean): void {

@@ -51,6 +51,8 @@ function arrowSvg(toDeg: number): SVGSVGElement {
 export class Cockpit {
   readonly el: HTMLElement;
   readonly button: HTMLButtonElement;
+  /** What takes the place of this view: true when it did. Under way, the navigation has the figures. */
+  instead: (() => boolean) | null = null;
   private open = false;
   private night = readNight();
   private opener: HTMLElement | null = null;
@@ -138,7 +140,7 @@ export class Cockpit {
   }
 
   setOpen(on: boolean): void {
-    if (on === this.open) return;
+    if (on === this.open || (on && this.instead?.())) return;
     this.open = on;
     this.el.hidden = !on;
     this.button.setAttribute('aria-pressed', String(on));

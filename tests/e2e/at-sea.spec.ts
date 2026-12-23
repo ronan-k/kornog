@@ -86,3 +86,67 @@ test('after a crash under way, the route is offered and taken up where the boat 
   await expect(hud(page)).toBeVisible();
   await expect(page.getByTestId('nav-to-end')).toContainText(/Reste (9,9\d|10,[01]) NM/);
 });
+
+const SIZES = [[390, 844], [844, 390], [320, 640]] as const;
+/** Space between two boxes, px; negative when they overlap. */
+async function gap(a: ReturnType<Page['locator']>, b: ReturnType<Page['locator']>) {
+  const [p, q] = [(await a.boundingBox())!, (await b.boundingBox())!];
+  return Math.max(q.x - p.x - p.width, p.x - q.x - q.width, q.y - p.y - p.height, p.y - q.y - q.height);
+}
+
+for (const [width, height] of SIZES)
+  test(`under way at ${width}x${height}: one screen of large figures, its way out in sight and clear of the man overboard`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await sail(page);
+    // The cockpit has no door here: its key enlarges the panel
+    await expect(page.getByTestId('cockpit-toggle')).toBeHidden();
+    await page.keyboard.press('c');
+    await expect(page.getByTestId('cockpit')).toBeHidden();
+    const out = page.getByTestId('nav-collapse');
+    await expect(out).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('nav-tws')).toHaveText(/^12/);
+    await expect(page.getByTestId('nav-gust')).toHaveText(/^16/);
+    await shot(page, `big-${width}`);
+    const mob = hud(page).getByTestId('mob-button');
+    await hud(page).evaluate((e) => (e.scrollTop = e.scrollHeight));
+    await shot(page, `big-end-${width}`);
+    for (const b of [out, page.getByTestId('nav-stop')]) {
+      await expect(b).toBeInViewport({ ratio: 1 });
+      expect(await gap(b, mob)).toBeGreaterThanOrEqual(12);
+    }
+    await expect(mob).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    // Nothing lies over them
+    for (const id of ['nav-collapse', 'nav-stop', 'mob-button']) {
+      const el = hud(page).getByTestId(id);
+      expect(await el.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), id).toBe(true);
+    }
+    await page.keyboard.press('c');
+    await expect(out).toHaveAttribute('aria-expanded', 'false');
+  });
+
+test('a cockpit open when the navigation starts gives way to it', async ({ page }) => {
+  await sail(page);
+  await press(page, 'nav-stop', 1300);
+  await page.locator('.tool-sheet__close').click();
+  await page.keyboard.press('c');
+  await expect(page.getByTestId('cockpit')).toBeVisible();
+  await page.getByRole('button', { name: 'Reprendre la route', exact: true }).click();
+  await expect(page.getByTestId('cockpit')).toBeHidden();
+  await expect(hud(page)).toBeVisible();
+});
+
+for (const [width, height] of SIZES)
+  test(`a sheet opened under way at ${width}x${height} keeps its way out in sight`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await sail(page);
+    await page.getByRole('button', { name: 'Outils', exact: true }).click();
+    const sheet = page.locator('#tools-sheet');
+    for (const snap of ['half', 'full']) {
+      if (snap === 'full') await sheet.locator('.sheet__handle').click();
+      await page.waitForTimeout(400);
+      await shot(page, `sheet-${snap}-${width}`);
+      const close = sheet.getByRole('button', { name: 'Fermer les outils' });
+      expect(await close.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), snap).toBe(true);
+    }
+  });
