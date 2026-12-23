@@ -222,6 +222,12 @@ describe('the distress call', () => {
     const hours = withFix(markMob(T0, null), fix(SPOT, T0 + 2 * 3_600_000));
     expect(distressCall('fr', boat, hours, 'Europe/Paris')[5]).toContain(', 2 heures après la chute : ');
   });
+  it('says how far off a coarse position may be, instead of reading out its hundredths alone', () => {
+    const coarse = markMob(T0, fix(SPOT, T0, 1960));
+    expect(distressCall('fr', boat, coarse, 'Europe/Paris')[5]).toMatch(/ 36,00 minutes Ouest, à 2000 mètres près$/);
+    expect(distressCall('en', boat, coarse, 'Europe/Paris')[5]).toMatch(/ 36\.00 minutes West, within 2000 metres$/);
+    expect(distressCall('fr', boat, markMob(T0, fix(SPOT, T0, 50)), 'Europe/Paris')[5]).not.toContain('près');
+  });
   it('says that an old position is only the last known one', () => {
     const l = distressCall('fr', boat, markMob(T0, fix(SPOT, T0 - 240_000)), 'Europe/Paris');
     expect(l[5]).toMatch(/^Dernière position connue, à 23:55, heure locale : 48 degrés/);

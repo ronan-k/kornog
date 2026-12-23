@@ -18,7 +18,7 @@
  *   https://www.service-public.gouv.fr/particuliers/actualites/A18361
  */
 import type { BoatId } from './boat-id';
-import { degMin, minutesText, type MarkedFix, type MobState } from './mob';
+import { COARSE_M, degMin, minutesText, type MarkedFix, type MobState } from './mob';
 
 export type CallLang = 'fr' | 'en';
 
@@ -36,6 +36,7 @@ const WORDS = {
     last: (t: string) => `Dernière position connue, à ${t}, heure locale : `,
     after: (t: string, gap: string) => `Position du bateau à ${t}, heure locale, ${gap} après la chute : `,
     units: [['seconde', 'secondes'], ['minute', 'minutes'], ['heure', 'heures']],
+    within: (m: number) => `, à ${m} mètres près`,
     noPosition: 'Position : [lue sur le GPS du bord, ou distance et direction d’un point connu]',
     degrees: 'degrés',
     sides: ['Nord', 'Sud', 'Est', 'Ouest'],
@@ -57,6 +58,7 @@ const WORDS = {
     last: (t: string) => `Last known position, at ${t} local time: `,
     after: (t: string, gap: string) => `Position of the boat at ${t} local time, ${gap} after the fall: `,
     units: [['second', 'seconds'], ['minute', 'minutes'], ['hour', 'hours']],
+    within: (m: number) => `, within ${m} metres`,
     noPosition: 'Position: [from the boat’s GPS, or distance and direction from a known point]',
     degrees: 'degrees',
     sides: ['North', 'South', 'East', 'West'],
@@ -89,7 +91,7 @@ export function distressCall(lang: CallLang, boat: BoatId, m: MobState, tz?: str
     const t = clock.format(f.t);
     return !m.stale ? w.at(t) : f.t > m.atMs ? w.after(t, spoken(f.t - m.atMs)) : w.last(t);
   };
-  const position = m.fix ? `${when(m.fix)}${angle(m.fix.lat, north, south)}, ${angle(m.fix.lon, east, west)}` : w.noPosition;
+  const position = m.fix ? `${when(m.fix)}${angle(m.fix.lat, north, south)}, ${angle(m.fix.lon, east, west)}${m.fix.accuracy > COARSE_M ? w.within(Math.ceil(m.fix.accuracy / 100) * 100) : ''}` : w.noPosition;
   const signs = [boat.callsign && `${w.sign} ${spelled(boat.callsign)}`, boat.mmsi && `MMSI ${[...boat.mmsi].join(' ')}`].filter(Boolean);
   return [
     'MAYDAY, MAYDAY, MAYDAY',
