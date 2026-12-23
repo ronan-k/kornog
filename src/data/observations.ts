@@ -105,11 +105,11 @@ export function parseStations(json: unknown, now: number): Station[] {
 }
 
 /** The measures of the last hours, oldest first. */
-export function parseHistory(json: unknown, now: number): Reading[] {
+export function parseHistory(json: unknown, now: number, seconds = HISTORY_S): Reading[] {
   if (!Array.isArray(json)) return [];
   return json
     .map((v) => reading(v, now))
-    .filter((r): r is Reading => r !== null && now - r.time <= HISTORY_S + 600)
+    .filter((r): r is Reading => r !== null && now - r.time <= seconds + 600)
     .sort((a, b) => a.time - b.time);
 }
 
@@ -182,7 +182,8 @@ export interface ObservationClient {
   /** Stations around a place. Only a point rounded to about 10 km leaves the device. */
   around: (lat: number, lon: number) => Promise<Station[]>;
   inBox: (box: Box) => Promise<Station[]>;
-  history: (id: string) => Promise<Reading[]>;
+  /** The last three hours, or as many seconds as asked. */
+  history: (id: string, duration?: number) => Promise<Reading[]>;
   /** The nearest measure of less than half an hour, or null. */
   nearestFresh: (lat: number, lon: number) => Promise<NearStation | null>;
 }
@@ -223,9 +224,9 @@ export function createObservationClient(
       const data = await get(query([['within-pt1-lat', out(box.north, true, 90)], ['within-pt1-lon', out(box.east, true, 180)], ['within-pt2-lat', out(box.south, false, 90)], ['within-pt2-lon', out(box.west, false, 180)], ['limit', '300']]));
       return parseStations(data, seconds());
     },
-    history: async (id) => {
+    history: async (id, duration = HISTORY_S) => {
       const keys = ['w-dir', 'w-avg', 'w-max'].map((k) => `&keys=${k}`).join('');
-      return parseHistory(await get(`${API}${encodeURIComponent(id)}/historic/?duration=${HISTORY_S}${keys}`), seconds());
+      return parseHistory(await get(`${API}${encodeURIComponent(id)}/historic/?duration=${duration}${keys}`), seconds(), duration);
     },
     nearestFresh: async (lat, lon) => nearestStations(await around(lat, lon), { lat, lon }, seconds()).find((s) => !s.stale) ?? null
   };
