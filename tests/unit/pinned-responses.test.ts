@@ -162,3 +162,41 @@ describe('PinnedResponseCache under PointClient', () => {
     expect((await cache.get(URL_A))?.data).toEqual({ v: 'live' });
   });
 });
+
+describe('a kept answer that is not the very one asked', () => {
+  const now = () => 100 * HOUR;
+  const plan = (days: string) => `https://api.open-meteo.com/v1/forecast?latitude=48.3800,48.2800&longitude=-4.4900,-4.6000&hourly=wind_speed_10m&${days}`;
+  const place = (lat: string, lon: string) => `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=wind_speed_10m&forecast_days=16`;
+  const KEPT = place('48.4000', '-4.5000');
+  const region = manifest('a', { route: { track: [], answers: [{ url: plan('forecast_days=3'), cost: 1 }] }, places: [{ name: '', lat: 48.4, lon: -4.5, urls: [KEPT] }] });
+  const cut = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+
+  it('is the same request made on another day: found without network, as a copy with its date', async () => {
+    const { caches, cache } = setup([region], now);
+    await pin(caches, regionCacheName('a'), plan('forecast_days=3'), { v: 'kept' }, 99.9 * HOUR);
+    const client = new PointClient({ cache, fetcher: cut, now });
+    expect(await client.get(plan('forecast_days=2&past_days=1'), { cost: 1 })).toEqual({ data: { v: 'kept' }, stale: true, fetchedAt: 99.9 * HOUR });
+    await expect(client.get(plan('forecast_days=2').replace('48.3800', '48.3900'), { cost: 1 })).rejects.toThrow();
+  });
+
+  it('never stands in for an answer the network can give', async () => {
+    const { caches, cache } = setup([region], now);
+    await pin(caches, regionCacheName('a'), plan('forecast_days=3'), { v: 'kept' }, 99.9 * HOUR);
+    const client = new PointClient({ cache, fetcher: async () => new Response('{"v":"live"}'), now });
+    expect((await client.get(plan('forecast_days=2'), { cost: 1 })).data).toEqual({ v: 'live' });
+  });
+
+  it('is that of a place nearby only for whom accepts it, with the distance', async () => {
+    const { caches, cache } = setup([region], now);
+    await pin(caches, regionCacheName('a'), KEPT, { v: 'near' }, HOUR);
+    const client = new PointClient({ cache, fetcher: cut, now });
+    const asked = place('48.4500', '-4.5000');
+    await expect(client.get(asked, { cost: 1 })).rejects.toThrow();
+    const r = await client.get(asked, { cost: 1, nearKm: 10 });
+    expect(r).toMatchObject({ data: { v: 'near' }, stale: true, fetchedAt: HOUR });
+    expect(r.awayKm).toBeCloseTo(5.6, 0);
+    await expect(client.get(place('48.6000', '-4.5000'), { cost: 1, nearKm: 10 })).rejects.toThrow();
+  });
+});

@@ -18,6 +18,7 @@ import { forecastRestUrl, REST_VARIABLES } from '../panels/meteogram';
 import { haversine } from '../tools/geo';
 import { blockCacheUrl, type Capture } from './pinned-blocks';
 import { SAVED_AT_HEADER, type pin } from './pinned-responses';
+import { KEPT_ROUTES, routeBox, routeKey, routePlaces, routeTiles, type Answer } from './route-pack';
 import {
   BASEMAP_ASSETS,
   META_MODIFIED_HEADER,
@@ -29,6 +30,7 @@ import {
   estimatePointsBytes,
   estimateRasterBytes,
   estimateStepBytes,
+  estimateTilesBytes,
   rasterTiles,
   rawVariableCount,
   regionBytes,
@@ -94,6 +96,13 @@ export interface PlanRequest {
   waveModel: ModelInfo;
   waypoints: readonly PlaceCandidate[];
   favourites: readonly PlaceCandidate[];
+}
+
+/** A route to take along: its track and the forecast requests its plan was made from. */
+export interface RouteRequest {
+  name: string;
+  track: readonly { lat: number; lon: number }[];
+  answers: readonly Answer[];
 }
 
 export type PlaceSources = Pick<PlanRequest, 'waypoints' | 'favourites'>;
@@ -186,6 +195,22 @@ function pointRequests({ lat, lon }: Pick<PlaceCandidate, 'lat' | 'lon'>): Point
     { url: forecastRestUrl(lat, lon), cost: estimateCost({ variables: REST_VARIABLES.length, days: REST_DAYS }), marine: false },
     { url: marineUrl(lat, lon), cost: estimateCost(MARINE_COST), marine: true }
   ];
+}
+
+/** The forecast requests a region pins, with the place each belongs to. */
+function pinnedRequests({ places, route }: RegionManifest): (PointRequest & { place?: PlaceRecord })[] {
+  // The figures of the plan first: they are what the sailor leaves with
+  return [...(route?.answers ?? []).map((a) => ({ ...a, marine: false })), ...places.flatMap((place) => pointRequests(place).map((r) => ({ ...r, place })))];
+}
+
+/** The tiles of a region: its box, or the way along its route. */
+function basemapTiles({ bbox, route }: Pick<RegionManifest, 'bbox' | 'route'>): { vector: Tile[]; raster: Tile[]; ceiling: number } {
+  if (route) {
+    const { tiles, maxZoom } = routeTiles(route.track);
+    return { vector: tiles, raster: rasterTiles(bbox, maxZoom), ceiling: maxZoom };
+  }
+  const ceiling = basemapZoomCeiling(bbox);
+  return { vector: regionTiles(bbox, ceiling), raster: rasterTiles(bbox, ceiling), ceiling };
 }
 
 /** Route waypoints first, then the favourites nearest the centre, inside the area only. */
@@ -315,6 +340,39 @@ export class Downloader {
     return this.size('update', manifest, { atmosphere, waves });
   }
 
+  /** What a route takes along: kept again, only its forecast is asked for. No field of the map: that is what weighs. */
+  async planRoute({ name, track, answers }: RouteRequest): Promise<DownloadPlan> {
+    const now = this.deps.now();
+    const id = routeKey(track);
+    const stored = this.deps.store.get(id);
+    const round = (v: number) => Number(v.toFixed(5));
+    const held = stored && !stored.erased ? structuredClone(stored) : null;
+    const manifest: RegionManifest = {
+      ...(held ?? emptyManifest(id, now)),
+      name,
+      bbox: routeBox(track),
+      route: { track: track.map((p) => ({ lat: round(p.lat), lon: round(p.lon) })), answers: answers.map((a) => ({ ...a })) },
+      places: routePlaces(track).map((p) => ({ ...p, urls: [] }))
+    };
+    if (held) manifest.update = { startedAt: now, weatherBytes: 0 };
+    const plan = emptyPlan(held ? 'update' : 'create', manifest, null);
+    if (!this.deps.caches || !this.deps.store.available) return { ...plan, refusal: 'unsupported' };
+    // The number of tiles is bounded along the track: only a box that means nothing is refused
+    const bad = validateBBox(manifest.bbox);
+    if (bad === 'invalid' || bad === 'antimeridian') return { ...plan, refusal: bad };
+    const { vector, raster } = basemapTiles(manifest);
+    plan.tiles = vector.length + raster.length;
+    plan.estimate.basemap = estimateTilesBytes(vector) + raster.length * REGION_LIMITS.rasterTileBytes;
+    plan.estimate.points = estimatePointsBytes(manifest.places.length + answers.length);
+    return this.withinBudgets(plan);
+  }
+
+  /** Remove the routes kept before the last ones, never one of `inUse`. */
+  async pruneRoutes(inUse: readonly string[] = []): Promise<void> {
+    const routes = this.deps.store.list().filter((r) => r.route).sort((a, b) => b.savedAt - a.savedAt);
+    for (const r of routes.slice(KEPT_ROUTES)) if (!inUse.includes(r.id) && r.id !== this.activeRegionId) await this.remove(r.id);
+  }
+
   private async size(mode: 'create' | 'update', manifest: RegionManifest, models: { atmosphere: ModelInfo; waves?: ModelInfo }): Promise<DownloadPlan> {
     const plan = emptyPlan(mode, manifest, null);
     const refuse = (refusal: RefusalReason): DownloadPlan => ({ ...plan, refusal });
@@ -372,6 +430,11 @@ export class Downloader {
     } else {
       manifest.sources = records;
     }
+    return this.withinBudgets(plan);
+  }
+
+  private async withinBudgets(plan: DownloadPlan): Promise<DownloadPlan> {
+    const { manifest, mode } = plan;
     const { basemap, weather, points } = plan.estimate;
     plan.estimate.total = basemap + weather + points;
 
@@ -519,8 +582,8 @@ export class Downloader {
       await this.deps.wakeLock.release();
     }
 
-    const weatherMissing = (manifest.nextSources ?? manifest.sources).some((s) => s.files.some((f) => !this.isStoredFile(run, s, f)));
-    if (!stopReason && updating && weatherMissing) stopReason = 'missing-items';
+    const forecastMissing = (manifest.route !== undefined && manifest.missing.length > 0) || (manifest.nextSources ?? manifest.sources).some((s) => s.files.some((f) => !this.isStoredFile(run, s, f)));
+    if (!stopReason && updating && forecastMissing) stopReason = 'missing-items';
     if (!stopReason) {
       try {
         if (updating) await this.swap(run);
@@ -611,9 +674,7 @@ export class Downloader {
     run.phase = 'basemap';
     const { manifest, controller } = run;
     const part = manifest.progress.basemap;
-    const ceiling = basemapZoomCeiling(manifest.bbox);
-    const vector = regionTiles(manifest.bbox, ceiling);
-    const raster = rasterTiles(manifest.bbox, ceiling);
+    const { vector, raster, ceiling } = basemapTiles(manifest);
     // Styles and TileJSON; the rest is known once they are read
     const documents = BASEMAP_ASSETS.styleUrls.length + 1;
     part.done = 0;
@@ -843,7 +904,8 @@ export class Downloader {
     const { signal } = run.controller;
     const part = manifest.progress.points;
     part.done = 0;
-    part.total = manifest.places.reduce((n, p) => n + pointRequests(p).length, 0);
+    const requests = pinnedRequests(manifest);
+    part.total = requests.length;
     let seen = 0;
     const count = (bytes: number) => {
       seen += bytes;
@@ -852,46 +914,44 @@ export class Downloader {
       run.expected.points = Math.max(run.expected.points, part.bytes);
     };
 
-    for (const place of manifest.places) {
-      for (const { url, cost, marine } of pointRequests(place)) {
-        await this.gate(run);
-        const held = await run.cache.match(url);
-        // An update refreshes what was pinned before it began
-        if (held && (!manifest.update || Number(held.headers.get(SAVED_AT_HEADER)) >= manifest.update.startedAt)) {
-          count((await held.arrayBuffer()).byteLength);
-          addUrl(place, url);
-          this.emit(run);
-          continue;
-        }
-        // A refresh that fails leaves the older answer, which still takes its room
-        const keepOld = async () => {
-          if (held) seen += (await held.arrayBuffer()).byteLength;
-        };
-        try {
-          const result = await this.deps.client.get<unknown>(url, { cost, ttlMs: POINT_TTL_MS, signal });
-          signal.throwIfAborted();
-          // A recent answer is flagged stale whenever the connectivity state reads offline: it is
-          // still good. Only an older copy, served because the request failed, is a gap.
-          if (result.stale && this.deps.now() - result.fetchedAt >= POINT_TTL_MS) {
-            manifest.missing.push(url);
-            await keepOld();
-          } else {
-            await this.deps.pin(this.deps.caches!, run.cacheName, url, result.data, result.fetchedAt);
-            count(new TextEncoder().encode(JSON.stringify(result.data)).byteLength);
-            addUrl(place, url);
-          }
-        } catch (error) {
-          signal.throwIfAborted();
-          if (isQuota(error)) throw new Stop('storage-full');
-          await keepOld();
-          // Inland there is no sea forecast: the answer is a refusal, not a gap
-          if (marine && error instanceof UpstreamError && error.status < 500) part.done++;
-          else manifest.missing.push(url);
-        }
+    for (const [index, { url, cost, marine, place }] of requests.entries()) {
+      await this.gate(run);
+      const held = await run.cache.match(url);
+      // An update refreshes what was pinned before it began
+      if (held && (!manifest.update || Number(held.headers.get(SAVED_AT_HEADER)) >= manifest.update.startedAt)) {
+        count((await held.arrayBuffer()).byteLength);
+        addUrl(place, url);
         this.emit(run);
-        this.checkRegions(run);
+        continue;
       }
-      this.save(run);
+      // A refresh that fails leaves the older answer, which still takes its room
+      const keepOld = async () => {
+        if (held) seen += (await held.arrayBuffer()).byteLength;
+      };
+      try {
+        const result = await this.deps.client.get<unknown>(url, { cost, ttlMs: POINT_TTL_MS, signal });
+        signal.throwIfAborted();
+        // A recent answer is flagged stale whenever the connectivity state reads offline: it is
+        // still good. Only an older copy, served because the request failed, is a gap.
+        if (result.stale && this.deps.now() - result.fetchedAt >= POINT_TTL_MS) {
+          manifest.missing.push(url);
+          await keepOld();
+        } else {
+          await this.deps.pin(this.deps.caches!, run.cacheName, url, result.data, result.fetchedAt);
+          count(new TextEncoder().encode(JSON.stringify(result.data)).byteLength);
+          addUrl(place, url);
+        }
+      } catch (error) {
+        signal.throwIfAborted();
+        if (isQuota(error)) throw new Stop('storage-full');
+        await keepOld();
+        // Inland there is no sea forecast: the answer is a refusal, not a gap
+        if (marine && error instanceof UpstreamError && error.status < 500) part.done++;
+        else manifest.missing.push(url);
+      }
+      this.emit(run);
+      this.checkRegions(run);
+      if (requests[index + 1]?.place !== place) this.save(run);
     }
     if (manifest.missing.length === 0) part.bytes = seen;
   }
@@ -906,7 +966,7 @@ export class Downloader {
     const { manifest, cache } = run;
     const sources = manifest.nextSources ?? manifest.sources;
     const files = new Set(sources.flatMap((s) => s.files.map((f) => f.url)));
-    const points = new Set(manifest.places.flatMap((p) => pointRequests(p).map((r) => r.url)));
+    const points = new Set(pinnedRequests(manifest).map((r) => new URL(r.url).href));
     manifest.sources = sources;
     delete manifest.nextSources;
     delete manifest.update;
@@ -939,8 +999,8 @@ const POINT_ORIGINS = [forecastWindUrl(0, 0), marineUrl(0, 0)].map((u) => new UR
 
 const isPointUrl = (url: string): boolean => POINT_ORIGINS.some((origin) => url.startsWith(`${origin}/`));
 
-function addUrl(place: PlaceRecord, url: string): void {
-  if (!place.urls.includes(url)) place.urls = [...place.urls, url];
+function addUrl(place: PlaceRecord | undefined, url: string): void {
+  if (place && !place.urls.includes(url)) place.urls = [...place.urls, url];
 }
 
 /** The cache was gone: nothing the manifest counted is stored any more. */

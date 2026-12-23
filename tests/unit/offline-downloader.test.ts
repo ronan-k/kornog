@@ -20,6 +20,7 @@ import {
   regionTiles,
   type RegionBBox
 } from '../../src/offline/regions';
+import { MAX_ROUTE_TILES, routeTiles } from '../../src/offline/route-pack';
 import { RegionStore } from '../../src/offline/store';
 import { ScreenWakeLock } from '../../src/offline/wake-lock';
 
@@ -759,5 +760,75 @@ describe('remove', () => {
     await done;
     expect(t.caches.stores.size).toBe(0);
     expect(t.store.list()).toEqual([]);
+  });
+});
+
+describe('a route kept for the sea', () => {
+  const TRACK = [{ lat: 48.38, lon: -4.5 }, { lat: 48.33, lon: -4.6 }, { lat: 48.28, lon: -4.6 }];
+  const ALONG = 'https://api.open-meteo.com/v1/forecast?latitude=48.3800,48.2800&longitude=-4.5000,-4.6000&hourly=wind_speed_10m&forecast_days=2';
+  const route = { name: 'Brest – Camaret', track: TRACK, answers: [{ url: ALONG, cost: 2 }] };
+
+  it('keeps the chart around the track, the forecast along it and that of places on it, without any field of the map', async () => {
+    const t = setup();
+    const MARKS = 'https://app.test/seamarks/48_-5.json';
+    t.deps.marks = () => [MARKS];
+    const plan = await t.downloader.planRoute(route);
+    expect(plan.refusal).toBeNull();
+    expect(plan.tiles).toBeLessThanOrEqual(MAX_ROUTE_TILES);
+    expect(t.world.requests).toEqual([]);
+    expect(await t.downloader.start(plan)).toEqual({ status: 'complete', regionId: plan.manifest.id });
+    const kept = t.store.get(plan.manifest.id)!;
+    expect(kept.route!.answers).toEqual(route.answers);
+    expect(kept.basemap!.maxZoom).toBe(14);
+    expect(kept.sources).toEqual([]);
+    expect(kept.places.length).toBeGreaterThan(1);
+    expect(kept.places.length).toBeLessThanOrEqual(REGION_LIMITS.maxPlaces);
+    const urls = t.caches.urls(kept.id);
+    expect(urls.filter(isVectorTile).length).toBe(routeTiles(TRACK).tiles.length);
+    for (const url of [ALONG, MARKS, forecastWindUrl(kept.places[0].lat, kept.places[0].lon)]) expect(urls).toContain(new URL(url).href);
+    expect(t.world.peak).toBeLessThanOrEqual(REGION_LIMITS.maxParallelBasemapRequests);
+    // The stored index is read back whole
+    expect(new RegionStore(t.storage).get(kept.id)?.route?.track.length).toBe(TRACK.length);
+  });
+
+  it('kept again, renews the forecast and asks no tile twice', async () => {
+    const t = setup();
+    await t.downloader.start(await t.downloader.planRoute(route));
+    t.world.requests.length = 0;
+    t.world.now += 6 * HOUR;
+    const plan = await t.downloader.planRoute(route);
+    expect((await t.downloader.start(plan)).status).toBe('complete');
+    expect(gets(t.world.requests).filter(isVectorTile)).toEqual([]);
+    expect(gets(t.world.requests)).toContain(ALONG);
+    expect(t.caches.urls(plan.manifest.id)).toContain(new URL(ALONG).href);
+    expect(t.store.list().length).toBe(1);
+    expect(t.store.get(plan.manifest.id)!.savedAt).toBe(t.world.now);
+  });
+
+  it('renewed without network, leaves the forecast kept before', async () => {
+    const t = setup();
+    const plan = await t.downloader.planRoute(route);
+    await t.downloader.start(plan);
+    t.world.now += 6 * HOUR;
+    t.world.pointAnswer = () => new Error('cut');
+    expect((await t.downloader.start(await t.downloader.planRoute(route))).status).toBe('incomplete');
+    const kept = t.store.get(plan.manifest.id)!;
+    expect(kept.savedAt).toBe(NOW);
+    expect(t.caches.urls(kept.id)).toContain(new URL(ALONG).href);
+  });
+
+  it('keeps the two last routes, and the one being sailed', async () => {
+    const t = setup();
+    await t.download();
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      t.world.now += HOUR;
+      const plan = await t.downloader.planRoute({ ...route, track: TRACK.map((p) => ({ ...p, lon: p.lon - i / 100 })) });
+      ids.push(plan.manifest.id);
+      await t.downloader.start(plan);
+      await t.downloader.pruneRoutes([ids[0]]);
+    }
+    expect(t.store.list().map((r) => r.id)).toEqual(['r1', ids[0], ids[2], ids[3]]);
+    expect(t.caches.stores.has(regionCacheName(ids[1]))).toBe(false);
   });
 });

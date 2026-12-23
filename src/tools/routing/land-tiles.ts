@@ -205,7 +205,7 @@ export function planMask(points: LatLon[], maxZoom: number, spread = 1): MaskPla
 }
 
 /** Tiles a path crosses at a zoom, with those its margin touches. */
-function tilesAlong(path: LatLon[], z: number, marginKm: number): TileId[] {
+export function tilesAlong(path: LatLon[], z: number, marginKm: number): TileId[] {
   const n = 2 ** z;
   const out = new Map<number, TileId>();
   const tileKm = (40030 * Math.cos((path[0].lat * Math.PI) / 180)) / n;

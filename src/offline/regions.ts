@@ -109,6 +109,13 @@ export interface BasemapRecord {
   attribution: string;
 }
 
+/** Set when the region follows a route instead of filling its box: see route-pack.ts. */
+export interface RouteRecord {
+  track: { lat: number; lon: number }[];
+  /** The forecast requests of its plan, pinned with it. */
+  answers: { url: string; cost: number }[];
+}
+
 export interface PartProgress {
   bytes: number;
   done: number;
@@ -132,6 +139,7 @@ export interface RegionManifest {
   /** Sources of an update in progress; `sources` stays readable until it completes. */
   nextSources?: SourceRecord[];
   places: PlaceRecord[];
+  route?: RouteRecord;
   progress: { basemap: PartProgress; weather: PartProgress; points: PartProgress };
   /** Items that could not be stored. */
   missing: string[];
@@ -208,6 +216,11 @@ export function zoomCeiling(bbox: RegionBBox): number {
  * OpenFreeMap's offline limit) and are part of the size estimate. The functions above stay
  * vector only; the three below add the raster tiles.
  */
+
+/** The same average sizes, for a list of tiles. */
+export function estimateTilesBytes(tiles: readonly Tile[]): number {
+  return tiles.reduce((n, { z }) => n + (REGION_LIMITS.tileBytesByZoom.find((b) => z <= b.upTo)?.bytes ?? 0), REGION_LIMITS.styleAssetBytes);
+}
 
 export function rasterTiles(bbox: RegionBBox, maxZoom: number = basemapZoomCeiling(bbox)): Tile[] {
   return regionTiles(bbox, Math.min(REGION_LIMITS.naturalEarthMaxZoom, maxZoom));

@@ -4,11 +4,15 @@ export interface CachedEntry<T = unknown> {
   key: string;
   savedAt: number;
   data: T;
+  /** Kept for another place, this far from the one asked. */
+  awayKm?: number;
 }
 
 export interface ResponseCache {
   get<T>(key: string): Promise<CachedEntry<T> | undefined>;
   set<T>(key: string, data: T): Promise<void>;
+  /** For want of the answer asked: the same request made on another day, or for a place within `nearKm`. */
+  near?<T>(key: string, nearKm?: number): Promise<CachedEntry<T> | undefined>;
 }
 
 /** In-memory cache, used in tests and when IndexedDB is unavailable (private mode). */

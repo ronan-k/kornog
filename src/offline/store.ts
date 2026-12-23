@@ -209,6 +209,7 @@ const checkManifest = shape({
   sources: listOf(isSource),
   nextSources: optional(listOf(isSource)),
   places: listOf(shape({ name: isString, lat: isNumber, lon: isNumber, urls: listOf(isString) })),
+  route: optional(shape({ track: listOf(shape({ lat: isNumber, lon: isNumber })), answers: listOf(shape({ url: isString, cost: isNumber })) })),
   progress: shape({ basemap: isProgress, weather: isProgress, points: isProgress }),
   missing: listOf(isString),
   complete: isBoolean,

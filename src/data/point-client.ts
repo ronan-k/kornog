@@ -7,7 +7,7 @@
  * honours `retry-after`, shares identical requests in flight and caches responses.
  */
 import { L } from '../i18n';
-import type { ResponseCache } from './cache';
+import type { CachedEntry, ResponseCache } from './cache';
 import { withTimeout } from './timeout';
 
 export const API = {
@@ -163,12 +163,16 @@ export interface GetOptions {
   /** Max age of a cached response before refetching. */
   ttlMs?: number;
   signal?: AbortSignal;
+  /** Without network, the answer kept for a place this near will do: `awayKm` then says how far it is. */
+  nearKm?: number;
 }
 
 export interface Result<T> {
   data: T;
   stale: boolean;
   fetchedAt: number;
+  /** Set when the answer is that of another place, this far. */
+  awayKm?: number;
 }
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
@@ -219,8 +223,17 @@ export class PointClient {
     if (cached && now - cached.savedAt < (options.ttlMs ?? 30 * 60_000)) {
       return { data: cached.data, stale: this.opts.offline?.() ?? false, fetchedAt: cached.savedAt };
     }
-    const existing = this.inflight.get(url);
-    if (existing) return existing as Promise<Result<T>>;
+    const existing = this.inflight.get(url) as Promise<Result<T>> | undefined;
+    return (existing ?? this.ask<T>(url, options, cached)).catch(async (e: unknown) => {
+      // No answer at all: what was kept for a route may still do, as a copy
+      const refused = options.signal?.aborted || (e instanceof UpstreamError && e.status < 500);
+      const kept = refused ? undefined : await this.opts.cache.near?.<T>(url, options.nearKm);
+      if (!kept) throw e;
+      return { data: kept.data, stale: true, fetchedAt: kept.savedAt, ...(kept.awayKm === undefined ? {} : { awayKm: kept.awayKm }) };
+    });
+  }
+
+  private ask<T>(url: string, options: GetOptions, cached: CachedEntry<T> | undefined): Promise<Result<T>> {
     const p = this.fetchAndStore<T>(url, options, cached?.data, cached?.savedAt).finally(() => this.inflight.delete(url));
     this.inflight.set(url, p as Promise<Result<unknown>>);
     return p;
