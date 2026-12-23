@@ -25,7 +25,12 @@ const rough = (p: PassageCrossing | undefined) => !!p && (p.against || p.across 
 export const passageOf = (c: GateCrossing, passages: readonly PassageCrossing[]): PassageCrossing | undefined =>
   passages.filter((x) => x.name === c.gate.name).sort((a, b) => Math.abs((a.fromMs + a.toMs) / 2 - c.atMs) - Math.abs((b.fromMs + b.toMs) / 2 - c.atMs))[0];
 
-const driftWords = (kn: number, units: UnitPrefs) => L(`courant de travers jusqu’à ${knots(kn, units)}`, `cross stream up to ${knots(kn, units)}`);
+export const driftWords = (kn: number, units: UnitPrefs) => L(`courant de travers jusqu’à ${knots(kn, units)}`, `cross stream up to ${knots(kn, units)}`);
+/** The strongest cross stream of the passes taken at their least bad hour; null when they are good ones. */
+export const driftOf = (passages: readonly PassageCrossing[] | undefined, units: UnitPrefs): string | null => {
+  const kn = Math.max(0, ...(passages ?? []).map((p) => p.driftKn ?? 0));
+  return kn ? driftWords(kn, units) : null;
+};
 
 /** « Raz de Sein : vous y passez à 14:20, courant contre vous (3,1 nd). Passez entre 11:40 et 12:30. » */
 export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units: UnitPrefs = DEFAULT_UNITS, startMs = c.atMs, listed = false): string {

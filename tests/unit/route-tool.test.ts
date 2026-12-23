@@ -325,6 +325,12 @@ describe('passage plan through the Raz de Sein', () => {
       await until(() => /bonne heure de marée|heure la moins mauvaise/.test(t.text('.gates')));
     }
     expect(t.host.querySelector('[data-testid="route-gates-leave"]')).toBeNull();
+    // Swept across at more than half its speed: neither the card nor the verdict is green
+    if (/moins mauvaise/.test(t.text('.gates')) && !t.host.querySelector('[data-testid="route-over-limits"]')) {
+      expect(t.text('[data-choice="short"]')).toMatch(/courant de travers jusqu’à \d,\d nd/);
+      expect(t.host.querySelector('.route-choice__note--fits')).toBeNull();
+      expect(t.host.querySelector('.route-verdict--neutral')).not.toBeNull();
+    }
     t.close();
   });
   it('a route away from any pass shows nothing of it', async () => {

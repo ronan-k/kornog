@@ -67,7 +67,7 @@ import { portEnds } from './port-access-view';
 import { crossings, crossingText, STREAMS_IGNORED, STREAMS_SOURCE, STREAMS_UNDERSTATED, trackNodes, unknownStreams, type PassageWind, type RouteNode } from './routing/passages';
 import { fetchRouteWaves } from './routing/waves';
 import { createArriveBefore, latestText, suggestedArrival } from './arrive-before';
-import { gateText, passageOf, renderGates } from './gates-view';
+import { driftOf, gateText, passageOf, renderGates } from './gates-view';
 import { openBoard, type BoardInput } from './board-view';
 import { createRouteReady, noting } from './route-ready';
 import { routeBox, routeKey, type Answer } from '../offline/route-pack';
@@ -853,7 +853,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (calm) return h('p.route-verdict.route-verdict--calm', null, icon(ICONS.minus), h('span', null, h('strong', null, calm), ' ', limitsButton()));
     const own = ctx.settings.get().windowChosen;
     // A tick would read « all is well », tide included
-    const wary = o.met && portsAt(o.met.departureMs, o.doubt ? null : o.met.etaMs)?.caution;
+    const wary = (o.met && driftOf(o.met.passages, units())) || (o.met && portsAt(o.met.departureMs, o.doubt ? null : o.met.etaMs)?.caution);
     return h('p.route-verdict', { class: wary ? 'route-verdict--neutral' : undefined }, icon(wary ? ICONS.info : ICONS.check), h('span', null, h('strong', null, own ? L('Météo dans vos limites', 'Weather within your limits') : L('Météo dans les limites par défaut', 'Weather within the default limits')), L(` : ${limitsText(limits(), units())}.`, `: ${limitsText(limits(), units())}.`)));
   }
 
@@ -1497,7 +1497,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const known = judged?.breaches.some((b) => b !== 'gustUnknown' && b !== 'waveUnknown');
       const note = !judged ? undefined : !judged.breaches.length ? (judged.calm ? L('possible, trop calme', 'possible, too calm') : L('dans les limites', 'within limits')) : known ? L('hors limites', 'outside limits') : L('limites non vérifiables', 'limits cannot be checked');
       const unknown = judged && !judged.breaches.length && unknownStreams(judged.passages).length ? { short: L('courant non connu dans un passage', 'stream not known in a passage') } : null;
-      const wary = unknown ?? (judged && !judged.breaches.length ? portsAt(judged.departureMs, judged.etaMs)?.caution : null);
+      const drift = judged && !judged.breaches.length ? driftOf(judged.passages, units()) : null;
+      const wary = unknown ?? (drift ? { short: drift } : null) ?? (judged && !judged.breaches.length ? portsAt(judged.departureMs, judged.etaMs)?.caution : null);
       const even = notFaster();
       const title = !even ? TITLE[id] : id === 'fast' ? L('Route optimisée', 'Optimised route') : o.doubt ? TITLE.short : L('Au plus court et au plus rapide', 'Shortest and fastest');
       if (even && id === 'fast' && chosenId() !== 'fast') return { id, title, state: 'ready', line: o.doubt ? L('L’optimisation ne change rien ici : arrivée non fiable aussi.', 'Optimising changes nothing here: arrival not reliable either.') : L(`L’optimisation ne gagne rien ici (${formatDuration(o.result.durationH)}).`, `Optimising gains nothing here (${formatDuration(o.result.durationH)}).`) };
@@ -1519,7 +1520,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return { id: 'best', title, state: 'ready', main: clock(r.departureMs), detail: L(`${formatDuration(r.durationH)} · arr. ${clock(r.etaMs)}`, `${formatDuration(r.durationH)} · arr. ${clock(r.etaMs)}`), ...bestNote(r) };
   }
   function bestNote(r: JudgedOk): Pick<Choice, 'note' | 'fits'> {
-    const wary = portsAt(r.departureMs, r.etaMs)?.caution;
+    const drift = driftOf(r.passages, units());
+    const wary = drift ? { short: drift } : portsAt(r.departureMs, r.etaMs)?.caution;
     if (!wary && r.calm) return { note: L('possible, trop calme', 'possible, too calm') };
     return wary ? { note: wary.short } : { note: L('dans les limites', 'within limits'), fits: true };
   }
