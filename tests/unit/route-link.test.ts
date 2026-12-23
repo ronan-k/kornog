@@ -17,6 +17,18 @@ describe('a route in the address', () => {
     expect(r.points[0]).toMatchObject({ name: 'Port d’Étel, quai nord' });
     expect(r.points[1]).toEqual({ lat: 1, lon: 2 });
   });
+  it('carries the boat it was computed for, where the versions before read the same route without it', () => {
+    const at = encodeRoute({ points: [A, B], departure: '2026-12-24T09:00:00.000Z', choice: 'fast', boat: 'orc:jboatsj80' });
+    expect(at).toMatch(/@2026-12-24T09:00Z@orc:jboatsj80!rapide$/);
+    expect(decodeRoute(at)).toMatchObject({ departure: '2026-12-24T09:00:00.000Z', choice: 'fast', boat: 'orc:jboatsj80' });
+    const now = encodeRoute({ points: [A, B], boat: 'croiseur-36' });
+    expect(decodeRoute(now)).toEqual({ points: decodeRoute(encodeRoute({ points: [A, B] }))!.points, boat: 'croiseur-36' });
+    // How the versions before cut it: places, then departure, the rest ignored
+    const [, dep] = at.replace('!rapide', '').split('@');
+    expect(new Date(dep).toISOString()).toBe('2026-12-24T09:00:00.000Z');
+    expect(now.split('@')[1]).toBe('');
+    expect(decodeRoute('1,1;2,2@@<b>x</b>')).toEqual({ points: [{ lat: 1, lon: 1 }, { lat: 2, lon: 2 }] });
+  });
   it('never writes the position of the sailor', () => {
     const text = encodeRoute({ points: [{ lat: 47.1234, lon: -3.5678, name: 'Ma position', here: true }, B] });
     expect(text).not.toContain('47.12');

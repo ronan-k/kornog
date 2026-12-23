@@ -491,3 +491,8 @@
 .route-morning .btn {
   min-height: var(--touch-target);
 }
+
+.route-sender {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}

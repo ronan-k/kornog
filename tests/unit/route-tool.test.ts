@@ -457,6 +457,49 @@ describe('a stream against the boat in the Raz de Sein', () => {
   });
 });
 
+describe('a route received from another boat', () => {
+  const received = async (boat?: string, profile?: string) => {
+    if (profile) localStorage.setItem('kornog.polar.v1', JSON.stringify({ profile, chosen: true }));
+    const t = open([]);
+    t.close();
+    t.ctx.store.update({ route: { points: [A, B], departure: '2026-12-23T09:00:00.000Z', ...(boat ? { boat } : {}) } });
+    document.querySelector<HTMLButtonElement>('[data-tool="route"]')!.click();
+    await until(() => planOf(t.host));
+    return t;
+  };
+  const NOTE = '[data-testid="route-sender-boat"]';
+  it('says that the hours are for the boat of the reader, not for the one it was sent for', async () => {
+    const t = await received('sport-25');
+    await until(() => /25 pieds/.test(t.text(NOTE)));
+    expect(t.text(NOTE)).toBe('Route envoyée pour un autre bateau (Voilier de sport 25 pieds). Ici, durée et heures sont calculées pour le profil par défaut : Croiseur 36 pieds.');
+    // The address now tells the boat of who shares it next
+    expect(t.ctx.store.get().route!.boat).toBe('croiseur-36');
+    t.close();
+  });
+  it('a link without its boat says for which boat it is computed', async () => {
+    const t = await received(undefined, 'croiseur-30');
+    expect(t.text(NOTE)).toBe('Durée et heures calculées pour votre bateau (Croiseur 30 pieds), pas forcément celui de qui a envoyé la route.');
+    t.close();
+  });
+  it('nothing to say for the same boat, nor of a route of one’s own', async () => {
+    const same = await received('petit-6m', 'petit-6m');
+    expect(same.host.querySelector<HTMLElement>(NOTE)!.hidden).toBe(true);
+    same.close();
+    const own = open();
+    await until(() => planOf(own.host));
+    expect(own.host.querySelector<HTMLElement>(NOTE)!.hidden).toBe(true);
+    own.close();
+  });
+  it('the name of a polar of one’s own stays on the device', async () => {
+    const polar = { id: 'custom', label: 'Bateau de Jean', twa: [40, 90, 150], tws: [6, 12, 20], speeds: [[4, 6, 7], [5, 7, 8], [4, 6, 8]] };
+    localStorage.setItem('kornog.polar.v1', JSON.stringify({ profile: 'custom', custom: polar, chosen: true }));
+    const t = open();
+    await until(() => planOf(t.host));
+    expect(t.ctx.store.get().route!.boat).toBe('perso');
+    t.close();
+  });
+});
+
 describe('asked in the evening', () => {
   const morning = (t: ReturnType<typeof open>) => t.host.querySelector<HTMLButtonElement>('[data-testid="route-morning"] button');
   it('a sailor by day is offered tomorrow after sunrise, and the plan for tonight stays', async () => {

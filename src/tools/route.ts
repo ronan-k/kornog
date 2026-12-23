@@ -47,6 +47,7 @@ import { HomePort } from '../state/home';
 import { encodeState } from '../state/url';
 import { SNAP_FRACTIONS, type Snap } from '../ui/sheet';
 import { boatButton } from './boat-picker';
+import { boatToken, createSenderNote } from './route-boat';
 import { boatChosen, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, polarOrigin, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, withMargin, type CalcMode, type Polar, type PolarOrigin } from './polars';
 import { RoutingOverlay } from './routing/overlay';
 import { assumptions, attachField, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFromTimeStep, parseGpx, summarize, type PlanLeg } from './routing/plan';
@@ -563,6 +564,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const totalLine = h('p.tool__total');
   const optionHost = h('div.route__shown');
   const passBox = h('div.route__pass');
+  const sender = createSenderNote();
+  /** The route received by link: where it goes, and the boat it was sent for. */
+  let sent: { to: string; boat: string | undefined } | null = null;
+  const goal = () => (complete() ? JSON.stringify(placed().slice(-1).map((p) => [p.lat, p.lon])) : '');
   const sweepBox = h('div.route__sweep', { hidden: true });
   const choices = createChoices((id) => (id === 'best' ? takeBest() : choose(id)));
 
@@ -936,7 +941,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   /** The route as the address carries it; null until both ends are known. */
   function routeLink(): RouteLink | null {
     if (!complete()) return null;
-    return { points: placed().map((p) => (p.here ? { here: true as const } : p)), ...(when !== 'now' ? { departure: new Date(departure).toISOString() } : {}), ...(chosenId() === 'fast' ? { choice: 'fast' as const } : {}) };
+    return { points: placed().map((p) => (p.here ? { here: true as const } : p)), ...(when !== 'now' ? { departure: new Date(departure).toISOString() } : {}), ...(chosenId() === 'fast' ? { choice: 'fast' as const } : {}), ...(polarMode() ? { boat: boatToken(prefs) } : {}) };
   }
   const actions = h('div.route-actions', { hidden: true }, navBtn, saveBtn, shareBtn, shareMenu);
   /** What of this route is on the device, for a passage without network. */
@@ -1200,6 +1205,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       prefs = next;
       showEfficiency();
       polarPanel.refresh();
+      publish();
       redo();
     }
   });
@@ -1449,6 +1455,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   /** The result of the route chosen, and everything that follows it: exports, navigation, map. */
   function showChosen() {
     const o = chosen();
+    sender.show(sent && polarMode() && sent.to === goal() ? sent.boat : null, prefs);
     if (optionHost.firstElementChild !== o.body) optionHost.replaceChildren(o.body);
     passBox.replaceChildren(...(o.pass ? [o.pass] : []));
     // Setting off is not the thing to do on an arrival that does not hold
@@ -2523,6 +2530,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   }
   wp.points = placed();
   wp.render();
+  if (link) sent = { to: goal(), boat: link.boat };
 
   /** An empty departure: my position when it can be had without a question, else my port, else the field itself. */
   async function prefillStart(ask: boolean, positionOnly: boolean) {
@@ -2563,7 +2571,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   clear(host);
   showKnots();
   // A navigation cut short: its route comes before another is asked for
-  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, zoneNote, choices.root, passBox, actions, optionHost, sweepBox, coastBox, ...(ready ? [ready.root] : []), limitFields.root, savedList.root, advanced, more);
+  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, zoneNote, sender.root, choices.root, passBox, actions, optionHost, sweepBox, coastBox, ...(ready ? [ready.root] : []), limitFields.root, savedList.root, advanced, more);
   host.append(panel.root);
   host.scrollTop = 0;
   syncControls();
