@@ -256,6 +256,30 @@ describe('offline dialog: what a zone holds', () => {
   });
 });
 
+describe('offline dialog: a name and a button', () => {
+  it('folds the model, the length and the layers at the end, says what is taken, and comes back to the defaults', async () => {
+    const t = mount({ regions: [region()] });
+    await t.open();
+    const f = t.el.querySelector<HTMLDetailsElement>('details.advanced')!;
+    const title = () => f.querySelector('summary')!.textContent!.replace(/\u00a0/g, ' ');
+    expect(f.open).toBe(false);
+    expect(t.el.querySelector('.dialog__body')!.lastElementChild).toBe(f);
+    expect([...t.el.querySelectorAll('input, select')].filter((e) => !f.contains(e))).toHaveLength(1);
+    const taken = () => t.el.querySelector('[data-testid="offline-layers"]')!.textContent!.replace(/\u00a0/g, ' ');
+    expect(taken()).toBe('Prévision : vent et vagues, 48 h. Sans les rafales.');
+    const gusts = f.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    gusts.click();
+    await flush();
+    expect(title()).toBe('Réglages avancés · 1 modifié');
+    expect(taken()).toBe('Prévision : vent, rafales et vagues, 48 h.');
+    f.querySelector<HTMLButtonElement>('.advanced__reset')!.click();
+    await flush();
+    expect(gusts.checked).toBe(false);
+    expect(title()).toBe('Réglages avancés');
+    expect(t.button('Télécharger')!.disabled).toBe(false);
+  });
+});
+
 describe('offline dialog: a first choice that can be downloaded', () => {
   const sized = (max: { hours: number; waves: boolean }) => {
     const asked: string[] = [];
@@ -276,6 +300,8 @@ describe('offline dialog: a first choice that can be downloaded', () => {
     expect(t.button('Télécharger')!.disabled).toBe(false);
     expect(t.el.querySelector<HTMLInputElement>('input[type="radio"]:checked')!.value).toBe('24');
     expect(t.text()).toMatch(/Durée ramenée à 24 h/);
+    // The app shortened it, not the sailor
+    expect(t.el.querySelector('details.advanced > summary')!.textContent).toBe('Réglages avancés');
   });
 
   it('tries the whole choice again with another model', async () => {

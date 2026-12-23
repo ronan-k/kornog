@@ -28,6 +28,7 @@ import {
 import type { Connectivity } from '../offline/connectivity';
 import type { RegionStore } from '../offline/store';
 import { markStore } from '../layers/marks/store';
+import { advancedFold } from './advanced';
 import { clear, h, icon, uid } from './dom';
 import { ICONS } from './icons';
 import type { Notices } from './notices';
@@ -184,7 +185,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     onchange: () => {
       // Another model, another size: the first choice is tried again whole
       if (!chosen && fitted) {
-        form.querySelector<HTMLInputElement>('input[type="radio"][value="48"]')!.checked = true;
+        windowField.querySelector<HTMLInputElement>('input[type="radio"][value="48"]')!.checked = true;
         waves.input.checked = true;
         fitted = '';
       }
@@ -208,15 +209,35 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     L('Sur iPhone, ajoutez d’abord Kornog à l’écran d’accueil et téléchargez depuis l’app installée : une zone enregistrée dans Safari n’y est pas reprise. Sans cela, Safari peut effacer la zone après 7 jours sans visite.', 'On iPhone, first add Kornog to the home screen and download from the installed app: an area saved in Safari is not carried over to it. Otherwise Safari can erase the area after 7 days without a visit.')
   );
   const contents = h('p.small.offline-dialog__contents');
+  /** Chosen in the fold, said here. */
+  const taken = h('p.small', { 'data-testid': 'offline-layers' });
+  const usualModel = () => [deps.models().atmosphere, modelSelect.options[0]?.value].find((id) => [...modelSelect.options].some((o) => o.value === id)) ?? '';
+  const advanced = advancedFold(
+    {
+      testid: 'offline-advanced',
+      // What the app took off to fit is not a choice of the sailor
+      changed: () => Number(modelSelect.value !== usualModel()) + (chosen ? [selectedWindow() !== 48, gusts.input.checked, !waves.input.checked].filter(Boolean).length : 0),
+      reset: () => {
+        windowField.querySelector<HTMLInputElement>('input[type="radio"][value="48"]')!.checked = true;
+        gusts.input.checked = false;
+        waves.input.checked = true;
+        modelSelect.value = usualModel();
+        chosen = false;
+        fitted = '';
+        void refreshEstimate();
+      }
+    },
+    windowField,
+    h('label.field', null, L('Modèle météo', 'Weather model'), modelSelect),
+    h('fieldset.settings__row', null, h('legend', null, L('Couches, en plus du vent', 'Layers, besides the wind')), h('div.offline-dialog__checks', null, gusts.el, waves.el))
+  );
   const form = h(
     'section.offline-dialog__section',
     null,
     h('h3', null, L('Nouvelle zone', 'New area')),
     h('p.small.muted', null, L('La zone enregistrée est celle que montre la carte.', 'The area saved is the one the map shows.')),
     h('label.field', null, L('Nom', 'Name'), nameInput),
-    windowField,
-    h('label.field', null, L('Modèle météo', 'Weather model'), modelSelect),
-    h('fieldset.settings__row', null, h('legend', null, L('Couches, en plus du vent', 'Layers, besides the wind')), h('div.offline-dialog__checks', null, gusts.el, waves.el)),
+    taken,
     contents,
     estimateBox,
     hint,
@@ -266,7 +287,8 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     }
     const offline = offlineView();
     const main = active ? progress : offline ? offlineLine : deps.area() ? form : noMapNote;
-    const order = offline && !active ? [result, listSection, main] : [main, result, listSection];
+    const order: Node[] = offline && !active ? [result, listSection, main] : [main, result, listSection];
+    if (main === form) order.push(advanced.root);
     // Moving a node drops its focus: only rearrange when the view changes
     if (order.length !== body.children.length || order.some((n, i) => body.children[i] !== n)) body.replaceChildren(...order);
     retryOnline.hidden = connectivity.browserOffline || !deps.area();
@@ -300,7 +322,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
   /** Take something off a first choice over the weather limit; false when nothing is left to take off. */
   function lighten(): boolean {
     if (selectedWindow() === 48) {
-      form.querySelector<HTMLInputElement>('input[type="radio"][value="24"]')!.checked = true;
+      windowField.querySelector<HTMLInputElement>('input[type="radio"][value="24"]')!.checked = true;
       fitted = L('Durée ramenée à 24 h', 'Shortened to 24 h');
     } else if (waves.input.checked) {
       waves.input.checked = false;
@@ -309,7 +331,7 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
     return true;
   }
 
-  const selectedWindow = (): WindowHours => (form.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value === '24' ? 24 : 48);
+  const selectedWindow = (): WindowHours => (windowField.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value === '24' ? 24 : 48);
 
   function selectedLayers(): RegionLayer[] {
     const layers: RegionLayer[] = ['wind'];
@@ -352,7 +374,17 @@ export function createOfflineDialog(deps: OfflineDialogDeps): OfflineDialog {
 
   let freeSpace: number | undefined;
 
+  function drawTaken() {
+    const w = selectedWindow();
+    const [g, v] = [gusts.input.checked, waves.input.checked];
+    const what = g && v ? L('vent, rafales et vagues', 'wind, gusts and waves') : g ? L('vent et rafales', 'wind and gusts') : v ? L('vent et vagues', 'wind and waves') : L('vent', 'wind');
+    const without = g && v ? '' : g ? L(' Sans les vagues.', ' Without waves.') : v ? L(' Sans les rafales.', ' Without gusts.') : L(' Sans les rafales ni les vagues.', ' Without gusts or waves.');
+    taken.textContent = L(`Prévision\u00a0: ${what}, ${w}\u00a0h.${without}`, `Forecast: ${what}, ${w}\u00a0h.${without}`);
+    advanced.sync();
+  }
+
   function drawEstimate() {
+    drawTaken();
     const refused = estimate.status === 'ready' && estimate.plan.refusal !== null;
     download.disabled = estimate.status !== 'ready' || refused || active !== null;
     if (estimate.status === 'idle') return clear(estimateBox);
