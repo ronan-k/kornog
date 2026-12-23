@@ -2,6 +2,7 @@
  * Man overboard: the place marked, and the way back to it. Pure functions; the screen is in
  * mob-ui.ts. The place marked never moves by itself: it may be being read out on the radio.
  */
+import { KN_PER_MS } from '../data/units';
 import { L, LOCALE } from '../i18n';
 import { parseStoredObject, safeStorage, type KeyValueStorage } from '../state/storage';
 import { bearing, haversine, KM_PER_NM } from './geo';
@@ -9,10 +10,20 @@ import { angleDiff } from './nav-math';
 import type { Fix, Motion } from './position';
 
 export const MOB_KEY = 'kornog.mob.v1';
-/** A position older than this is not where the boat is now. */
+/** A position older than this is not that of the press. */
 export const FRESH_MS = 15_000;
-/** Past this age the boat has gone too far for its last position to give a way back. */
+/** Past this age, where the person was from the last position helps nobody. */
 export const LOST_MS = 120_000;
+/** Once the boat may have moved this far since its last position, direction and distance are unknown. */
+const DRIFT_M = 40;
+/** The speed counted when it is not known: 8 knots, m/s. */
+const CRUISE_MS = 8 / KN_PER_MS;
+
+/**
+ * How long a position stands for where the boat is, ms: ten seconds at 8 knots. Never under 5 s, the
+ * GPS of a phone skips a beat; never over 15 s, a stopped boat may have started its engine since.
+ */
+export const freshFor = (ms: number | null): number => Math.min(15, Math.max(5, DRIFT_M / (ms ?? CRUISE_MS))) * 1000;
 
 export interface MarkedFix {
   lat: number;
@@ -59,22 +70,24 @@ export interface MobReadout {
   /** The place is closer than the error of the GPS: a bearing would be a guess. */
   near: boolean;
   fixAgeMs: number | null;
-  /** The last position is no longer the present one. */
+  /** The last position is no longer the present one: nothing above is known. */
   silent: boolean;
+  /** The way back as it was at that last position. */
+  last: { bearing: number; distM: number } | null;
 }
 
 export function mobReadout(m: MobState, live: { fix: Fix | null; motion: Motion | null }, nowMs: number): MobReadout {
   const age = live.fix ? Math.max(0, nowMs - live.fix.t) : null;
-  const silent = age === null || age > FRESH_MS;
-  const out: MobReadout = { bearing: null, distM: null, relative: null, near: false, fixAgeMs: age, silent };
+  const knots = live.motion?.sogKt ?? null;
+  const silent = age === null || age > freshFor(knots === null ? null : knots / KN_PER_MS);
+  const out: MobReadout = { bearing: null, distM: null, relative: null, near: false, fixAgeMs: age, silent, last: null };
   if (!m.fix || !live.fix || age === null || age > LOST_MS) return out;
-  out.distM = haversine(live.fix, m.fix) * 1000;
-  out.near = out.distM <= Math.max(live.fix.accuracy, m.fix.accuracy);
-  if (out.near) return out;
-  out.bearing = bearing(live.fix, m.fix);
+  const distM = haversine(live.fix, m.fix) * 1000;
+  const near = distM <= Math.max(live.fix.accuracy, m.fix.accuracy);
+  const to = near ? null : bearing(live.fix, m.fix);
+  if (silent) return to === null ? out : { ...out, last: { bearing: to, distM } };
   const cog = live.motion?.moving ? live.motion.cogDeg : null;
-  if (!silent && cog !== null) out.relative = angleDiff(cog, out.bearing);
-  return out;
+  return { ...out, distM, near, bearing: to, relative: to !== null && cog !== null ? angleDiff(cog, to) : null };
 }
 
 /* ------------------------------------------------------------------ figures */

@@ -22,6 +22,7 @@ const ARROW = '<path d="M12 2l7 19-7-5-7 5z" fill="currentColor"/>';
 const COARSE_M = 50;
 const TITLE = L('Homme à la mer', 'Man overboard');
 
+const degrees = (deg: number) => `${String(Math.round(deg) % 360).padStart(3, '0')}°`;
 const metres = (m: number) => `± ${Math.max(1, Math.round(m))} m`;
 
 /** « 90° sur tribord », « Droit devant ». */
@@ -217,7 +218,7 @@ export class MobControl {
       if (r[k].textContent !== v) r[k].textContent = v;
     };
     const since = sinceText(now - m.atMs);
-    const bearing = w.bearing === null ? '—' : `${String(Math.round(w.bearing) % 360).padStart(3, '0')}°`;
+    const bearing = w.bearing === null ? '—' : degrees(w.bearing);
     const distance = w.distM === null ? '—' : distanceText(w.distM);
     text('since', since);
     text('bearing', bearing);
@@ -227,7 +228,7 @@ export class MobControl {
     text('side', this.sideLine(m, w));
     // The state of the boat's own position
     r.fix.dataset.bad = String(w.silent || (fix?.accuracy ?? 0) > COARSE_M);
-    text('fix', !fix ? L('Pas encore de position GPS du bateau.', 'No GPS position of the boat yet.') : w.silent ? L(`GPS muet depuis ${ageText(w.fixAgeMs!)} : ${w.bearing === null ? 'pas de relèvement.' : 'relèvement et distance de ce moment-là.'}`, `GPS silent for ${ageText(w.fixAgeMs!)}: ${w.bearing === null ? 'no bearing.' : 'bearing and distance of that moment.'}`) : L(`GPS du bateau : ${metres(fix.accuracy)}, il y a ${ageText(w.fixAgeMs!)}.`, `The boat’s GPS: ${metres(fix.accuracy)}, ${ageText(w.fixAgeMs!)} ago.`));
+    text('fix', !fix ? L('Pas encore de position GPS du bateau.', 'No GPS position of the boat yet.') : w.silent ? L(`GPS muet depuis ${ageText(w.fixAgeMs!)}.`, `GPS silent for ${ageText(w.fixAgeMs!)}.`) + (w.last ? L(` À ce moment-là : marque au ${degrees(w.last.bearing)}, à ${distanceText(w.last.distM)}.`, ` At that moment: mark at ${degrees(w.last.bearing)}, ${distanceText(w.last.distM)} away.`) : '') : L(`GPS du bateau : ${metres(fix.accuracy)}, il y a ${ageText(w.fixAgeMs!)}.`, `The boat’s GPS: ${metres(fix.accuracy)}, ${ageText(w.fixAgeMs!)} ago.`));
     r.restart.hidden = this.live_.status !== 'off' && this.live_.status !== 'error';
     // The place
     const dm = m.fix ? formatDm(m.fix.lat, m.fix.lon) : null;
@@ -243,6 +244,7 @@ export class MobControl {
 
   private sideLine(m: MobState, w: ReturnType<typeof mobReadout>): string {
     if (!m.fix) return L('Aucune place marquée pour l’instant', 'No place marked yet');
+    if (w.silent && w.fixAgeMs !== null) return L('GPS muet : direction et distance inconnues', 'GPS silent: direction and distance unknown');
     if (w.near) return L('Tout près, dans l’erreur du GPS : cherchez des yeux', 'Very close, within the GPS error: look around you');
     if (w.bearing === null) return L('Direction inconnue sans position récente du bateau', 'Direction unknown without a recent position of the boat');
     return w.relative === null ? L('Flèche depuis le nord : cap du bateau inconnu', 'Arrow from north: the boat’s course is not known') : sideText(w.relative);

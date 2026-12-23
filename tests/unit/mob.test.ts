@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { destination, type LatLon } from '../../src/tools/geo';
-import { distanceText, formatDm, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix } from '../../src/tools/mob';
+import { distanceText, formatDm, freshFor, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix } from '../../src/tools/mob';
 import { distressCall } from '../../src/tools/mob-words';
 
 const T0 = Date.UTC(2026, 11, 23, 22, 59, 0);
@@ -64,15 +64,24 @@ describe('the way back', () => {
     expect(r.bearing!).toBeCloseTo(270, 0);
     expect(r.relative!).toBeCloseTo(-90, 0);
   });
-  it('a silent GPS keeps the last figures a while but no side, then takes them away', () => {
+  it('a silent GPS gives neither direction nor distance: the last ones are told apart, then forgotten', () => {
     const held = { fix: fix(boat, T0), motion: sailing(90) };
     const old = mobReadout(m, held, T0 + 40_000);
-    expect(old.silent).toBe(true);
-    expect(old.bearing).not.toBeNull();
-    expect(old.relative).toBeNull();
-    const lost = mobReadout(m, held, T0 + 130_000);
-    expect(lost.bearing).toBeNull();
-    expect(lost.distM).toBeNull();
+    expect(old).toMatchObject({ silent: true, bearing: null, distM: null, relative: null, near: false });
+    expect(old.last!.bearing).toBeCloseTo(180, 0);
+    expect(old.last!.distM).toBeCloseTo(500, -1);
+    expect(mobReadout(m, held, T0 + 130_000).last).toBeNull();
+  });
+  it('never says very close once the GPS is silent after the press', () => {
+    const at8kn = { fix: fix(SPOT, T0), motion: { ...sailing(90), sogKt: 8 } };
+    expect(mobReadout(m, at8kn, T0 + 2000).near).toBe(true);
+    for (const s of [11, 30, 119]) expect(mobReadout(m, at8kn, T0 + s * 1000), `${s} s`).toMatchObject({ silent: true, near: false, distM: null, last: null });
+  });
+  it('gives up sooner the faster the boat goes', () => {
+    expect(freshFor(null)).toBeCloseTo(freshFor(8 / 1.94384), -1);
+    expect(freshFor(8 / 1.94384) / 1000).toBeCloseTo(9.7, 1);
+    expect(freshFor(20 / 1.94384)).toBe(5000);
+    expect(freshFor(0)).toBe(15_000);
   });
   it('gives no bearing within the error of the GPS', () => {
     const r = mobReadout(m, { fix: fix(destination(SPOT, 0, 0.01), T0 + 1000, 25), motion: sailing(90) }, T0 + 1000);

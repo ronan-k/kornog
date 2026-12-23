@@ -115,10 +115,19 @@ describe('with someone overboard', () => {
     start();
     expect($('mob').querySelector('p')!.textContent).toMatch(/^Appelez d’abord/);
   });
-  it('says when the GPS has gone silent', () => {
-    start();
-    vi.advanceTimersByTime(40_000);
-    expect($('mob-fix').textContent).toContain('GPS muet depuis');
+  it('says when the GPS has gone silent, and that nothing is known of the way back', () => {
+    const s = start();
+    vi.advanceTimersByTime(30_000);
+    expect($('mob-distance').textContent).toBe('—');
+    expect($('mob-side').textContent).toBe('GPS muet : direction et distance inconnues');
+    expect($('mob-fix').textContent).toMatch(/^GPS muet depuis/);
+    expect($('mob-fix').textContent).not.toContain('marque au');
+    expect($('mob-position').textContent).toContain('48° 21,60′ N');
+    s.fix(destination(SPOT, 0, 0.5));
+    expect($('mob-bearing').textContent).toBe('180°');
+    vi.advanceTimersByTime(20_000);
+    expect($('mob-bearing').textContent).toBe('—');
+    expect($('mob-fix').textContent).toBe('GPS muet depuis 20\u00a0s. À ce moment-là : marque au 180°, à 500 m.');
   });
   it('is not ended by closing the screen: the figures stay on a bar', () => {
     const s = start();
