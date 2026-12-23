@@ -22,6 +22,13 @@ describe('the weather of the browser tests', () => {
     expect(forecast(`${BREST}&hourly=wind_speed_10m&past_hours=6&forecast_hours=2`).hourly.time.map((t) => (t! - Date.UTC(2026, 11, 23, 16) / 1000) / 3600)).toEqual([-6, -5, -4, -3, -2, -1, 0, 1]);
   });
 
+  test('has an archive of forecasts, asked by dates, from 2022 on', () => {
+    const past = (q: string) => get(`historical-forecast-api.open-meteo.com/v1/forecast?timeformat=unixtime&${BREST}&hourly=wind_speed_10m&${q}`);
+    expect((past('start_date=2025-06-01&end_date=2025-06-02').body as Body).hourly.wind_speed_10m.filter((v) => v !== null)).toHaveLength(48);
+    expect(past('start_date=2021-06-01&end_date=2021-06-02').status).toBe(400);
+    expect(() => past('past_days=3')).toThrow(Unanswerable);
+  });
+
   test('is the same on any date, and moderate all along', () => {
     const q = `${BREST}&hourly=wind_speed_10m,wind_gusts_10m,wind_direction_10m,precipitation,pressure_msl&wind_speed_unit=kn&forecast_days=10`;
     const a = forecast(q).hourly;

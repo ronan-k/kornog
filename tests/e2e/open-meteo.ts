@@ -396,6 +396,14 @@ function forecast(q: URLSearchParams, now: number): Answer {
   }))));
 }
 
+/** The archive of forecasts: documented as the forecast on another host, for dates from 2022 on. */
+function pastForecast(q: URLSearchParams, now: number): Answer {
+  const from = q.get('start_date');
+  if (!from || !q.get('end_date')) throw new Unanswerable('the archive of forecasts is asked by dates');
+  if (from < '2022-01-01') return { status: 400, headers: {}, body: { error: true, reason: "Parameter 'start_date' is out of allowed range" } };
+  return forecast(q, now);
+}
+
 const ENSEMBLE_VARIABLES = new Set(['temperature_2m', 'precipitation', 'wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m']);
 
 function ensemble(q: URLSearchParams, now: number): Answer {
@@ -446,6 +454,7 @@ function search(q: URLSearchParams): Answer {
 
 const SERVICES = new Map([
   ['api.open-meteo.com/v1/forecast', forecast],
+  ['historical-forecast-api.open-meteo.com/v1/forecast', pastForecast],
   ['ensemble-api.open-meteo.com/v1/ensemble', ensemble],
   ['marine-api.open-meteo.com/v1/marine', marine],
   ['air-quality-api.open-meteo.com/v1/air-quality', air]

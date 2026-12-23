@@ -12,6 +12,8 @@ import { withTimeout } from './timeout';
 
 export const API = {
   forecast: 'https://api.open-meteo.com/v1/forecast',
+  /** Forecasts older than three months: same questions and same answers as the forecast. */
+  pastForecast: 'https://historical-forecast-api.open-meteo.com/v1/forecast',
   ensemble: 'https://ensemble-api.open-meteo.com/v1/ensemble',
   marine: 'https://marine-api.open-meteo.com/v1/marine',
   air: 'https://air-quality-api.open-meteo.com/v1/air-quality',
