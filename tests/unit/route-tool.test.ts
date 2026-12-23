@@ -427,6 +427,23 @@ describe('a stream against the boat in the Raz de Sein', () => {
     setNavigator(null);
     t.close();
   });
+  it('the hours of the pass stand right under the cards, once, and « Naviguer » is no longer the main button', async () => {
+    const t = await leaving(POINTS, '2026-12-24T10:00Z');
+    await until(() => t.host.querySelector('.gates__hours li'));
+    expect(t.host.querySelectorAll('.gates')).toHaveLength(1);
+    expect(t.host.querySelector('.route-choices')!.nextElementSibling!.contains(t.host.querySelector('.gates'))).toBe(true);
+    const nav = t.host.querySelector('[data-testid="route-navigate"]')!;
+    expect(nav.classList.contains('btn--primary')).toBe(false);
+    expect((nav as HTMLButtonElement).disabled).toBe(false);
+    // Another route: nothing of the pass is left there
+    t.press('Naviguer');
+    t.close();
+    const calm = open();
+    await until(() => planOf(calm.host));
+    expect(calm.host.querySelector('.gates')).toBeNull();
+    expect(calm.host.querySelector('[data-testid="route-navigate"]')!.classList.contains('btn--primary')).toBe(true);
+    calm.close();
+  });
   it('the next right hours come first, before the weather that is over the limits', async () => {
     waves = 4;
     const t = await leaving(POINTS, '2026-12-24T10:00Z');
@@ -436,6 +453,34 @@ describe('a stream against the boat in the Raz de Sein', () => {
     expect(gates.compareDocumentPosition(refused) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(t.text('.gates__hours')).toMatch(/de \d\d:\d\d à \d\d:\d\d.*Partir .*hors de vos limites : .*vagues/);
     t.close();
+    waves = 0.5;
+  });
+});
+
+describe('asked in the evening', () => {
+  const morning = (t: ReturnType<typeof open>) => t.host.querySelector<HTMLButtonElement>('[data-testid="route-morning"] button');
+  it('a sailor by day is offered tomorrow after sunrise, and the plan for tonight stays', async () => {
+    vi.setSystemTime(Date.UTC(2026, 11, 22, 21, 10));
+    const t = open();
+    await until(() => planOf(t.host) && morning(t));
+    expect(t.text('.route-line__sub')).toContain('départ maintenant');
+    expect(morning(t)!.textContent!.replace(/\s/g, ' ')).toMatch(/^Partir mer\. 23,? 0[89]:\d[05]$/);
+    morning(t)!.click();
+    await until(() => planOf(t.host) && !morning(t));
+    expect(t.host.querySelector('[data-testid="route-over-limits"]')).toBeNull();
+    t.close();
+  });
+  it('nothing of it by day, for who sails at night, or when tomorrow is over the limits too', async () => {
+    const day = open();
+    await until(() => planOf(day.host));
+    expect(morning(day)).toBeNull();
+    day.close();
+    vi.setSystemTime(Date.UTC(2026, 11, 22, 21, 10));
+    waves = 4;
+    const rough = open();
+    await until(() => planOf(rough.host));
+    expect(morning(rough)).toBeNull();
+    rough.close();
     waves = 0.5;
   });
 });

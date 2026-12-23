@@ -24,6 +24,7 @@ import { requestNavigation, setNavRoute } from './nav';
 import { markDoubt } from './nav-eta';
 import { markTurns, type NavPoint } from './nav-math';
 import { loadSession, navHours, type NavPlan, type RouteTrip } from './nav-session';
+import { sunEvents } from '../panels/day-summary';
 import { arrivalLocal, dayHm as dayTimeFmt, hm as timeFmt, inputValue, readInput, recallZone, rememberZone, routeZone, sameDay, setRouteZone, stamp as staleFmt, zoneSentence } from './route-time';
 import { windText } from './route-wind';
 import { createLimitFields } from './route-limits';
@@ -374,6 +375,8 @@ interface RouteOption {
   met: DepartureOk | null;
   seaKnown: boolean;
   verdict: HTMLElement | null;
+  /** What asks for another departure: right under the cards, before the plan of this one. */
+  pass: HTMLElement | null;
   chart: uPlotType | null;
   abort: AbortController | null;
   /** The forecast requests it was made from, to be kept with it. */
@@ -470,7 +473,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   let coastTimer = 0;
   /** What is followed between the user's points now; null while the coast is being checked. */
   let followed: FollowedRoute | null = null;
-  const newOption = (id: RouteChoice): RouteOption => ({ id, state: 'idle', body: h('div.route__option'), plan: null, board: null, result: null, doubt: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null, asked: [] });
+  const newOption = (id: RouteChoice): RouteOption => ({ id, state: 'idle', body: h('div.route__option'), plan: null, board: null, result: null, doubt: null, met: null, seaKnown: false, verdict: null, pass: null, chart: null, abort: null, asked: [] });
   const options: Record<RouteChoice, RouteOption> = { short: newOption('short'), fast: newOption('fast') };
   /** « Au plus rapide » was pressed here, not only remembered from another day. */
   let pressed = false;
@@ -559,6 +562,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   } }, icon(ICONS.refresh), h('span', null, L('Reprendre la route', 'Resume the route'), h('span.route__last', null)));
   const totalLine = h('p.tool__total');
   const optionHost = h('div.route__shown');
+  const passBox = h('div.route__pass');
   const sweepBox = h('div.route__sweep', { hidden: true });
   const choices = createChoices((id) => (id === 'best' ? takeBest() : choose(id)));
 
@@ -1425,7 +1429,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     o.abort?.abort();
     o.chart?.destroy();
     clear(o.body);
-    Object.assign(o, { state: 'idle', plan: null, board: null, result: null, doubt: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null, asked: [] } satisfies Partial<RouteOption>);
+    o.pass?.remove();
+    Object.assign(o, { state: 'idle', plan: null, board: null, result: null, doubt: null, met: null, seaKnown: false, verdict: null, pass: null, chart: null, abort: null, asked: [] } satisfies Partial<RouteOption>);
   }
   /** What the figures depend on changed: compute again. */
   function redo() {
@@ -1445,6 +1450,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   function showChosen() {
     const o = chosen();
     if (optionHost.firstElementChild !== o.body) optionHost.replaceChildren(o.body);
+    passBox.replaceChildren(...(o.pass ? [o.pass] : []));
+    // Setting off is not the thing to do on an arrival that does not hold
+    navBtn.classList.toggle('btn--primary', !o.doubt);
     overlay.highlight(null);
     overlay.choose(o.id);
     renderChoices();
@@ -1613,7 +1621,20 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         if (!isCancelled() && found && found.departureMs !== planned) ctx.announce(view.offer(found, planned));
       });
     }
-    return view?.root ?? null;
+    if (!view?.wanted) return view?.root ?? null;
+    o.pass = view.root;
+    return null;
+  }
+
+  /** Asked at night by who sails by day: the same route after sunrise, when it is within the limits and its passes are right. */
+  function morningNode(o: RouteOption, sail: Sail | undefined, from: LatLon): HTMLElement | null {
+    if (when !== 'now' || !sail || !o.met || !judge(o.met, limits()).breaches.includes('night')) return null;
+    const rise = sunEvents(departure / 1000, 24, from.lat, from.lon).find((e) => e.kind === 'rise');
+    if (!rise) return null;
+    const step = 5 * 60_000;
+    const e = sail(Math.ceil((rise.t * 1000) / step) * step);
+    if (!e.ok || judge(e, limits()).breaches.length || arrivalDoubt(e.passages, units())) return null;
+    return h('div.route-morning', { 'data-testid': 'route-morning' }, h('p', null, L('De jour, dans vos limites :', 'In daylight, within your limits:')), h('button.btn', { type: 'button', onclick: () => leaveAt(e.departureMs) }, L(`Partir ${dayTimeFmt.format(e.departureMs)}`, `Leave ${dayTimeFmt.format(e.departureMs)}`)));
   }
 
   /** The optimiser joins two points: without steps, within its range, and with free quota to spare. */
@@ -1712,6 +1733,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const ruled = gateCrossings(way.nodes).map((c) => c.gate.name);
     if (doubt) doubt.told = doubt.names.every((n) => ruled.includes(n));
     const ports = o.met && portsAt(departure, doubt ? null : summary.etaMs);
+    const gates = gatesNode(o, way.nodes, way.sail);
+    if (!o.pass) o.pass = morningNode(o, way.sail, way.nodes[0]);
     const node = renderPlan({
       legs,
       summary,
@@ -1724,7 +1747,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       access: ports?.nodes(),
       tides: ports?.tides,
       verdict: o.met ? (o.verdict = verdictNode(o)) : null,
-      gates: gatesNode(o, way.nodes, way.sail),
+      gates,
       conditions: o.met,
       placeOf: (label) => (/^\d+$/.test(label) ? placed()[Number(label) - 1]?.name : undefined),
       warnings,
@@ -2540,7 +2563,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   clear(host);
   showKnots();
   // A navigation cut short: its route comes before another is asked for
-  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, zoneNote, choices.root, actions, ...(ready ? [ready.root] : []), optionHost, sweepBox, coastBox, limitFields.root, savedList.root, advanced, more);
+  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, zoneNote, choices.root, passBox, actions, optionHost, sweepBox, coastBox, ...(ready ? [ready.root] : []), limitFields.root, savedList.root, advanced, more);
   host.append(panel.root);
   host.scrollTop = 0;
   syncControls();
