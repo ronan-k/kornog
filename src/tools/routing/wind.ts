@@ -97,8 +97,14 @@ export function seriesFromBlock(block: HourlyBlockLike | undefined, speedFactor:
 
 /* ------------------------------------------------------------------ grid */
 
+/** The same meridian written as near as possible to `ref`: past 180 when the short way goes there. */
+export const lonNear = (lon: number, ref: number): number => lon + 360 * Math.round((ref - lon) / 360);
+
+/** The same meridian as the services want it, within 180 degrees. */
+export const lonWithin180 = (lon: number): number => (Math.abs(lon) > 180 ? lonNear(lon, 0) : lon);
+
 export interface WindGridData {
-  /** Ascending latitudes then longitudes of the grid nodes. */
+  /** Ascending latitudes then longitudes of the grid nodes; across the 180th meridian the longitudes run past it. */
   lats: number[];
   lons: number[];
   /** One series per node, row by row from the south: index = iLat × lons.length + iLon. */
@@ -117,14 +123,15 @@ export class WindGrid {
   private around(p: LatLon): { corners: (HourlySeries | undefined)[]; fx: number; fy: number } | null {
     const { lats, lons, series } = this.data;
     const nx = lons.length;
-    if (p.lat < lats[0] || p.lat > lats[lats.length - 1] || p.lon < lons[0] || p.lon > lons[nx - 1]) return null;
+    const lon = lonNear(p.lon, (lons[0] + lons[nx - 1]) / 2);
+    if (p.lat < lats[0] || p.lat > lats[lats.length - 1] || lon < lons[0] || lon > lons[nx - 1]) return null;
     const cell = (axis: number[], x: number) => {
       let i = 0;
       while (i < axis.length - 2 && axis[i + 1] < x) i++;
       return { i, f: (x - axis[i]) / (axis[i + 1] - axis[i]) };
     };
     const y = cell(lats, p.lat);
-    const x = cell(lons, p.lon);
+    const x = cell(lons, lon);
     const i = y.i * nx + x.i;
     return { corners: [series[i], series[i + 1], series[i + nx], series[i + nx + 1]], fx: x.f, fy: y.f };
   }
@@ -150,7 +157,15 @@ export class WindGrid {
   }
 }
 
-/** Grid of locations covering the route's bounding box with a margin, at most `maxLocations` nodes. */
+/** The grid around a whole path, followed the short way from point to point. */
+export function gridAround(path: LatLon[], maxLocations = 25): { lats: number[]; lons: number[] } {
+  const lats = path.map((p) => p.lat);
+  const lons: number[] = [];
+  for (const p of path) lons.push(lonNear(p.lon, lons.at(-1) ?? p.lon));
+  return planGrid({ lat: Math.min(...lats), lon: Math.min(...lons) }, { lat: Math.max(...lats), lon: Math.max(...lons) }, maxLocations);
+}
+
+/** Grid of locations covering a box, given by two corners, with a margin: at most `maxLocations` nodes. */
 export function planGrid(a: LatLon, b: LatLon, maxLocations = 25): { lats: number[]; lons: number[] } {
   const midLat = (a.lat + b.lat) / 2;
   const cos = Math.max(0.2, Math.cos(rad(midLat)));

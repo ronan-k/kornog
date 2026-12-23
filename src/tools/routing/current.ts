@@ -6,6 +6,7 @@
  */
 import { API, buildUrl, estimateCost, type PointClient } from '../../data/point-client';
 import { destination, KM_PER_NM, rad, type LatLon } from '../geo';
+import { lonNear, lonWithin180 } from './wind';
 
 export interface CurrentAt {
   /** Current speed, knots. */
@@ -94,14 +95,15 @@ export class CurrentGrid {
     const { lats, lons, series } = this.data;
     const nx = lons.length;
     if (lats.length < 2 || nx < 2) return null;
-    if (p.lat < lats[0] || p.lat > lats[lats.length - 1] || p.lon < lons[0] || p.lon > lons[nx - 1]) return null;
+    const lon = lonNear(p.lon, (lons[0] + lons[nx - 1]) / 2);
+    if (p.lat < lats[0] || p.lat > lats[lats.length - 1] || lon < lons[0] || lon > lons[nx - 1]) return null;
     const cell = (axis: number[], x: number) => {
       let i = 0;
       while (i < axis.length - 2 && axis[i + 1] < x) i++;
       return { i, f: (x - axis[i]) / (axis[i + 1] - axis[i]) };
     };
     const y = cell(lats, p.lat);
-    const x = cell(lons, p.lon);
+    const x = cell(lons, lon);
     let u = 0;
     let v = 0;
     let w = 0;
@@ -155,7 +157,7 @@ export function currentGridRequest(grid: { lats: number[]; lons: number[] }, fro
   for (const la of grid.lats)
     for (const lo of grid.lons) {
       lat.push(la.toFixed(4));
-      lon.push(lo.toFixed(4));
+      lon.push(lonWithin180(lo).toFixed(4));
     }
   const dayStart = (ms: number) => Math.floor(ms / DAY) * DAY;
   const today = dayStart(nowMs);

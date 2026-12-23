@@ -54,7 +54,7 @@ import { markStore } from '../layers/marks/store';
 import { runIsochrone } from './routing/runner';
 import { WaterRouter, type WaterAnswer } from './routing/water-router';
 import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/timestep';
-import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
+import { alongRouteWind, gridAround, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
 import { CurrentGrid, currentGridRequest, fetchCurrentGrid } from './routing/current';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
 import { departureCandidates, departureLimits, evaluateDeparture, evaluatePlan, judge, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type DepartureOk, type GustFn, type JudgedOk } from './routing/departures';
@@ -1609,7 +1609,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (wp.points.length !== 2 || navigator.onLine === false) return false;
     const [a, b] = wp.points;
     if (routingLimitMessage(pathLength([a, b]), departure, Date.now())) return false;
-    const grid = planGrid({ lat: Math.min(a.lat, b.lat), lon: Math.min(a.lon, b.lon) }, { lat: Math.max(a.lat, b.lat), lon: Math.max(a.lon, b.lon) }, ROUTING_MAX_LOCATIONS);
+    const grid = gridAround([a, b], ROUTING_MAX_LOCATIONS);
     const { cost } = windGridRequest(grid, departure, departure + ROUTING_MAX_DAYS * DAY, Date.now());
     const { budget } = ctx.client;
     return budget.waitFor(cost) === 0 && budget.usage().hour + cost < CEILINGS.hour * AUTO_QUOTA_SHARE;
@@ -2067,7 +2067,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       }
       const area = way ? way.path : ends;
       // The wind is needed all along the way round, which may leave the box of the two ends
-      const grid = planGrid({ lat: Math.min(...area.map((p) => p.lat)), lon: Math.min(...area.map((p) => p.lon)) }, { lat: Math.max(...area.map((p) => p.lat)), lon: Math.max(...area.map((p) => p.lon)) }, ROUTING_MAX_LOCATIONS);
+      const grid = gridAround(area, ROUTING_MAX_LOCATIONS);
       const toMs = departure + ROUTING_MAX_DAYS * DAY;
       const request = windGridRequest(grid, departure, toMs, Date.now());
       // The free tier is shared: refuse rather than queue a request that can never fit

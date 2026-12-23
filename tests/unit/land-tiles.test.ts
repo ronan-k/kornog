@@ -135,6 +135,22 @@ describe('routeByWater', () => {
     expect(r.ok && r.path.length).toBeGreaterThan(2);
     expect(r.ok && r.unknown).toBe(false);
   });
+  it('goes round an island on the 180th meridian, by the short way', async () => {
+    const from = { lat: -17, lon: 179.6 };
+    const to = { lat: -17.2, lon: -179.5 };
+    // The island as each side of the meridian knows it
+    const halves = [[179.95, 180], [-180, -179.95]];
+    const readTile = async (z: number, x: number, y: number): Promise<WaterShapes> => {
+      const cut = (v: number) => Math.max(-0.1, Math.min(1.1, v));
+      return [[FULL, ...halves.map(([w, e]) => [cut(lonX(w, z) - x), cut(latY(-16.95, z) - y), cut(lonX(e, z) - x), cut(latY(-17.3, z) - y)] as const).filter(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0).map((c) => rect(...c))]];
+    };
+    const r = await routeByWater([from, to], src, { readTile });
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.unknown).toBe(false);
+    expect(r.path.length).toBeGreaterThan(2);
+    expect(r.path.every((p) => Math.abs(p.lon) > 179)).toBe(true);
+    expect(pathClear(r.grid, Uint8Array.from(r.grid.cells, (c) => (c === LAND ? 0 : 1)), r.path)).toBe(true);
+  });
   it('finds with finer tiles an island the first zoom left out', async () => {
     const r = await routeByWater([A, B], src, { readTile: sea(12) });
     if (!r.ok) throw new Error('no path');

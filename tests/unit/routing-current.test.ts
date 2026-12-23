@@ -57,6 +57,12 @@ describe('CurrentGrid', () => {
     expect(g.at({ lat: 47.5, lon: -3.5 }, DEP)?.kn).toBeCloseTo(0.5, 6);
     expect(new CurrentGrid(data([undefined, undefined, undefined, undefined])).at({ lat: 47.5, lon: -3.5 }, DEP)).toBeNull();
   });
+  it('finds a point on either side of the 180th meridian', () => {
+    const g = new CurrentGrid({ lats: [-18, -17], lons: [179, 181], series: [series(1, 90), series(3, 90), series(1, 90), series(3, 90)] });
+    expect(g.at({ lat: -17.5, lon: 179.5 }, DEP)?.kn).toBeCloseTo(1.5, 6);
+    expect(g.at({ lat: -17.5, lon: -179.5 }, DEP)?.kn).toBeCloseTo(2.5, 6);
+    expect(g.at({ lat: -17.5, lon: -178.9 }, DEP)).toBeNull();
+  });
   it('is null outside the grid and after the forecast; reports its end', () => {
     const g = new CurrentGrid(data([series(1, 0), series(1, 0), series(1, 0), series(1, 0)]));
     expect(g.at({ lat: 46, lon: -3.5 }, DEP)).toBeNull();

@@ -6,7 +6,7 @@
 import { L } from '../../i18n';
 import { API, buildUrl, estimateCost, type PointClient } from '../../data/point-client';
 import { KM_PER_NM } from '../geo';
-import { seriesFromBlock, type HourlyBlockLike, type WindGridData } from './wind';
+import { lonWithin180, seriesFromBlock, type HourlyBlockLike, type WindGridData } from './wind';
 
 /** Longest route the optimiser accepts, nautical miles. */
 export const ROUTING_MAX_NM = 300;
@@ -37,7 +37,7 @@ export function windGridRequest(grid: { lats: number[]; lons: number[] }, fromMs
   for (const la of grid.lats)
     for (const lo of grid.lons) {
       lat.push(la.toFixed(4));
-      lon.push(lo.toFixed(4));
+      lon.push(lonWithin180(lo).toFixed(4));
     }
   const today = dayStart(nowMs);
   const pastDays = Math.min(MAX_PAST_DAYS, Math.max(0, Math.round((today - dayStart(fromMs)) / DAY)));

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryCache } from '../../src/data/cache';
 import { PointClient } from '../../src/data/point-client';
 import { KM_PER_NM } from '../../src/tools/geo';
+import { currentGridRequest } from '../../src/tools/routing/current';
 import { fetchWindGrid, routingLimitMessage, ROUTING_MAX_DAYS, ROUTING_MAX_NM, windGridRequest } from '../../src/tools/routing/windfield';
 
 const H = 3_600_000;
@@ -55,6 +56,11 @@ describe('windGridRequest', () => {
     const u = new URL(windGridRequest(grid, DEP, DEP + DAY, NOW).url);
     expect(u.searchParams.get('latitude')).toBe('47.0000,47.0000,47.0000,48.0000,48.0000,48.0000');
     expect(u.searchParams.get('longitude')).toBe('-4.0000,-3.0000,-2.0000,-4.0000,-3.0000,-2.0000');
+  });
+  it('writes every longitude within 180 degrees when the grid runs past the meridian', () => {
+    const across = { lats: [-18, -17], lons: [179, 180, 181.25] };
+    for (const { url } of [windGridRequest(across, DEP, DEP + DAY, NOW), currentGridRequest(across, DEP, DEP + DAY, NOW)])
+      expect(new URL(url).searchParams.get('longitude')).toBe('179.0000,180.0000,-178.7500,179.0000,180.0000,-178.7500');
   });
 });
 

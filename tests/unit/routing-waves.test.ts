@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PointClient } from '../../src/data/point-client';
+import { planRoute } from '../../src/tools/route';
 import { fetchRouteWaves, MAX_WAVE_POINTS, wavePoints } from '../../src/tools/routing/waves';
 
 const H = 3_600_000;
@@ -45,5 +46,14 @@ describe('waves along a route', () => {
     expect(await ask(busy)).toBeNull();
     expect(busy.get).not.toHaveBeenCalled();
     expect(await ask(client([block([null]), block([null])]))).toBeNull();
+  });
+  it('across the 180th meridian, asks real places and reads each side from its own', async () => {
+    const samples = planRoute([{ lat: -17, lon: 179.6 }, { lat: -17.2, lon: -179.5 }], T0, 10);
+    const c = client(wavePoints(samples).map((p) => block([p.lon > 0 ? 1 : 2])));
+    const w = await ask(c, samples);
+    const asked = new URL((c.get.mock.calls[0] as unknown[])[0] as string).searchParams.get('longitude')!.split(',').map(Number);
+    expect(asked.every((lon) => Math.abs(lon) > 179 && Math.abs(lon) <= 180)).toBe(true);
+    expect(w!.at(0, T0)).toBe(1);
+    expect(w!.at(samples.length - 1, T0)).toBe(2);
   });
 });

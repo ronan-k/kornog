@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KN_PER_MS } from '../../src/data/units';
-import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, windFromSeries, type HourlySeries } from '../../src/tools/routing/wind';
+import { alongRouteWind, gridAround, planGrid, seriesFromBlock, WindGrid, windFromSeries, type HourlySeries } from '../../src/tools/routing/wind';
 
 const H = 3_600_000;
 const T0 = Date.UTC(2026, 11, 19, 0, 0);
@@ -67,6 +67,14 @@ describe('WindGrid', () => {
     expect(g.at({ lat: 47.5, lon: -2 }, T0)).toBeNull();
     expect(g.at({ lat: 47.5, lon: -3.5 }, T0)).toBeNull();
   });
+  it('finds a point on either side of the 180th meridian, however its longitude is written', () => {
+    const g = new WindGrid({ lats: [-18, -17], lons: [179, 181], series: [uniform(10, 0), uniform(20, 0), uniform(10, 0), uniform(20, 0)] });
+    expect(g.at({ lat: -17.5, lon: 179.5 }, T0)!.twsKn).toBeCloseTo(12.5, 6);
+    expect(g.at({ lat: -17.5, lon: -179.5 }, T0)!.twsKn).toBeCloseTo(17.5, 6);
+    expect(g.at({ lat: -17.5, lon: -178.9 }, T0)).toBeNull();
+    const west = new WindGrid({ lats: [-18, -17], lons: [-181, -179], series: [uniform(10, 0), uniform(20, 0), uniform(10, 0), uniform(20, 0)] });
+    expect(west.at({ lat: -17.5, lon: 179.5 }, T0)!.twsKn).toBeCloseTo(12.5, 6);
+  });
   it('is null outside the forecast period', () => {
     const g = new WindGrid({ lats: [47, 48], lons: [-4, -3], series: [uniform(10, 0), uniform(10, 0), uniform(10, 0), uniform(10, 0)] });
     expect(g.at({ lat: 47.5, lon: -3.5 }, T0 + 10 * H)).toBeNull();
@@ -95,6 +103,23 @@ describe('planGrid', () => {
     const tall = planGrid({ lat: 44, lon: -3 }, { lat: 48, lon: -2.9 });
     expect(wide.lons.length).toBeGreaterThan(wide.lats.length);
     expect(tall.lats.length).toBeGreaterThan(tall.lons.length);
+  });
+});
+
+describe('a grid across the 180th meridian', () => {
+  const [a, b] = [{ lat: -17, lon: 179.6 }, { lat: -17.2, lon: -179.5 }];
+  for (const [name, points] of [['eastward', [a, b]], ['westward', [b, a]], ['with a turn at the far end', [a, { lat: -17.1, lon: -179.9 }, b]]] as const)
+    it(`goes the short way round, ${name}`, () => {
+      const g = gridAround([...points]);
+      expect(g.lons.at(-1)! - g.lons[0]).toBeLessThan(2);
+      expect(g.lats.length * g.lons.length).toBeLessThanOrEqual(25);
+      const still = series([10, 10], [0, 0]);
+      const field = new WindGrid({ ...g, series: g.lats.flatMap(() => g.lons.map(() => still)) });
+      for (const p of points) expect(field.at(p, T0)?.twsKn).toBeCloseTo(10, 6);
+    });
+  it('is the grid of the two corners elsewhere', () => {
+    const [p, q, r] = [{ lat: 47.75, lon: -3.36 }, { lat: 47.9, lon: -3.2 }, { lat: 47.34, lon: -3.15 }];
+    expect(gridAround([p, q, r], 20)).toEqual(planGrid({ lat: 47.34, lon: -3.36 }, { lat: 47.9, lon: -3.15 }, 20));
   });
 });
 
