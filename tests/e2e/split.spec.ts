@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const COMPARE = './?couche=wind&modele=ecmwf_ifs&c=47.55,-3.0,9&cmp=arome_hd';
+const COMPARE = './?couche=wind&modele=ecmwf_ifs&c=46.5,-4.0,6&cmp=arome_hd';
 
 /** Share of the pixels of a strip of the screen that differ clearly between two shots. */
 async function changed(page: Page, a: Buffer, b: Buffer): Promise<number> {
@@ -21,6 +21,20 @@ async function changed(page: Page, a: Buffer, b: Buffer): Promise<number> {
   );
 }
 
+test('split view: the model of each half is whole under the tools', async ({ page }) => {
+  await page.goto(COMPARE);
+  const chips = page.locator('.split__side .model-chip');
+  await expect(chips).toHaveCount(2);
+  // What is on top at the corners and the middle of each selector is the selector itself
+  for (const chip of await chips.all()) {
+    await expect.poll(() => chip.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return [[r.left + 6, r.top + 3], [r.right - 6, r.top + 3], [r.left + r.width / 2, r.top + r.height / 2], [r.right - 6, r.bottom - 3]].every(([x, y]) => e.contains(document.elementFromPoint(x, y)));
+    })).toBe(true);
+  }
+});
+
+// Seen from far, where a fine grid never looks like a coarse one, even on a day when both models agree
 test('split view: the right half really shows the second model', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(COMPARE);
