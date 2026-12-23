@@ -34,6 +34,11 @@ describe('the word of a day', () => {
     expect(one(day((h) => (h === 12 ? { gust: kt(30) } : { wind: kt(5), gust: kt(8) })))).toMatchObject({ kind: 'danger', word: 'trop fort' });
   });
 
+  it('names the sea when it alone is too strong: « fort » over 7 knots would be read as the wind', () => {
+    expect(one(day(() => ({ wind: kt(7), gust: kt(10), wave: 2.6 })))).toMatchObject({ kind: 'danger', word: 'mer trop forte', brief: 'mer' });
+    expect(one(day((h) => ({ wave: 2.6, gust: kt(h === 12 ? 30 : 16) })))).toMatchObject({ word: 'trop fort', brief: 'fort' });
+  });
+
   it('never calls good a day whose sea is unknown', () => {
     expect(one(day(() => ({ wave: null })))).toMatchObject({ kind: 'unknown', word: 'inconnu' });
   });

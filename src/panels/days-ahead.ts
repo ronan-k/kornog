@@ -35,9 +35,6 @@ function inWords(d: DayOutlook, name: string, o: DaysAheadOptions): string {
   return `${name}${verdict}. ${wind}${dir}${gust}.`.replace(/\u00a0|\u202f/g, ' ');
 }
 
-/** One word in a column of 44 px; the full words are in the name of the button. */
-const BRIEF: Partial<Record<DayOutlook['kind'], string>> = { calm: L('calme', 'calm'), danger: L('fort', 'strong'), short: L('court', 'short') };
-
 export function daysAhead(days: DayOutlook[], o: DaysAheadOptions): HTMLElement {
   const id = uid('days-ahead');
   return h(
@@ -56,7 +53,7 @@ export function daysAhead(days: DayOutlook[], o: DaysAheadOptions): HTMLElement 
             'button.days-ahead__day',
             { type: 'button', dataset: { kind: o.judged ? d.kind : 'wind' }, 'aria-label': inWords(d, name, o), 'aria-pressed': o.picked === undefined ? undefined : String(d.day === o.picked), onclick: () => o.onPick(d) },
             h('span.days-ahead__name', null, name),
-            o.judged ? h('span.days-ahead__word', null, BRIEF[d.kind] ?? d.word) : null,
+            o.judged ? h('span.days-ahead__word', null, d.brief) : null,
             o.judged && d.tail ? h('span.days-ahead__tail', null, d.tail) : null,
             h('span.days-ahead__wind', null, d.wind ? windRange(d.wind, o.prefs) : '?')
           )

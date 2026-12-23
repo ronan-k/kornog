@@ -114,6 +114,8 @@ export interface DayOutlook extends DayWind {
   kind: DayKind;
   /** One word for the day, or the hours that fit. */
   word: string;
+  /** The same in one word, for a column of 44 px. */
+  brief: string;
   /** What must not be missed beside hours that fit: too strong the rest of the day. */
   tail: string;
   /** The same in full. */
@@ -132,6 +134,10 @@ const WORD: Record<Exclude<DayKind, 'part'>, string> = {
   unknown: L('inconnu', 'unknown')
 };
 
+const BRIEF: Partial<typeof WORD> = { short: L('court', 'short'), calm: L('calme', 'calm'), danger: L('fort', 'strong') };
+/** Too much sea and not too much wind: « fort » beside a light wind would be read as the wind. */
+const ROUGH = { word: L('mer trop forte', 'sea too rough'), brief: L('mer', 'sea') };
+
 /** « 4 h favorables, sinon trop calme », from the daylight; a gale by night is told to who sails by night. */
 export function dayWords(day: HourSample[], limits: WindowLimits): string {
   const light = daylight(day);
@@ -149,21 +155,27 @@ export function noWindowKind(hours: Pick<HourVerdict, 'status' | 'blockers'>[]):
   return count('rain') > count('calm') ? 'rain' : 'calm';
 }
 
-function verdict(day: DaySample[], limits: WindowLimits, zone: DayZone): Pick<DayOutlook, 'kind' | 'word' | 'tail' | 'at'> {
+function verdict(day: DaySample[], limits: WindowLimits, zone: DayZone): Pick<DayOutlook, 'kind' | 'word' | 'brief' | 'tail' | 'at'> {
   const light = daylight(day);
   const verdicts = light.map((s) => classifyHour(s, limits));
   const bad = verdicts.filter((v) => v.status === 'nogo');
   const middle = light[Math.floor(light.length / 2)].t;
-  const say = (kind: Exclude<DayKind, 'part'>, at = middle) => ({ kind, word: WORD[kind], tail: '', at });
+  const say = (kind: Exclude<DayKind, 'part'>, at = middle) => ({ kind, word: WORD[kind], brief: BRIEF[kind] ?? WORD[kind], tail: '', at });
   // By night too, an outing can be longer than the daylight: the day then has to fit whole
   const durationH = limits.daylightOnly ? limits.durationH : Math.min(limits.durationH, light.length);
   const best = findWindows(light, { ...limits, durationH }).windows[0];
-  if (!best) return say(noWindowKind(verdicts));
+  if (!best) {
+    const why = noWindowKind(verdicts);
+    const windy = bad.some((v) => v.blockers.includes('windMax') || v.blockers.includes('gust'));
+    return { ...say(why), ...(why === 'danger' && !windy ? ROUGH : {}) };
+  }
   if (!bad.length) return best.hours.some((v) => v.status === 'ok') ? say('good') : say('near');
   const hour = (t: number) => (typeof zone === 'string' ? localHour(t, zone) : Math.floor((((t + zone) / HOUR) % 24 + 24) % 24));
+  const hours = L(`${hour(best.start)}–${hour(best.end) || 24} h`, `${hour(best.start)}–${hour(best.end) || 24}h`);
   return {
     kind: 'part',
-    word: L(`${hour(best.start)}–${hour(best.end) || 24} h`, `${hour(best.start)}–${hour(best.end) || 24}h`),
+    word: hours,
+    brief: hours,
     tail: bad.some((v) => nogoKind(v.blockers) === 'danger') ? L('sinon fort', 'else strong') : '',
     at: best.start
   };
