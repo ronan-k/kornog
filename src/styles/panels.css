@@ -792,8 +792,9 @@
 .sill :is(h3, summary, button) {
   scroll-margin-top: 5rem;
 }
-.sill h3:focus {
+.sill h3:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 .sill__input {
   scroll-margin-top: 10rem;
@@ -841,7 +842,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   max-width: 24rem;
-  padding-bottom: var(--space-3);
+  padding-block: var(--space-2) var(--space-3);
 }
 .sill__form label {
   color: var(--color-text);

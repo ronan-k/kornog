@@ -211,7 +211,7 @@ describe('what changed, in the panel of a kept place', () => {
     changeMemory().newVisit();
     let starred = false;
     const tab = createForecastTab(ctx(), { lat: 48, lon: -4 }, kept(() => starred));
-    await until(() => /AROME/.test(tab.el.querySelector('.today__source:not([hidden])')?.textContent ?? ''));
+    await until(() => /AROME/.test(tab.el.querySelector('.today__source')?.textContent ?? ''));
     expect(tab.el.querySelector<HTMLElement>('.changes')!.hidden).toBe(true);
     expect(loadSnapshots(48, -4)).toHaveLength(0);
     starred = true;

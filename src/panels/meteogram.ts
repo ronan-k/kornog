@@ -337,7 +337,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const sourceNote = h('p.forecast-source');
   const table = createForecastTable(ctx, place);
   const changes = createChangeLine(ctx, place);
-  const changesNote = h('p.today__source', { hidden: true });
+  const changesNote = h('p.today__changes-note', { hidden: true });
   const today = createToday(ctx, place, { changes: changes.el, provenance: [changesNote, table.provenance, sourceNote] });
   fillObservedLine(today.observed, ctx, place);
   const win = new TimeWindow('48h');
