@@ -11,7 +11,7 @@ import { bearingOf, MS_PER_KN, polar, toLocal } from './plane';
 import { courseName, hasTwoEnds, markTarget, midpoint } from './course';
 import { OLD_WIND_MS, type Snapshot } from './session';
 import { formatClock, nextOfficial, sequenceMinutes, syncTarget } from './timer';
-import { block, button, choice, dayTime, deg3, duration, holdButton, note, num, readout, since, stepper, svg, type Tone } from './ui-parts';
+import { block, button, choice, dayTime, deg3, duration, holdButton, minutesInWords, note, num, readout, since, stepper, svg, type Tone } from './ui-parts';
 import { createRelay, relayReason } from './ui-relay';
 import { canVibrate } from './ui-sound';
 import type { RaceUi, RaceView, ViewId } from './ui-types';
@@ -56,7 +56,8 @@ export function createStartView(ui: RaceUi): RaceView {
   const go = button(L('Lancer au signal', 'Start timer on the signal'), () => {
     ui.sound.unlock();
     session.start();
-    ui.say(L(`Compte à rebours lancé, ${sequenceMinutes(session.data.timer.sequence, session.data.timer.freeMin)} minutes.`, `Countdown started, ${sequenceMinutes(session.data.timer.sequence, session.data.timer.freeMin)} min.`));
+    const lasts = minutesInWords(sequenceMinutes(session.data.timer.sequence, session.data.timer.freeMin));
+    ui.say(L(`Compte à rebours lancé, ${lasts}.`, `Countdown started, ${lasts}.`));
   }, { cls: 'race-btn--main', testId: 'race-go' });
 
   /* ---------- the hour the committee announced ---------- */
@@ -117,7 +118,7 @@ export function createStartView(ui: RaceUi): RaceView {
     const m = syncTarget(session.data.timer, Date.now());
     ui.sound.unlock();
     session.sync();
-    ui.say(L(`Calé à ${m} minutes.`, `Synced to ${m} min.`));
+    if (m !== null) ui.say(L(`Calé à ${minutesInWords(m)}.`, `Synced to ${minutesInWords(m)}.`));
   }, { cls: 'race-btn--main', testId: 'race-sync' });
   const counting = h('div.race-controls.race-controls--count', null, button('−1 min', () => session.shiftMinutes(-1), { aria: L('Une minute de moins', 'One minute less') }), sync, button('+1 min', () => session.shiftMinutes(1), { aria: L('Une minute de plus', 'One minute more') }));
   const restart = holdButton(L('Relancer', 'Restart'), () => {

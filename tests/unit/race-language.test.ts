@@ -73,3 +73,9 @@ it('each point of sail keeps its own row in both languages', async () => {
     expect(new Set([30, 60, 90, 125, 150, 175].map(m.pointOfSail)).size).toBe(6);
   }
 });
+
+it.each<[Lang, string[]]>([['fr', ['0 minute', '1 minute', '2 minutes']], ['en', ['0 minutes', '1 minute', '2 minutes']]])('minutes in words, in %s', async (lang, words) => {
+  await open(lang);
+  const { minutesInWords } = await import('../../src/race/ui-parts');
+  expect([0, 1, 2].map(minutesInWords)).toEqual(words);
+});

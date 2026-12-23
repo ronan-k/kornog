@@ -101,6 +101,19 @@ afterEach(() => {
 
 const line = { pin: { ...at(-60, 0), acc: 3, at: NOW, by: 'gps' as const }, committee: { ...at(60, 0), acc: 3, at: NOW, by: 'gps' as const } };
 
+describe('what is said when the countdown starts', () => {
+  const said = () => document.querySelector('.race-toast')!.textContent;
+  it.each([[1, '1 minute'], [5, '5 minutes']])('%i: one minute is singular', async (freeMin, words) => {
+    const p = mount({ line, timer: { sequence: 'free', freeMin, gunAt: null } });
+    p.race.open();
+    await p.pass(10);
+    p.click('race-go');
+    expect(said()).toBe(`Compte à rebours lancé, ${words}.`);
+    p.click('race-sync');
+    expect(said()).toBe(`Calé à ${words}.`);
+  });
+});
+
 describe('GPS and screen lock taken by the module', () => {
   it('are given back after a race left and joined again', async () => {
     const p = mount({ line });

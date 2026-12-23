@@ -29,6 +29,9 @@ export function duration(s: number): string {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
 }
 
+/** « 1 minute », « 5 minutes », for what is said aloud. */
+export const minutesInWords = (n: number): string => L(`${n} minute${n > 1 ? 's' : ''}`, `${n} minute${n === 1 ? '' : 's'}`);
+
 const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
 export const clockTime = (ms: number): string => timeFmt.format(ms);
 
