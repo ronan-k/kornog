@@ -47,6 +47,17 @@ async function rig(page: Page): Promise<void> {
       }
     });
   });
+  // A steady northerly from every model: the course side of the line must not follow the weather of the day
+  await page.route(/open-meteo\.com\/v1\/forecast/, (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const vars = (q.get('hourly') ?? '').split(',').filter(Boolean);
+    const models = (q.get('models') ?? '').split(',').filter(Boolean);
+    const t0 = Math.floor(Date.now() / 86_400_000) * 86_400 - 86_400;
+    const time = Array.from({ length: 9 * 24 }, (_, i) => t0 + i * 3600);
+    const value = (v: string) => (/direction/.test(v) ? 0 : /gusts/.test(v) ? 14 : /wind_speed/.test(v) ? 10 : 9);
+    const names = models.length > 1 ? vars.flatMap((v) => models.map((m) => [v, `${v}_${m}`])) : vars.map((v) => [v, v]);
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ latitude: 47.53, longitude: -3.02, utc_offset_seconds: 0, hourly: Object.fromEntries([['time', time], ...names.map(([v, k]) => [k, time.map(() => value(v))])]) }) });
+  });
   await page.goto('/?lat=47.53&lon=-3.02&z=13');
 }
 
