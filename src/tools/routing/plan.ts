@@ -8,6 +8,7 @@ import { POINT_OF_SAIL_LABEL, pointOfSail, type PointOfSail } from '../../panels
 import { convert, DEFAULT_UNITS, KN_PER_MS, type UnitPrefs } from '../../data/units';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
 import { windNumber, windText, windUnit } from '../route-wind';
+import { measuredWords } from '../lived-apply';
 import { withMargin, type CalcMode, type SailSettings } from '../polars';
 import type { RoutePoint } from './isochrone';
 import type { CoastStatus } from '../route-coast';
@@ -384,7 +385,7 @@ export function assumptions(a: AssumptionInput): { label: string; value: string;
   const model = a.models ? a.models : a.models === null ? L('mélange automatique, modèle non identifié', 'automatic blend, model not identified') : L('modèle automatique', 'automatic model');
   const rows: { label: string; value: string; key?: string }[] = [
     { label: L('Polaire', 'Polar'), value: `${a.profileLabel}${a.modelBoats ? L(` (médiane des certificats ORC de ${a.modelBoats} bateau${a.modelBoats > 1 ? 'x' : ''}, bien menés, voiles de régate)`, ` (median of the ORC certificates of ${a.modelBoats} boat${a.modelBoats > 1 ? 's' : ''}, well sailed, racing sails)`) : a.imported ? L(' (importée, non vérifiée)', ' (imported, not verified)') : L(' (profil générique)', ' (generic profile)')}${a.edited ? L(', valeurs modifiées', ', values edited') : ''}` },
-    { label: L('Rendement', 'Efficiency'), value: eff.join(', ') },
+    { label: L('Rendement', 'Efficiency'), value: measuredWords(s) ?? eff.join(', ') },
     { label: L('Ris', 'Reef'), value: s.reefTws === null ? L('aucune règle (vitesse polaire à tout vent)', 'no rule (polar speed in any wind)') : L(`au-delà de ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} nd`}, vitesse × ${numFr(s.reefFactor, 2)}`, `above ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} kn`}, speed × ${numFr(s.reefFactor, 2)}`) },
     { label: L('Angle de virement mini', 'Min. tacking angle'), value: s.minTwa === null ? L('celui de la polaire', 'that of the polar') : L(`${Math.round(s.minTwa)}° (zone interdite élargie si la polaire descend plus bas)`, `${Math.round(s.minTwa)}° (no-go zone widened if the polar goes closer to the wind)`) },
     { label: L('Virement', 'Tack'), value: L(`${Math.round(s.tackLossS)} s perdues par virement`, `${Math.round(s.tackLossS)} s lost per tack`) },

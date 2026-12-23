@@ -8,6 +8,7 @@
  */
 import { L } from '../i18n';
 import { rad } from './geo';
+import { livedOn, livedPolar, readLived, withoutLived, type Lived } from './lived-apply';
 
 export interface Polar {
   id: string;
@@ -376,6 +377,8 @@ export interface PolarPrefs extends ProSettings {
   boats: Polar[];
   /** The user's cell edits: the full speeds grid of a profile id (built-in or 'custom'). */
   edits: Record<string, number[][]>;
+  /** The speeds measured on recorded sails, while they are in use. */
+  lived?: Lived;
 }
 
 /** The settings for professionals, persisted with the polar choices. */
@@ -404,6 +407,8 @@ export interface ProSettings {
 /** What the speed calculation needs, and nothing else. */
 export interface SailSettings extends Omit<ProSettings, 'marginPct'> {
   efficiency: number;
+  /** The polar given with these settings already holds the speeds measured on recorded sails. */
+  measured?: boolean;
 }
 
 export const DEFAULT_PRO: ProSettings = { effUpwind: 1, effDownwind: 1, reefTws: null, reefFactor: 0.8, minTwa: null, tackLossS: 60, gybeLossS: 30, motorBelowKn: null, motorKn: 5, minAlongKn: 0.2, marginPct: 0 };
@@ -460,7 +465,11 @@ export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultSto
       const ref = known(id);
       if (ref && sameShape(ref, grid)) edits[id] = (grid as number[][]).map((r) => r.slice());
     }
-    return {
+    const stood = (s.lived?.before ?? {}) as Partial<Lived['before']>;
+    const crew = { efficiency: clampEfficiency(Number(stood.efficiency)), effUpwind: num(stood.effUpwind, MIN_EFFICIENCY, MAX_EFFICIENCY, 1), effDownwind: num(stood.effDownwind, MIN_EFFICIENCY, MAX_EFFICIENCY, 1), reefTws: opt(stood.reefTws, 10, 60), reefFactor: num(stood.reefFactor, 0.3, 1, base.reefFactor) };
+    const cells = s.lived ? readLived(s.lived) : null;
+    const lived = cells ? { ...cells, before: crew } : null;
+    const prefs: PolarPrefs = {
       calc: s.calc === 'fixed' || s.calc === 'polar' || s.calc === 'isochrone' ? s.calc : base.calc,
       profile: knownProfile ? (s.profile as string) : base.profile,
       efficiency: clampEfficiency(typeof s.efficiency === 'number' ? s.efficiency : base.efficiency),
@@ -478,8 +487,12 @@ export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultSto
       motorBelowKn: s.motorBelowKn === null ? null : opt(s.motorBelowKn, 0.5, 15),
       motorKn: num(s.motorKn, 1, 30, base.motorKn),
       minAlongKn: num(s.minAlongKn, 0.05, 2, base.minAlongKn),
-      marginPct: num(s.marginPct, 0, 50, base.marginPct)
+      marginPct: num(s.marginPct, 0, 50, base.marginPct),
+      ...(lived ? { lived } : {})
     };
+    // Unreadable, or measured on another boat: never left at the whole polar it was standing on
+    if (s.lived && !(lived && livedOn(prefs))) return { ...withoutLived(prefs), ...crew };
+    return prefs;
   } catch {
     return base;
   }
@@ -512,7 +525,9 @@ export function knownBoats(prefs: PolarPrefs): Polar[] {
 const MAX_BOATS = 5;
 
 /** Prefs with this boat as « my boat ». One chosen by model goes on top of the last ones. */
-export function chooseBoat(prefs: PolarPrefs, polar: Polar): PolarPrefs {
+export function chooseBoat(from: PolarPrefs, polar: Polar): PolarPrefs {
+  // What was measured on one boat says nothing of another
+  const prefs = polar.id === from.profile ? from : withoutLived(from);
   if (!polar.id.startsWith(MODEL_PREFIX)) return { ...prefs, profile: polar.id };
   const boats = [polar, ...(prefs.boats ?? []).filter((b) => b.id !== polar.id)].slice(0, MAX_BOATS);
   const edits = Object.fromEntries(Object.entries(prefs.edits).filter(([id]) => !id.startsWith(MODEL_PREFIX) || boats.some((b) => b.id === id)));
@@ -523,8 +538,14 @@ function sameShape(polar: Polar, grid: unknown): grid is number[][] {
   return Array.isArray(grid) && grid.length === polar.twa.length && grid.every((r) => Array.isArray(r) && r.length === polar.tws.length && r.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_BOAT_KNOTS));
 }
 
-/** The polar the calculation uses: the profile with the user's cell edits, if any. */
+/** The polar every calculation uses: the table below, at the speeds measured on recorded sails when they are in use. */
 export function resolvePolar(prefs: PolarPrefs): Polar {
+  const table = tablePolar(prefs);
+  return prefs.lived && livedOn(prefs) ? livedPolar(table, prefs.lived, (twa, tws, crew) => totalEfficiency(twa, tws, { ...sailSettings(prefs), ...crew })) : table;
+}
+
+/** The profile with the user's cell edits, if any: what the table shows and what the sails are measured against. */
+export function tablePolar(prefs: PolarPrefs): Polar {
   const base = profilePolar(prefs);
   const grid = prefs.edits?.[prefs.profile];
   if (!sameShape(base, grid)) return base;
@@ -551,7 +572,7 @@ export function resetPolarEdits(prefs: PolarPrefs): PolarPrefs {
 
 export function sailSettings(prefs: PolarPrefs): SailSettings {
   const { effUpwind, effDownwind, reefTws, reefFactor, minTwa, tackLossS, gybeLossS, motorBelowKn, motorKn, minAlongKn, efficiency } = prefs;
-  return { efficiency, effUpwind, effDownwind, reefTws, reefFactor, minTwa, tackLossS, gybeLossS, motorBelowKn, motorKn, minAlongKn };
+  return { efficiency, effUpwind, effDownwind, reefTws, reefFactor, minTwa, tackLossS, gybeLossS, motorBelowKn, motorKn, minAlongKn, ...(livedOn(prefs) ? { measured: true } : {}) };
 }
 
 /* ------------------------------------------------------------------ pro settings applied */

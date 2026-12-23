@@ -10,6 +10,7 @@
 import { L, LOCALE } from '../i18n';
 import { DEFAULT_UNITS, type UnitPrefs } from '../data/units';
 import { clear, h, uid } from '../ui/dom';
+import { livedOn } from './lived-apply';
 import {
   adjustPolar,
   bestVmg,
@@ -19,8 +20,8 @@ import {
   polarSpeed,
   profilePolar,
   resetPolarEdits,
-  resolvePolar,
   setPolarCell,
+  tablePolar,
   type Polar,
   type PolarPrefs
 } from './polars';
@@ -210,7 +211,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
 
   const prefs = () => deps.getPrefs();
   const units = () => deps.units?.() ?? DEFAULT_UNITS;
-  const polarNow = () => adjustPolar(resolvePolar(prefs()), prefs().minTwa);
+  const polarNow = () => adjustPolar(tablePolar(prefs()), prefs().minTwa);
 
   const diagramHost = h('div.polar__diagram');
   const tableHost = h('div.polar__table-host');
@@ -279,7 +280,7 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
   function renderTable() {
     clear(tableHost);
     const p = prefs();
-    const polar = resolvePolar(p);
+    const polar = tablePolar(p);
     const base = profilePolar(p);
     const msg = h('p.pro__error.small', { role: 'alert', hidden: true });
     const head = h('tr', null, h('th', { scope: 'col' }, L(`Angle (°) \\ vent${units().speed === 'bft' ? '' : ` (${windUnit(units())})`}`, `Angle (°) \\ wind${units().speed === 'bft' ? '' : ` (${windUnit(units())})`}`)), ...polar.tws.map((w) => h('th', { scope: 'col' }, units().speed === 'bft' ? tableWind(w, units()) : tableWind(w, units()).replace(/\s?\D+$/, ''))));
@@ -307,10 +308,10 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
             msg.textContent = message ? L(`Case ${frNum.format(a)}° / ${tableWind(w, units())} : ${message}`, `Cell ${frNum.format(a)}° / ${tableWind(w, units())}: ${message}`) : '';
             msg.hidden = message === null;
             if (message) return;
-            const next = setPolarCell(prefs(), resolvePolar(prefs()), i, j, parseNumber(raw));
+            const next = setPolarCell(prefs(), tablePolar(prefs()), i, j, parseNumber(raw));
             if (next === prefs()) return;
             deps.update(next, 'cell');
-            const changed = Math.abs(resolvePolar(prefs()).speeds[i][j] - profilePolar(prefs()).speeds[i][j]) > 1e-9;
+            const changed = Math.abs(tablePolar(prefs()).speeds[i][j] - profilePolar(prefs()).speeds[i][j]) > 1e-9;
             input.classList.toggle('polar__cell--edited', changed);
             syncEdited();
             renderDiagram();
@@ -363,7 +364,8 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
 
   function syncEdited() {
     const edited = isEdited(prefs());
-    status.textContent = edited ? L('Polaire modifiée par vos soins.', 'Polar edited by you.') : '';
+    const measured = livedOn(prefs()) ? L('Les calculs prennent la vitesse mesurée sur vos sorties, pas celle de cette table.', 'The calculations take the speed measured on your sails, not that of this table.') : '';
+    status.textContent = [edited ? L('Polaire modifiée par vos soins.', 'Polar edited by you.') : '', measured].filter(Boolean).join(' ');
     resetBtn.hidden = !edited;
   }
 
