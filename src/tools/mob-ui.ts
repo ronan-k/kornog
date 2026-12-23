@@ -63,9 +63,13 @@ export class MobControl {
     this.bar = h('button.mob-bar', { type: 'button', hidden: true, 'data-testid': 'mob-bar', onclick: () => this.show() });
     this.floating = this.button('mob-float');
     this.floating.hidden = true;
-    document.body.append(this.floating, this.bar, this.dialog);
+    document.body.append(this.floating, this.bar);
     // Escape, Back: the screen closes, the mark stays
-    this.dialog.addEventListener('close', () => this.render());
+    this.dialog.addEventListener('close', () => {
+      // Opened again before the event came
+      if (!this.dialog.open) this.dialog.remove();
+      this.render();
+    });
     live.subscribe((s) => this.onLive(s));
     if (this.state) {
       this.watch();
@@ -155,6 +159,8 @@ export class MobControl {
     if (!this.dialog.open) {
       // The colours of the screen it was opened from: a white flash at night blinds the crew
       this.setNight(document.querySelector(['.cockpit', '.nav-hud', '.race'].map((c) => `${c}[data-night="true"]:not([hidden])`).join(', ')) !== null);
+      // In the page only while it is open: its texts are nobody else's
+      document.body.append(this.dialog);
       this.dialog.showModal();
       this.r.title.focus({ preventScroll: true });
     }
