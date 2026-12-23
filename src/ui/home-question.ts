@@ -1,6 +1,7 @@
 /**
  * The one question of a first opening: « D’où naviguez-vous ? ». Asked once, in the corner of the
- * map, and gone for good as soon as the user does anything else.
+ * map, and gone for good as soon as the user does anything else. Who came by the link of a route is
+ * asked at a later visit, when no route is open.
  */
 import { L } from '../i18n';
 import type { AppContext } from '../app';
@@ -20,6 +21,8 @@ export interface HomeQuestionOptions {
   /** Name of a known place close to a position. */
   nameNear: (lat: number, lon: number) => string | null;
   onChosen: (home: HomePlace) => void;
+  /** Something has the screen (tool, navigation, race): not the time to ask. */
+  busy?: () => boolean;
 }
 
 export class HomeQuestion {
@@ -39,6 +42,10 @@ export class HomeQuestion {
     ctx.store.on(['point'], (s) => {
       if (s.point) this.close();
     });
+    // A route that comes by itself is no answer: the question waits for another visit
+    ctx.store.on(['route'], (s) => {
+      if (s.route) this.close(false);
+    });
   }
 
   isOpen(): boolean {
@@ -48,7 +55,8 @@ export class HomeQuestion {
   /** At start: only when there is a point in asking, and somewhere to keep the answer. */
   askOnce(): void {
     const { storage, home } = this.o;
-    if (!storage || home.get() || this.ctx.store.get().point) return;
+    const { point, route } = this.ctx.store.get();
+    if (!storage || home.get() || point || route || this.o.busy?.()) return;
     try {
       if (storage.getItem(KEY) === 'seen') return;
       // Written at once: a storage that refuses would ask at every opening

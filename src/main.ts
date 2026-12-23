@@ -263,10 +263,12 @@ async function boot() {
   }).observe(toolHost, { childList: true });
 
   const root = document.documentElement;
+  const underWay = () => Boolean(root.dataset.navigating || root.dataset.race) || root.dataset.cockpit === 'on';
+  const screenTaken = () => ctx.activeTool !== null || underWay();
   const homeCard = new HomeCard(ctx, {
     home,
     favourites,
-    busy: () => ctx.activeTool !== null || Boolean(root.dataset.navigating || root.dataset.race) || root.dataset.cockpit === 'on',
+    busy: screenTaken,
     onDismiss: () => cardOff(true),
     onToggle: (open) => chrome.classList.toggle('has-home-card', open),
     openPlace: (spot, tab, time) => {
@@ -278,7 +280,9 @@ async function boot() {
   });
   // Navigation, race and cockpit take the screen
   new MutationObserver(() => {
-    if (root.dataset.navigating || root.dataset.race || root.dataset.cockpit === 'on') homeCard.close();
+    if (!underWay()) return;
+    homeCard.close();
+    homeQuestion.close(false);
   }).observe(root, { attributes: true, attributeFilter: ['data-navigating', 'data-race', 'data-cockpit'] });
   /** The home port in the part of the map that the card leaves free. */
   const centreOnHome = (animate: boolean) => {
@@ -303,7 +307,7 @@ async function boot() {
       centreOnHome(true);
     }, 0);
   };
-  const homeQuestion = new HomeQuestion(ctx, { home, storage, nameNear, onChosen: goHome });
+  const homeQuestion = new HomeQuestion(ctx, { home, storage, nameNear, onChosen: goHome, busy: screenTaken });
   const settingsDialog = createSettingsDialog(ctx, { home, ask: () => (homeCard.close(), store.update({ point: null }), setTimeout(() => homeQuestion.open(), 0)) });
   const aboutDialog = createAboutDialog();
   const helpDialog = createHelpDialog(() => aboutDialog.showModal());

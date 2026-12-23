@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomePort } from '../../src/state/home';
 import { SettingsStore } from '../../src/state/settings';
-import { DEFAULT_STATE, Store } from '../../src/state/store';
+import { DEFAULT_STATE, Store, type AppState } from '../../src/state/store';
 import { HomeQuestion } from '../../src/ui/home-question';
 
 const memory = (init: Record<string, string> = {}) => {
@@ -18,14 +18,15 @@ describe('« D’où naviguez-vous ? »', () => {
   let store: Store;
   let home: HomePort;
   let q: HomeQuestion;
+  let busy = false;
   const onChosen = vi.fn();
   const outside = document.createElement('button');
   const get = vi.fn(async () => ({ data: { results: [{ name: 'Brest', latitude: 48.39, longitude: -4.49, admin1: 'Bretagne', country: 'France', population: 140000 }] } }));
-  const mount = (point = false, from: ReturnType<typeof memory> | undefined = storage) => {
-    store = new Store({ ...DEFAULT_STATE, point: point ? { lat: 47, lon: -3, tab: 'forecast' } : null });
+  const mount = (point = false, from: ReturnType<typeof memory> | undefined = storage, state: Partial<AppState> = {}) => {
+    store = new Store({ ...DEFAULT_STATE, ...state, point: point ? { lat: 47, lon: -3, tab: 'forecast' } : null });
     home = new HomePort(from);
     const ctx = { store, settings: new SettingsStore(from), client: { get }, notices: { show: vi.fn() }, announce: vi.fn(), map: null };
-    q = new HomeQuestion(ctx as never, { home, storage: from, nameNear: () => null, onChosen });
+    q = new HomeQuestion(ctx as never, { home, storage: from, nameNear: () => null, onChosen, busy: () => busy });
     document.body.replaceChildren(outside, q.el);
     q.askOnce();
     return q;
@@ -54,6 +55,28 @@ describe('« D’où naviguez-vous ? »', () => {
     q = new HomeQuestion({ store, settings: new SettingsStore(undefined), client: { get } } as never, { home: new HomePort(memory()), storage: undefined, nameNear: () => null, onChosen });
     q.askOnce();
     expect(q.el.hidden).toBe(true);
+  });
+  it('waits while a shared route is open, and is asked at the next visit without one', () => {
+    const route = { points: [{ lat: 48.27, lon: -4.6 }, { lat: 48.01, lon: -4.54 }] };
+    expect(mount(false, storage, { route }).el.hidden).toBe(true);
+    // The route tool opens by a press of its own: that is not an answer
+    outside.click();
+    store.update({ route: null });
+    expect(q.el.hidden).toBe(true);
+    expect(mount().el.hidden).toBe(false);
+    press('Plus tard');
+    expect(mount().el.hidden).toBe(true);
+  });
+  it('makes way for a route or a navigation that comes by itself, and is asked again later', async () => {
+    mount();
+    store.update({ route: { points: [{ lat: 48.27, lon: -4.6 }, { lat: 48.01, lon: -4.54 }] } });
+    await tick();
+    expect(q.el.hidden).toBe(true);
+    expect(mount().el.hidden).toBe(false);
+    busy = true;
+    expect(mount().el.hidden).toBe(true);
+    busy = false;
+    expect(mount().el.hidden).toBe(false);
   });
   it('goes as soon as the user does something else, for good', () => {
     mount();
