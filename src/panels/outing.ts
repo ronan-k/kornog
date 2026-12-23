@@ -63,7 +63,7 @@ function restOfToday(ahead: HourSample[], limits: WindowLimits, o: OutingOptions
     return {
       ok: false,
       verdict: L(`${name}, dans ${o.mine ? 'vos' : 'les'} limites jusqu’à ${label(until)}`, `${name}, within ${o.mine ? 'your' : 'the'} limits until ${label(until)}`),
-      text: next ? `${L(', puis ', ', then ')}${reason([next], limits, o.format)}${gale && L(', et ', ', and ')}${gale}.` : '.'
+      text: next ? `${L(', puis ', ', then ')}${gale ? `${brief(next)}${L(', et ', ', and ')}${gale}` : reason([next], limits, o.format)}.` : '.'
     };
   }
   // By night the present is not judged, but a wind that fits now must not read as refused
@@ -97,10 +97,22 @@ function fits(name: string, windows: { start: number; end: number }[], hours: Ju
   return { ok: true, verdict: `${name}, ${o.mine ? L('dans vos limites : ', 'within your limits: ') : L('dans les limites : ', 'within the limits: ')}`, text: `${text}${gale}.` };
 }
 
-/** « rafales de plus de 25 nd dès 15 h »: the first hour too strong that could be sailed in the day, after `t`. Empty without one. */
+/**
+ * « rafales de plus de 25 nd dès 15 h »: the first hour too strong that could be sailed in the day, after `t`. Empty
+ * without one. One limit is enough, the gusts first: the line has three lines of a phone.
+ */
 function galeAfter(hours: Judged[], t: number, dayEnd: number, limits: WindowLimits, o: OutingOptions, label: (t: number) => string): string {
   const gale = hours.find((v) => v.t > t && v.t < dayEnd && sailable(v, limits) && nogoKind(v.blockers) === 'danger');
-  return gale ? L(`${reason([gale], limits, o.format)} dès ${label(gale.t)}`, `${reason([gale], limits, o.format)} from ${label(gale.t)}`) : '';
+  if (!gale) return '';
+  const worst = (['gust', 'windMax', 'wave'] as const).filter((x) => gale.blockers.includes(x)).slice(0, 1);
+  const why = reason([{ ...gale, blockers: worst }], limits, o.format);
+  return L(`${why} dès ${label(gale.t)}`, `${why} from ${label(gale.t)}`);
+}
+
+/** What ends the good hours, in a word: the gale that follows has the rest of the line. */
+function brief(v: Judged): string {
+  const kind = nogoKind(v.blockers);
+  return kind === 'rain' ? L('pluie', 'rain') : kind === 'calm' ? L('trop calme', 'too calm') : kind === 'night' ? L('nuit', 'dark') : L('données manquantes', 'data missing');
 }
 
 /** `since`: « dès 13 h », when the hours before are fine. */
