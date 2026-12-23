@@ -88,6 +88,19 @@ test('after a crash under way, the route is offered and taken up where the boat 
   await expect(page.getByTestId('nav-to-end')).toContainText(/Reste (9,9\d|10,[01]) NM/);
 });
 
+test('after a crash, the notice closed, the route tool still offers the route without a scroll', async ({ page }) => {
+  await sail(page);
+  await page.goto('about:blank');
+  await page.goto('./');
+  await page.locator('[data-id="nav-resume"] .notice__close').click();
+  await page.getByRole('button', { name: 'Outils', exact: true }).click();
+  await page.locator('.toolbar [data-tool="route"]').click();
+  const offer = page.getByRole('button', { name: /^Reprendre la route : Penmarch/ });
+  await expect(offer).toBeInViewport({ ratio: 1 });
+  await offer.click();
+  await expect(page.locator('.plan:not(.departures)')).toBeVisible({ timeout: 30_000 });
+});
+
 const SIZES = [[390, 844], [844, 390], [320, 640]] as const;
 /** Space between two boxes, px; negative when they overlap. */
 async function gap(a: ReturnType<Page['locator']>, b: ReturnType<Page['locator']>) {

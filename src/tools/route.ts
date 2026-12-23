@@ -22,7 +22,7 @@ import { formatDistance, formatNauticalMiles, haversine, KM_PER_MILE, KM_PER_NM,
 import { claimTool, convertTo, imperial, keepToolFocus, toolPanel, waypointList, Waypoints } from './measure';
 import { requestNavigation, setNavRoute } from './nav';
 import { markTurns, type NavPoint } from './nav-math';
-import type { NavPlan, RouteTrip } from './nav-session';
+import { loadSession, type NavPlan, type RouteTrip } from './nav-session';
 import { windText } from './route-wind';
 import { createLimitFields } from './route-limits';
 import { guardSlider } from './route-slider';
@@ -2342,7 +2342,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   });
   clear(host);
   showKnots();
-  panel.body.append(routeLine, fields.root, totalLine, lastBtn, setup, choices.root, actions, optionHost, sweepBox, coastBox, limitFields.root, savedList.root, advanced, more);
+  // A navigation cut short: its route comes before another is asked for
+  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, choices.root, actions, optionHost, sweepBox, coastBox, limitFields.root, savedList.root, advanced, more);
   host.append(panel.root);
   syncControls();
   changed();
