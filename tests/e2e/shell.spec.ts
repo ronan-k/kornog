@@ -88,7 +88,8 @@ test.describe('slow network', () => {
   test('a place can be searched and read while the map is still loading', async ({ page }) => {
     let release: () => void = () => undefined;
     const held = new Promise<void>((r) => (release = r));
-    await page.route(/tiles\.openfreemap\.org\/styles/, async (route) => {
+    // Not the style: the map opens without it after a moment
+    await page.route(/\/map-part[-.][^/]*(js|ts)(\?|$)/, async (route) => {
       await held;
       await route.continue().catch(() => undefined);
     });
