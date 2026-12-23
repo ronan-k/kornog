@@ -99,13 +99,13 @@ describe('today', () => {
 
   it('says plainly when the day is out of the limits', () => {
     const el = show({ forecast: forecast({ wind_gusts_10m: time.map(() => 20) }) });
-    expect(text(el.querySelector('.today__outing'))).toMatch(/^Aujourd’hui, hors de vos limites : rafales au-dessus de 25 nd/);
+    expect(text(el.querySelector('.today__outing'))).toMatch(/^Aujourd’hui, hors de vos limites : rafales de plus de 25 nd/);
     expect(el.querySelector('.today__outing')!.classList.contains('is-ok')).toBe(false);
   });
 
   it('gives the risky reason first when a calm day has strong gusts', () => {
     const mixed = { wind_speed_10m: time.map(() => 2), wind_gusts_10m: time.map((_, i) => (i % 4 === 0 ? 20 : 3)) };
-    expect(text(show({ forecast: forecast(mixed) }).querySelector('.today__outing'))).toMatch(/^Aujourd’hui, hors de vos limites : rafales au-dessus de 25 nd/);
+    expect(text(show({ forecast: forecast(mixed) }).querySelector('.today__outing'))).toMatch(/^Aujourd’hui, hors de vos limites : rafales de plus de 25 nd/);
   });
 
   it('says the limits are only the default ones until the sailor sets them', () => {

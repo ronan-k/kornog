@@ -25,7 +25,7 @@ describe('the line of the limits', () => {
   });
 
   it('names tomorrow once the daylight is over, even under a fine evening', () => {
-    expect(line(say(22.2, gusty(24, 48)))).toBe('Demain, hors limites : rafales au-dessus de 25 nd.');
+    expect(line(say(22.2, gusty(24, 48)))).toBe('Demain, hors limites : rafales de plus de 25 nd.');
     expect(line(say(22.2))).toBe('Demain, dans les limites : 9 h à 17 h.');
   });
 
@@ -33,16 +33,16 @@ describe('the line of the limits', () => {
     const w = say(14.2, gusty(24));
     expect(line(w)).toBe('Aujourd’hui, dans les limites jusqu’à 17 h, puis nuit.');
     expect(w!.ok).toBe(false);
-    expect(line(say(10.2, gusty(12)))).toBe('Aujourd’hui, dans les limites jusqu’à 12 h, puis rafales au-dessus de 25 nd.');
+    expect(line(say(10.2, gusty(12)))).toBe('Aujourd’hui, dans les limites jusqu’à 12 h, puis rafales de plus de 25 nd.');
   });
 
   it('tells the gale that follows an outing', () => {
-    expect(line(say(9.2, gusty(14)))).toBe('Aujourd’hui, dans les limites : maintenant à 14 h, puis rafales au-dessus de 25 nd.');
+    expect(line(say(9.2, gusty(14)))).toBe('Aujourd’hui, dans les limites : maintenant à 14 h, puis rafales de plus de 25 nd.');
   });
 
   it('says from when the day goes bad while the present, by night, is fine', () => {
-    expect(line(say(6.2, gusty(9)))).toBe('Aujourd’hui, hors limites dès 9 h : rafales au-dessus de 25 nd.');
-    expect(line(say(6.2, gusty(0)))).toBe('Aujourd’hui, hors limites : rafales au-dessus de 25 nd.');
+    expect(line(say(6.2, gusty(9)))).toBe('Aujourd’hui, hors limites dès 9 h : rafales de plus de 25 nd.');
+    expect(line(say(6.2, gusty(0)))).toBe('Aujourd’hui, hors limites : rafales de plus de 25 nd.');
   });
 
   it('is about tomorrow in the last minutes of the daylight', () => {
@@ -55,8 +55,8 @@ describe('the line of the limits', () => {
   });
 
   it('follows an outing over midnight for who sails by night', () => {
-    expect(line(say(23.8, gusty(30), { limits: NIGHT_TOO }))).toBe('Ce soir, dans les limites : maintenant à demain 6 h, puis rafales au-dessus de 25 nd.');
-    expect(line(say(23.8, gusty(26), { limits: NIGHT_TOO }))).toBe('Ce soir, dans les limites jusqu’à demain 2 h, puis rafales au-dessus de 25 nd.');
+    expect(line(say(23.8, gusty(30), { limits: NIGHT_TOO }))).toBe('Ce soir, dans les limites : maintenant à demain 6 h, puis rafales de plus de 25 nd.');
+    expect(line(say(23.8, gusty(26), { limits: NIGHT_TOO }))).toBe('Ce soir, dans les limites jusqu’à demain 2 h, puis rafales de plus de 25 nd.');
     // Bad until midnight, minutes away: the answer is tomorrow's
     expect(line(say(23.8, gusty(0, 24), { limits: NIGHT_TOO }))).toBe('Demain, dans les limites : 0 h à 24 h.');
   });
@@ -67,20 +67,20 @@ describe('the line of the limits', () => {
 
   it('goes by the clock of the place, not by the one of the device', () => {
     // 23:48 in Paris is 18:48 in Martinique, where the day has five hours left
-    expect(line(say(23.8, (h) => ({ day: false, ...gusty(29)(h) }), { limits: NIGHT_TOO, tz: 'America/Martinique' }))).toBe('Ce soir, dans les limites : maintenant à minuit, puis rafales au-dessus de 25 nd.');
+    expect(line(say(23.8, (h) => ({ day: false, ...gusty(29)(h) }), { limits: NIGHT_TOO, tz: 'America/Martinique' }))).toBe('Ce soir, dans les limites : maintenant à minuit, puis rafales de plus de 25 nd.');
   });
 
   it('follows the day picked on the timeline', () => {
-    expect(line(say(10.2, gusty(48, 72), { day: at(48), name: 'Ven. 25' }))).toBe('Ven. 25, hors limites : rafales au-dessus de 25 nd.');
+    expect(line(say(10.2, gusty(48, 72), { day: at(48), name: 'Ven. 25' }))).toBe('Ven. 25, hors limites : rafales de plus de 25 nd.');
     expect(line(say(10.2, () => ({}), { day: at(24), name: 'Demain' }))).toBe('Demain, dans les limites : 9 h à 17 h.');
   });
 
   it('gives every limit crossed by too much, and too light is no danger', () => {
-    expect(line(say(10.2, () => ({ wind: kt(24), gust: kt(33), wave: 2.6 })))).toBe('Aujourd’hui, hors limites : vent au-dessus de 20 nd, rafales au-dessus de 25 nd, mer au-dessus de 2 m.');
+    expect(line(say(10.2, () => ({ wind: kt(24), gust: kt(33), wave: 2.6 })))).toBe('Aujourd’hui, hors limites : vent de plus de 20 nd, rafales de plus de 25 nd, mer de plus de 2 m.');
     expect(line(say(10.2, () => ({ wind: kt(4), gust: kt(6) })))).toBe('Aujourd’hui, trop calme : vent sous 8 nd.');
     // Mostly light, some hours of strong gusts: the danger is told
-    expect(line(say(10.2, (h) => ({ wind: kt(4), ...(h % 4 === 0 ? { gust: kt(30) } : {}) })))).toBe('Aujourd’hui, hors limites : rafales au-dessus de 25 nd.');
-    expect(line(say(10.2, () => ({ rain: 3 })))).toBe('Aujourd’hui, hors limites : pluie au-dessus de 1 mm/h.');
+    expect(line(say(10.2, (h) => ({ wind: kt(4), ...(h % 4 === 0 ? { gust: kt(30) } : {}) })))).toBe('Aujourd’hui, hors limites : rafales de plus de 25 nd.');
+    expect(line(say(10.2, () => ({ rain: 3 })))).toBe('Aujourd’hui, hors limites : pluie de plus de 1 mm/h.');
   });
 
   it('never takes an unknown for a yes or for a no', () => {
@@ -96,7 +96,7 @@ describe('the line of the limits', () => {
 
   it('calls « yours » only the limits that were chosen', () => {
     expect(line(say(10.2, gusty(24), { mine: true }))).toBe('Aujourd’hui, dans vos limites : maintenant à 17 h.');
-    expect(line(say(22.2, gusty(24, 48), { mine: true }))).toBe('Demain, hors de vos limites : rafales au-dessus de 25 nd.');
+    expect(line(say(22.2, gusty(24, 48), { mine: true }))).toBe('Demain, hors de vos limites : rafales de plus de 25 nd.');
     expect(line(say(10.2, () => ({ wind: kt(4), gust: kt(6) }), { mine: true }))).toBe('Aujourd’hui, trop calme pour vous : vent sous 8 nd.');
   });
 

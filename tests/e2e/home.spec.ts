@@ -80,6 +80,28 @@ test.describe('first opening', () => {
   });
 });
 
+test.describe('a friend who came by the link of a route', () => {
+  test.use({ ...PHONE, storageState: { cookies: [], origins: [] } });
+
+  test('is not asked over the route, but at the next visit without one, and once', async ({ page }) => {
+    await page.goto('./?couche=wind&c=48.15,-4.57,9&trajet=48.275,-4.5961,Camaret-sur-Mer;48.0166,-4.5397,Audierne');
+    const q = page.locator('.home-question');
+    const close = page.getByRole('button', { name: 'Fermer l’outil' });
+    await expect(close).toBeVisible();
+    await expect(q).toBeHidden();
+    await close.tap();
+    await expect.poll(() => page.url()).not.toContain('trajet');
+    await expect(q).toBeHidden();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('kornog.view.v1') ?? '')).not.toContain('trajet');
+    await page.goto('./');
+    await expect(q).toBeVisible();
+    await q.getByRole('button', { name: 'Plus tard' }).tap();
+    await page.goto('./');
+    await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+    await expect(q).toBeHidden();
+  });
+});
+
 for (const [name, use] of [['phone', PHONE], ['desktop', { viewport: { width: 1400, height: 900 } }]] as const)
   test.describe(name, () => {
     test.use(use);
@@ -108,6 +130,19 @@ for (const [name, use] of [['phone', PHONE], ['desktop', { viewport: { width: 14
       await expect(card).toBeVisible();
     });
   });
+
+test('now and in three hours: wind, gusts and direction without a tap or a scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page);
+  await known(page);
+  await page.goto('./');
+  const later = page.locator('.home .today__later');
+  await expect(later).toHaveText(/^À \d+\sh\s: \d+\snd, rafales \d+, d’OSO$/);
+  const [card, line] = [await page.locator('.home').boundingBox(), await later.boundingBox()];
+  expect(line!.y + line!.height).toBeLessThan(card!.y + card!.height);
+  // One line, not two
+  expect(line!.height).toBeLessThan(24);
+});
 
 test('the next days stand on the card, and a tap shows the day', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -248,4 +283,28 @@ test.describe('text at 200 %', () => {
     expect(body.bottom).toBeLessThanOrEqual(card + 1);
     await expect(page.getByRole('button', { name: 'Tout voir' })).toBeVisible();
   });
+
+  for (const viewport of [PHONE.viewport, { width: 360, height: 740 }, { width: 320, height: 640 }, { width: 320, height: 568 }])
+    test(`wind and gusts are both read at ${viewport.width} by ${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      // The name of a real port is longer than its line
+      await seed(page, { 'kornog.home.v1': { ...HOME, name: 'La Trinité-sur-Mer' } });
+      await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '200%')));
+      await mock(page);
+      await page.goto('./');
+      // The bar under the card takes its full height with the legend: judged before, the card has more room
+      await expect(page.locator('.bottom .legend')).toBeVisible();
+      await expect(page.locator('.timeline__ruler')).toBeVisible();
+      await page.waitForTimeout(600);
+      for (const part of ['.today__speed strong', '.today__gust'])
+        await expect
+          .poll(() => page.locator(`.home ${part}`).evaluate((el) => {
+            const [b, body] = [el.getBoundingClientRect(), el.closest('.home__body')!.getBoundingClientRect()];
+            const seen = (x: number, y: number) => el.contains(document.elementFromPoint(x, y));
+            return b.top >= body.top && b.bottom <= body.bottom && b.right <= body.right && seen(b.left + 2, b.top + 3) && seen(b.right - 2, b.bottom - 3);
+          }), part)
+          .toBe(true);
+      // The way to close the card stays in reach
+      expect(await onTop(page, '.home__close')).toBe(true);
+    });
 });

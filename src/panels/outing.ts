@@ -123,7 +123,7 @@ function runEnd(hours: Judged[], t: number): number {
 
 /** What stops these hours: every limit crossed by too much, the most frequent first, else the main reason. */
 function reason(hours: Judged[], l: WindowLimits, f: LimitFormatters): string {
-  const over = (what: string, max: string) => L(`${what} au-dessus de ${max}`, `${what} above ${max}`);
+  const over = (what: string, max: string) => L(`${what} de plus de ${max}`, `${what} over ${max}`);
   const words: Record<Factor, string> = {
     windMax: over(L('vent', 'wind'), f.speed(l.windMax)),
     gust: over(L('rafales', 'gusts'), f.speed(l.gustMax)),
