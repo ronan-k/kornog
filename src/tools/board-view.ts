@@ -131,7 +131,7 @@ export function renderBoard(input: BoardInput): HTMLElement {
       fact(L('Durée', 'Duration'), formatDurationH((etaMs - departureMs) / 3_600_000)),
       fact('Distance', `${dec1.format(input.distKm / KM_PER_NM)}\u00a0NM`)
     ),
-    h('div.board__call', null, h('p.board__expiry', null, L('Prévision à renouveler après ', 'Renew the forecast after '), h('strong', null, dayHm.format(end.ms)), why ? h('span', null, ` (${why})`) : null),
+    h('div.board__call', null, h('p.board__expiry', null, L('Prévision à renouveler après ', 'Renew the forecast after '), h('strong', null, tied(dayHm.format(end.ms))), why ? h('span', null, ` (${why})`) : null),
     h('p.board__rescue', null, rescueLine(frenchWaters([legs[0].from, ...legs.map((l) => l.to)])))),
     legsNode(input),
     boardLegs(legs).length < legs.length ? h('p.board__model', null, L('Petits virages le long de la côte réunis, à 90 m au plus du tracé ; tracé complet dans l’app et le GPX.', 'Small turns along the coast are joined, within 90 m of the track; full track in the app and the GPX.')) : null,

@@ -40,6 +40,9 @@ const pages = (pdf: Buffer) => pdf.toString('latin1').match(/\/Type\s*\/Page\b/g
 test('the sheet prints on one page, A5 or A4, black on white in the dark theme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await open(page, SEIN);
+  await share(page).click();
+  await expect(page.locator('.route-share .btn').last()).toBeInViewport({ ratio: 1 });
+  await share(page).click();
   await item(page, /Fiche de bord/);
   const sheet = page.getByRole('dialog').locator('.board');
   await expect(sheet).toContainText('Camaret → Concarneau <b>x</b>');
@@ -109,7 +112,8 @@ for (const [name, width, scheme, lang] of [['phone-390', 390, 'light', 'fr'], ['
     await open(page, SEIN);
     await share(page).click();
     for (const b of await page.locator('.route-share .btn').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await page.locator('.route-share').scrollIntoViewIfNeeded();
+    // Opened under the fold, it comes into sight by itself
+    await expect(page.locator('.route-share .btn').last()).toBeInViewport({ ratio: 1 });
     await shot(page, `${name}-menu`);
     await share(page).click();
     const fits = () => page.getByRole('dialog').evaluate((d) => [d, ...d.querySelectorAll('.board, .board__legs, .dialog__body')].every((el) => el.scrollWidth <= el.clientWidth + 1));

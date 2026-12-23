@@ -763,6 +763,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   /** Once there is a plan, the button opens three choices; before, it shares the link. */
   function openShare(on: boolean) {
     shareMenu.hidden = !on;
+    // It opens under the button, often under the fold of the panel
+    if (on) shareMenu.scrollIntoView?.({ block: 'nearest' });
     if (chosen().plan) shareBtn.setAttribute('aria-expanded', String(on));
     else shareBtn.removeAttribute('aria-expanded');
   }
