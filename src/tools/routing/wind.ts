@@ -178,6 +178,21 @@ export function planGrid(a: LatLon, b: LatLon, maxLocations = 25): { lats: numbe
 
 /* ------------------------------------------------------------------ along a route */
 
+/** Gust on a route by the distance travelled, knots, from the same samples as the wind; null on a gap. */
+export function alongRouteGust(samples: { distKm: number }[], series: (HourlySeries | undefined)[]): (distKm: number, tMs: number) => number | null {
+  return (distKm, tMs) => {
+    const at = (i: number) => (series[i] ? gustFromSeries(series[i]!, tMs) : null);
+    if (samples.length < 2) return at(0);
+    let i = 0;
+    while (i < samples.length - 2 && samples[i + 1].distKm < distKm) i++;
+    const span = samples[i + 1].distKm - samples[i].distKm;
+    const f = span > 0 ? Math.min(1, Math.max(0, (distKm - samples[i].distKm) / span)) : 0;
+    const a = f < 1 ? at(i) : 0;
+    const b = f > 0 ? at(i + 1) : 0;
+    return a === null || b === null ? null : a + (b - a) * f;
+  };
+}
+
 /** Wind on a route: one series per sample, blended by the distance travelled along the route. */
 export function alongRouteWind(samples: { distKm: number }[], series: (HourlySeries | undefined)[]): WindFn {
   return (_p, tMs, distKm = 0) => {

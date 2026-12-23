@@ -49,6 +49,23 @@ describe('the last moment to turn back', () => {
     expect(Math.abs(r.leaveMs - (NOW + 1.2 * H))).toBeLessThan(3 * MIN);
   });
 
+  it('gives the strongest wind and gust of the way back, read along it', () => {
+    // It blows harder past 8 km on the way home, and more and more
+    const wind = (_p: unknown, t: number, km = 0) => ({ twsKn: 12 + (t - NOW) / H + (km > 8 ? 20 : 0), twd: 270 });
+    const gust = (km: number, t: number) => wind(null, t, km).twsKn * 1.5;
+    const r = turnBack(input({ out: [nm(HOME, 0, 6)], speedKn: 0, wind, gust }));
+    if (!r.ok) throw new Error('no');
+    const top = 32 + (r.etaMs - NOW) / H;
+    expect(r.blow!.windKn).toBeCloseTo(top, 0);
+    expect(r.blow!.gustKn!).toBeCloseTo(top * 1.5, 0);
+    expect(r.blow!.gustGap).toBe(false);
+    const gap = turnBack(input({ gust: (_km, t) => (t > NOW + 3.75 * H ? null : 30) }));
+    if (!gap.ok) throw new Error('no');
+    expect(gap.blow).toMatchObject({ windKn: 12, gustKn: 30, gustGap: true });
+    expect(turnBack(input({ deadlineMs: NOW + 0.5 * H, gust: () => 40 }))).toMatchObject({ kind: 'late', blow: { windKn: 12, gustKn: 40 } });
+    expect(turnBack(input())).toMatchObject({ blow: { windKn: 12, gustKn: null, gustGap: true } });
+  });
+
   it('says the margin is eaten, then that it is too late, with the hour of arrival', () => {
     const eaten = turnBack(input({ deadlineMs: NOW + 1.25 * H }));
     expect(eaten).toMatchObject({ ok: false, kind: 'margin' });

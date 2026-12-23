@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UNITS } from '../../src/data/units';
+import { DEFAULT_WINDOW_LIMITS } from '../../src/panels/window';
 import { destination, KM_PER_NM } from '../../src/tools/geo';
 import { turnBackWords, type TurnBackGoal } from '../../src/tools/turn-back-plan';
 import { TURN_BACK_KEY, TurnBackControl } from '../../src/ui/turn-back-ui';
@@ -38,6 +39,23 @@ describe('the words of the turn-back time', () => {
     expect(late.line).toBe('Trop tard pour le coucher du soleil (18:00)');
     expect(late.detail).toContain('retour prévu à 19:00');
   });
+  it('names the wind of the way back, and warns when it is above the limits', () => {
+    const limits = { windKn: 20, gustKn: 25, chosen: true };
+    const say = (blow: { windKn: number; gustKn: number | null; gustGap: boolean }, l = limits, r: object = ok) => {
+      const w = turnBackWords(goal, { ...r, blow } as never, NOW, { units: DEFAULT_UNITS, limits: l });
+      return { ...w, detail: plain(w.detail) };
+    };
+    const calm = say({ windKn: 12.2, gustKn: 17, gustGap: false });
+    expect(calm.tone).toBe('plain');
+    expect(calm.detail).toMatch(/Vent au retour : 12 nd, rafales 17 nd\.$/);
+    const storm = say({ windKn: 46.7, gustKn: 65.3, gustGap: false });
+    expect(storm).toMatchObject({ tone: 'watch', stage: 1 });
+    expect(storm.detail).toMatch(/^Vent fort au retour : 47 nd, rafales 65 nd, au-dessus de vos limites\. Retour à/);
+    expect(say({ windKn: 15, gustKn: 30, gustGap: false }, { ...limits, chosen: false }).detail).toMatch(/^Vent fort au retour : 15 nd, rafales 30 nd, au-dessus des limites par défaut\./);
+    expect(say({ windKn: 12, gustKn: null, gustGap: true }).detail).toContain('Vent au retour : 12 nd, rafales inconnues.');
+    expect(say({ windKn: 12, gustKn: 17, gustGap: true }).detail).toContain('Vent au retour : 12 nd, rafales 17 nd ou plus.');
+    expect(say({ windKn: 47, gustKn: 65, gustGap: false }, limits, { ok: false, kind: 'late', etaMs: NOW + 8 * H }).detail).toMatch(/^En rentrant maintenant.*\. Vent fort au retour : 47 nd/);
+  });
   it('gives the reason when it cannot be computed', () => {
     const w = words({ ok: false, kind: 'calm', message: 'Vent trop faible.' });
     expect(w.line).toBe('Demi-tour non calculé');
@@ -60,7 +78,7 @@ function setup(fail = false, ms = 6) {
     const one = { timezone: TZ, hourly: { time: hours, wind_speed_10m: hours.map(() => ms), wind_direction_10m: hours.map(() => 270), wind_gusts_10m: hours.map(() => ms * 1.4) } };
     return { data: n > 1 ? Array.from({ length: n }, () => one) : one, fetchedAt: NOW, stale: false };
   });
-  const ctx = { map: null, client: { get }, announce: vi.fn(), store: { get: () => ({ point: null }) }, settings: { get: () => ({ units: DEFAULT_UNITS }) } };
+  const ctx = { map: null, client: { get }, announce: vi.fn(), store: { get: () => ({ point: null }) }, settings: { get: () => ({ units: DEFAULT_UNITS, window: DEFAULT_WINDOW_LIMITS, windowChosen: false }) } };
   const water = vi.fn(async (points: { lat: number; lon: number }[]) => ({ points, checked: true }));
   const control = new TurnBackControl(ctx as never, live as never, { wayHome: water });
   controls.push(control);
@@ -256,6 +274,14 @@ describe('the turn-back control', () => {
     expect(said(s.view).line).toBe('Vous êtes au lieu de retour');
     await pass(30);
     expect(said(s.view)).toMatchObject({ line: 'Demi-tour non calculé', detail: 'GPS muet depuis 30 min.', tone: 'unknown' });
+  });
+
+  it('does not announce calmly a return in a gale', async () => {
+    const s = setup(false, 24);
+    await sailing(s, '18:00');
+    expect(said(s.view).tone).toBe('watch');
+    expect(said(s.view).detail).toMatch(/^Vent fort au retour : 47 nd, rafales 65 nd, au-dessus des limites par défaut\./);
+    expect(s.ctx.announce).toHaveBeenCalledTimes(1);
   });
 
   it('forgets the goal of a past outing', () => {

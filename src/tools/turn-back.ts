@@ -8,7 +8,7 @@
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from './geo';
 import type { Polar, SailSettings } from './polars';
 import type { CurrentFn } from './routing/current';
-import { timeStepRoute } from './routing/timestep';
+import { timeStepRoute, type TimeStepResult } from './routing/timestep';
 import type { WindFn } from './routing/wind';
 
 const MIN = 60_000;
@@ -34,6 +34,16 @@ export interface TurnBackInput {
   /** The distance it is given runs along `lineBack(out, home)`. */
   wind: WindFn;
   current?: CurrentFn;
+  /** Gust at a distance along the same line, knots; null where it is not known. */
+  gust?: (distKm: number, tMs: number) => number | null;
+}
+
+/** The strongest wind of a way back, knots. */
+export interface Blow {
+  windKn: number;
+  gustKn: number | null;
+  /** The gusts of part of the way are not known. */
+  gustGap: boolean;
 }
 
 export type TurnBackResult =
@@ -49,8 +59,9 @@ export type TurnBackResult =
       track: { distKm: number; tMs: number }[];
       /** What stops the search, when it is not the hour. */
       because: TurnBackFail | null;
+      blow?: Blow;
     }
-  | { ok: false; kind: 'margin' | 'late'; etaMs: number }
+  | { ok: false; kind: 'margin' | 'late'; etaMs: number; blow?: Blow }
   | { ok: false; kind: TurnBackFail; message: string };
 
 /** The whole line sailed back: from the far end of the way out, by here, to home. */
@@ -83,13 +94,21 @@ export function turnBack(o: TurnBackInput): TurnBackResult {
     const from = outKm - gone;
     const points = after(line, from);
     const r = timeStepRoute({ points, departureMs: leaveMs, polar: o.polar, efficiency: o.sail.efficiency, settings: o.sail, wind: (p, t, km = 0) => o.wind(p, t, from + km), current: o.current, stepMs: STEP_MS, maxMs: Math.max(HOUR, o.deadlineMs - leaveMs) + MAX_LATE_MS });
-    return { r, points };
+    return { r, points, from };
+  };
+  const blow = (r: Extract<TimeStepResult, { ok: true }>, from: number): Blow => {
+    const windKn = Math.max(0, ...r.legs.map((l) => l.maxTws.kn));
+    const gusts = r.track.map((p) => o.gust?.(from + p.distKm, p.tMs) ?? null);
+    const known = gusts.filter((g) => g !== null);
+    // A gust under the mean wind is a flaw of the data
+    return { windKn, gustKn: known.length ? Math.max(windKn, ...known) : null, gustGap: known.length < gusts.length };
   };
 
-  const first = back(o.now).r;
+  const now = back(o.now);
+  const first = now.r;
   if (!first.ok) return { ok: false, kind: first.error.kind, message: first.error.message };
-  if (first.etaMs > o.deadlineMs) return { ok: false, kind: 'late', etaMs: first.etaMs };
-  if (first.etaMs > o.deadlineMs - o.marginMs) return { ok: false, kind: 'margin', etaMs: first.etaMs };
+  if (first.etaMs > o.deadlineMs) return { ok: false, kind: 'late', etaMs: first.etaMs, blow: blow(first, now.from) };
+  if (first.etaMs > o.deadlineMs - o.marginMs) return { ok: false, kind: 'margin', etaMs: first.etaMs, blow: blow(first, now.from) };
 
   /** Last minute from which home is reached by `byMs`, and why a later one is not good. */
   const last = (byMs: number, from: number): { at: number; because: TurnBackFail | null } => {
@@ -113,9 +132,9 @@ export function turnBack(o: TurnBackInput): TurnBackResult {
   };
   const safe = last(o.deadlineMs - o.marginMs, o.now);
   const limit = last(o.deadlineMs, safe.at);
-  const { r, points } = back(safe.at);
+  const { r, points, from } = back(safe.at);
   if (!r.ok) return { ok: false, kind: r.error.kind, message: r.error.message };
-  return { ok: true, leaveMs: safe.at, limitMs: limit.at, etaMs: r.etaMs, back: points, track: r.track, because: safe.because };
+  return { ok: true, leaveMs: safe.at, limitMs: limit.at, etaMs: r.etaMs, back: points, track: r.track, because: safe.because, blow: blow(r, from) };
 }
 
 /** The next time the clock of a place shows « 17:30 », ms; null when it is not an hour. */

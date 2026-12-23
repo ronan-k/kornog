@@ -7,6 +7,7 @@ import '../styles/under-way.css';
 import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
 import { estimateCost } from '../data/point-client';
+import { KN_PER_MS } from '../data/units';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { sunEvents } from '../panels/day-summary';
 import type { ForecastResponse } from '../panels/meteogram';
@@ -198,7 +199,7 @@ export class TurnBackControl {
       const prefs = loadPolarPrefs();
       const polar = resolvePolar(prefs);
       const sail = sailSettings(prefs);
-      const result = turnBack({ now, out, home: way.points, speedKn: out.length > 1 ? speedKn : 0, deadlineMs: goal.deadlineMs, marginMs: goal.marginMin * 60_000, polar, sail, wind: f.wind, current: f.current ?? undefined });
+      const result = turnBack({ now, out, home: way.points, speedKn: out.length > 1 ? speedKn : 0, deadlineMs: goal.deadlineMs, marginMs: goal.marginMin * 60_000, polar, sail, wind: f.wind, gust: f.gust, current: f.current ?? undefined });
       const kn = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 }).format(speedKn);
       const notes = [
         out.length === 1 ? L('Jusque-là, le bateau est supposé rester ici.', 'Until then, the boat is assumed to stay here.') : route ? L(`Jusque-là : suite de la route à ${kn} nd, ${pace === null ? 'votre vitesse actuelle' : 'l’allure de l’arrivée affichée'}, puis retour par le même chemin.`, `Until then: on along the route at ${kn} kn, ${pace === null ? 'your present speed' : 'the pace of the arrival shown'}, then back the same way.`) : L(`Jusque-là : même cap à ${kn} nd, puis retour par le même chemin.`, `Until then: same course at ${kn} kn, then back the same way.`),
@@ -233,7 +234,8 @@ export class TurnBackControl {
     if (fix && !silent && this.atHome(fix)) return { line: L('Vous êtes au lieu de retour', 'You are at the place to come back to'), detail: `${goal.home.name}`, tone: 'plain' };
     const why = !fix ? L('En attente de la position GPS.', 'Waiting for the GPS position.') : silent ? L(`GPS muet depuis ${ageText(now - fix.t)}.`, `GPS silent for ${ageText(now - fix.t)}.`) : '';
     if (!answer) return why ? { line: L('Demi-tour non calculé', 'Turn-back time not computed'), detail: why, tone: 'unknown' } : { line: L('Demi-tour : calcul en cours…', 'Turn-back time: computing…'), detail: '', tone: 'plain' };
-    const w = turnBackWords(goal, answer.result, now);
+    const { units, window: limits, windowChosen } = this.ctx.settings.get();
+    const w = turnBackWords(goal, answer.result, now, { units, limits: { windKn: limits.windMax * KN_PER_MS, gustKn: limits.gustMax * KN_PER_MS, chosen: windowChosen } });
     const old = now - answer.at > OLD_MS;
     const kept = answer.failed && !('message' in answer.result);
     if (!why && !old && !kept) return w;

@@ -4,15 +4,16 @@
  */
 import { L } from '../i18n';
 import type { AppContext } from '../app';
-import { KN_PER_MS } from '../data/units';
+import { KN_PER_MS, type UnitPrefs } from '../data/units';
 import { ageText } from './mob';
 import { clockText } from './nav-events';
 import { haversine, KM_PER_NM, type LatLon } from './geo';
 import { fetchRouteHourly } from './route';
+import { windText } from './route-wind';
 import { CurrentGrid, fetchCurrentGrid, type CurrentFn } from './routing/current';
 import { findTileSource } from './routing/land-tiles';
 import { WaterRouter } from './routing/water-router';
-import { alongRouteWind, planGrid, seriesFromBlock, type HourlySeries, type WindFn } from './routing/wind';
+import { alongRouteGust, alongRouteWind, planGrid, seriesFromBlock, type HourlySeries, type WindFn } from './routing/wind';
 import { after, length, type TurnBackResult } from './turn-back';
 
 const MIN = 60_000;
@@ -35,11 +36,32 @@ export interface Words {
   line: string;
   detail: string;
   tone: 'plain' | 'watch' | 'unknown';
-  /** How pressing: each step up is announced once. 2: soon, 3: now, 4: past. */
+  /** How pressing: each step up is announced once. 1: too much wind, 2: soon, 3: now, 4: past. */
   stage?: number;
 }
 
-export function turnBackWords(g: TurnBackGoal, r: TurnBackResult, now: number): Words {
+/** What the wind of the way back is told with. */
+export interface WindFrame {
+  units: UnitPrefs;
+  /** `chosen`: the sailor set them; else the default ones, and said to be. */
+  limits: { windKn: number; gustKn: number; chosen: boolean };
+}
+
+export function turnBackWords(g: TurnBackGoal, r: TurnBackResult, now: number, frame?: WindFrame): Words {
+  const w = hourWords(g, r, now);
+  if (!frame || 'message' in r || !r.blow) return w;
+  const { windKn, gustKn, gustGap } = r.blow;
+  const { units, limits } = frame;
+  const gusts = gustKn === null ? L('rafales inconnues', 'gusts unknown') : L(`rafales ${windText(gustKn, units)}${gustGap ? ' ou plus' : ''}`, `gusts ${windText(gustKn, units)}${gustGap ? ' or more' : ''}`);
+  const figures = `${windText(windKn, units)}, ${gusts}`;
+  // Half a knot: what is shown equal to the limit is not above it
+  if (windKn <= limits.windKn + 0.5 && (gustKn ?? 0) <= limits.gustKn + 0.5) return { ...w, detail: `${w.detail} ${L(`Vent au retour : ${figures}.`, `Wind on the way back: ${figures}.`)}` };
+  const strong = L(`Vent fort au retour : ${figures}, au-dessus ${limits.chosen ? 'de vos limites' : 'des limites par défaut'}.`, `Strong wind on the way back: ${figures}, above ${limits.chosen ? 'your limits' : 'the default limits'}.`);
+  // « Head back now » comes before anything
+  return { ...w, tone: 'watch', stage: Math.max(1, w.stage ?? 0), detail: (w.stage ?? 0) >= 3 ? `${w.detail} ${strong}` : `${strong} ${w.detail}` };
+}
+
+function hourWords(g: TurnBackGoal, r: TurnBackResult, now: number): Words {
   const at = (ms: number) => clockText(ms, now, g.tz);
   const deadline = g.kind === 'sunset' ? L(`le coucher du soleil (${at(g.deadlineMs)})`, `sunset (${at(g.deadlineMs)})`) : at(g.deadlineMs);
   if (r.ok) {
@@ -102,6 +124,8 @@ const HELD_MS = 45 * MIN;
 
 export interface LineForecast {
   wind: WindFn;
+  /** By the distance along the line, knots. */
+  gust: (distKm: number, tMs: number) => number | null;
   current: CurrentFn | null;
   fetchedAt: number;
   stale: boolean;
@@ -159,7 +183,8 @@ export function createLineForecast(ctx: AppContext): (line: LatLon[], toMs: numb
       }
     }
     const { series, current, fetchedAt } = h;
-    return { wind: alongRouteWind(samples, samples.map((s) => series[nearest(h, s.place)])), current, fetchedAt, stale: h.stale || offline };
+    const along = samples.map((s) => series[nearest(h, s.place)]);
+    return { wind: alongRouteWind(samples, along), gust: alongRouteGust(samples, along), current, fetchedAt, stale: h.stale || offline };
   };
 }
 
