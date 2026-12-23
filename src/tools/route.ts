@@ -42,11 +42,11 @@ import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/ti
 import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
 import { CurrentGrid, currentGridRequest, fetchCurrentGrid } from './routing/current';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
-import { departureCandidates, departureLimits, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type GustFn } from './routing/departures';
+import { departureCandidates, departureLimits, evaluateDeparture, judge, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type GustFn } from './routing/departures';
 import { isDark, lightSentence, passageLight } from './routing/daylight';
 import { crossings, crossingText, STREAMS_IGNORED, STREAMS_UNDERSTATED, trackNodes, type PassageWind, type RouteNode } from './routing/passages';
 import { fetchRouteWaves } from './routing/waves';
-import { departureLead, renderDepartures, trackNote } from './departure-view';
+import { departureLead, planLimitsText, renderDepartures, trackNote } from './departure-view';
 import { paddingClearOf } from '../map/fit-padding';
 import '../styles/route-coast.css';
 
@@ -468,6 +468,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   if (older) ctx.settings.update({ window: older });
   const limitFields = createLimitFields(ctx);
   const limits = () => departureLimits(ctx.settings.get().window);
+  const limitsButton = () => h('button.btn', { type: 'button', onclick: limitFields.open }, L('Modifier les limites', 'Change the limits'));
   /** The last comparison on screen, judged again in place when the limits change. */
   let shownSweep: { evals: DepartureEval[]; node: HTMLElement; wavesKnown: boolean; period?: string; track: string | null } | null = null;
   function judgeAgain() {
@@ -1102,9 +1103,18 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         legsFromTimeStep(points, res.legs, names),
         rows.map((r) => ({ distKm: r.distKm, gustKn: r.gusts === null ? null : r.gusts * KN_PER_MS }))
       );
+      // Judged as « Meilleure heure de départ » judges it, with the same waves, gusts and limits
+      const waves = await fetchRouteWaves(ctx.client, samples, departure, departure + horizonMs, Date.now(), ctrl.signal).catch(() => null);
+      if (ctrl.signal.aborted) return;
+      const gustAt: GustFn = (i, t) => {
+        const g = pickHour(hourly.blocks[i], t).gusts;
+        return g === null ? null : g * KN_PER_MS;
+      };
+      const judged = evaluateDeparture({ points, polar, efficiency: eff, settings: sail, wind, windText: (kn) => windText(kn, units()) }, departure, gustAt, samples.map((sm) => sm.distKm), waves?.at);
+      const overLimits = judged.ok ? planLimitsText(judge(judged, limits()), limits(), units()) : null;
       planExport = { points: points.slice(), names, etasMs: [departure, ...legs.map((l) => l.endMs)], legs, distUnit: 'NM', coast: route.status };
       refreshExport();
-      await renderResults(rows, route, hourly.stale ? hourly.fetchedAt : null, polarExtra(res, polar, eff, total, legs, planNode(legs, 'polar', source, coast, undefined, way), route.status));
+      await renderResults(rows, route, hourly.stale ? hourly.fetchedAt : null, polarExtra(res, polar, eff, total, legs, planNode(legs, 'polar', source, coast, undefined, way), route.status, overLimits, waves !== null));
     } catch (e) {
       showFailure(e, ctrl, () => void compute());
     } finally {
@@ -1212,7 +1222,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     });
   }
 
-  function polarExtra(res: Extract<TimeStepResult, { ok: true }>, polar: Polar, eff: number, totalKm: number, legs: PlanLeg[], plan: HTMLElement, coast: CoastStatus): RenderExtra {
+  function polarExtra(res: Extract<TimeStepResult, { ok: true }>, polar: Polar, eff: number, totalKm: number, legs: PlanLeg[], plan: HTMLElement, coast: CoastStatus, overLimits: string | null = null, seaJudged = false): RenderExtra {
     const mi = imperial(ctx);
     const hours = (res.etaMs - departure) / HOUR;
     const fixed = departure + (totalKm / speed) * HOUR;
@@ -1227,7 +1237,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       lines,
       mix: L(`Allures : ${summary.shares.map((s) => `${s.pct} % ${POINT_OF_SAIL_LABEL[s.pos]}`).join(', ')}.`, `Points of sail: ${summary.shares.map((s) => `${s.pct}% ${POINT_OF_SAIL_LABEL[s.pos]}`).join(', ')}.`),
       maxWind: res.legs.reduce<RenderExtra['maxWind']>((m, l) => (m && m.kn >= l.maxTws.kn ? m : l.maxTws), null),
-      nodes: [cautionNode(prefs.profile === 'custom', coast), plan, returnButton(res.etaMs)],
+      nodes: [...(overLimits ? [h('div.state.state--error.route__over', { role: 'alert', 'data-testid': 'route-over-limits' }, overLimits, ' ', limitsButton())] : []), cautionNode(prefs.profile === 'custom', coast, false, seaJudged), plan, returnButton(res.etaMs)],
       etaAtKm: (km) => timeAtDistance(res.track, km)
     };
   }

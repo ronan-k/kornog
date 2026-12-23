@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UNITS } from '../../src/data/units';
-import { departureLead, leastBadText, limitsText, renderDepartures, trackNote } from '../../src/tools/departure-view';
+import { departureLead, leastBadText, limitsText, planLimitsText, renderDepartures, trackNote } from '../../src/tools/departure-view';
 import type { PassageCrossing } from '../../src/tools/routing/passages';
 import type { PassageLight } from '../../src/tools/routing/daylight';
-import { judgeDepartures, type DepartureEval, type DepartureLimits, type DepartureOk } from '../../src/tools/routing/departures';
+import { judge, judgeDepartures, type DepartureEval, type DepartureLimits, type DepartureOk } from '../../src/tools/routing/departures';
 
 const H = 3_600_000;
 const T0 = Date.UTC(2026, 11, 22, 9, 0);
@@ -194,5 +194,19 @@ describe('leastBadText', () => {
 describe('limitsText', () => {
   it('says when the night is accepted', () => {
     expect(limitsText({ ...LIMITS, daylightOnly: false }, DEFAULT_UNITS)).toContain('nuit acceptée');
+  });
+});
+
+describe('planLimitsText: the passage plan judged as the departures are', () => {
+  const kt = { ...DEFAULT_UNITS, speed: 'kt' as const };
+  const of = (patch: Partial<DepartureOk>) => planLimitsText(judge(ok(0, 4, patch) as DepartureOk, LIMITS), LIMITS, kt)?.replace(/\s/g, ' ') ?? null;
+  it('says the waves over the limit, as « Tous les départs » does (persona re-test: a plan read fine at 2,4 m for 2,0 m)', () => {
+    expect(of({ maxWaveM: 1.2 })).toBe('Ce départ sort des limites : vagues 1,2 m pour 0,8 m acceptés.');
+  });
+  it('says nothing when the departure fits', () => {
+    expect(of({})).toBeNull();
+  });
+  it('tells a value it could not check from one over the limit', () => {
+    expect(of({ maxWaveM: null })).toMatch(/^Ce départ ne peut pas être vérifié contre les limites : vagues inconnues/);
   });
 });

@@ -109,6 +109,25 @@ export function departureLead(v: DepartureVerdict, limits: DepartureLimits, unit
 
 /** The departure closest to the limits when none respects them, each excess beside its limit. */
 export function leastBadText(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS): string {
+  const reasons = breachReasons(r, limits, units);
+  const narrows = r.passages.filter((p) => p.against || p.windAgainst || p.across).map((p) => crossingText(p, hm, units));
+  return glue([L(`Le moins ${reasons.length ? 'éloigné des limites, mais hors limites' : 'mauvais, mais déconseillé'} : départ ${passage(r)}`, `The ${reasons.length ? 'closest to your limits, but outside them' : 'least bad, but not advised'}: departure ${passage(r)}`), reasons.length ? `${capital(reasons.join(', '))}.` : '', ...narrows].filter(Boolean).join(' '));
+}
+
+/**
+ * The passage plan judged as the departure planner judges it: what is over the limits, each beside
+ * its limit; null when the departure fits. Without it a plan read « fine » while « Tous les départs »
+ * marked the same hour « hors limites : vagues » (persona re-test).
+ */
+export function planLimitsText(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS): string | null {
+  if (!r.breaches.length) return null;
+  const reasons = breachReasons(r, limits, units);
+  const narrows = r.passages.filter((p) => p.against || p.windAgainst || p.across).map((p) => crossingText(p, hm, units));
+  const over = r.breaches.some((b) => b !== 'gustUnknown' && b !== 'waveUnknown');
+  return glue([over ? L('Ce départ sort des limites :', 'This departure is outside the limits:') : L('Ce départ ne peut pas être vérifié contre les limites :', 'This departure cannot be checked against the limits:'), reasons.length ? `${reasons.join(', ')}.` : '', ...narrows].filter(Boolean).join(' '));
+}
+
+function breachReasons(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs): string[] {
   const beside = (what: string, value: string, limit: string) => (value === limit ? L(`${what} juste au-dessus de ${limit}`, `${what} just above ${limit}`) : L(`${what} ${value} pour ${limit} acceptés`, `${what} ${value} for a limit of ${limit}`));
   const said: Partial<Record<Breach, () => string>> = {
     wind: () => beside(L('vent moyen', 'mean wind'), windWords(r.maxWindKn, units), windWords(limits.windMaxKn, units)),
@@ -118,9 +137,7 @@ export function leastBadText(r: JudgedOk, limits: DepartureLimits, units: UnitPr
     gustUnknown: () => L('rafales inconnues sur tout ou partie du trajet', 'gusts unknown over all or part of the passage'),
     waveUnknown: () => L('vagues inconnues sur tout ou partie du trajet', 'waves unknown over all or part of the passage')
   };
-  const reasons = r.breaches.flatMap((b) => said[b]?.() ?? []);
-  const narrows = r.passages.filter((p) => p.against || p.windAgainst || p.across).map((p) => crossingText(p, hm, units));
-  return glue([L(`Le moins ${reasons.length ? 'éloigné des limites, mais hors limites' : 'mauvais, mais déconseillé'} : départ ${passage(r)}`, `The ${reasons.length ? 'closest to your limits, but outside them' : 'least bad, but not advised'}: departure ${passage(r)}`), reasons.length ? `${capital(reasons.join(', '))}.` : '', ...narrows].filter(Boolean).join(' '));
+  return r.breaches.flatMap((b) => said[b]?.() ?? []);
 }
 
 const SHORT: Record<Breach, string> = { wind: L('vent', 'wind'), gust: L('rafales', 'gusts'), wave: L('vagues', 'waves'), night: L('nuit', 'night'), stream: L('courant contraire', 'foul stream'), crossStream: L('courant de travers trop fort', 'cross stream too strong'), windAgainstStream: L('vent contre courant', 'wind against stream'), gustUnknown: L('rafales inconnues', 'gusts unknown'), waveUnknown: L('vagues inconnues', 'waves unknown') };
