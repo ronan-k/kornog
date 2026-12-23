@@ -6,7 +6,8 @@ import type { AppContext } from '../app';
 import { CEILINGS } from '../data/point-client';
 import type { UnitPrefs } from '../data/units';
 import type { HomePort } from '../state/home';
-import type { MotionPref, ThemePref } from '../state/settings';
+import { DEFAULT_SETTINGS, type MotionPref, type ThemePref } from '../state/settings';
+import { advancedFold, differing } from './advanced';
 import { h, icon, uid } from './dom';
 import { ICONS, brandMarkElement } from './icons';
 
@@ -77,29 +78,47 @@ export function createSettingsDialog(ctx: AppContext, homePort?: { home: HomePor
       `Detailed forecast requests used on this device: ${hour} of ${CEILINGS.hour} this hour, ${day} of ${CEILINGS.day} today. Maps do not count.`
     );
   };
+  type Row = [el: HTMLElement, get: () => string];
+  const row = <T extends string>(name: string, label: string, options: [T, string][], get: () => T, set: (v: T) => void): Row => [radioRow(name, label, options, get, set), get];
+  const units = [
+    row('t', L('Température', 'Temperature'), [['C', '°C'], ['F', '°F']], () => s().units.temperature, unit('temperature')),
+    row('p', L('Pression', 'Pressure'), [['hPa', 'hPa'], ['inHg', 'inHg'], ['mmHg', 'mmHg']], () => s().units.pressure, unit('pressure')),
+    row('r', L('Précipitations', 'Precipitation'), [['mm', 'mm'], ['in', L('pouces', 'inches')]], () => s().units.precipitation, unit('precipitation')),
+    row('l', L('Hauteurs et distances', 'Heights and distances'), [['m', L('mètres, km', 'metres, km')], ['ft', L('pieds, miles', 'feet, miles')]], () => s().units.length, unit('length'))
+  ];
+  const motion = row<MotionPref>('mo', 'Animations', [['auto', L('Comme le système', 'Same as system')], ['reduce', L('Réduites', 'Reduced')], ['full', L('Complètes', 'Full')]], () => s().motion, (v) => ctx.settings.update({ motion: v }));
+  const advanced = advancedFold(
+    {
+      testid: 'settings-advanced',
+      changed: () => differing(s().units, DEFAULT_SETTINGS.units, ['temperature', 'pressure', 'precipitation', 'length']) + differing(s(), DEFAULT_SETTINGS, ['motion', 'particleDensity']),
+      reset: () => {
+        ctx.settings.update({ units: { ...DEFAULT_SETTINGS.units, speed: s().units.speed }, motion: DEFAULT_SETTINGS.motion, particleDensity: DEFAULT_SETTINGS.particleDensity });
+        for (const [el, get] of [...units, motion]) el.querySelector<HTMLInputElement>(`input[value="${get()}"]`)!.checked = true;
+        density.value = String(s().particleDensity);
+      }
+    },
+    ...units.map(([el]) => el),
+    motion[0],
+    h('label.field', null, L('Densité des particules', 'Particle density'), density),
+    usage
+  );
   const dialog: HTMLDialogElement = dialogShell(
     L('Réglages', 'Settings'),
     homePort ? h('h3', null, L('Mon port', 'My port')) : null,
     homePort ? homeRow(homePort, () => dialog.close()) : null,
-    h('h3', null, L('Unités', 'Units')),
-    radioRow('t', L('Température', 'Temperature'), [['C', '°C'], ['F', '°F']], () => s().units.temperature, unit('temperature')),
-    radioRow('w', L('Vent', 'Wind'), [['kmh', 'km/h'], ['ms', 'm/s'], ['kt', L('nœuds', 'knots')], ['bft', 'Beaufort'], ['mph', 'mph']], () => s().units.speed, unit('speed')),
-    radioRow('p', L('Pression', 'Pressure'), [['hPa', 'hPa'], ['inHg', 'inHg'], ['mmHg', 'mmHg']], () => s().units.pressure, unit('pressure')),
-    radioRow('r', L('Précipitations', 'Precipitation'), [['mm', 'mm'], ['in', L('pouces', 'inches')]], () => s().units.precipitation, unit('precipitation')),
-    radioRow('l', L('Hauteurs et distances', 'Heights and distances'), [['m', L('mètres, km', 'metres, km')], ['ft', L('pieds, miles', 'feet, miles')]], () => s().units.length, unit('length')),
     h('h3', null, L('Affichage', 'Display')),
+    radioRow('w', L('Vent', 'Wind'), [['kmh', 'km/h'], ['ms', 'm/s'], ['kt', L('nœuds', 'knots')], ['bft', 'Beaufort'], ['mph', 'mph']], () => s().units.speed, unit('speed')),
     radioRow<Lang>('lang', L('Langue', 'Language'), [['fr', 'Français'], ['en', 'English']], () => LANG, (v) => setLang(v)),
     radioRow<ThemePref>('th', L('Thème', 'Theme'), [['auto', L('Comme le système', 'Same as system')], ['light', L('Clair', 'Light')], ['dark', L('Sombre', 'Dark')]], () => s().theme, (v) => ctx.settings.update({ theme: v })),
-    radioRow<MotionPref>('mo', 'Animations', [['auto', L('Comme le système', 'Same as system')], ['reduce', L('Réduites', 'Reduced')], ['full', L('Complètes', 'Full')]], () => s().motion, (v) => ctx.settings.update({ motion: v })),
-    h('label.field', null, L('Densité des particules', 'Particle density'), density),
-    h('h3', null, L('Données', 'Data')),
-    usage
+    advanced.root
   );
-  dialog.addEventListener('toggle', refreshUsage);
+  dialog.addEventListener('toggle', () => {
+    refreshUsage();
+    advanced.sync();
+  });
   refreshUsage();
   return dialog;
 }
-
 export function createAboutDialog(): HTMLDialogElement {
   const a = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   return dialogShell(

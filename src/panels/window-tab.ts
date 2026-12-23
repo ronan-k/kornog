@@ -13,6 +13,7 @@ import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client
 import { parseStoredObject, safeStorage } from '../state/storage';
 import { dayKey } from '../data/day';
 import { convert, formatNumber, formatValue, toBase, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
+import { advancedFold, differing, type AdvancedFold } from '../ui/advanced';
 import { h, uid } from '../ui/dom';
 import { formatDay, reportZone, TabLoader, type OpenMeteoHourly, type PlaceCallbacks, type TabView } from './charts';
 import { officialNote } from './official';
@@ -175,10 +176,11 @@ export function createWindowTab(ctx: AppContext, place: { lat: number; lon: numb
       },
       empty: (d) => (d.forecast?.hourly?.time?.length ? null : L('Pas de prévision pour ce point.', 'No forecast for this point.')),
       onLoaded: (d) => reportZone(cb, d.forecast),
-      draw: (d, body) => drawWindows(ctx, place, d, limits(), body)
+      draw: (d, body) => drawWindows(ctx, place, d, limits(), body, controls.change)
     },
     controls.el
   );
+  loader.el.append(controls.advanced.root);
   void loader.load();
   return {
     el: loader.el,
@@ -222,10 +224,11 @@ export function limitToBase(key: FieldSpec['key'], value: number, kind: UnitKind
 }
 
 /** The limits form, in the user's units, saved to the settings on every change. */
-function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElement; sync: () => void } {
+function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElement; advanced: AdvancedFold; sync: () => void; change: () => void } {
   const prefs = () => ctx.settings.get().units;
   const inputs = new Map<string, { input: HTMLInputElement; unit: HTMLElement; spec: FieldSpec }>();
   const note = h('p.small.muted.window-limits__note', { role: 'status' });
+  const active = h('p.window-limits__active', { 'data-testid': 'window-active' });
 
   const limits = () => ctx.settings.get().window;
   let own = storedOwn();
@@ -245,6 +248,7 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     keepOwn();
     syncProfiles();
     checkRange();
+    sayActive();
     onChange();
   };
   const profiles: { label: string; get: () => WindowLimits | null }[] = [
@@ -301,6 +305,22 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     note.textContent = l.windMin > l.windMax ? L('Le vent minimum dépasse le maximum : aucun créneau n’est possible.', 'The minimum wind is above the maximum: no window is possible.') : '';
   };
 
+  /** A green window depends on them: said in full, the figures being folded away. */
+  const sayActive = () => {
+    const l = limits();
+    const p = prefs();
+    const speed = (v: number) => formatValue(v, 'speed', p);
+    const what = [
+      L(`vent ${formatNumber(l.windMin, 'speed', p)} à ${speed(l.windMax)}`, `wind ${formatNumber(l.windMin, 'speed', p)} to ${speed(l.windMax)}`),
+      L(`rafales ${speed(l.gustMax)}`, `gusts ${speed(l.gustMax)}`),
+      L(`mer ${formatValue(l.waveMax, 'waveHeight', p)}`, `sea ${formatValue(l.waveMax, 'waveHeight', p)}`),
+      L(`pluie ${formatValue(l.rainMax, 'precipitation', p, true)}`, `rain ${formatValue(l.rainMax, 'precipitation', p, true)}`),
+      L(`${l.durationH} h au moins`, `${l.durationH} h at least`),
+      l.daylightOnly ? L('de jour', 'by day') : L('de jour et de nuit', 'by day and night')
+    ].join(', ');
+    active.textContent = ctx.settings.get().windowChosen ? L(`Vos limites : ${what}`, `Your limits: ${what}`) : L(`Limites par défaut : ${what}`, `Default limits: ${what}`);
+  };
+
   const sync = () => {
     const l = limits();
     const p = prefs();
@@ -314,23 +334,44 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     day.checked = l.daylightOnly;
     syncProfiles();
     checkRange();
+    sayActive();
+    advanced.sync();
   };
+  const advanced = advancedFold(
+    {
+      testid: 'window-advanced',
+      // A ready-made choice is made in sight
+      changed: () => (isProfile(limits()) ? 0 : differing(limits(), DEFAULT_WINDOW_LIMITS, LIMIT_KEYS)),
+      reset: () => {
+        keepOwn();
+        ctx.settings.update({ window: { ...DEFAULT_WINDOW_LIMITS } });
+        ctx.settings.update({ windowChosen: false });
+        sync();
+        onChange();
+      }
+    },
+    h(
+      'form.window-limits__form',
+      { 'aria-label': L('Limites de la sortie', 'Limits for the outing'), onsubmit: (e: Event) => e.preventDefault() },
+      h('div.window-limits__grid', null, ...fields, h('div.field', null, h('label', { for: durationId }, L('Durée de sortie', 'Length of outing')), h('div.field__row', null, duration, h('span.field__unit', null, 'h')))),
+      h('label.switch', null, day, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, L('Heures de jour uniquement', 'Daylight hours only'))),
+      note
+    )
+  );
   keepOwn();
   sync();
 
   const el = h(
-    'form.window-limits',
-    { 'aria-label': L('Limites de la sortie', 'Limits for the outing'), onsubmit: (e: Event) => e.preventDefault() },
+    'div.window-limits',
+    null,
     h('div.window-profiles', { role: 'group', 'aria-label': L('Limites toutes prêtes', 'Ready-made limits') }, chips),
-    h('p.window-limits__hint', null, L('Ces limites sont des repères à adapter au bateau, au plan d’eau et à l’équipage, pas une règle de sécurité.', 'These limits are starting points to adapt to the boat, the waters and the crew, not a safety rule.')),
-    h('div.window-limits__grid', null, ...fields, h('div.field', null, h('label', { for: durationId }, L('Durée de sortie', 'Length of outing')), h('div.field__row', null, duration, h('span.field__unit', null, 'h')))),
-    h('label.switch', null, day, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, L('Heures de jour uniquement', 'Daylight hours only'))),
-    note
+    active,
+    h('p.window-limits__hint', null, L('Ces limites sont des repères à adapter au bateau, au plan d’eau et à l’équipage, pas une règle de sécurité.', 'These limits are starting points to adapt to the boat, the waters and the crew, not a safety rule.'))
   );
-  return { el, sync };
+  return { el, advanced, sync, change: () => advanced.open(inputs.get('windMin')!.input) };
 }
 
-function drawWindows(ctx: AppContext, place: { lat: number; lon: number }, d: WindowData, l: WindowLimits, body: HTMLElement): void {
+function drawWindows(ctx: AppContext, place: { lat: number; lon: number }, d: WindowData, l: WindowLimits, body: HTMLElement, change: () => void): void {
   const prefs = ctx.settings.get().units;
   const tz = d.forecast.timezone || 'UTC';
   const samples = daySamples(d.forecast, d.marine, place, Date.now() / 1000);
@@ -379,7 +420,7 @@ function drawWindows(ctx: AppContext, place: { lat: number; lon: number }, d: Wi
         'div.state.window-none',
         { role: 'status' },
         h('p', null, limitingFactorSummary(blockers, l, samples.length, fmt)),
-        h('p.small.muted', null, L('Élargissez une limite ci-dessus pour voir apparaître des créneaux.', 'Widen a limit above to see windows appear.'))
+        h('button.btn', { type: 'button', onclick: change }, L('Modifier les limites', 'Change the limits'))
       )
     );
   }

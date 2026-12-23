@@ -1,0 +1,60 @@
+/* « Réglages avancés »: the same fold at the end of every menu, in the colours of the menu */
+.advanced {
+  border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.advanced > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: max(var(--touch-target), 3rem);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  list-style: none;
+  cursor: pointer;
+}
+.advanced > summary::-webkit-details-marker {
+  display: none;
+}
+.advanced > summary::after {
+  content: '';
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  margin: 0 var(--space-2);
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+.advanced[open] > summary::after {
+  rotate: -135deg;
+}
+.advanced > summary:focus-visible {
+  outline: var(--focus-ring-width) solid currentColor;
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.advanced__count {
+  font-weight: var(--font-weight-bold);
+}
+.advanced__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-2) 0 var(--space-3);
+}
+.advanced__body[hidden],
+.advanced__body > [hidden] {
+  display: none;
+}
+.advanced__body > * {
+  min-width: 0;
+  margin-block: 0;
+}
+.advanced__body > :is(h3, h4) {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+.advanced__reset {
+  align-self: flex-start;
+}

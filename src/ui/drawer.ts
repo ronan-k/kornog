@@ -10,7 +10,8 @@ import { CATEGORY_LABELS, CATEGORY_ORDER, LAYERS, LEVELS, getLayer, isChart, typ
 import { particleLabel } from '../layers/particle-look';
 import { seamarksShown } from '../map/chart-view';
 import { setWindObserved, windObservedShown } from '../map/wind-observed';
-import type { Isolines, Observation } from '../state/store';
+import { DEFAULT_STATE, type AppState, type Isolines, type Observation } from '../state/store';
+import { advancedFold, differing } from './advanced';
 import { h, icon, uid } from './dom';
 import { ICONS, type IconName } from './icons';
 
@@ -137,7 +138,18 @@ export class LayerDrawer {
       for (const el of [particles.el, iso.el, cvd.el]) el.hidden = chart;
     };
     const comparing = () => this.compare.setAttribute('aria-pressed', String(Boolean(s().split)));
-    this.syncers.push(comparing, perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync, observed.sync);
+    // What the view shown can change
+    const inView = (): (keyof AppState)[] => (isChart(s().layer) ? ['depths', 'chartSeamarks', 'arrows', 'projection'] : ['particles', 'arrows', 'isolines', 'seamarks', 'palette', 'projection']);
+    const levelMoved = () => !this.levelField.hidden && s().level !== DEFAULT_STATE.level;
+    const advanced = advancedFold(
+      {
+        testid: 'layers-advanced',
+        changed: () => differing(s(), DEFAULT_STATE, inView()) + Number(levelMoved()),
+        reset: () => ctx.store.update({ ...Object.fromEntries(inView().map((k) => [k, DEFAULT_STATE[k]])), ...(levelMoved() ? { level: DEFAULT_STATE.level } : {}) })
+      },
+      this.levelField, depths.el, particles.el, arrows.el, iso.el, seamarks.el, seaNote, cvd.el, globe.el
+    );
+    this.syncers.push(advanced.sync, comparing, perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync, observed.sync);
 
     const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': L('Fermer le choix des couches', 'Close the layer list'), onclick: () => this.setOpen(false) }, icon(ICONS.close));
     this.drawer = h(
@@ -146,8 +158,8 @@ export class LayerDrawer {
       h('div.drawer__head', null, this.heading, close),
       categories,
       this.list,
-      this.levelField,
-      h('div.drawer__section', null, h('h3.drawer__subtitle', null, L('Sur la carte', 'On the map')), depths.el, particles.el, arrows.el, observed.el, iso.el, obs.el, seamarks.el, seaNote, h('h3.drawer__subtitle', null, L('Affichage', 'Display')), cvd.el, globe.el)
+      h('div.drawer__section', null, h('h3.drawer__subtitle', null, L('Sur la carte', 'On the map')), observed.el, obs.el),
+      advanced.root
     );
     this.mobileButton = h('button.btn.layers-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.setOpen(!this.open) }, icon(ICONS.layers), L('Couches', 'Layers'));
 

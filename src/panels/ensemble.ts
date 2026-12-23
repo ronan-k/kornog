@@ -10,6 +10,8 @@ import { ENSEMBLE_MODELS, type EnsembleModel } from '../data/catalogue';
 import { API, buildUrl, estimateCost } from '../data/point-client';
 import { parseStoredObject, safeStorage } from '../state/storage';
 import { convert, toBase, unitLabel, type UnitKind } from '../data/units';
+import { DEFAULT_SETTINGS } from '../state/settings';
+import { advancedFold, differing } from '../ui/advanced';
 import { h, token, uid } from '../ui/dom';
 import {
   baseOptions,
@@ -148,6 +150,14 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
   const windUnit = h('span.field__unit');
   const rainUnit = h('span.field__unit');
 
+  const keepGust = (v: number) => {
+    gustMs = v;
+    try {
+      safeStorage()?.setItem(GUST_KEY, JSON.stringify({ gustMs }));
+    } catch {
+      // private mode: the threshold lasts as long as the panel
+    }
+  };
   const syncInputs = () => {
     const s = ctx.settings.get();
     const u = s.units;
@@ -174,21 +184,28 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
   gustInput.addEventListener('change', () => {
     const v = Number(gustInput.value.replace(',', '.'));
     if (gustInput.value.trim() === '' || !Number.isFinite(v) || v < 0) return syncInputs();
-    gustMs = toBase(v, 'speed', ctx.settings.get().units);
-    try {
-      safeStorage()?.setItem(GUST_KEY, JSON.stringify({ gustMs }));
-    } catch {
-      // private mode: the threshold lasts as long as the panel
-    }
+    keepGust(toBase(v, 'speed', ctx.settings.get().units));
     loader.render();
   });
   windInput.addEventListener('change', () => commit(windInput, 'speed', 'windThresholdMs'));
   rainInput.addEventListener('change', () => commit(rainInput, 'precipitation', 'rainThresholdMm'));
   syncInputs();
 
-  const controls = h(
-    'div.tab-controls',
-    null,
+  const advanced = advancedFold(
+    {
+      testid: 'ensemble-advanced',
+      changed: () => Number(model !== ENSEMBLE_MODELS[0]) + Number(Math.abs(gustMs - DEFAULT_GUST) > 0.005) + differing(ctx.settings.get(), DEFAULT_SETTINGS, ['windThresholdMs', 'rainThresholdMm']),
+      reset: () => {
+        const other = model !== ENSEMBLE_MODELS[0];
+        [model] = ENSEMBLE_MODELS;
+        select.value = model.api;
+        keepGust(DEFAULT_GUST);
+        ctx.settings.update({ windThresholdMs: DEFAULT_SETTINGS.windThresholdMs, rainThresholdMm: DEFAULT_SETTINGS.rainThresholdMm });
+        syncInputs();
+        if (other) void loader.load();
+        else loader.render();
+      }
+    },
     h('div.field', null, h('label', { for: selectId }, 'Ensemble'), select),
     h('div.field', null, h('label', { for: gustId }, L('Seuil de rafales', 'Gust threshold')), h('div.field__row', null, gustInput, gustUnit)),
     h('div.field', null, h('label', { for: windId }, L('Seuil de vent', 'Wind threshold')), h('div.field__row', null, windInput, windUnit)),
@@ -208,9 +225,9 @@ export function createEnsembleTab(ctx: AppContext, place: { lat: number; lon: nu
       empty: (d) => (!d.hourly?.time?.length || !membersFromHourly(d.hourly, 'temperature_2m').some((m) => m.some((v) => v !== null)) ? L('Pas de données d’ensemble pour ce point.', 'No ensemble data for this point.') : null),
       onLoaded: (d) => reportZone(cb, d),
       draw: (d, body, charts) => drawEnsemble(ctx, model, d, body, charts, gustMs)
-    },
-    controls
+    }
   );
+  loader.el.append(advanced.root);
   select.addEventListener('change', () => {
     model = ENSEMBLE_MODELS.find((m) => m.api === select.value) ?? ENSEMBLE_MODELS[0];
     void loader.load();
