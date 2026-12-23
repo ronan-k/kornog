@@ -231,7 +231,9 @@ export class Cockpit {
 
   /** A readout tile: small label, big value, small caption. */
   private tile(label: string, value: Node | string, caption?: Node | string | null, cls = ''): HTMLElement {
-    return h('div.cockpit__tile', { class: cls }, h('p.cockpit__label', null, label), h('p.cockpit__value', null, value), caption ? h('p.cockpit__caption', null, caption) : null);
+    // A figure and its unit stay on one line: « 1 013 » over « hPa » reads as two values
+    const shown = typeof value === 'string' ? keepTogether(value) : value;
+    return h('div.cockpit__tile', { class: cls }, h('p.cockpit__label', null, label), h('p.cockpit__value', null, shown), caption ? h('p.cockpit__caption', null, caption) : null);
   }
 
   private pending(label: string, failed: boolean, cls = ''): HTMLElement {
@@ -393,4 +395,9 @@ export class Cockpit {
     const delta = raw.delta === null ? '' : L(` (${raw.delta > 0 ? '+' : ''}${num(raw.delta, 1)} hPa en 3 h)`, ` (${raw.delta > 0 ? '+' : ''}${num(raw.delta, 1)} hPa in 3 h)`);
     return this.tile(L('Pression', 'Pressure'), fmtConverted(p, 'pressure', prefs), `${arrow}${trendText(raw.label)}${delta}`);
   }
+}
+
+/** Spaces of a short readout made non-breaking, so a number is never parted from its unit. */
+export function keepTogether(value: string): string {
+  return value.replace(/ /g, '\u00a0');
 }

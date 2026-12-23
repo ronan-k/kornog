@@ -94,3 +94,11 @@ describe('modelText', () => {
     expect(modelText(sources, 99999)).toBe('mélange automatique d’Open-Meteo');
   });
 });
+
+describe('a cockpit readout', () => {
+  it('never parts a figure from its unit', async () => {
+    const { keepTogether } = await import('../../src/ui/cockpit');
+    expect(keepTogether('1 013 hPa')).toBe('1\u00a0013\u00a0hPa');
+    expect(keepTogether('12')).toBe('12');
+  });
+});

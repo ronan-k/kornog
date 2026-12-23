@@ -349,6 +349,11 @@ export interface AssumptionInput {
   stepMin: number;
   /** When the wind forecast was fetched, ms. */
   fetchedAt: number;
+  /**
+   * Models and runs behind the wind, as told by the place forecast: absent while not known yet,
+   * null when they could not be identified.
+   */
+  models?: string | null;
   stale: boolean;
   /**
    * Current used by the calculation: undefined when the mode never uses it, null when it could not
@@ -364,12 +369,13 @@ const numFr = (v: number, d = 1) => v.toLocaleString(LOCALE, { maximumFractionDi
 const stamp = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /** Every assumption behind the result, so it can be audited: label and plain value. */
-export function assumptions(a: AssumptionInput): { label: string; value: string }[] {
+export function assumptions(a: AssumptionInput): { label: string; value: string; key?: string }[] {
   const s = a.settings;
   const eff = [L(`global ${pctFmt(s.efficiency)}`, `overall ${pctFmt(s.efficiency)}`)];
   if (s.effUpwind !== 1) eff.push(L(`près ${pctFmt(s.effUpwind)}`, `upwind ${pctFmt(s.effUpwind)}`));
   if (s.effDownwind !== 1) eff.push(L(`portant ${pctFmt(s.effDownwind)}`, `downwind ${pctFmt(s.effDownwind)}`));
-  const rows: { label: string; value: string }[] = [
+  const model = a.models ? a.models : a.models === null ? L('mélange automatique, modèle non identifié', 'automatic blend, model not identified') : L('modèle automatique', 'automatic model');
+  const rows: { label: string; value: string; key?: string }[] = [
     { label: L('Polaire', 'Polar'), value: `${a.profileLabel}${a.imported ? L(' (importée, non vérifiée)', ' (imported, not verified)') : L(' (profil générique)', ' (generic profile)')}${a.edited ? L(', valeurs modifiées', ', values edited') : ''}` },
     { label: L('Rendement', 'Efficiency'), value: eff.join(', ') },
     { label: L('Ris', 'Reef'), value: s.reefTws === null ? L('aucune règle (vitesse polaire à tout vent)', 'no rule (polar speed in any wind)') : L(`au-delà de ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} nd`}, vitesse × ${numFr(s.reefFactor, 2)}`, `above ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} kn`}, speed × ${numFr(s.reefFactor, 2)}`) },
@@ -379,7 +385,7 @@ export function assumptions(a: AssumptionInput): { label: string; value: string 
     { label: L('Moteur', 'Engine'), value: s.motorBelowKn === null ? L('non utilisé', 'not used') : L(`si la vitesse sur le fond tombe sous ${numFr(s.motorBelowKn)} nd, moteur à ${numFr(s.motorKn)} nd (tronçon marqué « moteur »)`, `if the speed over the ground drops below ${numFr(s.motorBelowKn)} kn, engine at ${numFr(s.motorKn)} kn (leg marked “engine”)`) },
     { label: L('Vitesse mini', 'Min. speed'), value: L(`${numFr(s.minAlongKn, 2)} nd : en dessous, le calcul s’arrête (calme)`, `${numFr(s.minAlongKn, 2)} kn: below it, the calculation stops (calm)`) },
     { label: L('Marge de sécurité', 'Safety margin'), value: a.marginPct > 0 ? L(`${numFr(a.marginPct)} % ajoutés à la durée pour l’ETA affichée en marge`, `${numFr(a.marginPct)}% added to the duration for the ETA shown with margin`) : L('aucune', 'none') },
-    { label: L('Vent', 'Wind'), value: L(`prévision Open-Meteo, modèle automatique, vent à 10 m (pas en tête de mât), récupérée le ${stamp.format(a.fetchedAt)}${a.stale ? ' (copie hors ligne)' : ''}`, `Open-Meteo forecast, automatic model, wind at 10 m (not at the masthead), fetched on ${stamp.format(a.fetchedAt)}${a.stale ? ' (offline copy)' : ''}`) }
+    { key: 'wind', label: L('Vent', 'Wind'), value: L(`prévision Open-Meteo, ${model}, vent à 10 m (pas en tête de mât), récupérée le ${stamp.format(a.fetchedAt)}${a.stale ? ' (copie hors ligne)' : ''}`, `Open-Meteo forecast, ${model}, wind at 10 m (not at the masthead), fetched on ${stamp.format(a.fetchedAt)}${a.stale ? ' (offline copy)' : ''}`) }
   ];
   if (a.calc === 'isochrone') rows.push({ label: L('Pas de calcul', 'Calculation step'), value: a.stepMin < 60 ? L(`${a.stepMin} min entre isochrones`, `${a.stepMin} min between isochrones`) : L(`${a.stepMin / 60} h entre isochrones`, `${a.stepMin / 60} h between isochrones`) });
   if (a.current === null) rows.push({ label: L('Courant', 'Current'), value: L('prévision de courant indisponible : non pris en compte dans ce calcul', 'current forecast unavailable: not taken into account in this calculation') });

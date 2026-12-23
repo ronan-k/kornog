@@ -257,6 +257,13 @@ describe('assumptions', () => {
   it('always lists what is not modelled', () => {
     expect(get(assumptions(base), 'Non modélisé')).toMatch(/courant/);
   });
+  it('names the models and runs behind the wind once they are known', () => {
+    expect(get(assumptions(base), 'Vent')).toMatch(/modèle automatique/);
+    const named = assumptions({ ...base, models: 'AROME (run\u00a023/12, 03\u00a0UTC)' });
+    expect(get(named, 'Vent')).toMatch(/Open-Meteo, AROME \(run/);
+    expect(named.find((r) => r.label === 'Vent')?.key).toBe('wind');
+    expect(get(assumptions({ ...base, models: null }), 'Vent')).toMatch(/modèle non identifié/);
+  });
 });
 
 describe('haversine sanity for imports', () => {

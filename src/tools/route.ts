@@ -10,6 +10,7 @@
  */
 import { L, LOCALE } from '../i18n';
 import { loadUPlot } from '../panels/charts';
+import { modelsAt } from '../panels/sources';
 import type uPlotType from 'uplot';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, RateLimitedError, type PointClient } from '../data/point-client';
@@ -969,10 +970,11 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const summary = summarize(legs, departure, prefs.marginPct);
     const base = profilePolar(prefs);
     const multiDay = new Date(departure).toDateString() !== new Date(summary.etaMs).toDateString();
-    return renderPlan({
+    const input = { units: units(), calc, profileLabel: base.label, imported: prefs.profile === 'custom', edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: prefs.stepMin, fetchedAt: source.fetchedAt, stale: source.stale, current, coast };
+    const node = renderPlan({
       legs,
       summary,
-      assumptions: assumptions({ units: units(), calc, profileLabel: base.label, imported: prefs.profile === 'custom', edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: prefs.stepMin, fetchedAt: source.fetchedAt, stale: source.stale, current, coast }),
+      assumptions: assumptions(input),
       distUnit: 'NM',
       units: units(),
       boat: base.label,
@@ -988,6 +990,16 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         ctx.announce(L(`Tronçon ${leg.index + 1} affiché sur la carte. Arrivée au point ${leg.toName ?? leg.index + 2} ${dayTimeFmt.format(leg.endMs)} ; la frise est placée à cette heure.`, `Leg ${leg.index + 1} shown on the map. Arrival at waypoint ${leg.toName ?? leg.index + 2} ${dayTimeFmt.format(leg.endMs)}; the timeline is set to that time.`));
       }
     });
+    // Name the models and runs behind the wind, read at the departure as the place forecast does
+    const at = legs[0]?.from;
+    const line = node.querySelector<HTMLElement>('[data-key="wind"] dd');
+    if (at && line && !source.stale) {
+      void modelsAt(ctx, at, Math.floor(departure / 1000), Math.ceil(summary.etaMs / 1000), Intl.DateTimeFormat().resolvedOptions().timeZone).then((models) => {
+        const row = assumptions({ ...input, models }).find((r) => r.key === 'wind');
+        if (row) line.textContent = row.value;
+      });
+    }
+    return node;
   }
 
   /** The same route the other way, leaving at the first whole hour after this arrival (margin included). */

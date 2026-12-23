@@ -22,7 +22,8 @@ export interface PlanWarning {
 export interface PlanViewInput {
   legs: PlanLeg[];
   summary: PlanSummary;
-  assumptions: { label: string; value: string }[];
+  /** `key` marks a row that can be filled in later (data-key on its line). */
+  assumptions: { label: string; value: string; key?: string }[];
   distUnit: 'NM' | 'km' | 'mi';
   /** The user's units: winds follow them, boat speeds stay in knots. */
   units?: UnitPrefs;
@@ -209,7 +210,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     'details.plan__assumptions',
     null,
     h('summary', null, L('Hypothèses de ce calcul', 'Assumptions behind this calculation')),
-    h('dl.plan__dl.plan__dl--stack', null, ...input.assumptions.map((a) => h('div', null, h('dt', null, a.label), h('dd', null, a.value))))
+    h('dl.plan__dl.plan__dl--stack', null, ...input.assumptions.map((a) => h('div', a.key ? { 'data-key': a.key } : null, h('dt', null, a.label), h('dd', null, a.value))))
   );
 
   return h(

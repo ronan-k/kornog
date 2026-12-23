@@ -152,3 +152,38 @@ export async function fetchSources(ctx: AppContext, place: { lat: number; lon: n
     return null;
   }
 }
+
+/** The segments met between two hours (UNIX seconds), cut to them. */
+export function clipSegments(segments: Segment[], from: number, to: number): Segment[] {
+  return segments.filter((s) => s.to >= from && s.from <= to).map((s) => ({ label: s.label, from: Math.max(s.from, from), to: Math.min(s.to, to) }));
+}
+
+/**
+ * Models and runs of the automatic forecast at one place between two hours (UNIX seconds), for a
+ * calculation that read it there: « AROME (run 23/12, 03 UTC) jusqu’à …, puis ARPEGE Europe ».
+ * Null when they cannot be told (offline, no match, request refused).
+ */
+export async function modelsAt(ctx: AppContext, place: { lat: number; lon: number }, from: number, to: number, tz: string): Promise<string | null> {
+  try {
+    const r = await ctx.client.get<{ hourly?: Record<string, Values> }>(
+      buildUrl(API.forecast, {
+        latitude: place.lat.toFixed(4),
+        longitude: place.lon.toFixed(4),
+        hourly: ['wind_speed_10m'],
+        forecast_days: DAYS,
+        timezone: 'auto',
+        wind_speed_unit: 'ms',
+        timeformat: 'unixtime'
+      }),
+      { cost: estimateCost({ variables: 1, days: DAYS }), ttlMs: 60 * 60_000 }
+    );
+    const time = (r.data.hourly?.time ?? []).map(Number);
+    const wind = r.data.hourly?.wind_speed_10m ?? [];
+    if (!time.length) return null;
+    const sources = await fetchSources(ctx, place, { time, wind, fetchedAt: r.fetchedAt });
+    const met = sources ? clipSegments(sources.segments, from, to) : [];
+    return met.length && sources ? sourceText(met, sources.runs, tz) : null;
+  } catch {
+    return null;
+  }
+}
