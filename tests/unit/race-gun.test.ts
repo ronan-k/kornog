@@ -99,6 +99,13 @@ describe('the gun in a silence of the GPS', () => {
     expect(r.s.data.atGun!.distM).toBeGreaterThan(0);
   });
 
+  it('stopped at the last fix, she may have sheeted in since: part of the error', () => {
+    const r = rig();
+    r.sail({ y: () => -5, silent: (s) => s > -5, to: 0 });
+    expect(r.s.data.atGun!.sigmaM).toBeGreaterThan(5);
+    expect(r.s.snapshot().gun).toMatchObject({ kind: 'line' });
+  });
+
   it('an old position handed over late, from before the gun, starts nothing', () => {
     const r = rig();
     r.sail({ y: (s) => 1 + 2.5 * s, silent: (s) => s > -4, to: 0 });
@@ -238,6 +245,15 @@ describe('on the line at the gun, within the GPS error', () => {
     expect(startS(r.s)).toBe(0);
     expect(starts(r.s)).toBe(1);
     expect(r.s.gunDoubt).toMatchObject({ kind: 'line' });
+  });
+
+  it('still since the start of the clock, her heading unknown: the bow may be over, she is not back', () => {
+    const r = rig();
+    r.s.setSetting('bowM', 6);
+    r.sail({ y: () => -5, to: 5 });
+    expect(r.s.snapshot().gun).toMatchObject({ kind: 'line' });
+    r.sail({ y: () => -12, from: 6, to: 8 });
+    expect(r.s.snapshot().gun).toBeNull();
   });
 
   it('gone back in doubt, she starts at the second crossing', () => {

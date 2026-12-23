@@ -11,7 +11,7 @@ import { courseOptions, hasTwoEnds, markTarget, midpoint, otherSide, requiredSid
 import { timeToLayline, solveLaylines, type LaylineInput, type LaylineSolution, type ToLayline } from './laylines';
 import { behindM, crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
 import { OwnSailing, type Steady } from './own-sailing';
-import { bowAt, FLAG_X_MS, timeable, tooFar, type BowFix, type GunDoubt } from './gun';
+import { bowAt, driftM, FLAG_X_MS, timeable, tooFar, type BowFix, type GunDoubt } from './gun';
 import type { SharedCourse } from './link';
 import { bearingTo, distanceM, MS_PER_KN, norm360, offset } from './plane';
 import { loadRace, RACE_KEY, RaceTrack, writeJson, type LaidCourse, type RaceData, type RaceSettings, type RaceWind } from './store';
@@ -570,7 +570,9 @@ export class RaceSession {
     if (gun !== null && this.gunSeen < gun && now >= gun) {
       const old = this.fix ? this.age(this.fix, gun) : Infinity;
       this.gunOpen = old > GUESS_MS;
-      this.noteGun(tooFar(this.motion?.sogKt ?? 0, old / 1000) ? null : this.toLine(gun));
+      const kn = this.motion?.sogKt ?? 0;
+      const l = tooFar(kn, old / 1000) ? null : this.toLine(gun);
+      this.noteGun(l && this.gunOpen ? { ...l, sigmaM: Math.hypot(l.sigmaM, driftM(kn, old / 1000, old / 1000)) } : l);
     }
     this.gunSeen = now;
   }
@@ -720,6 +722,12 @@ export class RaceSession {
     return g !== null && g.distM < -g.sigmaM && !g.back;
   }
 
+  /** Metres from the line to the part of the hull nearest to it; the heading unknown, the bow is taken toward the line. */
+  private hullBehindM(line: StartLine, fix: Fix, bow: LatLon): number {
+    const dir = this.courseDir(line);
+    return this.lastCog === null ? behindM(line, fix, dir) - this.data.settings.bowM : Math.min(behindM(line, bow, dir), behindM(line, fix, dir));
+  }
+
   /** Wholly behind the line since the gun: whatever she did then, her start is the next crossing. */
   private cameBack(): void {
     const { atGun, blindGun, events } = this.data;
@@ -741,7 +749,7 @@ export class RaceSession {
     const gun = this.data.timer.gunAt!;
     // The hull has to come back whole (RRS 29.1), and pointing down the phone is the last to cross.
     // By more than the GPS error: told she is back while still over, she would not go back
-    if (line && fix.t >= gun && (this.over || this.openDoubt(fix.t)) && Math.min(behindM(line, bow, this.courseDir(line)), behindM(line, fix, this.courseDir(line))) > fix.accuracy) this.cameBack();
+    if (line && fix.t >= gun && (this.over || this.openDoubt(fix.t)) && this.hullBehindM(line, fix, bow) > fix.accuracy) this.cameBack();
     // A late fix from before the gun does not start her while the gun is not settled
     if (this.data.startedAt === null && line && !this.gunOpen) {
       const dir = this.courseDir(line);
@@ -1033,6 +1041,7 @@ export class RaceSession {
     const l = this.toLine();
     const leg = p ? this.legView(p.at) : null;
     const shifts = shiftStats(this.shiftLog);
+    const doubt = this.openDoubt(now);
     return {
       now,
       phase: this.phase,
@@ -1048,7 +1057,7 @@ export class RaceSession {
       // Before the countdown there is no time to compare with: only the side of the line matters
       status: l && r !== null ? startStatus(l, r / 1000) : null,
       ocs: this.phase === 'racing' && this.over,
-      gun: this.gunOpen && this.data.blindGun && now - this.data.timer.gunAt! < UNKNOWN_AFTER_MS ? null : this.openDoubt(now),
+      gun: this.gunOpen && this.data.blindGun && now - this.data.timer.gunAt! < UNKNOWN_AFTER_MS ? null : !p && doubt?.kind === 'unknown' ? { ...doubt, over: false } : doubt,
       boat: p?.at ?? null,
       leg,
       shifts,
