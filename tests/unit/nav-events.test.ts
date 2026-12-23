@@ -17,7 +17,7 @@ const forecast = (o: Partial<Ready> & { gustAt?: (h: number) => number | null; w
 };
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ');
 const run = (o: Partial<OutlookInput> = {}) => {
-  const out = outlook({ now: NOW, place: SEA, placeAgeMs: 1000, tz: 'Europe/Paris', ahead: [], waypoint: null, forecast: forecast(), limits: { windMax: 10, gustMax: 13, chosen: true }, units: DEFAULT_UNITS, ...o });
+  const out = outlook({ now: NOW, place: SEA, placeAgeMs: 1000, tz: 'Europe/Paris', ahead: [], onRoute: false, waypoint: null, forecast: forecast(), limits: { windMax: 10, gustMax: 13, chosen: true }, units: DEFAULT_UNITS, ...o });
   return { ...out, line: plain(out.line), detail: plain(out.detail) };
 };
 const kinds = (o: { events: { kind: string }[] }) => o.events.map((e) => e.kind);
@@ -111,6 +111,37 @@ describe('the next event', () => {
     expect(kinds(o)).toContain('stream');
     expect(run({ place: { lat: 48.33, lon: -4.6 } }).events.find((e) => e.kind === 'stream')!.text).toMatch(/^Goulet de Brest : renverse prévue vers \d\d:\d\d$/);
     expect(o.events.find((e) => e.kind === 'stream')!.source).toContain('Shom');
+  });
+
+  // Camaret to Audierne, round the Toulinguet and through the Raz de Sein
+  const CAMARET = { lat: 48.281, lon: -4.596 };
+  const TO_AUDIERNE = [{ lat: 48.285, lon: -4.63 }, { lat: 48.24, lon: -4.68 }, { lat: 48.04, lon: -4.75 }, { lat: 48.005, lon: -4.54 }];
+
+  it('on a route, tells only the narrows it crosses, not those around', () => {
+    // The Goulet de Brest is five miles away, and the route turns its back to it
+    expect(narrowsAhead(CAMARET, TO_AUDIERNE, true)?.name).toBe('Raz de Sein');
+    expect(narrowsAhead(CAMARET, [TO_AUDIERNE[0], { lat: 48.2, lon: -4.9 }], true)).toBeNull();
+    expect(narrowsAhead(CAMARET, [{ lat: 48.345, lon: -4.565 }, { lat: 48.37, lon: -4.48 }], true)?.name).toBe('Goulet de Brest');
+    const o = run({ place: CAMARET, ahead: TO_AUDIERNE, onRoute: true });
+    expect(o.events.filter((e) => e.kind === 'stream').every((e) => e.text.startsWith('Raz de Sein'))).toBe(true);
+    // Without a route, the narrows around the boat are still told
+    expect(narrowsAhead(CAMARET, [])?.name).toBe('Goulet de Brest');
+  });
+
+  it('is worth the little room of the reduced panel for the wind, the stream and what is not known', () => {
+    expect(run().glance).toBe(false);
+    expect(run({ now: Date.parse('2026-12-23T15:20:00Z') }).glance).toBe(false); // the sunset alone
+    expect(run({ forecast: forecast({ gustAt: (h) => (h >= 2 ? 15.4 : 8) }) }).glance).toBe(true);
+    // Said behind the sunset: it counts all the same
+    expect(run({ now: Date.parse('2026-12-23T15:20:00Z'), forecast: forecast({ gustAt: (h) => (h >= 7 ? 15.4 : 8) }) }).glance).toBe(true);
+    expect(run({ forecast: { status: 'missing' } }).glance).toBe(true);
+    expect(run({ forecast: { status: 'loading' } }).glance).toBe(false);
+    expect(run({ place: null }).glance).toBe(false);
+  });
+
+  it('names the next waypoint when it has a name', () => {
+    const o = run({ waypoint: { number: 2, total: 4, name: 'Audierne', etaMs: NOW + 0.5 * H, source: 'd’après le plan (19:00), à l’heure' } });
+    expect(o.line).toBe('Audierne (point 2 sur 4) vers 11:50');
   });
 
   it('says when a narrows has no figures', () => {

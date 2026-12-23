@@ -34,7 +34,7 @@ describe('the route under way, kept on the device', () => {
 });
 
 describe('the route and the settings of the navigation', () => {
-  const MINE = { ...DEFAULT_NAV, windKn: 15, sound: false, night: true };
+  const MINE = { ...DEFAULT_NAV, ownWind: { windKn: 15, gustKn: 20, seenMs: null }, sound: false, night: true };
   it('do not erase each other', () => {
     saveNavSettings(MINE);
     saveSession(SESSION, NOW);

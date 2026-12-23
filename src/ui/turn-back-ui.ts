@@ -101,6 +101,8 @@ function store(key: string, value: unknown): void {
 export class TurnBackControl {
   /** Set by the navigation: null when it follows no route. */
   route: (() => FollowedLine | null) | null = null;
+  /** Other wind limits than « Mes limites », set for the outing. */
+  limits: (() => { windKn: number; gustKn: number } | null) | null = null;
   private goal = readGoal();
   private start: (LatLon & { name: string; t: number; seen: number }) | null = null;
   private answer: Answer | null = null;
@@ -236,7 +238,8 @@ export class TurnBackControl {
     const why = !fix ? L('En attente de la position GPS.', 'Waiting for the GPS position.') : silent ? L(`GPS muet depuis ${ageText(now - fix.t)}.`, `GPS silent for ${ageText(now - fix.t)}.`) : '';
     if (!answer) return why ? { line: L('Demi-tour non calculé', 'Turn-back time not computed'), detail: why, tone: 'unknown' } : { line: L('Demi-tour : calcul en cours…', 'Turn-back time: computing…'), detail: '', tone: 'plain' };
     const { units, window: limits, windowChosen } = this.ctx.settings.get();
-    const w = turnBackWords(goal, answer.result, now, { units, limits: { windKn: limits.windMax * KN_PER_MS, gustKn: limits.gustMax * KN_PER_MS, chosen: windowChosen } });
+    const own = this.limits?.();
+    const w = turnBackWords(goal, answer.result, now, { units, limits: own ? { windKn: own.windKn, gustKn: own.gustKn, chosen: true } : { windKn: limits.windMax * KN_PER_MS, gustKn: limits.gustMax * KN_PER_MS, chosen: windowChosen } });
     const old = now - answer.at > OLD_MS;
     const kept = answer.failed && !('message' in answer.result);
     if (!why && !old && !kept) return w;

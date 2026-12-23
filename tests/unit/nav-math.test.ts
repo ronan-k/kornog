@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { destination, KM_PER_NM } from '../../src/tools/geo';
-import { advanceLegs, angleDiff, markTurns, waypointAhead, crossTrack, distanceNm, etaMs, bearingDeg, hasArrived, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, windAlerts, xteSide } from '../../src/tools/nav-math';
+import { advanceLegs, angleDiff, markTurns, waypointAhead, crossTrack, distanceNm, etaMs, bearingDeg, hasArrived, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, xteSide } from '../../src/tools/nav-math';
 
 const A = { lat: 48, lon: -5 };
 // 1 minute of latitude = 1 NM
@@ -127,15 +127,6 @@ describe('wind refetch throttle', () => {
     expect(shouldRefetchWind(last, { ...north(A, 1.5), t: t0 + 60_000 })).toBe(false);
     expect(shouldRefetchWind(last, { ...north(A, 2.5), t: t0 + 60_000 })).toBe(true);
     expect(shouldRefetchWind(last, { ...A, t: t0 + 31 * 60_000 })).toBe(true);
-  });
-});
-
-describe('alerts', () => {
-  it('wind alert on forecast above the threshold in knots or force', () => {
-    expect(windAlerts({ twsKn: 25, gustKn: null }, { windKn: 22 })).toBe(true);
-    expect(windAlerts({ twsKn: 15, gustKn: 24 }, { windKn: 22 })).toBe(true);
-    expect(windAlerts({ twsKn: 15, gustKn: 18 }, { windKn: 22 })).toBe(false);
-    expect(windAlerts(null, { windKn: 22 })).toBe(false);
   });
 });
 

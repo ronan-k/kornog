@@ -390,3 +390,135 @@ describe('Navigator on a map whose tiles do not come', () => {
     expect(on).toHaveBeenCalledWith('style.load', expect.any(Function));
   });
 });
+
+describe('Navigator at a glance', () => {
+  const T0 = Date.UTC(2026, 11, 23, 9);
+  const text = (nav: Navigator, id: string) => nav.el.querySelector(`[data-testid="${id}"]`)!.textContent!.replace(/[\u00a0\u202f]/g, ' ');
+  const forecast = (wind: number, gust: number, more: object = {}) => ({ stale: false, fetchedAt: T0, ...more, data: { timezone: 'Europe/Paris', hourly: { time: Array.from({ length: 24 }, (_, i) => T0 / 1000 + i * 3600), wind_speed_10m: Array(24).fill(wind), wind_gusts_10m: Array(24).fill(gust), wind_direction_10m: Array(24).fill(270) } } });
+  const trip = (names: (string | undefined)[], points = POINTS) => ({ etasMs: null, trip: { points: points.map((p, i) => ({ lat: p.lat, lon: p.lon, ...(names[i] ? { name: names[i] } : {}) })), departure: null, mode: 'boat', speed: 10 } });
+
+  it('shows the speed, and the wind and gusts forecast for now with their hour', async () => {
+    vi.setSystemTime(T0);
+    const { nav, live, fix, client } = setup();
+    client.get.mockResolvedValue(forecast(6, 8) as never);
+    nav.start(POINTS);
+    live.state = { ...live.state, motion: { sogKt: 5.6, cogDeg: 0, moving: true, source: 'device' } };
+    fix(nmFrom(A, 0, 1));
+    expect(text(nav, 'nav-glance')).toContain('—');
+    await vi.advanceTimersByTimeAsync(10);
+    fix(nmFrom(A, 0, 1));
+    expect(text(nav, 'nav-glance-sog')).toBe('5,6 nd');
+    expect(text(nav, 'nav-glance-wind')).toBe('12 nd raf. 16');
+    expect(text(nav, 'nav-glance-when')).toBe('Vent prévu 10:00');
+    // The hours go by without a network
+    client.get.mockRejectedValue(new Error('offline'));
+    vi.setSystemTime(T0 + 3 * 3_600_000);
+    fix(nmFrom(A, 0, 1));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(text(nav, 'nav-glance-when')).toBe('Vent prévu 13:00, non actualisé');
+  });
+
+  it('says when that wind is kept from before', async () => {
+    vi.setSystemTime(T0);
+    const { nav, fix, client } = setup();
+    client.get.mockResolvedValue(forecast(6, 8, { stale: true }) as never);
+    nav.start(POINTS);
+    fix(A);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(text(nav, 'nav-glance-when')).toBe('Vent prévu 10:00, hors ligne');
+  });
+
+  it('names the next point, with its number under it', () => {
+    const { nav, fix, priv } = setup();
+    nav.start(POINTS, trip(['Camaret-sur-Mer', undefined, 'Île de Sein', 'Audierne']));
+    fix(nmFrom(A, 0, 1));
+    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 4');
+    expect(text(nav, 'nav-turn')).toBe('');
+    fix(P1);
+    expect(nav.el.textContent).toContain('vers Île de Sein (point 3)');
+    expect(text(nav, 'nav-wp')).toBe('Île de Sein');
+    expect(text(nav, 'nav-turn')).toBe('Point 3 sur 4');
+    priv.manual(1);
+    expect(text(nav, 'nav-wp')).toBe('Audierne');
+  });
+
+  it('names a point behind turns, and none when the plan does not match the points', () => {
+    const turn = { ...nmFrom(A, 90, 2), turn: true };
+    const { nav, fix } = setup();
+    nav.start([A, turn, P2], trip(['Camaret-sur-Mer', 'Audierne'], [A, P2]));
+    fix(nmFrom(A, 90, 1));
+    expect(text(nav, 'nav-wp')).toBe('Audierne');
+    expect(text(nav, 'nav-turn')).toBe('Point 2 sur 2, virage 1 sur 1 avant');
+    nav.start(POINTS, trip(['Camaret-sur-Mer', 'Audierne'], [A, P2]));
+    fix(nmFrom(A, 0, 1));
+    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 4');
+  });
+});
+
+describe('Navigator and its wind alert', () => {
+  const T0 = Date.UTC(2026, 11, 23, 9);
+  const q = <E extends HTMLElement>(nav: Navigator, s: string) => nav.el.querySelector<E>(s)!;
+  const said = (nav: Navigator, s: string) => q(nav, s).textContent!.replace(/[\u00a0\u202f]/g, ' ');
+  async function blowing(windKn: number, gustKn: number) {
+    vi.setSystemTime(T0);
+    const s = setup();
+    s.client.get.mockResolvedValue({ stale: false, fetchedAt: T0, data: { timezone: 'Europe/Paris', hourly: { time: [T0 / 1000, T0 / 1000 + 3600], wind_speed_10m: [windKn / 1.943844, windKn / 1.943844], wind_gusts_10m: [gustKn / 1.943844, gustKn / 1.943844], wind_direction_10m: [270, 270] } } } as never);
+    s.nav.start(POINTS);
+    s.fix(nmFrom(A, 0, 1));
+    await vi.advanceTimersByTimeAsync(10);
+    return s;
+  }
+  const alerts = (nav: Navigator) => said(nav, '[data-testid="nav-alerts"]');
+  const SWITCH = '[data-testid="nav-wind-alert"] input[role="switch"]';
+
+  it('says that it is on, at which limits, and where they come from', async () => {
+    const { nav } = await blowing(12, 16);
+    // 10 and 13 m/s, not chosen
+    expect(said(nav, '[data-testid="nav-wind-alert"] label')).toBe('Alerte vent : active à 19 nd, rafales 25 nd');
+    expect(said(nav, '[data-testid="nav-wind-from"]')).toContain('limites par défaut');
+    expect(q<HTMLInputElement>(nav, SWITCH).checked).toBe(true);
+    expect(alerts(nav)).toBe('');
+  });
+
+  it('warns with the limit that is crossed, and stops when switched off', async () => {
+    const { nav } = await blowing(15, 27);
+    expect(alerts(nav)).toBe('Rafales prévues de 27 nd, au-dessus de la limite de 25 nd.');
+    const box = q<HTMLInputElement>(nav, SWITCH);
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    expect(alerts(nav)).toBe('');
+    expect(said(nav, '[data-testid="nav-wind-alert"] label')).toBe('Alerte vent : coupée');
+  });
+
+  it('keeps the threshold chosen before, and calls it that, not limits of the day', async () => {
+    localStorage.setItem('kornog.nav.v1', JSON.stringify({ windKn: 28 }));
+    const { nav } = await blowing(15, 29);
+    expect(alerts(nav)).toBe('Rafales prévues de 29 nd, au-dessus de la limite de 28 nd.');
+    const row = said(nav, '[data-testid="nav-wind-alert"]');
+    expect(row).toContain('Le seuil choisi ici');
+    expect(row).not.toContain('cette sortie');
+  });
+
+  it('takes other limits for this outing, in the line of what comes next too', async () => {
+    const { nav } = await blowing(15, 21);
+    expect(alerts(nav)).toBe('');
+    const [own, apart] = nav.el.querySelectorAll<HTMLInputElement>('[data-testid="nav-wind-alert"] input[type="radio"]');
+    expect(own.checked).toBe(true);
+    apart.checked = true;
+    apart.dispatchEvent(new Event('change'));
+    const [wind, gust] = nav.el.querySelectorAll<HTMLInputElement>('[data-testid="nav-wind-alert"] input[type="number"]');
+    expect([wind.value, gust.value]).toEqual(['19', '25']);
+    gust.value = '18';
+    gust.dispatchEvent(new Event('change'));
+    expect(alerts(nav)).toBe('Rafales prévues de 21 nd, au-dessus de la limite de 18 nd.');
+    expect(said(nav, '[data-testid="nav-wind-from"]')).toContain('cette sortie');
+    expect(said(nav, '[data-testid="nav-next-event"]')).toContain('votre limite de 18 nd');
+    // A figure that is not one changes nothing
+    gust.value = '900';
+    gust.dispatchEvent(new Event('change'));
+    expect(gust.value).toBe('18');
+    own.checked = true;
+    own.dispatchEvent(new Event('change'));
+    expect(alerts(nav)).toBe('');
+  });
+});

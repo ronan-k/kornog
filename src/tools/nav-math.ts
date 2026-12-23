@@ -178,9 +178,3 @@ export function shouldRefetchWind(last: WindPoint | null, now: WindPoint): boole
   return distanceNm(last, now) > WIND_REFETCH_NM || now.t - last.t >= WIND_REFETCH_MS;
 }
 
-/** Forecast wind above the user's threshold, on the mean wind or the gusts. */
-export function windAlerts(wind: { twsKn: number; gustKn: number | null } | null, s: { windKn: number }): boolean {
-  if (!wind) return false;
-  return wind.twsKn >= s.windKn || (wind.gustKn ?? 0) >= s.windKn;
-}
-

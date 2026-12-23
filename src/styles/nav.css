@@ -33,8 +33,8 @@
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding-bottom: var(--space-2);
+  gap: min(var(--space-4), 16px);
+  padding-bottom: min(var(--space-2), 8px);
   background: var(--cockpit-bg);
   box-shadow: 0 calc(-1 * var(--space-4)) 0 var(--cockpit-bg);
 }
@@ -61,14 +61,17 @@
 .nav-hud__row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  /* Room for the words before the gaps, with large text */
+  gap: min(var(--space-2), 8px);
 }
 .nav-hud__btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-height: var(--cockpit-touch);
+  /* Large enough at any size of text: past that it would push the figures out of a phone */
+  min-height: min(var(--cockpit-touch), var(--touch-vital));
+  max-width: 100%;
   padding: 0 var(--space-3);
   border: 2px solid var(--cockpit-line);
   border-radius: var(--radius-md);
@@ -103,19 +106,38 @@
   background: var(--cockpit-line);
 }
 .nav-hud__btn .icon {
-  width: var(--space-5);
-  height: var(--space-5);
+  flex: none;
+  width: min(var(--space-5), 32px);
+  height: min(var(--space-5), 32px);
 }
 .nav-hud__body {
   display: grid;
   gap: var(--space-2);
 }
 .nav-hud.is-collapsed .nav-hud__hero ~ .nav-hud__hero,
-.nav-hud.is-collapsed .nav-hud__body > :not(.nav-hud__hero):not(.nav-hud__alerts):not(.next-event),
+.nav-hud.is-collapsed .nav-hud__body > :not(.nav-hud__hero, .nav-hud__glance, .nav-hud__alerts, .next-event[data-glance]),
 .nav-hud.is-collapsed .turn-back[data-on='false'] {
   display: none;
 }
+/* The speed and the wind of the hour: enlarged, they have their own large tiles */
+.nav-hud:not(.is-collapsed) .nav-hud__glance {
+  display: none;
+}
 .nav-hud__hero,
+.nav-hud__glance {
+  display: grid;
+  gap: var(--space-2);
+  /* Large text: one tile a line rather than cut words */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+/* Reduced, the word and its figure share a line where they can */
+.nav-hud.is-collapsed .nav-hud__tile {
+  flex-flow: row wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+  padding-block: var(--space-1);
+}
 .nav-hud__grid {
   display: grid;
   gap: var(--space-2);
@@ -250,7 +272,7 @@
 }
 .nav-hud__settings summary {
   cursor: pointer;
-  min-height: var(--cockpit-touch);
+  min-height: min(var(--cockpit-touch), var(--touch-vital));
   display: flex;
   align-items: center;
   font-weight: var(--font-weight-bold);
@@ -259,15 +281,57 @@
   display: grid;
   gap: var(--space-2);
 }
+/* The words right beside what they name */
 .nav-hud__field,
 .nav-hud__check {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
+  min-height: var(--touch-target);
+}
+.nav-hud__check input {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+  accent-color: var(--cockpit-fg);
+  color-scheme: dark;
+}
+.nav-hud__fields[hidden] {
+  display: none;
+}
+.nav-hud__wind-alert {
+  display: grid;
+  padding: var(--space-1) var(--space-3);
+  border: 2px solid var(--cockpit-line);
+  border-radius: var(--radius-md);
+  background: var(--cockpit-tile);
+}
+.nav-hud__wind-alert summary {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.nav-hud__wind-alert .switch {
+  min-height: var(--touch-vital);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+.nav-hud__wind-alert .switch__track {
+  background: var(--cockpit-line);
+}
+.nav-hud__wind-alert .switch__track::after {
+  background: var(--cockpit-bg);
+}
+.nav-hud__wind-alert .switch input:checked + .switch__track {
+  background: var(--cockpit-fg);
+}
+.nav-hud__wind-alert .switch input:focus-visible + .switch__track {
+  outline: 4px solid var(--cockpit-focus);
 }
 .nav-hud__field .input {
   width: 6rem;
+  border-color: var(--cockpit-line);
+  background: var(--cockpit-bg);
+  color: var(--cockpit-fg);
 }
 .nav-hud__disclaimer {
   margin: 0;
@@ -275,11 +339,14 @@
   font-weight: var(--font-weight-bold);
 }
 
-/* Wide screens: the HUD is a column on the left, the map stays visible beside it */
+/* Wide screens: the HUD is a column on the left, the map stays visible beside it, whatever the size of the text */
 @media (min-width: 900px) {
+  :root {
+    --nav-w: min(26rem, 60vw);
+  }
   .nav-hud {
     inset: 0 auto 0 0;
-    width: 26rem;
+    width: var(--nav-w);
     border-bottom: 0;
     border-right: 2px solid var(--cockpit-line);
   }
@@ -289,7 +356,7 @@
   }
   /* Slide the map chrome (brand, search, controls, timeline) clear of the HUD column */
   :root[data-navigating='on'] .chrome {
-    left: 26rem;
+    left: var(--nav-w);
   }
 }
 /* Phones: one row of buttons (words kept for screen readers), figures on one line */
@@ -297,13 +364,10 @@
   .nav-hud {
     --cockpit-size-hero: clamp(1.625rem, 8.5vmin, 4rem);
   }
-  .nav-hud__head > .nav-hud__row {
-    flex-wrap: nowrap;
-  }
   .nav-hud__head > .nav-hud__row > .nav-hud__btn {
     flex: 1 1 0;
     min-width: var(--touch-target);
-    padding-inline: var(--space-2);
+    padding-inline: min(var(--space-2), 8px);
   }
   .nav-hud__head > .nav-hud__row > .nav-hud__btn:is(.nav-hud__btn--stop, [data-testid='nav-collapse']) {
     flex: none;
@@ -337,6 +401,12 @@
     white-space: nowrap;
   }
 }
+/* Reduced, it leaves some of the map whatever the size of the text: the figures scroll under the buttons */
+@media (max-width: 899px) and (orientation: portrait) {
+  .nav-hud.is-collapsed {
+    max-height: 72dvh;
+  }
+}
 /* The sheets of the map stop under the panel */
 @media (max-width: 899px) and (orientation: portrait) {
   :root[data-navigating='on'][data-compact] :is(.top-right, .drawer, .tool-sheet, .point-panel) {
@@ -345,15 +415,18 @@
 }
 /* Landscape phones: a column on the left, or the HUD would hide the map */
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 899px) {
+  :root {
+    --nav-w: min(19rem, 60vw);
+  }
   .nav-hud {
     inset: 0 auto 0 0;
     --cockpit-size-hero: 1.625rem;
-    width: 19rem;
+    width: var(--nav-w);
     border-bottom: 0;
     border-right: 2px solid var(--cockpit-line);
   }
   :root[data-navigating='on'] .chrome {
-    left: 19rem;
+    left: var(--nav-w);
   }
   /* Enlarged, it takes the whole screen: two columns of figures, and the buttons on one line */
   .nav-hud:not(.is-collapsed) {
@@ -374,7 +447,7 @@
     grid-template-columns: 1fr 1fr;
     align-items: start;
   }
-  .nav-hud:not(.is-collapsed) :is(.nav-hud__alerts, .nav-hud__wind, .nav-hud__note, .nav-hud__settings) {
+  .nav-hud:not(.is-collapsed) :is(.nav-hud__alerts, .nav-hud__wind, .nav-hud__note, .nav-hud__wind-alert, .nav-hud__settings) {
     grid-column: 1 / -1;
   }
 }

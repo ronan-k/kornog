@@ -8,6 +8,7 @@ import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { estimateCost } from '../data/point-client';
 import { forecastWindUrl, NEAR_KM, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
+import { KN_PER_MS } from '../data/units';
 import type { ForecastResponse } from '../panels/meteogram';
 import { fetchSources, segmentAt, type Sources } from '../panels/sources';
 import { destination, KM_PER_NM, type LatLon } from '../tools/geo';
@@ -31,7 +32,7 @@ export const tieMarks = (s: string): string => s.replace(/ ([:;!?»%])/g, '\u00a
 /** What the navigation knows of the route: null when none is under way. */
 export interface RouteAhead {
   points: LatLon[];
-  waypoint: { number: number; total: number; etaMs: number; source: string } | null;
+  waypoint: { number: number; total: number; name?: string; etaMs: number; source: string } | null;
 }
 
 export class NextEvent {
@@ -48,6 +49,8 @@ export class NextEvent {
   private doneAt = 0;
   private placed = false;
   private listKey = '';
+  /** Other limits than « Mes limites », in knots, set for the outing. */
+  limits: (() => { windKn: number; gustKn: number } | null) | null = null;
 
   constructor(private ctx: AppContext, private live: LivePosition, private route: () => RouteAhead | null, testid: string) {
     this.button = h('button.next-event__btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.toggle() }, h('span.next-event__text', null, this.line, this.detail), icon(ICONS.chevron));
@@ -72,6 +75,7 @@ export class NextEvent {
     const route = this.route();
     const cog = this.live.state.motion?.moving ? this.live.state.motion.cogDeg : null;
     const { window: limits, windowChosen, units } = this.ctx.settings.get();
+    const own = this.limits?.();
     this.draw(
       outlook({
         now,
@@ -79,9 +83,10 @@ export class NextEvent {
         placeAgeMs: fix ? now - fix.t : 0,
         tz: this.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
         ahead: route?.points ?? (fix && cog !== null ? [destination(fix, cog, COURSE_NM * KM_PER_NM)] : []),
+        onRoute: route !== null,
         waypoint: route?.waypoint ?? null,
         forecast: this.forecast,
-        limits: { windMax: limits.windMax, gustMax: limits.gustMax, chosen: windowChosen },
+        limits: own ? { windMax: own.windKn / KN_PER_MS, gustMax: own.gustKn / KN_PER_MS, chosen: true } : { windMax: limits.windMax, gustMax: limits.gustMax, chosen: windowChosen },
         units
       })
     );
@@ -134,6 +139,7 @@ export class NextEvent {
     if (this.line.textContent !== line) this.line.textContent = line;
     if (this.detail.textContent !== detail) this.detail.textContent = detail;
     this.el.dataset.tone = o.tone;
+    this.el.toggleAttribute('data-glance', o.glance);
     const items = o.events.map((e) => [tieMarks(e.text), e.source]);
     const key = JSON.stringify([items, o.notes]);
     if (key === this.listKey) return;

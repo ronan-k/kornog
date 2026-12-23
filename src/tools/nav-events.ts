@@ -5,7 +5,7 @@
  * forecast covers; a missing or old one is told as such.
  */
 import { L, LOCALE } from '../i18n';
-import type { Narrows } from '../data/stream-atlas';
+import { NARROWS, type Narrows } from '../data/stream-atlas';
 import { narrowsNear, streamAt, weakestStreams } from '../data/streams';
 import { formatValue, type UnitPrefs } from '../data/units';
 import { sunEvents } from '../panels/day-summary';
@@ -27,6 +27,8 @@ const SILENT_MS = 60_000;
 /** The stream turns when it sets this differently an hour before and after its weakest. */
 const TURN_DEG = 90;
 const NARROWS_STEP_KM = 1;
+/** A route goes through a narrows this near its middle, in share of its reach, as in the route calculation. */
+const THROUGH_SHARE = 0.6;
 
 export type EventKind = 'gust' | 'wind' | 'stream' | 'sunset' | 'waypoint';
 
@@ -64,8 +66,10 @@ export interface OutlookInput {
   tz: string;
   /** What remains of the route, or points ahead on the course; empty when neither is known. */
   ahead: LatLon[];
+  /** `ahead` is a route: only the narrows it crosses count. */
+  onRoute: boolean;
   /** `source`: where its hour comes from. */
-  waypoint: { number: number; total: number; etaMs: number; source: string } | null;
+  waypoint: { number: number; total: number; name?: string; etaMs: number; source: string } | null;
   forecast: SeaForecast;
   /** m/s */
   limits: { windMax: number; gustMax: number; chosen: boolean };
@@ -77,6 +81,8 @@ export interface Outlook {
   detail: string;
   /** « unknown »: something could not be looked at, or is old. */
   tone: 'plain' | 'watch' | 'unknown';
+  /** Worth the little room of a reduced panel: wind or stream to come, or something not known. */
+  glance: boolean;
   events: SeaEvent[];
   notes: string[];
 }
@@ -110,13 +116,13 @@ export function modelRun(m: ForecastModel | null, fetchedAt: number, now: number
   return L(`${m.label} du ${date}, ${hour}`, `${m.label} of ${date}, ${hour}`);
 }
 
-/** The narrows the boat is in, else the first on the points ahead. */
-export function narrowsAhead(boat: LatLon, ahead: LatLon[]): Narrows | null {
+/** The narrows the boat is in, else the first on the points ahead; on a route, only one it goes through. */
+export function narrowsAhead(boat: LatLon, ahead: LatLon[], onRoute = false): Narrows | null {
   const path = [boat, ...ahead];
   for (let i = 0; i < path.length; i++) {
     const leg = i === 0 ? [boat] : densify([path[i - 1], path[i]], Math.min(500, Math.max(1, Math.ceil(haversine(path[i - 1], path[i]) / NARROWS_STEP_KM))));
     for (const p of leg) {
-      const n = narrowsNear(p.lat, p.lon);
+      const n = onRoute ? NARROWS.find((c) => haversine(p, c) <= c.reachKm * THROUGH_SHARE) : narrowsNear(p.lat, p.lon);
       if (n) return n;
     }
   }
@@ -133,7 +139,7 @@ export function outlook(o: OutlookInput): Outlook {
   const nowSec = now / 1000;
   if (!place || o.placeAgeMs > LOST_PLACE_MS) {
     const why = place ? L(`GPS muet depuis ${ageText(o.placeAgeMs)}`, `GPS silent for ${ageText(o.placeAgeMs)}`) : L('pas encore de position GPS', 'no GPS position yet');
-    return { line: L(`Événements à venir inconnus : ${why}`, `Coming events unknown: ${why}`), detail: '', tone: 'unknown', events: [], notes: [] };
+    return { line: L(`Événements à venir inconnus : ${why}`, `Coming events unknown: ${why}`), detail: '', tone: 'unknown', glance: false, events: [], notes: [] };
   }
   const events: SeaEvent[] = [];
   const notes: string[] = [];
@@ -167,7 +173,7 @@ export function outlook(o: OutlookInput): Outlook {
   } else gap = f.status === 'loading' ? L('Vent à venir : chargement de la prévision…', 'Coming wind: loading the forecast…') : L('Vent à venir inconnu : prévision indisponible', 'Coming wind unknown: no forecast available');
 
   /* ---- stream in the narrows ahead */
-  const n = narrowsAhead(place, o.ahead);
+  const n = narrowsAhead(place, o.ahead, o.onRoute);
   if (n && !n.atlas) notes.push(L(`${n.name} : heure de renverse inconnue de Kornog`, `${n.name}: Kornog does not know when the stream turns`));
   else if (n)
     for (const s of weakestStreams(n, nowSec, nowSec + LIST_H * HOUR)) {
@@ -182,7 +188,7 @@ export function outlook(o: OutlookInput): Outlook {
   const set = sunEvents(nowSec, LIST_H, place.lat, place.lon).find((e) => e.kind === 'set');
   if (set) events.push({ kind: 'sunset', atMs: set.t * 1000, text: L(`Coucher du soleil à ${at(set.t * 1000)}`, `Sunset at ${at(set.t * 1000)}`), source: L('calculé pour votre position', 'computed for your position') });
   const w = o.waypoint;
-  if (w) events.push({ kind: 'waypoint', atMs: w.etaMs, text: L(`Point ${w.number} sur ${w.total} vers ${at(w.etaMs)}`, `Waypoint ${w.number} of ${w.total} around ${at(w.etaMs)}`), source: w.source });
+  if (w) events.push({ kind: 'waypoint', atMs: w.etaMs, text: w.name ? L(`${w.name} (point ${w.number} sur ${w.total}) vers ${at(w.etaMs)}`, `${w.name} (waypoint ${w.number} of ${w.total}) around ${at(w.etaMs)}`) : L(`Point ${w.number} sur ${w.total} vers ${at(w.etaMs)}`, `Waypoint ${w.number} of ${w.total} around ${at(w.etaMs)}`), source: w.source });
   events.sort((a, b) => a.atMs - b.atMs);
 
   /* ---- the line */
@@ -193,13 +199,14 @@ export function outlook(o: OutlookInput): Outlook {
   const aged = old ? L(', prévision ancienne', ', old forecast') : '';
   const nothing = gap || L(`rien dans les ${LINE_H} prochaines heures, ${selon}${aged}`, `nothing in the next ${LINE_H} hours, ${selon}${aged}`);
   const unsure = Boolean(gap) || old;
-  if (!main) return { line: upper(nothing), detail: upper(notes.join(' · ')), tone: unsure ? 'unknown' : 'plain', events, notes };
   const isWind = (e: SeaEvent) => e.kind === 'gust' || e.kind === 'wind';
+  const glance = (unsure && f.status !== 'loading') || soon.some((e) => isWind(e) || e.kind === 'stream');
+  if (!main) return { line: upper(nothing), detail: upper(notes.join(' · ')), tone: unsure ? 'unknown' : 'plain', glance, events, notes };
   const later = soon.find(isWind);
   const wind = isWind(main)
     ? gap
     : later
       ? L(`puis ${lower(later.text)}`, `then ${lower(later.text)}`)
       : gap || (main.kind === 'waypoint' ? L(`sinon ${nothing}`, `otherwise ${nothing}`) : L(`vent sous vos limites ${selon}${aged}`, `wind under your limits ${selon}${aged}`));
-  return { line: main.text, detail: upper([`${main.source}${isWind(main) ? aged : ''}`, wind, ...notes].filter(Boolean).join(' · ')), tone: unsure ? 'unknown' : isWind(main) ? 'watch' : 'plain', events, notes };
+  return { line: main.text, detail: upper([`${main.source}${isWind(main) ? aged : ''}`, wind, ...notes].filter(Boolean).join(' · ')), tone: unsure ? 'unknown' : isWind(main) ? 'watch' : 'plain', glance, events, notes };
 }
