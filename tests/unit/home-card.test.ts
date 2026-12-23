@@ -224,6 +224,7 @@ describe('home card', () => {
   });
 
   describe('while the forecast is refused', () => {
+    const dismiss = vi.fn();
     const refused = () => Promise.reject(new RateLimitedError(6500, false, (NOW + 6500) * 1000));
     const row = { time: NOW * 1000, run: T0 * 1000, state: 'read' as const, speed: 6, gust: 9, direction: 270 };
     const withMap = (rows: unknown[] | null) => {
@@ -232,7 +233,7 @@ describe('home card', () => {
         if (wind) onChange(wind as never);
         return wind as never;
       });
-      card = new HomeCard({ store, settings, client: { get, peek }, notices: { rateLimited: vi.fn() }, announce: vi.fn() } as never, { home, favourites: favs, openPlace, windOfMap: () => read });
+      card = new HomeCard({ store, settings, client: { get, peek }, notices: { rateLimited: vi.fn(), dismiss }, announce: vi.fn() } as never, { home, favourites: favs, openPlace, windOfMap: () => read });
       document.body.replaceChildren(card.el);
       return read;
     };
@@ -245,6 +246,8 @@ describe('home card', () => {
       expect(text(card.el.querySelector('.map-wind'))).toMatch(/Vent lu sur la carte.*12.*17/);
       expect(card.el.querySelector('.error-state')).toBeNull();
       expect(card.el.querySelector<HTMLElement>('.home__answer')!.hidden).toBe(true);
+      // Said once, in the card, with a better idea of when
+      expect(dismiss).toHaveBeenCalledWith('rate-limit');
 
       // An hour later it is still refused: the same wind stays, nothing is read twice
       card.open();

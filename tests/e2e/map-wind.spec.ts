@@ -124,6 +124,8 @@ for (const width of [390, 1400]) {
     // The wind of now is in sight without a gesture
     await expect(wind.locator('td .observed__speed').first()).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.home .today__tile')).toBeHidden();
+    // Said once, in the card
+    await expect(page.locator('.notice', { hasText: 'limite temporairement' })).toHaveCount(0);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/home-refused-${width}.png` });
     await wind.getByRole('button', { name: 'Réessayer' }).click();
     await expect(wind).toContainText('Toujours refusée');

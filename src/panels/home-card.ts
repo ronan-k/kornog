@@ -241,6 +241,8 @@ export class HomeCard {
       this.problem.replaceChildren(view.el);
     }
     this.mapWind.say(e);
+    // Said in the card, with a better idea of when
+    this.ctx.notices?.dismiss('rate-limit');
   }
 
   private dropMapWind() {
