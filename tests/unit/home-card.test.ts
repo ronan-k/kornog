@@ -264,6 +264,20 @@ describe('home card', () => {
       expect(text(card.el.querySelector('.today__tile'))).toContain('nd');
     });
 
+    it('takes back the notice of the sea too, refused after the wind', async () => {
+      withMap([row]);
+      let refuseSea = () => {};
+      let last = '';
+      dismiss.mockImplementation(() => void (last = 'dismissed'));
+      get.mockImplementation((url: string) => (/marine/.test(url) ? new Promise((_, no) => (refuseSea = () => ((last = 'noticed'), no(new RateLimitedError(6500, false, (NOW + 6500) * 1000))))) : refused()));
+      card.open();
+      await settle();
+      expect(card.el.querySelector('.map-wind')).not.toBeNull();
+      refuseSea();
+      await settle();
+      expect(last).toBe('dismissed');
+    });
+
     it('says the refusal when the map has no wind there either', async () => {
       withMap(null);
       get.mockImplementation(refused);

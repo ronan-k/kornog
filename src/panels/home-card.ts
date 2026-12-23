@@ -213,6 +213,9 @@ export class HomeCard {
       if (this.data && outdated({ ...this.data.weather, data: this.data.weather.data[0] })) this.data = null;
       this.sayProblem(e);
       this.draw(true);
+      // The sea is refused after the wind, and says so again
+      await seaDone;
+      if (mine === this.seq) this.quietNotice();
     }
   }
 
@@ -241,8 +244,12 @@ export class HomeCard {
       this.problem.replaceChildren(view.el);
     }
     this.mapWind.say(e);
-    // Said in the card, with a better idea of when
-    this.ctx.notices?.dismiss('rate-limit');
+    this.quietNotice();
+  }
+
+  /** The refusal is said in the card, with a better idea of when. */
+  private quietNotice() {
+    if (this.mapWind) this.ctx.notices?.dismiss('rate-limit');
   }
 
   private dropMapWind() {
