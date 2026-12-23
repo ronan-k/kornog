@@ -99,6 +99,29 @@ test('the cockpit tells the next event, with the forecast it comes from', async 
   await expect(next.getByRole('list')).toContainText('Les 12 prochaines heures');
 });
 
+for (const [width, height] of [[390, 844], [320, 640]] as const) {
+  test(`man overboard at ${width} px: a silent GPS leaves no distance on the screen, only the mark`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    // A GPS that answers once, then never again
+    await page.addInitScript(() => {
+      const once = { sent: false };
+      const answer = (ok: PositionCallback) => {
+        if (once.sent) return;
+        once.sent = true;
+        setTimeout(() => ok({ coords: { latitude: 48.3, longitude: -4.75, accuracy: 6, speed: 4, heading: 90 }, timestamp: Date.now() } as GeolocationPosition), 50);
+      };
+      Object.defineProperty(navigator, 'geolocation', { value: { watchPosition: (ok: PositionCallback) => (answer(ok), 1), getCurrentPosition: answer, clearWatch: () => undefined } });
+    });
+    await gpsOn(page);
+    await hold(page, 'mob-button', 1300);
+    await expect(page.getByTestId('mob-side')).toHaveText('GPS muet : direction et distance inconnues', { timeout: 20_000 });
+    await expect(page.getByTestId('mob-distance')).toHaveText('—');
+    await expect(page.getByTestId('mob-position')).toContainText('48° 18,00′ N');
+    expect(await page.getByTestId('mob').evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(page.getByTestId('mob-side')).toBeInViewport({ ratio: 1 });
+  });
+}
+
 test('« Rentrer avant » gives the last moment to turn back, with the button of a man overboard in sight', async ({ page, context }) => {
   await context.setGeolocation({ latitude: 47.79, longitude: -4.3, accuracy: 8 });
   await gpsOn(page, './?c=47.75,-4.3,10');
