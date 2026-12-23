@@ -10,7 +10,6 @@ import { L, LOCALE } from '../i18n';
 import { safeStorage } from '../state/storage';
 import type { LatLon } from './geo';
 
-const DEVICE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const DAY = 86_400_000;
 
 let start: string | null = null;
@@ -35,6 +34,10 @@ function known(zone: string | null | undefined): zone is string {
     return false;
   }
 }
+
+/** A browser may not know where it is (« Etc/Unknown »): its clock is then UTC. */
+const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const DEVICE = known(own) ? own : 'UTC';
 
 export const routeZone = (): string => start ?? DEVICE;
 
@@ -62,7 +65,16 @@ export function inRouteZone<T>(zone: string, tell: () => T): T {
 
 /** What the texts of the route need of a formatter. */
 export type TimeFormat = Pick<Intl.DateTimeFormat, 'format'>;
-const told = (options: Intl.DateTimeFormatOptions): TimeFormat => ({ format: (t) => formatter(LOCALE, routeZone(), options).format(t) });
+function told(options: Intl.DateTimeFormatOptions): TimeFormat {
+  let zone = '';
+  let f: Intl.DateTimeFormat;
+  return {
+    format(t) {
+      if (zone !== routeZone()) f = formatter(LOCALE, (zone = routeZone()), options);
+      return f.format(t);
+    }
+  };
+}
 
 const HOUR_MINUTE = { hour: '2-digit', minute: '2-digit' } as const;
 /** « 13:05 » */
