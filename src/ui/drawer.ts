@@ -9,6 +9,7 @@ import type { AppContext } from '../app';
 import { CATEGORY_LABELS, CATEGORY_ORDER, LAYERS, LEVELS, getLayer, isChart, type Category } from '../layers/registry';
 import { particleLabel } from '../layers/particle-look';
 import { seamarksShown } from '../map/chart-view';
+import { setWindObserved, windObservedShown } from '../map/wind-observed';
 import type { Isolines, Observation } from '../state/store';
 import { h, icon, uid } from './dom';
 import { ICONS, type IconName } from './icons';
@@ -124,6 +125,7 @@ export class LayerDrawer {
     );
     const seamarks = toggle(L('Balises et phares (OpenSeaMap)', 'Marks and lights (OpenSeaMap)'), () => seamarksShown(s()), (v) => ctx.store.update(isChart(s().layer) ? { chartSeamarks: v } : { seamarks: v }));
     const depths = toggle(L('Profondeurs (EMODnet)', 'Depths (EMODnet)'), () => s().depths, (v) => ctx.store.update({ depths: v }));
+    const observed = toggle(L('Vent observé (stations)', 'Observed wind (stations)'), () => windObservedShown(s().zoom), setWindObserved);
     const seaNote = h('p.drawer__hint.small.muted', null, L('Elles s’affichent seules quand vous zoomez (à partir du zoom 9).', 'They appear by themselves as you zoom in (from zoom 9).'));
     // Each view shows only the options that change something in it
     const perView = () => {
@@ -133,7 +135,7 @@ export class LayerDrawer {
       particles.el.lastElementChild!.textContent = particleLabel(layer) ?? L('Particules (aucune sur cette couche)', 'Particles (none on this layer)');
       for (const el of [particles.el, iso.el, cvd.el]) el.hidden = chart;
     };
-    this.syncers.push(perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync);
+    this.syncers.push(perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync, observed.sync);
 
     const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': L('Fermer le choix des couches', 'Close the layer list'), onclick: () => this.setOpen(false) }, icon(ICONS.close));
     this.drawer = h(
@@ -143,7 +145,7 @@ export class LayerDrawer {
       categories,
       this.list,
       this.levelField,
-      h('div.drawer__section', null, h('h3.drawer__subtitle', null, L('Sur la carte', 'On the map')), depths.el, particles.el, arrows.el, iso.el, obs.el, seamarks.el, seaNote, h('h3.drawer__subtitle', null, L('Affichage', 'Display')), cvd.el, globe.el)
+      h('div.drawer__section', null, h('h3.drawer__subtitle', null, L('Sur la carte', 'On the map')), depths.el, particles.el, arrows.el, observed.el, iso.el, obs.el, seamarks.el, seaNote, h('h3.drawer__subtitle', null, L('Affichage', 'Display')), cvd.el, globe.el)
     );
     this.mobileButton = h('button.btn.layers-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.setOpen(!this.open) }, icon(ICONS.layers), L('Couches', 'Layers'));
 

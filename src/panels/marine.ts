@@ -31,6 +31,7 @@ import {
 } from './charts';
 import { fmtConverted, num, yFloor } from './meteogram';
 import { officialNote } from './official';
+import { createObservedLevel } from './observed-level';
 import { BMS_FORCE, bulletinText, fromCompass, seaBulletin } from './sailing';
 import { approxClock, coefficientLabel, slackSentence, streamSentence, streamSource, streamSpeed, tideList, tideNotes, tideSource, tideTitle } from './tide-view';
 import { h, token } from '../ui/dom';
@@ -189,6 +190,7 @@ async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, 
 
   drawBulletin(ctx, d, body, time, zone);
   await drawTide(ctx, place, d, body, charts, time, zone, sync);
+  body.append(createObservedLevel(ctx, place, {}, zone.tz));
   await drawStream(place, body, charts, zone, prefs);
 
   const hExt = extent(get('wave_height'));

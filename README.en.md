@@ -112,7 +112,7 @@ When the network returns, the map fills itself in.
 - **Tides are indicative.** For times and heights, use the SHOM tide tables.
 - **Reliability.** Today and tomorrow are the most dependable days. From 3 to 5 days, it is a trend. Beyond that, a general idea. Near the coast, the terrain and sea or land breezes can change the wind.
 - **Rescue in France**: VHF channel 16, or 196 by phone.
-- **Privacy.** Your position stays on the device. For the forecast “at my position”, only a point rounded to about 5 km is sent to Open-Meteo.
+- **Privacy.** Your position stays on the device. For the forecast “at my position”, only a point rounded to about 5 km is sent to Open-Meteo. For the observed wind, winds.mobi receives a point rounded to about 10 km, or the area the map shows.
 - **Quota.** Open-Meteo's free tier is limited, and reserved for non-commercial use. Kornog stays within these limits, device by device; if one is reached, a message shows how long to wait. The maps do not count towards this quota.
 - **Radar.** Worldwide but with little detail (RainViewer), detailed in Germany (DWD) and the United States (NOAA). Over the rest of Europe, a satellite estimate (EUMETSAT) replaces it.
 
@@ -142,6 +142,7 @@ When the network returns, the map fills itself in.
   - air quality and pollen.
 - **Tools**: place search, favourites (export and import), distance measurement, weather along a route, side-by-side curtain comparison of two models, sharing the view by link.
 - **Observations**: recent radar and satellite, with the coverage and age of each image.
+- **Observed wind**: the nearest coastal stations (mean, gust, direction, time), set against the forecast for the same hour; on the map from zoom 8; the measured water level near a tide gauge.
 - **Accessibility**:
   - keyboard navigation;
   - colours suited to colour-blind users;
@@ -157,6 +158,8 @@ What Kornog does not offer, for lack of an open source usable from a browser: we
 | Data | Source | Licence or condition |
 |---|---|---|
 | Model forecasts and maps | [Open-Meteo](https://open-meteo.com/), from ECMWF, NOAA, Météo-France, DWD, Met Office and other services | CC BY 4.0, free non-commercial access |
+| Observed wind | [OpenWindMap](https://openwindmap.org) stations (© the contributors of the network), FFVL, airports (METAR, aviationweather.gov) and MeteoSwiss, through [winds.mobi](https://winds.mobi); Holfuy stations are left out | OpenWindMap community licence; Licence Ouverte 2.0; public domain; open data. winds.mobi forbids any paid use |
+| Observed water level | [REFMAR](https://doi.org/10.17183/REFMAR#RONIM) tide gauges (Shom and partners) | Licence Ouverte 2.0 |
 | Radar | [RainViewer](https://www.rainviewer.com/), DWD, NOAA, EUMETSAT | depends on the provider |
 | Satellite | NASA GIBS, EUMETSAT | depends on the provider |
 | Base map | [OpenFreeMap](https://openfreemap.org/), © OpenMapTiles, data from [OpenStreetMap](https://www.openstreetmap.org/copyright) | attribution |

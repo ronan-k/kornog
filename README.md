@@ -111,7 +111,7 @@ Au retour du réseau, la carte se complète d'elle-même.
 - **Marées indicatives.** Pour les heures et les hauteurs, prenez l'annuaire du SHOM.
 - **Fiabilité.** Aujourd'hui et demain sont les jours les plus sûrs. De 3 à 5 jours, c'est une tendance. Au-delà, une idée générale. Près des côtes, le relief et la brise peuvent changer le vent.
 - **Secours en France** : VHF canal 16, ou le 196 par téléphone.
-- **Vie privée.** Votre position reste sur l'appareil. Pour la prévision « à ma position », seul un point arrondi à environ 5 km est envoyé à Open-Meteo.
+- **Vie privée.** Votre position reste sur l'appareil. Pour la prévision « à ma position », seul un point arrondi à environ 5 km est envoyé à Open-Meteo. Pour le vent observé, winds.mobi reçoit un point arrondi à environ 10 km, ou la zone que montre la carte.
 - **Quota.** L'offre gratuite d'Open-Meteo est limitée, et réservée à un usage non commercial. Kornog reste sous ces limites, appareil par appareil ; si l'une est atteinte, un message indique le délai d'attente. Les cartes ne comptent pas dans ce quota.
 - **Radar.** Mondial mais peu détaillé (RainViewer), détaillé en Allemagne (DWD) et aux États-Unis (NOAA). Sur le reste de l'Europe, une estimation par satellite (EUMETSAT) le remplace.
 
@@ -141,6 +141,7 @@ Au retour du réseau, la carte se complète d'elle-même.
   - qualité de l'air et pollens.
 - **Outils** : recherche de lieu, favoris (export et import), mesure de distance, météo le long d'un itinéraire, comparaison de deux modèles en rideau, partage de la vue par lien.
 - **Observations** : radar et satellite récents, avec la couverture et l'âge de chaque image.
+- **Vent observé** : les stations côtières les plus proches d'un lieu (moyen, rafales, direction, heure), comparées à la prévision de la même heure ; sur la carte à partir du zoom 8 ; le niveau mesuré près d'un marégraphe.
 - **Accessibilité** :
   - navigation au clavier ;
   - couleurs adaptées aux daltoniens ;
@@ -156,6 +157,8 @@ Ce que Kornog ne propose pas, faute de source ouverte utilisable depuis un navig
 | Données | Source | Licence ou condition |
 |---|---|---|
 | Prévisions et cartes des modèles | [Open-Meteo](https://open-meteo.com/), à partir de ECMWF, NOAA, Météo-France, DWD, Met Office et d'autres services | CC BY 4.0, accès gratuit non commercial |
+| Vent observé | balises [OpenWindMap](https://openwindmap.org) (© les contributeurs du réseau), FFVL, aéroports (METAR, aviationweather.gov) et MétéoSuisse, via [winds.mobi](https://winds.mobi) ; les balises Holfuy ne sont pas reprises | licence communautaire OpenWindMap ; Licence Ouverte 2.0 ; domaine public ; données ouvertes. winds.mobi interdit tout usage payant |
+| Niveau observé | marégraphes [REFMAR](https://doi.org/10.17183/REFMAR#RONIM) (Shom et partenaires) | Licence Ouverte 2.0 |
 | Radar | [RainViewer](https://www.rainviewer.com/), DWD, NOAA, EUMETSAT | selon le fournisseur |
 | Satellite | NASA GIBS, EUMETSAT | selon le fournisseur |
 | Fond de carte | [OpenFreeMap](https://openfreemap.org/), © OpenMapTiles, données [OpenStreetMap](https://www.openstreetmap.org/copyright) | attribution |

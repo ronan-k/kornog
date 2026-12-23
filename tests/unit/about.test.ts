@@ -17,3 +17,13 @@ describe('data kept with the site', () => {
     expect(item.querySelector('a[href="https://opendatacommons.org/licenses/odbl/1-0/"]')).not.toBeNull();
   });
 });
+
+it('credits the measured wind and level, and says what the request carries', () => {
+  const dialog = createAboutDialog();
+  const text = dialog.textContent!;
+  expect(dialog.querySelector('a[href="https://openwindmap.org"]')).not.toBeNull();
+  expect(dialog.querySelector('a[href="https://winds.mobi"]')).not.toBeNull();
+  expect(text).toMatch(/FFVL/);
+  expect(text).toMatch(/REFMAR/);
+  expect(text).toMatch(/10 km/);
+});

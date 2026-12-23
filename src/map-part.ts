@@ -12,6 +12,7 @@ export { Observations } from './layers/observations';
 export { recoverContext } from './map/context-recovery';
 export { createMap, webgl2Available } from './map/create-map';
 export { bindPointMarker } from './map/point-marker';
+export { WindObserved } from './map/wind-observed';
 export { SplitView } from './map/split';
 export { Downloader } from './offline/downloader';
 export { createOfflineDialog } from './ui/offline-dialog';

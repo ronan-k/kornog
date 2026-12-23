@@ -379,7 +379,8 @@ async function boot() {
     ModelPicker,
     attachProbe,
     SeaGapNote,
-    CoastGapNote
+    CoastGapNote,
+    WindObserved
   } = part;
 
   // Saving a region needs storage for its index and the Cache API for its files
@@ -469,6 +470,7 @@ async function boot() {
     mapHost.append(split.el);
     attachProbe(ctx, controller, mapHost, (lat, lon) => chart.depthAt(lat, lon));
     bindPointMarker(ctx, map, panel.el, mapHost);
+    new WindObserved(ctx, map);
 
     const dimForObs = (o: string) => controller.setBackdrop(o === 'radar' || o === 'satellite');
     dimForObs(store.get().obs);
