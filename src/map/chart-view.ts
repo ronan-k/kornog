@@ -54,8 +54,9 @@ export function offerChartAtSea(
   let asked = false;
   live.subscribe(({ following, fix }) => {
     if (!following) asked = false;
-    // A navigation opens the chart by itself
-    if (!following || !fix || asked || document.documentElement.dataset.navigating) return;
+    // A navigation opens the chart by itself; the cockpit covers the map: the offer waits for it to close
+    const { navigating, cockpit } = document.documentElement.dataset;
+    if (!following || !fix || asked || navigating || cockpit === 'on') return;
     asked = true;
     void overWater(fix.lat, fix.lon).then((sea) => {
       if (!sea || isChart(store.get().layer)) return;

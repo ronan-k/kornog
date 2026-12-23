@@ -35,4 +35,13 @@ describe('chart offered while the boat is followed', () => {
     await s.emit(false);
     expect(s.show).not.toHaveBeenCalled();
   });
+  it('waits for the cockpit to close: it covers the map, and the offer would cover its figures', async () => {
+    const s = setup(true);
+    document.documentElement.dataset.cockpit = 'on';
+    await s.emit(true);
+    expect(s.show).not.toHaveBeenCalled();
+    document.documentElement.dataset.cockpit = 'off';
+    await s.emit(true);
+    expect(s.show).toHaveBeenCalledTimes(1);
+  });
 });
