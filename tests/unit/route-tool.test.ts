@@ -4,7 +4,9 @@ import { KN_PER_MS } from '../../src/data/units';
 import { DEFAULT_STATE } from '../../src/state/store';
 import { SettingsStore } from '../../src/state/settings';
 import { encodeState } from '../../src/state/url';
-import { setNavigator, type Navigator } from '../../src/tools/nav';
+import { lastNavRoute, setNavigator, type Navigator } from '../../src/tools/nav';
+import { arrival, Progress } from '../../src/tools/nav-eta';
+import { clearSession, loadSession, saveSession } from '../../src/tools/nav-session';
 import { reopenTrip, startRoute } from '../../src/tools/route';
 import { Notices } from '../../src/ui/notices';
 import { toRouteHandoff } from '../../src/tools/waypoint-ops';
@@ -393,6 +395,36 @@ describe('a stream against the boat in the Raz de Sein', () => {
     await until(() => document.querySelector('.shore'));
     expect(document.querySelector<HTMLInputElement>('.shore input[type="datetime-local"]')!.value).toBe('');
     document.querySelector('.shore')!.remove();
+    t.close();
+  });
+  it('the doubt goes under way with the route: from the button, the toolbar and once the tool is closed', async () => {
+    const start = vi.fn();
+    setNavigator({ start } as unknown as Navigator);
+    const t = await leaving(POINTS, '2026-12-24T10:00Z');
+    t.press('Naviguer');
+    const [points, plan] = start.mock.calls[0] as Parameters<Navigator['start']>;
+    const now = Date.UTC(2026, 11, 24, 10);
+    const a = (list: typeof points) => arrival({ points: list, etasMs: plan!.etasMs, next: 1, waypoint: list.length - 1, boat: list[0], now, progress: new Progress() });
+    expect(a(points)).toMatchObject({ why: 'foul', endMs: null, foul: { blocked: true, where: 'dans le Raz de Sein' } });
+    // What the toolbar starts, and what is kept on the device for tomorrow
+    expect(a(lastNavRoute()).endMs).toBeNull();
+    saveSession({ points, plan: plan! }, now);
+    expect(a(loadSession(now + H)!.points).endMs).toBeNull();
+    clearSession();
+    setNavigator(null);
+    t.close();
+  });
+  it('nor at a fixed speed, where the plan has no hours to give', async () => {
+    const start = vi.fn();
+    setNavigator({ start } as unknown as Navigator);
+    localStorage.setItem('kornog.polar.v1', JSON.stringify({ calc: 'fixed' }));
+    vi.setSystemTime(Date.UTC(2026, 11, 24, 10));
+    const t = open(POINTS);
+    await until(() => t.host.querySelector('.gates'));
+    t.press('Naviguer');
+    await until(() => start.mock.calls.length);
+    expect((start.mock.calls[0] as Parameters<Navigator['start']>)[0].some((p) => 'foul' in p)).toBe(true);
+    setNavigator(null);
     t.close();
   });
   it('the next right hours come first, before the weather that is over the limits', async () => {

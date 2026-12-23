@@ -68,7 +68,7 @@ describe('a foul stream counted against the hour of arrival', () => {
   });
 });
 
-const D: ArrivalDoubt = { blocked: false, where: 'dans le Raz de Sein', names: ['Raz de Sein'], short: 'arrivée non fiable', text: 'Arrivée non fiable : courant contraire dans le Raz de Sein (6,6 nd au plus fort), non compté dans la durée.', fromMs: paris('2026-12-24T12:30') };
+const D: ArrivalDoubt = { blocked: false, where: 'dans le Raz de Sein', names: ['Raz de Sein'], short: 'arrivée non fiable', text: 'Arrivée non fiable : courant contraire dans le Raz de Sein (6,6 nd au plus fort), non compté dans la durée.', fromMs: paris('2026-12-24T12:30') , untilMs: paris('2026-12-24T12:30') };
 const at = (h: number, m = 0) => paris(`2026-12-24T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
 const P = [{ lat: 48.27, lon: -4.6 }, { lat: 48.2, lon: -4.76 }, { lat: 48.02, lon: -4.54 }];
 const leg = (i: number, startMs: number, endMs: number): PlanLeg => ({ index: i, from: P[i], to: P[i + 1], distKm: 20, cumKm: 20 * (i + 1), startMs, endMs, durationH: (endMs - startMs) / H, headingDeg: 200, twsKn: 12, maxTwsKn: 14, gustKn: 18, twa: 70, side: 'babord', pointOfSail: 'travers', boatKn: 5, alongKn: 5, mode: 'direct', motor: false, motorH: 0, maneuvers: { tacks: 0, gybes: 0 }, lostS: 0 });

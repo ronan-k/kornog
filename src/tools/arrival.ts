@@ -24,6 +24,8 @@ export interface ArrivalDoubt {
   text: string;
   /** From then on, no hour of the plan holds. */
   fromMs: number;
+  /** When the last of these passes is behind, by the plan. */
+  untilMs: number;
 }
 
 /** Null when the arrival stands, as far as the streams known tell. */
@@ -44,7 +46,8 @@ export function arrivalDoubt(passages: readonly PassageCrossing[] | undefined, u
     text: blocked
       ? L(`Pas d’heure d’arrivée : ${where}, le courant contraire (${kn} au plus fort) dépasse la vitesse de votre bateau à cette heure.`, `No time of arrival: ${where}, the foul stream (${kn} at its strongest) is faster than your boat at that time.`)
       : L(`Arrivée non fiable : courant contraire ${where} (${kn} au plus fort), non compté dans la durée.`, `Arrival not reliable: foul stream ${where} (${kn} at its strongest), not counted in the duration.`),
-    fromMs: Math.min(...held.map((p) => p.heldFromMs ?? p.fromMs))
+    fromMs: Math.min(...held.map((p) => p.heldFromMs ?? p.fromMs)),
+    untilMs: Math.max(...held.map((p) => p.toMs))
   };
 }
 

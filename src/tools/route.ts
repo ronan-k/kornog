@@ -21,6 +21,7 @@ import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } fro
 import { formatDistance, formatNauticalMiles, haversine, KM_PER_MILE, KM_PER_NM, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
 import { claimTool, convertTo, imperial, keepToolFocus, toolPanel, waypointList, Waypoints } from './measure';
 import { requestNavigation, setNavRoute } from './nav';
+import { markDoubt } from './nav-eta';
 import { markTurns, type NavPoint } from './nav-math';
 import { loadSession, navHours, type NavPlan, type RouteTrip } from './nav-session';
 import { arrivalLocal, dayHm as dayTimeFmt, hm as timeFmt, inputValue, readInput, recallZone, rememberZone, routeZone, sameDay, setRouteZone, stamp as staleFmt, zoneSentence } from './route-time';
@@ -944,14 +945,14 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   /** Navigate on the path really followed: the optimised route on screen, else the way round the coast. */
   async function navigate() {
     const plan = chosen().plan;
-    let points = plan ? markTurns(plan.points, plan.names) : undefined;
+    let points = plan ? navPoints(plan.points, plan.names) : undefined;
     let coast = plan?.coast;
     if (!points) {
       navBtn.disabled = true;
       if (mode.id === 'boat' && !followed) ctx.announce(L('Vérification du trait de côte avant de naviguer…', 'Checking the coastline before navigating…'));
       try {
         const route = await followedNow();
-        points = markTurns(route.points, route.names);
+        points = navPoints(route.points, route.names);
         coast = route.status;
       } catch {
         return; // the points changed meanwhile
@@ -964,6 +965,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /** What the navigation keeps of this plan: its hours, and what opens it again. */
   const navPlan = (): NavPlan => ({ etasMs: navHours(chosen().plan?.etasMs), trip: { points: placed().map(settled), departure: when !== 'now' ? departure : null, mode: mode.id, speed } });
+
+  /** The way as the navigation follows it: the turns told from the user's points, and the doubt of the plan on the legs it covers. */
+  const navPoints = (points: LatLon[], names?: string[]): NavPoint[] => markDoubt(markTurns(points, names), chosen().plan?.etasMs.every((t) => t !== null) ? (chosen().plan!.etasMs as number[]) : steadyNodes(points).map((n) => n.tMs), chosen().doubt);
 
   /** Start navigating; a path not known to clear the coast says so, since this panel closes. */
   function beginNavigation(points: NavPoint[], coast: CoastStatus | undefined): boolean {
@@ -979,13 +983,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /** What the toolbar's navigation button starts: at once on a checked path, else through navigate(). */
   function reportNavRoute(points: LatLon[], coast: CoastStatus | undefined, names = chosen().plan ? chosen().plan!.names : followed?.names) {
-    setNavRoute(markTurns(points, names), mode.id === 'boat' && (coast !== 'avoided' || chosen().doubt) ? () => void navigate() : undefined, navPlan());
+    setNavRoute(navPoints(points, names), mode.id === 'boat' && (coast !== 'avoided' || chosen().doubt) ? () => void navigate() : undefined, navPlan());
   }
 
   /** Once this tool is closed nothing is checked any more: say what is known of the path. */
   function handOverNavRoute() {
     const plan = chosen().plan;
-    const points = markTurns(plan?.points ?? followed?.points ?? wp.points, plan ? plan.names : followed?.names);
+    const points = navPoints(plan?.points ?? followed?.points ?? wp.points, plan ? plan.names : followed?.names);
     const coast = plan?.coast ?? followed?.status;
     setNavRoute(points, mode.id === 'boat' && (coast !== 'avoided' || chosen().doubt) ? () => void beginNavigation(points, coast) : undefined, navPlan());
   }

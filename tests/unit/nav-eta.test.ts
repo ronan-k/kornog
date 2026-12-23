@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { destination, KM_PER_NM } from '../../src/tools/geo';
-import { arrival, arrivalWords, Progress } from '../../src/tools/nav-eta';
+import { arrival, arrivalSource, arrivalWords, markDoubt, Progress } from '../../src/tools/nav-eta';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -83,5 +83,48 @@ describe('without a plan that holds', () => {
   });
   it('hours that are not those of these points are no plan', () => {
     expect(arrival({ ...base, etasMs: [T0, T0 + HOUR], boat: A, now: T0 }).basis).toBeNull();
+  });
+});
+
+describe('a plan whose arrival a foul stream makes unreliable', () => {
+  // The stream is foul from 13 NM to 16 NM of the way: on the second leg, an hour after the turn at the latest
+  const doubt = { blocked: false, where: 'dans le Raz de Sein', fromMs: T0 + 2.45 * HOUR, untilMs: T0 + 2.9 * HOUR };
+  const marked = markDoubt(POINTS, ETAS, doubt);
+  const at = (d: number) => nm(B, 90, d);
+  const sail = (boat: { lat: number; lon: number }, next: number, now: number, points: typeof marked = marked) => arrival({ ...base, points, boat, next, waypoint: next, now });
+
+  it('gives no hour and never says on time, even exactly on the plan', () => {
+    const now = T0 + 2 * HOUR;
+    const a = sail(at(0.05), 2, now);
+    expect(a).toMatchObject({ basis: null, endMs: null, pointMs: null });
+    expect(plain(arrivalWords(a, now, 'UTC'))).toBe('Arrivée non fiable : courant contraire dans le Raz de Sein.');
+  });
+  it('nor from the progress made, when the plan has no hours', () => {
+    const p = new Progress();
+    for (let m = 0; m <= 60; m++) p.add(T0 + m * MIN, 30 - (4 * m) / 60);
+    const now = T0 + HOUR;
+    expect(arrival({ ...base, points: marked, etasMs: null, waypoint: 2, boat: nm(A, 0, 4), now, progress: p })).toMatchObject({ basis: null, endMs: null, pointMs: null });
+  });
+  it('the waypoint before the pass keeps its hour', () => {
+    const now = T0 + HOUR;
+    const a = sail(nm(A, 0, 5), 1, now);
+    expect(a.endMs).toBeNull();
+    expect(a.pointMs! / MIN).toBeCloseTo((T0 + 2 * HOUR) / MIN, 0);
+    expect(plain(arrivalSource(a, now, 'UTC'))).toBe('d’après le plan ; ensuite, arrivée non fiable : courant contraire dans le Raz de Sein');
+  });
+  it('once the pass is behind, the hour is back with the delay really taken', () => {
+    const now = T0 + 4 * HOUR;
+    const a = sail(at(10), 2, now);
+    expect(a.basis).toBe('plan');
+    expect(plain(arrivalWords(a, now, 'UTC'))).toBe('D’après le plan (19:00), avec 30 min de retard.');
+  });
+  it('a stream stronger than the boat is told as such', () => {
+    const a = sail(A, 1, T0, markDoubt(POINTS, ETAS, { ...doubt, blocked: true }));
+    expect(plain(arrivalWords(a, T0, 'UTC'))).toBe('Arrivée non fiable : à l’heure du plan, le courant dans le Raz de Sein est plus fort que votre bateau.');
+  });
+  it('is kept with the points on the device, and costs nothing to a route without doubt', () => {
+    const again = JSON.parse(JSON.stringify(marked)) as typeof marked;
+    expect(sail(at(0.05), 2, T0 + 2 * HOUR, again).endMs).toBeNull();
+    expect(markDoubt(POINTS, ETAS, null)).toEqual(POINTS);
   });
 });
