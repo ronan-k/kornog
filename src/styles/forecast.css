@@ -3,6 +3,9 @@
 
 /* ---------- Panel shell ---------- */
 .point-panel__body {
+  /* Holds its hidden labels (.sr-only are absolute): held by the sheet, they made it taller than its
+     box, and a focus low in the panel scrolled the header away for good */
+  position: relative;
   container: panel / inline-size;
 }
 .point-panel__tabs {
@@ -219,6 +222,12 @@
   display: inline-block;
   height: 0.9em;
   max-width: 100%;
+}
+.today__observed {
+  font-size: var(--font-size-sm);
+}
+.today__observed:empty {
+  display: none;
 }
 .today__sentence {
   max-width: 75ch;

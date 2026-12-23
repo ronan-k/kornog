@@ -122,6 +122,10 @@ describe('« Sources et limites »', () => {
     for (const inside of ['Limites par défaut', 'Vent et temps :', 'Courbes : AROME']) expect(text(fold)).toContain(inside);
     expect(fold.querySelector('.today__caveat')).toBeNull();
     expect(t.el.querySelector('.today__caveat')).not.toBeNull();
+    // The line for the measured wind: right under the tile, no trace while empty, kept by a refresh
+    t.observed.textContent = 'Observé 12 nd, 4 km, il y a 8 min';
+    t.refresh();
+    expect(text(t.el.querySelector('.today__now + *'))).toBe('Observé 12 nd, 4 km, il y a 8 min');
     fold.open = true;
     t.refresh();
     expect(t.el.querySelector('details')!.open).toBe(true);

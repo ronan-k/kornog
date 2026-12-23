@@ -189,3 +189,27 @@ test('the tools say what they are; the others are under « Plus », keyboard inc
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
 });
+
+test.describe('place sheet on a phone', () => {
+  test.use(PHONE);
+  for (const snap of ['half', 'full'])
+    test(`bringing its last link into view never pushes the header off (${snap})`, async ({ page }) => {
+      await mock(page);
+      await page.goto('./?pt=48.3831,-4.4951');
+      const sheet = page.locator('.point-panel');
+      await expect(sheet.locator('.today__speed')).toBeVisible();
+      await expect(sheet.locator('.day-strip-host')).not.toBeEmpty();
+      if (snap === 'full') await sheet.locator('.sheet__handle').click();
+      await expect(sheet).toHaveAttribute('data-snap', snap);
+      await page.waitForTimeout(600);
+      for (const how of ['focus', 'end', 'start'])
+        expect(await sheet.evaluate((el, h) => {
+          const last = [...el.querySelectorAll<HTMLElement>('.point-panel__body a, .point-panel__body button')].filter((x) => x.offsetParent).at(-1)!;
+          if (h === 'focus') last.focus();
+          else last.scrollIntoView({ block: h as ScrollLogicalPosition });
+          return el.scrollTop;
+        }, how), how).toBe(0);
+      expect(await onTop(page, '.point-panel__title')).toBe(true);
+      expect(await onTop(page, '.point-panel__close')).toBe(true);
+    });
+});

@@ -90,6 +90,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 var(--space-4) var(--space-4);
+  /* As in the place panel: its hidden labels scroll with it, not with the sheet */
+  position: relative;
   container: home / inline-size;
 }
 /* Narrow phones: the direction stays, in words. Large text: one column */

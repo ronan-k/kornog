@@ -57,6 +57,8 @@ export interface TodayOptions {
 
 export interface TodayView {
   el: HTMLElement;
+  /** One line for the wind measured close by, right under the tile; it takes no room while empty. */
+  observed: HTMLElement;
   update(d: TodayData): void;
   /** Redraw for the current clock, units and colours. */
   refresh(): void;
@@ -98,6 +100,7 @@ export function createToday(ctx: AppContext, place: { lat: number; lon: number }
   const more = h('div.today-more__body');
   const fold = h('details.today-more', { hidden: true }, h('summary', null, L('Sources et limites', 'Sources and limits')), more, options.provenance ?? []);
   const el = h('div.today-block', null, day, options.compact ? null : fold);
+  const observed = h('p.today__observed');
   let data: TodayData | null = null;
 
   const refresh = () => {
@@ -109,10 +112,12 @@ export function createToday(ctx: AppContext, place: { lat: number; lon: number }
       return;
     }
     draw(day, more, ctx, place, data, data.forecast, options);
+    day.querySelector('.today__now')?.after(observed);
     fold.hidden = !more.childElementCount;
   };
   return {
     el,
+    observed,
     refresh,
     update: (d) => {
       data = d;
