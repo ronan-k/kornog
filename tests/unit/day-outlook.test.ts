@@ -31,12 +31,20 @@ describe('the word of a day', () => {
   });
 
   it('says too strong as soon as an hour is and no outing fits', () => {
-    expect(one(day((h) => (h === 12 ? { gust: kt(30) } : { wind: kt(5), gust: kt(8) })))).toMatchObject({ kind: 'danger', word: 'trop fort' });
+    expect(one(day((h) => (h === 12 ? { wind: kt(28), gust: kt(36) } : { wind: kt(5), gust: kt(8) })))).toMatchObject({ kind: 'danger', word: 'trop fort', brief: 'fort' });
   });
 
   it('names the sea when it alone is too strong: « fort » over 7 knots would be read as the wind', () => {
     expect(one(day(() => ({ wind: kt(7), gust: kt(10), wave: 2.6 })))).toMatchObject({ kind: 'danger', word: 'mer trop forte', brief: 'mer' });
-    expect(one(day((h) => ({ wave: 2.6, gust: kt(h === 12 ? 30 : 16) })))).toMatchObject({ word: 'trop fort', brief: 'fort' });
+  });
+
+  it('names the gusts when the mean wind fits: « fort » over 12–15 knots says nothing', () => {
+    expect(one(day(() => ({ gust: kt(30) })))).toMatchObject({ kind: 'danger', word: 'rafales trop fortes', brief: 'rafales' });
+  });
+
+  it('names what lasts longest when the sea and the gusts are both too strong', () => {
+    expect(one(day((h) => ({ wave: 2.6, gust: kt(h === 12 ? 30 : 16) })))).toMatchObject({ brief: 'mer' });
+    expect(one(day((h) => ({ wave: h === 12 ? 2.6 : 1, gust: kt(30) })))).toMatchObject({ brief: 'rafales' });
   });
 
   it('never calls good a day whose sea is unknown', () => {

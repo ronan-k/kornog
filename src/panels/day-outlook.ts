@@ -135,8 +135,9 @@ const WORD: Record<Exclude<DayKind, 'part'>, string> = {
 };
 
 const BRIEF: Partial<typeof WORD> = { short: L('court', 'short'), calm: L('calme', 'calm'), danger: L('fort', 'strong') };
-/** Too much sea and not too much wind: « fort » beside a light wind would be read as the wind. */
+/** Not too much mean wind: « fort » beside the 12–15 knots shown would be read as that wind. */
 const ROUGH = { word: L('mer trop forte', 'sea too rough'), brief: L('mer', 'sea') };
+const GUSTY = { word: L('rafales trop fortes', 'gusts too strong'), brief: L('rafales', 'gusts') };
 
 /** « 4 h favorables, sinon trop calme », from the daylight; a gale by night is told to who sails by night. */
 export function dayWords(day: HourSample[], limits: WindowLimits): string {
@@ -166,8 +167,9 @@ function verdict(day: DaySample[], limits: WindowLimits, zone: DayZone): Pick<Da
   const best = findWindows(light, { ...limits, durationH }).windows[0];
   if (!best) {
     const why = noWindowKind(verdicts);
-    const windy = bad.some((v) => v.blockers.includes('windMax') || v.blockers.includes('gust'));
-    return { ...say(why), ...(why === 'danger' && !windy ? ROUGH : {}) };
+    const hoursOf = (b: HourVerdict['blockers'][number]) => bad.filter((v) => v.blockers.includes(b)).length;
+    const cause = why !== 'danger' || hoursOf('windMax') ? {} : hoursOf('gust') >= hoursOf('wave') ? GUSTY : ROUGH;
+    return { ...say(why), ...cause };
   }
   if (!bad.length) return best.hours.some((v) => v.status === 'ok') ? say('good') : say('near');
   const hour = (t: number) => (typeof zone === 'string' ? localHour(t, zone) : Math.floor((((t + zone) / HOUR) % 24 + 24) % 24));
