@@ -66,6 +66,8 @@ test('the text for someone ashore gives the hours of the route, and its zone whe
   const told = [];
   for (const zone of ['Europe/Paris', 'America/Martinique']) {
     const page = await open(browser, zone, RE);
+    // The second route, once found, closes the menu again: opened after it
+    await expect(page.locator('.route__setup ~ * button', { hasText: 'Au plus rapide' })).toContainText(/arr\./);
     await page.locator('.route-actions > .btn', { hasText: 'Partager' }).click();
     await page.locator('.route-share .btn', { hasText: 'Prévenir' }).click();
     const alarm = await page.getByRole('dialog').locator('input[type="datetime-local"]').inputValue();
