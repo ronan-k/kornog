@@ -372,3 +372,107 @@ it('the briefing gives the direction hour by hour', async () => {
   expect(rows[1]).toContain(clockTime(NOW + HOUR));
   expect(rows[1]).toContain('230°');
 });
+
+describe('a start announced for an hour', () => {
+  const wind = { twd: 230, twsKn: 12, sigma: 5, source: 'manual' as const, at: NOW };
+  const hhmm = (ms: number) => `${String(new Date(ms).getHours()).padStart(2, '0')}:${String(new Date(ms).getMinutes()).padStart(2, '0')}`;
+  const type = (el: HTMLElement, v: string) => {
+    (el as HTMLInputElement).value = v;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  it('is typed once, kept through a reload, and counted down to in one touch', async () => {
+    const p = mount({ wind });
+    p.race.open();
+    type(p.$('race-hour'), hhmm(NOW + 2 * HOUR));
+    await p.pass(100);
+    expect(p.data().plannedAt).toBe(NOW + 2 * HOUR);
+    p.race.close();
+    document.body.replaceChildren();
+    const q = mount(p.data());
+    q.race.open();
+    await q.pass(100);
+    expect((q.$('race-hour') as HTMLInputElement).value).toBe(hhmm(NOW + 2 * HOUR));
+    q.click('race-count-to');
+    expect(q.data().timer.gunAt).toBe(NOW + 2 * HOUR);
+    await q.pass(1000);
+    expect(q.$('race-clock').textContent).toBe('1:59:59');
+  });
+
+  it('already past today is for tomorrow', async () => {
+    const p = mount({ wind });
+    p.race.open();
+    type(p.$('race-hour'), hhmm(NOW - HOUR));
+    expect(p.data().plannedAt).toBe(NOW + 23 * HOUR);
+  });
+
+  it('leaves the GPS and the battery alone until ten minutes before', async () => {
+    const p = mount({ wind });
+    p.race.open();
+    await p.pass(10);
+    type(p.$('race-hour'), hhmm(NOW + HOUR));
+    p.click('race-count-to');
+    p.race.close();
+    await p.pass(1000);
+    expect([p.watches(), p.locks()]).toEqual([0, 0]);
+    await p.pass(51 * 60_000);
+    expect([p.watches(), p.locks()]).toEqual([1, 1]);
+    p.gps(0, -50, 3, 0);
+    p.race.open();
+    p.click('race-cancel');
+    p.race.close();
+    await p.pass(10);
+    expect([p.watches(), p.locks()]).toEqual([0, 0]);
+  });
+});
+
+describe('what is ready is seen on the first screen', () => {
+  it('wind, course and boat, each leading to its own screen', async () => {
+    const p = mount({ wind: { twd: 230, twsKn: 12, sigma: 5, source: 'manual', at: NOW }, course: { name: 'banane', marks: [newMark('windward', at(0, 1000)), newMark('finish')] } });
+    p.race.open();
+    await p.pass(300);
+    expect(p.$('race-prepare').textContent).toContain('230°');
+    expect(p.$('race-ready-course').textContent).toContain('1 marque à placer');
+    expect(p.$('race-ready-boat').textContent).toMatch(/Bateau.+/);
+    p.click('race-ready-course');
+    expect(p.$('race-tab-course').getAttribute('aria-selected')).toBe('true');
+  });
+});
+
+it('a standard course laid before the line is laid again on it in one touch', async () => {
+  const p = mount({ wind: { twd: 0, twsKn: 12, sigma: 5, source: 'manual', at: NOW } });
+  p.race.open();
+  p.gps(900, -400);
+  await p.pass(300);
+  p.click('race-template-banane');
+  expect(p.$('race-relay').hidden).toBe(true);
+  p.gps(-60, 0);
+  p.click('race-ping-pin');
+  await p.pass(1000);
+  p.gps(60, 0);
+  p.click('race-ping-committee');
+  await p.pass(300);
+  expect(p.$('race-relay').hidden).toBe(false);
+  p.click('race-relay-go');
+  await p.pass(300);
+  const marks = p.data().course.marks;
+  expect(distanceM(marks[0].at!, at(0, 0.8 * 1852))).toBeLessThan(5);
+  expect(distanceM(marks.at(-1)!.at!, at(-60, 0))).toBeLessThan(2);
+  expect(p.$('race-relay').hidden).toBe(true);
+});
+
+it('once the line is crossed the leg comes up by itself, and the review at the finish', async () => {
+  const finish = { ...newMark('finish'), at: at(-60, 0), at2: at(60, 0) };
+  const p = mount({ line, wind: { twd: 0, twsKn: 12, sigma: 5, source: 'manual', at: NOW }, course: { name: '', marks: [newMark('windward', at(0, 300)), finish] }, timer: { sequence: '5410', freeMin: 5, gunAt: NOW + 3000 } });
+  p.race.open();
+  expect(p.$('race-tab-start').getAttribute('aria-selected')).toBe('true');
+  for (let y = -20; y < 40; y += 3) {
+    p.gps(0, y, 6, 0);
+    await p.pass(1000);
+  }
+  expect(p.$('race-tab-leg').getAttribute('aria-selected')).toBe('true');
+  p.click('race-tab-start');
+  p.click('race-finish');
+  await p.pass(300);
+  expect(p.$('race-tab-review').getAttribute('aria-selected')).toBe('true');
+});

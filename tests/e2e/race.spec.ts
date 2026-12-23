@@ -171,6 +171,7 @@ test('wind from both tacks across north, then the race to its analysis', async (
   await open(page);
   await pingLine(page);
   await page.getByTestId('race-tab-wind').click();
+  await page.getByTestId('race-measure-fold').locator('summary').click();
   // 330 on starboard and 060 on port: wind from 015
   const set = async (id: string, value: number) => {
     const row = page.getByTestId(id).locator('..');

@@ -3,7 +3,7 @@ import { L } from '../i18n';
 import { parseStoredObject, type KeyValueStorage } from '../state/storage';
 import { MAX_ACCURACY_M, type TrackPoint } from '../tools/logbook';
 import type { Fix } from '../tools/position';
-import { MARK_KINDS, parseCourse, type Course, type MarkKind } from './course';
+import { MARK_KINDS, parseCourse, TEMPLATES, type Course, type MarkKind, type TemplateId } from './course';
 import type { Current } from './laylines';
 import type { LineEnd, LineEndId } from './line';
 import type { RaceTimer, SequenceId } from './timer';
@@ -57,10 +57,21 @@ export interface RaceSettings {
   night: boolean;
 }
 
+/** How a standard course was laid before the line was taken, to lay it again on the line. */
+export interface LaidCourse {
+  id: TemplateId;
+  beatM: number;
+  laps: number;
+}
+
 export interface RaceData {
   timer: RaceTimer;
+  /** Start announced by the committee, ms; null when none is. */
+  plannedAt: number | null;
   line: Record<LineEndId, LineEnd | null>;
   course: Course;
+  /** Set while the course stands where the boat was, not on the line. */
+  laid: LaidCourse | null;
   /** Index of the mark being sailed to. */
   leg: number;
   wind: RaceWind | null;
@@ -80,8 +91,10 @@ export interface RaceData {
 
 export const emptyRace = (): RaceData => ({
   timer: { sequence: '5410', freeMin: 5, gunAt: null },
+  plannedAt: null,
   line: { pin: null, committee: null },
   course: { name: '', marks: [] },
+  laid: null,
   leg: 0,
   wind: null,
   log: [],
@@ -126,11 +139,14 @@ export function loadRace(storage: KeyValueStorage | undefined): RaceData {
   const l = obj(o.line);
   const c = obj(o.current);
   const g = obj(o.atGun);
+  const d = obj(o.laid);
   const course = parseCourse(o.course) ?? base.course;
   return {
     timer: { sequence: (['5410', '3210', 'free'] as SequenceId[]).includes(t.sequence as SequenceId) ? (t.sequence as SequenceId) : '5410', freeMin: Math.round(clamp(t.freeMin, 1, 60, 5)), gunAt: orNull(t.gunAt) },
+    plannedAt: orNull(o.plannedAt),
     line: { pin: lineEnd(l.pin), committee: lineEnd(l.committee) },
     course,
+    laid: Object.hasOwn(TEMPLATES, String(d.id)) && finite(d.beatM) && finite(d.laps) ? { id: d.id as TemplateId, beatM: clamp(d.beatM, 50, 50_000, 1500), laps: Math.round(clamp(d.laps, 1, 20, 1)) } : null,
     leg: Math.round(clamp(o.leg, 0, Math.max(0, course.marks.length - 1), 0)),
     wind: finite(w.twd) && isSource(w.source) ? { twd: w.twd, twsKn: orNull(w.twsKn), sigma: clamp(w.sigma, 1, 90, 10), source: w.source, at: orNull(w.at) ?? 0, ...(finite(w.for) ? { for: w.for } : {}) } : null,
     log: list(o.log).flatMap((e) => (finite(e.t) && finite(e.twd) && isSource(e.source) ? [{ t: e.t, twd: e.twd, twsKn: orNull(e.twsKn), source: e.source }] : [])),

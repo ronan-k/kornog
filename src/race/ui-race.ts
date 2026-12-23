@@ -18,7 +18,7 @@ import { ICONS } from '../ui/icons';
 import { briefingRequest, buildBriefing, modelsFromResponse, type BriefingResponse } from './briefing';
 import { MARK_KINDS, midpoint } from './course';
 import { distanceM } from './plane';
-import { RaceSession, type Snapshot } from './session';
+import { RaceSession, WARM_UP_MS, type Snapshot } from './session';
 import { formatClock } from './timer';
 import { button, holdButton } from './ui-parts';
 import { createCourseView } from './ui-course';
@@ -75,6 +75,8 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   /** The GPS and the screen lock were asked for by this module, not by the sailor: they are given back after the race. */
   let ownsGps = false;
   let ownsLock = false;
+  /** Left with the start still far away: the GPS and the screen are given back until then. */
+  let resting = false;
   let returnTo: HTMLElement | null = null;
 
   /* ---------------------------------------------------------------- forecast and current */
@@ -82,7 +84,6 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   let brief: BriefingState = { status: 'idle' };
   let briefAt: { place: LatLon; from: number; to: number; at: number } | null = null;
   let hours = 2;
-  let plannedAt: number | null = null;
   let seq = 0;
   let currentGrid: CurrentGrid | null = null;
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -100,7 +101,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const raceWindow = () => {
     // A race over, or outlasting the time planned for it, says nothing of the hours to come
     const ahead = (t: number | null) => (t !== null && t + hours * HOUR > Date.now() ? t : null);
-    const from = (session.phase === 'finished' ? null : ahead(session.data.timer.gunAt)) ?? ahead(plannedAt) ?? Math.ceil(Date.now() / 900_000) * 900_000;
+    const from = (session.phase === 'finished' ? null : ahead(session.data.timer.gunAt)) ?? ahead(session.data.plannedAt) ?? Math.ceil(Date.now() / 900_000) * 900_000;
     return { from, to: from + hours * HOUR };
   };
 
@@ -201,7 +202,11 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
 
   /* ---------------------------------------------------------------- screens */
 
-  const ui: RaceUi = { ctx, live, session, map: drawing, hasMap: map !== null, sound, pick, stopPick, place, fit: (points) => fit(points), say: (t) => say(t), prepare: () => show('wind') };
+  const plan = (ms: number | null) => {
+    session.plan(ms);
+    reloadSoon();
+  };
+  const ui: RaceUi = { ctx, live, session, map: drawing, hasMap: map !== null, sound, pick, stopPick, place, fit: (points) => fit(points), say: (t) => say(t), show: (id) => show(id), plan, boatName: () => L(`${boat.polar.label}, polaire à ${Math.round(boat.sail.efficiency * 100)} %`, `${boat.polar.label}, polar at ${Math.round(boat.sail.efficiency * 100)}%`) };
   const views: Record<ViewId, RaceView> = {
     start: createStartView(ui),
     course: createCourseView(ui),
@@ -211,10 +216,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     }),
     wind: createWindView(ui, {
       window: raceWindow,
-      setStart: (ms) => {
-        plannedAt = ms === null ? null : Math.max(Math.floor(Date.now() / 900_000) * 900_000, ms);
-        reloadSoon();
-      },
+      setStart: (ms) => plan(ms === null ? null : Math.max(Math.floor(Date.now() / 900_000) * 900_000, ms)),
       hours: () => hours,
       setHours: (v) => {
         hours = v;
@@ -403,6 +405,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   let ticker: ReturnType<typeof setInterval> | undefined;
   let lastDraw = 0;
   let lastPhase = session.phase;
+  let crossed = session.data.startedAt;
 
   function paintStrip(s: Snapshot): void {
     const text = s.remainingMs === null ? L('Chrono', 'Timer') : s.phase === 'finished' ? L('Terminée', 'Finished') : formatClock(s.remainingMs);
@@ -419,6 +422,15 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     const phase = session.phase;
     const turned = phase !== lastPhase;
     lastPhase = phase;
+    // The start announced long ahead gave the GPS back: time to look for it
+    if (resting && !opened && running() && untilGun() <= WARM_UP_MS) take();
+    if (opened && el.dataset.picking === undefined) {
+      // Hands are full at both moments: the screen that serves comes up by itself
+      const started = session.data.startedAt;
+      if (view === 'start' && started !== null && started !== crossed && phase === 'racing' && session.data.course.marks.some((m) => m.at)) show('leg');
+      else if (turned && phase === 'finished' && (view === 'start' || view === 'leg')) show('review');
+      crossed = started;
+    }
     if (turned && !opened && !running()) {
       letGo();
       session.save();
@@ -488,6 +500,17 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     drawing.attach();
     map?.on('movestart', onMapMove);
     addEventListener('resize', onResize);
+    take();
+    sync();
+    show(session.phase === 'racing' ? 'leg' : session.phase === 'finished' ? 'review' : view);
+    schedule();
+    tick();
+    body.focus({ preventScroll: true });
+  }
+
+  /** GPS and screen, for as long as the race needs them. */
+  function take(): void {
+    resting = false;
     const off = live.state.status === 'off';
     if (off || live.state.status === 'error') live.start();
     if (off) ownsGps = live.supported;
@@ -495,12 +518,8 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
       ownsLock = true;
       void live.setWakeLock(true);
     }
-    sync();
-    show(session.phase === 'racing' ? 'leg' : session.phase === 'finished' ? 'review' : view);
-    schedule();
-    tick();
-    body.focus({ preventScroll: true });
   }
+  const untilGun = () => (session.data.timer.gunAt ?? 0) - Date.now();
 
   function letGo(): void {
     if (ownsLock) void live.setWakeLock(false);
@@ -526,6 +545,11 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     session.save();
     // A race on the way keeps its GPS and its screen; otherwise leave things as they were
     if (!running()) letGo();
+    else if (untilGun() > WARM_UP_MS) {
+      letGo();
+      resting = true;
+      ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 8000, text: L('Le compte à rebours continue. Rouvrez « Régate » dix minutes avant le départ, écran allumé.', 'The countdown goes on. Open “Race” again ten minutes before the start, with the screen on.'), actions: [{ label: L('Revenir', 'Go back'), run: open }] });
+    }
     else ctx.notices.show({ id: 'race-on', kind: 'info', timeout: 8000, text: L('La régate continue : chrono, signaux et trace restent actifs.', 'The race goes on: timer, signals and track stay active.'), actions: [{ label: L('Revenir', 'Go back'), run: open }] });
     schedule();
     if (returnTo?.isConnected) returnTo.focus();

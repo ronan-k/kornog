@@ -3,16 +3,17 @@
  * rail places the boat between « late » and « early », its marker as wide as the GPS is unsure.
  */
 import { L } from '../i18n';
-import { h } from '../ui/dom';
+import { h, icon } from '../ui/dom';
+import { ICONS } from '../ui/icons';
 import type { LineEndId } from './line';
 import { rad as toRadians } from '../tools/geo';
 import { bearingOf, MS_PER_KN, polar, toLocal } from './plane';
-import { midpoint } from './course';
+import { courseName, hasTwoEnds, markTarget, midpoint, TEMPLATES } from './course';
 import { OLD_WIND_MS, type Snapshot } from './session';
 import { formatClock, nextOfficial, sequenceMinutes, syncTarget } from './timer';
-import { block, button, choice, deg3, duration, holdButton, note, num, readout, since, stepper, svg, type Tone } from './ui-parts';
+import { block, button, choice, dayTime, deg3, duration, holdButton, note, num, readout, since, stepper, svg, type Tone } from './ui-parts';
 import { canVibrate } from './ui-sound';
-import type { RaceUi, RaceView } from './ui-types';
+import type { RaceUi, RaceView, ViewId } from './ui-types';
 
 const END_NAMES: Record<LineEndId, string> = { pin: L('Bouée', 'Pin end'), committee: L('Comité', 'Committee boat') };
 /** Seconds from the middle of the rail to its ends. */
@@ -56,8 +57,59 @@ export function createStartView(ui: RaceUi): RaceView {
     session.start();
     ui.say(L(`Compte à rebours lancé, ${sequenceMinutes(session.data.timer.sequence, session.data.timer.freeMin)} minutes.`, `Countdown started, ${sequenceMinutes(session.data.timer.sequence, session.data.timer.freeMin)} min.`));
   }, { cls: 'race-btn--main', testId: 'race-go' });
-  const prepare = button(L('Préparer : vent prévu pour la course', 'Prepare: wind forecast for the race'), () => ui.prepare(), { testId: 'race-prepare' });
-  const idle = h('div.race-controls', null, seq.el, free.el, go, prepare);
+
+  /* ---------- the hour the committee announced ---------- */
+  const hour = h('input.race-input.race-hour__time', {
+    type: 'time',
+    'data-testid': 'race-hour',
+    'aria-label': L('Heure du départ annoncée', 'Announced start time'),
+    onchange: () => {
+      const [hh, mm] = hour.value.split(':').map(Number);
+      if (!hour.value || !Number.isFinite(hh) || !Number.isFinite(mm)) return ui.plan(null);
+      // The day already planned stays; an hour gone by is the next day's
+      const now = Date.now();
+      const d = new Date(Math.max(now, session.data.plannedAt ?? 0));
+      d.setHours(hh, mm, 0, 0);
+      if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+      ui.plan(d.getTime());
+    }
+  });
+  const countTo = button('', () => {
+    ui.sound.unlock();
+    if (session.startPlanned()) ui.say(L('Compte à rebours lancé. Calez-le sur les pavillons.', 'Countdown started. Sync it to the flags.'));
+    else ui.say(L('Cette heure est passée.', 'That time has passed.'));
+  }, { testId: 'race-count-to' });
+  const announced = h('div.race-hour', null, h('span.race-step__label', null, L('Départ annoncé à', 'Start announced for')), h('div.race-hour__row', null, hour, countTo));
+
+  /* ---------- what is ready ---------- */
+  const readyRow = (label: string, id: ViewId, testId: string) => {
+    const value = h('span.race-ready__value');
+    const b = h('button.race-ready__row', { type: 'button', 'data-testid': testId, onclick: () => ui.show(id) }, h('strong', null, label), value, icon(ICONS.chevron));
+    return {
+      b,
+      set(text: string, ok: boolean) {
+        value.textContent = text;
+        b.dataset.ok = String(ok);
+      }
+    };
+  };
+  const ready = { wind: readyRow(L('Vent', 'Wind'), 'wind', 'race-prepare'), course: readyRow(L('Parcours', 'Course'), 'course', 'race-ready-course'), boat: readyRow(L('Bateau', 'Boat'), 'leg', 'race-ready-boat') };
+  const idle = h('div.race-controls', null, seq.el, free.el, go, announced, h('div.race-ready', { role: 'group', 'aria-label': L('Préparer la course', 'Prepare the race') }, ready.wind.b, ready.course.b, ready.boat.b));
+
+  function paintReady(): void {
+    const w = session.data.wind;
+    ready.wind.set(!w ? L('inconnu', 'unknown') : `${deg3(w.twd)}${w.twsKn === null ? '' : L(`, ${num(w.twsKn)} nd`, `, ${num(w.twsKn)} kn`)}${w.source === 'forecast' ? L(', prévision', ', forecast') : ''}`, w !== null);
+    const { name, marks } = session.data.course;
+    const missing = marks.filter((m) => !markTarget(m) || (hasTwoEnds(m.kind) && !(m.at && m.at2))).length;
+    const count = L(`${marks.length} marque${marks.length > 1 ? 's' : ''}`, `${marks.length} mark${marks.length > 1 ? 's' : ''}`);
+    ready.course.set(!marks.length ? L('à poser', 'to be laid') : missing ? L(`${missing} marque${missing > 1 ? 's' : ''} à placer`, `${missing} mark${missing > 1 ? 's' : ''} to be placed`) : name ? `${courseName(name)}, ${count}` : count, marks.length > 0 && !missing);
+    ready.boat.set(ui.boatName(), true);
+    const { plannedAt } = session.data;
+    const ahead = plannedAt !== null && plannedAt > Date.now();
+    if (document.activeElement !== hour) hour.value = ahead ? new Date(plannedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+    countTo.disabled = !ahead;
+    countTo.textContent = ahead ? L(`Décompter jusqu’à ${dayTime(plannedAt)}`, `Count down to ${dayTime(plannedAt)}`) : L('Décompter', 'Count down');
+  }
   const sync = button('', () => {
     const m = syncTarget(session.data.timer, Date.now());
     ui.sound.unlock();
@@ -115,7 +167,11 @@ export function createStartView(ui: RaceUi): RaceView {
       swapped.hidden = true;
     }, { testId: 'race-swap-no' }))
   );
-  const line = h('div.race-lineup', null, swapped, bias, h('div.race-lineup__scene', null, scene, pings.pin, pings.committee));
+  const relayText = h('span');
+  const relay = h('div.race-alert', { hidden: true, 'data-testid': 'race-relay' }, relayText, button(L('Le reposer sur la ligne', 'Lay it again on the line'), () => {
+    if (session.layAgain()) ui.say(L('Parcours reposé sur la ligne.', 'Course laid on the line.'));
+  }, { testId: 'race-relay-go' }));
+  const line = h('div.race-lineup', null, relay, swapped, bias, h('div.race-lineup__scene', null, scene, pings.pin, pings.committee));
 
   const dist = readout(L('Étrave à la ligne', 'Bow to the line'), 'race-dist');
   const time = readout(L('Temps à la ligne', 'Time to the line'), 'race-time');
@@ -279,7 +335,12 @@ export function createStartView(ui: RaceUi): RaceView {
       speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), L('nd', 'kn'), s.accuracyM === null ? '' : `GPS ±${num(s.accuracyM)} m`);
       const b = biasText(s);
       if (bias.textContent !== b) bias.textContent = b;
-      swapped.hidden = !s.bias?.swapped || meant === lineKey();
+      const { laid } = session.data;
+      const early = laid !== null && session.line !== null && session.data.wind !== null && s.phase !== 'finished' && session.data.startedAt === null;
+      relay.hidden = !early;
+      if (early) relayText.textContent = L(`Parcours ${TEMPLATES[laid.id]} posé avant que la ligne soit prise.`, `${TEMPLATES[laid.id]} course laid before the line was taken.`);
+      // Laid from the line, the course may well put the ends right by itself
+      swapped.hidden = early || !s.bias?.swapped || meant === lineKey();
       drawRail(s);
       drawScene(s);
     },
@@ -290,6 +351,7 @@ export function createStartView(ui: RaceUi): RaceView {
       running.hidden = phase === 'idle';
       finish.hidden = phase !== 'racing';
       free.el.hidden = session.data.timer.sequence !== 'free';
+      paintReady();
       seq.refresh();
       free.refresh();
       bow.refresh();

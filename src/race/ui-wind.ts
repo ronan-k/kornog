@@ -121,7 +121,7 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   }
 
   /* ---------- briefing ---------- */
-  const startAt = stepper({ label: L('Départ prévu (minutes)', 'Planned start (minutes)'), get: () => deps.window().from / 60_000, set: (v) => deps.setStart(v * 60_000), step: 15, bigStep: 60, format: (v) => dayTime(v * 60_000), testId: 'race-start-at' });
+  const startAt = stepper({ label: L('Départ prévu, par quart d’heure', 'Planned start, by quarter hours'), get: () => deps.window().from / 60_000, set: (v) => deps.setStart(v * 60_000), step: 15, bigStep: 60, format: (v) => dayTime(v * 60_000), testId: 'race-start-at' });
   const shortcuts = h(
     'div.race-row',
     null,
@@ -186,18 +186,28 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   const clearLog = holdButton(L('Effacer les relevés', 'Clear the readings'), () => session.clearLog(), 'race-clear-log');
   const windBlock = block(L('Vent sur le parcours', 'Wind on the course'), now, from, dir.el, force.el, useForecast);
   const before = block(L('Avant le départ', 'Before the start'), startAt.el, shortcuts, hours.el, headline, hourly, byModel, retry);
-  const measure = block(L('Mesurer au près', 'Measure it upwind'), capA.el, capB.el, compute, result, angle, forget, declination.el);
+  const measure = h('details.race-fold', { 'data-testid': 'race-measure-fold' }, h('summary', null, L('Mesurer au près', 'Measure it upwind')), h('div.race-fold__body', null, capA.el, capB.el, compute, result, angle, forget, declination.el));
+  const shifts = block(L('Bascules', 'Shifts'), chart, stats, h('div.race-row', null, clearLog), note(L('Chaque vent saisi ou mesuré par deux virements s’ajoute ici. En course, Kornog le mesure seul quand vous virez après 20 secondes stables sur chaque bord. Le courant indiqué plus bas est retiré ; la dérive et un courant mal connu faussent la mesure de quelques degrés.', 'Every wind you enter or measure on two tacks is added here. While racing, Kornog measures it by itself when you tack after 20 steady seconds on each tack. The current given below is taken out; leeway and a poorly known current put the measurement out by a few degrees.')));
+  const curTitle = h('span');
+  const current = h('details.race-fold', { 'data-testid': 'race-current-fold' }, h('summary', null, curTitle), h('div.race-fold__body', null, curNote, set.el, drift.el, h('div.race-row', null, button(L('Courant prévu', 'Forecast current'), deps.forecastCurrent), button(L('Sans courant', 'No current'), () => session.setCurrent({ kn: 0, to: 0, source: 'manual' })))));
   const el = h(
     'div.race-view.race-view--wind',
     null,
-    h('div', null, windBlock, block(L('Bascules', 'Shifts'), chart, stats, h('div.race-row', null, clearLog), note(L('Chaque vent saisi ou mesuré par deux virements s’ajoute ici. En course, Kornog le mesure seul quand vous virez après 20 secondes stables sur chaque bord. Le courant indiqué plus bas est retiré ; la dérive et un courant mal connu faussent la mesure de quelques degrés.', 'Every wind you enter or measure on two tacks is added here. While racing, Kornog measures it by itself when you tack after 20 steady seconds on each tack. The current given below is taken out; leeway and a poorly known current put the measurement out by a few degrees.')))),
-    h('div', null, measure, block(L('Courant', 'Current'), curNote, set.el, drift.el, h('div.race-row', null, button(L('Courant prévu', 'Forecast current'), deps.forecastCurrent), button(L('Sans courant', 'No current'), () => session.setCurrent({ kn: 0, to: 0, source: 'manual' }))))),
+    h('div', null, windBlock, shifts),
+    h('div', null, measure, current),
     note(L('Girouette, speedo et compas du bord ne sont pas lus : une page web n’a pas accès au réseau NMEA, et un serveur Signal K ne répond à une page sécurisée que s’il a un certificat reconnu par le téléphone, ce qui est rare à bord.', 'The boat’s wind vane, log and compass are not read: a web page has no access to the NMEA network, and a Signal K server answers a secure page only if it has a certificate the phone recognises, which is rare on board.'))
   );
 
+  let phaseShown = '';
   function rebuild(): void {
     // Before the race the briefing comes first; then the wind of the moment does
     const first = session.phase === 'idle';
+    // A fold follows the moment once, then the sailor's finger
+    if (phaseShown !== session.phase) {
+      phaseShown = session.phase;
+      measure.open = !first;
+    }
+    shifts.hidden = first && session.data.log.length < 2;
     if (first && before.nextElementSibling !== windBlock) windBlock.before(before);
     if (!first && before.previousElementSibling !== measure) measure.after(before);
     const x = w();
@@ -211,6 +221,7 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
     drawShifts();
     drawBriefing();
     const c = cur();
+    curTitle.textContent = !c ? L('Courant : inconnu', 'Current: unknown') : c.kn < 0.05 ? L('Courant : nul', 'Current: none') : L(`Courant : ${num(c.kn, 1)} nd vers le ${deg3(c.to)}`, `Current: ${num(c.kn, 1)} kn towards ${deg3(c.to)}`);
     const time = c?.source === 'forecast' && c.for !== undefined ? L(`, prévu pour ${dayTime(c.for)}`, `, forecast for ${dayTime(c.for)}`) : '';
     curNote.textContent = !c ? L('Courant inconnu : laylines calculées sans lui.', 'Current unknown: laylines worked out without it.') : c.kn < 0.05 ? L(`Sans courant${time}.`, `No current${time}.`) : L(`${num(c.kn, 1)} nd vers le ${deg3(c.to)} vrai${time} (${c.source === 'forecast' ? 'modèle océanique à 8 km : ne voit ni les passes ni les veines côtières' : 'saisi à bord'}).`, `${num(c.kn, 1)} kn towards ${deg3(c.to)} true${time} (${c.source === 'forecast' ? '8 km ocean model: sees neither narrows nor inshore streams' : 'entered on board'}).`);
   }

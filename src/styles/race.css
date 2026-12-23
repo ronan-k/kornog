@@ -654,6 +654,43 @@ html[data-motion='reduce'] .race-flag {
   font-size: var(--font-size-xl);
 }
 
+.race-hour__row {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) 1fr;
+  gap: var(--space-2);
+}
+.race-hour__time {
+  font-size: var(--font-size-xl);
+  font-variant-numeric: tabular-nums;
+}
+/* What is ready before the race: each line leads to its screen */
+.race-ready {
+  border-top: 1px solid var(--race-line);
+}
+.race-ready__row {
+  display: grid;
+  grid-template-columns: 6rem 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--cockpit-touch);
+  padding: var(--space-1) 0;
+  border: 0;
+  border-bottom: 1px solid var(--race-line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.race-ready__row .icon {
+  transform: rotate(-90deg);
+}
+.race-ready__row[data-ok='false'] .race-ready__value {
+  color: var(--race-warn);
+  font-weight: var(--font-weight-bold);
+}
+
 /* Early on the right, late on the left; the bar is as wide as the doubt */
 .race-rail {
   display: grid;
@@ -947,7 +984,8 @@ html[data-motion='reduce'] .race-flag {
   text-align: right;
 }
 .race-tacks__advice,
-.race-shift {
+.race-shift,
+.race-leg__arrival {
   font-weight: var(--font-weight-bold);
 }
 .race-shift {

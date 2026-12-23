@@ -7,12 +7,12 @@ import type { LatLon } from '../tools/geo';
 import { angleDiff, smoothAngle } from '../tools/nav-math';
 import type { Polar, SailSettings } from '../tools/polars';
 import type { Fix, Motion } from '../tools/position';
-import { courseOptions, hasTwoEnds, markTarget, midpoint, otherSide, requiredSide, sideLeft, trackRounding, type Course, type CourseMark, type Rounding, type Side } from './course';
+import { courseOptions, hasTwoEnds, markTarget, midpoint, otherSide, requiredSide, sideLeft, template, trackRounding, type Course, type CourseMark, type Rounding, type Side } from './course';
 import { timeToLayline, solveLaylines, type LaylineInput, type LaylineSolution, type ToLayline } from './laylines';
 import { behindM, crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
 import { OwnSailing, type Steady } from './own-sailing';
 import { bearingTo, distanceM, MS_PER_KN, norm360, offset } from './plane';
-import { loadRace, RACE_KEY, RaceTrack, writeJson, type RaceData, type RaceSettings, type RaceWind } from './store';
+import { loadRace, RACE_KEY, RaceTrack, writeJson, type LaidCourse, type RaceData, type RaceSettings, type RaceWind } from './store';
 import { TackWatch } from './tack-watch';
 import { legTargets, performance, targetsFor, throughWater, type Motion2, type Performance, type Targets } from './targets';
 import { addMinutes, dueSignals, remainingMs, sequenceMinutes, startTimer, syncTimer, type SequenceId, type Signal } from './timer';
@@ -69,6 +69,8 @@ const MIN_KN = 0.8;
 const ABANDONED_MS = 6 * 3_600_000;
 /** A wind measured longer ago than this is worth less than the forecast. */
 export const OLD_WIND_MS = 3 * 3_600_000;
+/** Before a start announced long ahead, the track begins this long before the gun. */
+export const WARM_UP_MS = 10 * 60_000;
 /** The moment of the start is not guessed between two fixes further apart than this. */
 const START_GAP_MS = 5000;
 
@@ -259,6 +261,22 @@ export class RaceSession {
 
   /** Starts (or starts again, after a recall) the sequence at its first signal. */
   start(sequence: SequenceId = this.data.timer.sequence, freeMin = this.data.timer.freeMin): void {
+    this.countTo(startTimer(sequence, freeMin, this.deps.now()));
+  }
+
+  /** Counts down to the start announced; to be synced on the flags. False when that hour is past. */
+  startPlanned(): boolean {
+    const { plannedAt, timer } = this.data;
+    if (plannedAt === null || plannedAt <= this.deps.now()) return false;
+    this.countTo({ ...timer, gunAt: plannedAt });
+    return true;
+  }
+
+  plan(ms: number | null): void {
+    this.set({ plannedAt: ms });
+  }
+
+  private countTo(timer: RaceData['timer']): void {
     const now = this.deps.now();
     // The first signal is this very moment: let the next tick give it
     this.lastTick = now - 1;
@@ -266,7 +284,7 @@ export class RaceSession {
     this.track.full = false;
     this.tacks = new TackWatch();
     this.newLeg();
-    this.set({ timer: startTimer(sequence, freeMin, now), atGun: null, missedLine: null, startedAt: null, finishedAt: null, events: [], leg: 0 });
+    this.set({ timer, atGun: null, missedLine: null, startedAt: null, finishedAt: null, events: [], leg: 0 });
   }
 
   choose(sequence: SequenceId, freeMin = this.data.timer.freeMin): void {
@@ -307,9 +325,19 @@ export class RaceSession {
     this.set({ line: { pin: null, committee: null } });
   }
 
-  setCourse(course: Course): void {
+  /** `laid` when it is a standard course not yet on the line. */
+  setCourse(course: Course, laid: LaidCourse | null = null): void {
     this.newLeg();
-    this.set({ course, leg: Math.min(this.data.leg, Math.max(0, course.marks.length - 1)) });
+    this.set({ course, laid, leg: Math.min(this.data.leg, Math.max(0, course.marks.length - 1)) });
+  }
+
+  /** The standard course laid too early, laid again from the line now taken. */
+  layAgain(): boolean {
+    const { laid, wind } = this.data;
+    const line = this.line;
+    if (!laid || !line || !wind) return false;
+    this.setCourse(template(laid.id, { ...laid, line, twd: wind.twd }));
+    return true;
   }
 
   /** Next or previous mark by hand. */
@@ -425,7 +453,7 @@ export class RaceSession {
     this.track.clear();
     // A current typed by hand belonged to the tide of the last race
     const { current } = this.data;
-    this.set({ log: [], wind: null, tackAngle: null, current: current?.source === 'manual' ? null : current });
+    this.set({ log: [], wind: null, tackAngle: null, plannedAt: null, current: current?.source === 'manual' ? null : current });
     this.cancel();
   }
 
@@ -491,7 +519,7 @@ export class RaceSession {
     if (motion.cogDeg !== null && motion.sogKt !== null) this.smooth = { cog: smoothAngle(this.smooth?.cog ?? null, motion.cogDeg, SMOOTHING), kn: this.smooth ? this.smooth.kn + (motion.sogKt - this.smooth.kn) * SMOOTHING : motion.sogKt };
     else this.smooth = null;
     const phase = this.phase;
-    if (phase === 'countdown' || phase === 'racing') this.track.add(fix);
+    if (phase === 'racing' || (phase === 'countdown' && this.data.timer.gunAt! - now <= WARM_UP_MS)) this.track.add(fix);
     // Before the gun boats luff, wait and reach along the line: only the race is sailed close-hauled
     // A known current is taken off: the laylines add it back
     const water = motion.cogDeg === null || motion.sogKt === null ? null : throughWater(motion.cogDeg, motion.sogKt, this.data.current);

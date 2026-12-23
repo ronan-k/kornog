@@ -39,8 +39,8 @@ export function createCourseView(ui: RaceUi): RaceView {
     }
     const line = session.line ?? standInLine(wind.twd);
     if (!line) return;
-    missing.textContent = session.line ? '' : L('Ligne pas encore relevée : le parcours part de votre position. Reposez-le une fois la ligne prise.', 'Start line not taken yet: the course starts from your position. Lay it again once you have the line.');
-    session.setCourse(template(id, { line, twd: wind.twd, beatM: beatNm * NM, laps }));
+    missing.textContent = session.line ? '' : L('Ligne pas encore relevée : le parcours part de votre position. L’écran Départ proposera de le reposer dès que la ligne sera prise.', 'Start line not taken yet: the course starts from your position. The Start screen will offer to lay it again once you have the line.');
+    session.setCourse(template(id, { line, twd: wind.twd, beatM: beatNm * NM, laps }), session.line ? null : { id, beatM: beatNm * NM, laps });
     ui.say(L(`Parcours ${TEMPLATES[id]} posé.`, `${TEMPLATES[id]} course laid.`));
     ui.fit();
   };
