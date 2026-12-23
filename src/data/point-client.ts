@@ -207,6 +207,12 @@ export class PointClient {
     for (const l of this.listeners) l(e);
   }
 
+  /** The copy in memory, whatever its age, and no request. It is a copy: always said to be one. */
+  async peek<T>(url: string): Promise<Result<T> | null> {
+    const cached = await this.opts.cache.get<T>(url);
+    return cached ? { data: cached.data, stale: true, fetchedAt: cached.savedAt } : null;
+  }
+
   async get<T>(url: string, options: GetOptions): Promise<Result<T>> {
     const now = (this.opts.now ?? Date.now)();
     const cached = await this.opts.cache.get<T>(url);
