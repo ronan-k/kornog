@@ -23,3 +23,19 @@ for (const [width, height] of [[800, 800], [1024, 768], [1400, 900]] as const)
     const under = await page.evaluate(() => document.querySelector('.bottom')!.getBoundingClientRect().top - document.querySelector('.maplibregl-ctrl-attrib')!.getBoundingClientRect().bottom);
     expect(under).toBeGreaterThanOrEqual(0);
   });
+
+for (const scheme of ['light', 'dark'] as const)
+  for (const kind of ['info', 'warning', 'error'])
+    test(`a message over the map is opaque: ${kind}, ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto('./?c=48.1,-4.7,9');
+      await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+      await page.locator('.notices').evaluate((el, k) => {
+        el.innerHTML = `<div class="notice notice--${k}"><span class="notice__text">La limite de requêtes gratuites est atteinte pour aujourd’hui. Vous pouvez réessayer.</span></div>`;
+      }, kind);
+      await page.waitForTimeout(300);
+      await shot(page, `notice-${kind}-${scheme}`);
+      const color = await page.locator('.notice').evaluate((el) => getComputedStyle(el).backgroundColor);
+      // An alpha is only written when there is one
+      expect(color).toMatch(/^rgb\(/);
+    });

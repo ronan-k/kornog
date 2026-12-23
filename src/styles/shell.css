@@ -721,12 +721,13 @@
   box-shadow: var(--shadow-lg);
   pointer-events: auto;
 }
+/* The tint is a veil: laid on the solid surface, or the map shows through the words */
 .notice--warning {
-  background: var(--color-warning-soft);
+  background: linear-gradient(var(--color-warning-soft), var(--color-warning-soft)) var(--color-surface-solid);
   border-color: var(--color-warning);
 }
 .notice--error {
-  background: var(--color-danger-soft);
+  background: linear-gradient(var(--color-danger-soft), var(--color-danger-soft)) var(--color-surface-solid);
   border-color: var(--color-danger);
 }
 .notice__text {
