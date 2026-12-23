@@ -314,13 +314,30 @@ export function setBasemapRegionProvider(provider: BasemapRegionProvider = noReg
 /** Unpinned styles as fetched: pinning is decided again at every load. */
 const cache = new Map<string, StyleSpecification>();
 
+/** A request without an answer: on a poor mobile network it can hang for minutes, and the whole map waits for it. */
+class Stalled extends Error {}
+const STALLED_MS = 15_000;
+
+async function fetchStyle(url: string): Promise<StyleSpecification> {
+  const give = new AbortController();
+  const timer = setTimeout(() => give.abort(new Stalled(L('Le fond de carte ne répond pas', 'The base map does not answer'))), STALLED_MS);
+  try {
+    const r = await fetch(url, { signal: give.signal });
+    if (!r.ok) throw new Error(L(`Fond de carte indisponible (${r.status})`, `Base map unavailable (${r.status})`));
+    return (await r.json()) as StyleSpecification;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function loadBasemap(dark: boolean, view: BasemapView = {}): Promise<StyleSpecification> {
   const key = dark ? 'dark' : 'light';
   let style = cache.get(key);
   if (!style) {
-    const r = await fetch(BASEMAP_URLS[key]);
-    if (!r.ok) throw new Error(L(`Fond de carte indisponible (${r.status})`, `Base map unavailable (${r.status})`));
-    style = (await r.json()) as StyleSpecification;
+    style = await fetchStyle(BASEMAP_URLS[key]).catch((e: unknown) => {
+      if (!(e instanceof Stalled)) throw e;
+      return fetchStyle(BASEMAP_URLS[key]);
+    });
     cache.set(key, style);
   }
   const region = regionProvider();
