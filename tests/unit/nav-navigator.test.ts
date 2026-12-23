@@ -39,7 +39,7 @@ function setup() {
     for (const l of [...listeners]) l(live.state);
   };
   const priv = nav as unknown as { next: number; finished: boolean; manual(d: 1 | -1): void };
-  return { nav, live, fix, priv };
+  return { nav, live, fix, priv, client: ctx.client };
 }
 
 beforeEach(() => {
@@ -65,6 +65,19 @@ describe('Navigator lifecycle', () => {
     nav.start(POINTS);
     nav.stop();
     expect(live.stop).not.toHaveBeenCalled();
+  });
+});
+
+describe('Navigator without network', () => {
+  it('dates the wind kept for the route, and says how far from the boat it was asked', async () => {
+    const { nav, fix, client } = setup();
+    const at = Math.floor(Date.now() / 3_600_000) * 3600;
+    client.get.mockResolvedValue({ stale: true, fetchedAt: Date.parse('2026-12-22T05:00:00Z'), awayKm: 6.2, data: { hourly: { time: [at], wind_speed_10m: [6], wind_gusts_10m: [8], wind_direction_10m: [270] } } } as never);
+    nav.start(POINTS);
+    fix(P1);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(client.get.mock.calls[0]).toMatchObject([expect.any(String), { nearKm: expect.any(Number) }]);
+    expect(nav.el.textContent).toMatch(/Prévision hors ligne du 22 décembre à \d\d:00, à 3.NM d’ici/);
   });
 });
 

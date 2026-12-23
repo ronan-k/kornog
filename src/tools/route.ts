@@ -65,6 +65,8 @@ import { fetchRouteWaves } from './routing/waves';
 import { createArriveBefore, latestText, suggestedArrival } from './arrive-before';
 import { gateText, passageOf, renderGates } from './gates-view';
 import { openBoard, type BoardInput } from './board-view';
+import { createRouteReady, noting } from './route-ready';
+import { routeBox, routeKey, type Answer } from '../offline/route-pack';
 import { loadBoat } from './boat-id';
 import type { ShoreLeg } from './board-data';
 import { openShore } from './shore-view';
@@ -363,6 +365,8 @@ interface RouteOption {
   verdict: HTMLElement | null;
   chart: uPlotType | null;
   abort: AbortController | null;
+  /** The forecast requests it was made from, to be kept with it. */
+  asked: Answer[];
 }
 
 interface ClosedRoute {
@@ -451,7 +455,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   let coastTimer = 0;
   /** What is followed between the user's points now; null while the coast is being checked. */
   let followed: FollowedRoute | null = null;
-  const newOption = (id: RouteChoice): RouteOption => ({ id, state: 'idle', body: h('div.route__option'), plan: null, board: null, result: null, doubt: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null });
+  const newOption = (id: RouteChoice): RouteOption => ({ id, state: 'idle', body: h('div.route__option'), plan: null, board: null, result: null, doubt: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null, asked: [] });
   const options: Record<RouteChoice, RouteOption> = { short: newOption('short'), fast: newOption('fast') };
   /** « Au plus rapide » was pressed here, not only remembered from another day. */
   let pressed = false;
@@ -499,6 +503,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     wp.destroy();
     clear(host);
     unsubscribeSettings();
+    ready?.dispose();
     for (const url of blobUrls.values()) URL.revokeObjectURL(url);
     blobUrls.clear();
     ctx.announce(L('Itinéraire fermé.', 'Route closed.'));
@@ -853,6 +858,19 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return { points: placed().map((p) => (p.here ? { here: true as const } : p)), ...(when !== 'now' ? { departure: new Date(departure).toISOString() } : {}), ...(chosenId() === 'fast' ? { choice: 'fast' as const } : {}) };
   }
   const actions = h('div.route-actions', { hidden: true }, navBtn, saveBtn, shareBtn, shareMenu);
+  /** What of this route is on the device, for a passage without network. */
+  const ready = ctx.downloads && ctx.offline && ctx.connectivity ? createRouteReady({
+    downloads: ctx.downloads,
+    store: ctx.offline,
+    connectivity: ctx.connectivity,
+    announce: ctx.announce,
+    inUse: () => [loadSession(Date.now())].flatMap((s) => (s ? [routeKey(s.points)] : [])),
+    marksKnown: (track) => {
+      const [west, south, east, north] = routeBox(track);
+      return markStore.covers({ west, south, east, north });
+    },
+    onRenewed: redo
+  }) : null;
 
   /** Navigate on the path really followed: the optimised route on screen, else the way round the coast. */
   async function navigate() {
@@ -1326,7 +1344,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     o.abort?.abort();
     o.chart?.destroy();
     clear(o.body);
-    Object.assign(o, { state: 'idle', plan: null, board: null, result: null, doubt: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null } satisfies Partial<RouteOption>);
+    Object.assign(o, { state: 'idle', plan: null, board: null, result: null, doubt: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null, asked: [] } satisfies Partial<RouteOption>);
   }
   /** What the figures depend on changed: compute again. */
   function redo() {
@@ -1351,6 +1369,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     renderChoices();
     renderSummaryLine();
     refreshExport();
+    ready?.show(o.plan && o.board ? { name: routeTitle(placed()), track: o.plan.points, answers: o.asked, fetchedAt: o.board.fetchedAt, stale: o.board.stale } : null);
     sayHazardsOnce();
     openShare(false);
   }
@@ -1734,7 +1753,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const horizonMs = passageHorizonMs(total) + (gatesOn(points).length ? DAY : 0);
       const samples = planRoute(points, departure, 4 * KM_PER_NM);
       results.append(h('div.state', { role: 'status' }, h('div.skeleton.route__skeleton'), L(`Chargement du vent en ${samples.length} points…`, `Loading the wind at ${samples.length} points…`)));
-      const hourly = await fetchRouteHourly(ctx.client, samples, departure, departure + horizonMs, Date.now(), ctrl.signal);
+      const client = noting(ctx.client, o.asked);
+      const hourly = await fetchRouteHourly(client, samples, departure, departure + horizonMs, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
       const series: (HourlySeries | undefined)[] = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
       const wind = alongRouteWind(samples, series);
@@ -1767,7 +1787,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         rows.map((r) => ({ distKm: r.distKm, gustKn: r.gusts === null ? null : r.gusts * KN_PER_MS }))
       );
       // Judged as « Meilleure heure de départ » judges it, with the same waves, gusts and limits
-      const waves = await fetchRouteWaves(ctx.client, samples, departure, departure + horizonMs, Date.now(), ctrl.signal).catch(() => null);
+      const waves = await fetchRouteWaves(client, samples, departure, departure + horizonMs, Date.now(), ctrl.signal).catch(() => null);
       if (ctrl.signal.aborted) return;
       const gustAt: GustFn = (i, t) => {
         const g = pickHour(hourly.blocks[i], t).gusts;
@@ -1988,8 +2008,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const currentCost = currentGridRequest(grid, departure, toMs, Date.now()).cost;
       const askCurrent = ctx.client.budget.waitFor(request.cost + currentCost) === 0;
       const [wind, fetchedCurrent] = await Promise.all([
-        fetchWindGrid(ctx.client, grid, departure, toMs, Date.now(), ctrl.signal),
-        askCurrent ? fetchCurrentGrid(ctx.client, grid, departure, toMs, Date.now(), ctrl.signal) : Promise.resolve(null)
+        fetchWindGrid(noting(ctx.client, o.asked), grid, departure, toMs, Date.now(), ctrl.signal),
+        askCurrent ? fetchCurrentGrid(noting(ctx.client, o.asked), grid, departure, toMs, Date.now(), ctrl.signal) : Promise.resolve(null)
       ]);
       if (ctrl.signal.aborted) return;
       // A current forecast that ends before the departure is no current at all
@@ -2050,7 +2070,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const snaps = sailed?.ok ? coastSentences(followedRoute(ends, { ...sailed, reduced: [], path: [sailed.path[0], sailed.path[sailed.path.length - 1]] }, true)) : [];
       // The sea along the way found, for the limits: asked only when the free tier takes it without waiting
       const seaSamples = planRoute(result.path, departure, 6 * KM_PER_NM);
-      const waves = ctx.client.budget.waitFor(WAVES_COST) === 0 ? await fetchRouteWaves(ctx.client, seaSamples, departure, result.etaMs, Date.now(), ctrl.signal).catch(() => null) : null;
+      const waves = ctx.client.budget.waitFor(WAVES_COST) === 0 ? await fetchRouteWaves(noting(ctx.client, o.asked), seaSamples, departure, result.etaMs, Date.now(), ctrl.signal).catch(() => null) : null;
       await named();
       if (ctrl.signal.aborted) return;
       const seaAt = (p: LatLon, t: number) => {
@@ -2427,7 +2447,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   clear(host);
   showKnots();
   // A navigation cut short: its route comes before another is asked for
-  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, choices.root, actions, optionHost, sweepBox, coastBox, limitFields.root, savedList.root, advanced, more);
+  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, choices.root, actions, ...(ready ? [ready.root] : []), optionHost, sweepBox, coastBox, limitFields.root, savedList.root, advanced, more);
   host.append(panel.root);
   syncControls();
   changed();

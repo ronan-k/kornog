@@ -7,7 +7,7 @@
 import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { estimateCost, type Result } from '../data/point-client';
-import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
+import { forecastWindUrl, keptText, NEAR_KM, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { beaufort, compass, convert, unitLabel } from '../data/units';
 import { fmtConverted, forecastRestUrl, mergeForecast, num, prepareMeteogram, REST_VARIABLES, type ForecastResponse } from '../panels/meteogram';
 import { marineUrl } from '../panels/marine';
@@ -255,12 +255,12 @@ export class Cockpit {
         });
     };
     // Wind first: it is what the cockpit is for. The rest and the sea follow.
-    run('wind', () => this.ctx.client.get<ForecastResponse>(forecastWindUrl(p.lat, p.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000 }), (s) => {
+    run('wind', () => this.ctx.client.get<ForecastResponse>(forecastWindUrl(p.lat, p.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000, nearKm: NEAR_KM }), (s) => {
       this.wind = s;
       if (s.result) void this.nameModel(p, s.result);
     });
-    run('rest', () => this.ctx.client.get<ForecastResponse>(forecastRestUrl(p.lat, p.lon), { cost: estimateCost({ variables: REST_VARIABLES.length, days: 16 }), ttlMs: 30 * 60_000 }), (s) => (this.rest = s));
-    run('sea', () => this.ctx.client.get<SeaResponse>(marineUrl(p.lat, p.lon), { cost: estimateCost({ variables: 11, days: 16 }), ttlMs: 60 * 60_000 }), (s) => (this.sea = s));
+    run('rest', () => this.ctx.client.get<ForecastResponse>(forecastRestUrl(p.lat, p.lon), { cost: estimateCost({ variables: REST_VARIABLES.length, days: 16 }), ttlMs: 30 * 60_000, nearKm: NEAR_KM }), (s) => (this.rest = s));
+    run('sea', () => this.ctx.client.get<SeaResponse>(marineUrl(p.lat, p.lon), { cost: estimateCost({ variables: 11, days: 16 }), ttlMs: 60 * 60_000, nearKm: NEAR_KM }), (s) => (this.sea = s));
     this.render();
   }
 
@@ -307,7 +307,7 @@ export class Cockpit {
     const tz = merged?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const at = this.showSource(tz) / 1000;
     const i = m ? indexAt(m.time, at) : -1;
-    const stale = [this.wind.result, this.rest.result, this.sea.result].some((r) => r?.stale);
+    const stale = [this.wind.result, this.rest.result, this.sea.result].filter((r) => r?.stale).sort((a, b) => a!.fetchedAt - b!.fetchedAt)[0];
 
     // Where and when
     nodes.push(
@@ -316,7 +316,7 @@ export class Cockpit {
         null,
         m && i >= 0 ? L(`Prévision pour ${formatDayHour(m.time[i], tz)}`, `Forecast for ${formatDayHour(m.time[i], tz)}`) : '',
         m && i >= 0 ? L(` · modèle : ${modelText(this.sources, m.time[i])}`, ` · model: ${modelText(this.sources, m.time[i])}`) : '',
-        stale ? L(' · données hors ligne', ' · offline data') : ''
+        stale ? L(` · données hors ligne ${keptText(stale)}`, ` · offline data ${keptText(stale)}`) : ''
       )
     );
 

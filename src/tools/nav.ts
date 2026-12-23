@@ -9,7 +9,7 @@ import type { GeoJSONSource } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { estimateCost } from '../data/point-client';
 import { beaufort, compass, KN_PER_MS } from '../data/units';
-import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
+import { forecastWindUrl, keptText, NEAR_KM, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { showChartForNavigation } from '../map/chart-view';
 import { type ForecastResponse } from '../panels/meteogram';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle } from '../panels/sailing';
@@ -346,7 +346,7 @@ export class Navigator {
     const seq = ++this.windSeq;
     const place = quantisePlace(lat, lon);
     void this.ctx.client
-      .get<ForecastResponse>(forecastWindUrl(place.lat, place.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000 })
+      .get<ForecastResponse>(forecastWindUrl(place.lat, place.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000, nearKm: NEAR_KM })
       .then((res) => {
         if (seq !== this.windSeq || !this.active) return;
         const hourly = res.data.hourly;
@@ -357,7 +357,7 @@ export class Navigator {
         const gust = hourly.wind_gusts_10m?.[i];
         const dir = hourly.wind_direction_10m?.[i];
         this.wind = { twsKn: speed * KN_PER_MS, gustKn: gust == null ? null : gust * KN_PER_MS, dirFrom: dir ?? null, atMs: time[i] * 1000 };
-        this.windNote = res.stale ? L('Prévision hors ligne : elle peut avoir changé.', 'Offline forecast: it may have changed.') : '';
+        this.windNote = res.stale ? L(`Prévision hors ligne ${keptText(res)} : elle peut avoir changé.`, `Offline forecast ${keptText(res)}: it may have changed.`) : '';
         this.render();
       })
       .catch(() => {

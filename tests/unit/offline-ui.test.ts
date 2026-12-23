@@ -401,6 +401,14 @@ describe('offline dialog: list', () => {
     expect(t.row().textContent).toContain('Prévision terminée le 23 décembre');
   });
 
+  it('lists a route kept for the sea, completed from the route itself', async () => {
+    const t = mount({ regions: [region({ name: 'Brest – Camaret', sources: [], layers: [], route: { track: [], answers: [] }, missing: ['x'] })] });
+    await t.open();
+    expect(t.row().textContent).toContain('Brest – Camaret');
+    expect(t.row().textContent).toContain('Route\u00a0: elle se complète et s’actualise depuis l’itinéraire.');
+    expect([...t.row().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Supprimer']);
+  });
+
   it('asks before deleting and removes the row once the downloader has', async () => {
     const t = mount({ regions: [region()] });
     await t.open();

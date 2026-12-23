@@ -230,6 +230,38 @@
   padding-inline: var(--space-3);
 }
 
+/* What of the route is on the device, between « Démarrer » and the plan */
+.route-ready {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+  align-items: start;
+}
+.route-ready[hidden] {
+  display: none;
+}
+.route-ready__icon {
+  display: inline-flex;
+  color: var(--color-text-muted);
+}
+.route-ready[data-tone='ok'] .route-ready__icon {
+  color: var(--color-success);
+}
+.route-ready__text {
+  margin: 0;
+}
+.route-ready__detail {
+  display: block;
+  color: var(--color-text-muted);
+}
+.route-ready .btn {
+  grid-column: 2;
+  justify-self: start;
+  min-height: var(--touch-target);
+  max-width: 100%;
+  white-space: normal;
+}
+
 /* The plan */
 .route__shown,
 .route__option,

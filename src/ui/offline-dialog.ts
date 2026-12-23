@@ -132,7 +132,8 @@ function describe(r: RegionManifest, now: Date, downloading: boolean): Row {
   const labels = { complete: L('Complète', 'Complete'), incomplete: L('Incomplète', 'Incomplete'), expired: L('Périmée', 'Out of date'), erased: L('Effacée par le navigateur', 'Erased by the browser') };
   // A failed update leaves the region complete, with the reason and the sources still to fetch
   const unfinished = state === 'incomplete' || (state !== 'erased' && (r.nextSources !== undefined || r.stopReason !== undefined));
-  const actions: RowAction[] = state === 'erased' ? ['again', 'delete'] : unfinished ? ['resume', 'update', 'delete'] : ['update', 'delete'];
+  if (r.route) lines.push(L('Route\u00a0: elle se complète et s’actualise depuis l’itinéraire.', 'Route: it is completed and updated from the route planner.'));
+  const actions: RowAction[] = r.route ? ['delete'] : state === 'erased' ? ['again', 'delete'] : unfinished ? ['resume', 'update', 'delete'] : ['update', 'delete'];
   return { id: r.id, name: r.name, state: downloading ? L('Téléchargement en cours', 'Downloading') : labels[state], lines, actions: downloading ? ['delete'] : actions };
 }
 

@@ -549,6 +549,8 @@ async function boot() {
           wakeLock: new ScreenWakeLock(navigator.wakeLock, document)
         })
       : null;
+  // The route tool keeps a route with it, for a passage without network
+  if (downloader) ctx.downloads = downloader;
   offlineDialog = createOfflineDialog({
     downloader,
     store: regions,

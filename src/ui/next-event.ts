@@ -7,7 +7,7 @@ import '../styles/under-way.css';
 import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { estimateCost } from '../data/point-client';
-import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
+import { forecastWindUrl, NEAR_KM, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import type { ForecastResponse } from '../panels/meteogram';
 import { fetchSources, segmentAt, type Sources } from '../panels/sources';
 import { destination, KM_PER_NM, type LatLon } from '../tools/geo';
@@ -95,7 +95,7 @@ export class NextEvent {
     const mine = ++this.seq;
     const place = quantisePlace(lat, lon);
     void this.ctx.client
-      .get<ForecastResponse>(forecastWindUrl(place.lat, place.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000 })
+      .get<ForecastResponse>(forecastWindUrl(place.lat, place.lon), { cost: estimateCost({ variables: WIND_VARIABLES.length, days: WIND_DAYS }), ttlMs: 30 * 60_000, nearKm: NEAR_KM })
       .then(async (r) => {
         if (mine !== this.seq) return;
         const { hourly } = r.data;
