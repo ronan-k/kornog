@@ -89,7 +89,31 @@ export function samplePolyline(points: LatLon[], stepKm: number): PathSample[] {
   return out;
 }
 
-/** Points spread along a polyline so it draws as great circles on a flat map. */
+/**
+ * The same points with each longitude written as near as possible to the one before, past 180 if need
+ * be: what a flat map needs to draw a line across that meridian in one piece.
+ */
+export function unrolled<T extends LatLon>(points: readonly T[]): T[] {
+  let lon = points[0]?.lon ?? 0;
+  return points.map((p) => {
+    const next = p.lon + 360 * Math.round((lon - p.lon) / 360);
+    lon = next;
+    return next === p.lon ? p : { ...p, lon: next };
+  });
+}
+
+/** South-west and north-east corners of a path, [lon, lat]; the longitudes run past 180 when it crosses that meridian. */
+export function boundsOf(points: readonly LatLon[]): [[number, number], [number, number]] {
+  const all = unrolled(points);
+  const lats = all.map((p) => p.lat);
+  const lons = all.map((p) => p.lon);
+  return [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+}
+
+/** A long segment gets a point at least this often, km. */
+const DENSE_KM = 100;
+
+/** Points spread along a polyline so it draws as great circles on a flat map, in one piece across the 180th meridian. */
 export function densify(points: LatLon[], perSegment = 32): LatLon[] {
   if (points.length < 2) return points.slice();
   const out: LatLon[] = [points[0]];
@@ -98,11 +122,11 @@ export function densify(points: LatLon[], perSegment = 32): LatLon[] {
     const b = points[i];
     const len = haversine(a, b);
     const brg = bearing(a, b);
-    const n = len < 1 ? 1 : perSegment;
+    const n = len < 1 ? 1 : Math.max(perSegment, Math.ceil(len / DENSE_KM));
     for (let k = 1; k < n; k++) out.push(destination(a, brg, (len * k) / n));
     out.push(b);
   }
-  return out;
+  return unrolled(out);
 }
 
 const formats = new Map<number, Intl.NumberFormat>();

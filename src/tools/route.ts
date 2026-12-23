@@ -19,7 +19,7 @@ import { advancedFold } from '../ui/advanced';
 import { clear, h, icon, token, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } from '../panels/sailing';
-import { formatDistance, formatNauticalMiles, haversine, KM_PER_MILE, KM_PER_NM, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
+import { boundsOf, formatDistance, formatNauticalMiles, haversine, KM_PER_MILE, KM_PER_NM, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
 import { claimTool, convertTo, imperial, keepToolFocus, toolPanel, waypointList, Waypoints } from './measure';
 import { requestNavigation, setNavRoute } from './nav';
 import { markDoubt } from './nav-eta';
@@ -1307,11 +1307,11 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (!map || wp.points.length < 2) return;
     // Phones: the sheet as it will stand under the result; elsewhere whatever is drawn over the map
     const fit = (padding: Padding) => {
-      const all = [...wp.points, ...(followed?.points ?? [])];
+      // Along the way followed: between two places far apart it may go round the other side of the world
+      const way = followed?.points ?? [];
+      const all = way.length > 1 ? [wp.points[0], ...way, wp.points[wp.points.length - 1]] : wp.points;
       if (all.length < 2) return;
-      const lats = all.map((p) => p.lat);
-      const lons = all.map((p) => p.lon);
-      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding, maxZoom: 12, duration: ctx.settings.reducedMotion() ? 0 : 600 });
+      map.fitBounds(boundsOf(all), { padding, maxZoom: 12, duration: ctx.settings.reducedMotion() ? 0 : 600 });
     };
     if (innerWidth < 768) return fit({ top: 80, left: 40, right: 40, bottom: map.getContainer().clientHeight * SNAP_FRACTIONS.half + 24 });
     (sight ??= keepInSight(map, panel.root, fit)).frame();
