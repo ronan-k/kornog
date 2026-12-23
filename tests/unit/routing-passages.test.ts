@@ -139,6 +139,15 @@ describe('inside a pass whose hours are known, those hours decide', () => {
       expect(judge(d, { windMaxKn: 20, gustMaxKn: 28, waveMaxM: 2, daylightOnly: false }).breaches).toEqual([]);
     }
   });
+  it('at a good hour, the cross stream of more than half the speed of the boat is kept as a figure; the verdict is the same', () => {
+    const drift = (kn: number) => month(CAMARET, kn).filter((x) => x.state === 'good').map((x) => x.pass.driftKn);
+    const slow = drift(5).filter((x) => x !== undefined);
+    expect(slow.length).toBeGreaterThan(20);
+    expect(Math.min(...slow)).toBeGreaterThan(2.5);
+    expect(drift(16).every((x) => x === undefined)).toBe(true);
+    // Never beside another verdict, which already says it
+    expect(month(CAMARET, 5).filter((x) => x.state === 'against' && x.pass.driftKn)).toEqual([]);
+  });
   it('at the wrong hour the cross stream is still told', () => {
     const wrong = month(CAMARET, 5).filter((x) => x.state === 'late' || x.state === 'against');
     expect(wrong.some((x) => x.pass.across)).toBe(true);

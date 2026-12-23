@@ -53,6 +53,8 @@ export interface PassageCrossing {
   windAgainst: boolean;
   /** A stream on the beam too strong for the boat to hold its course easily. */
   across: boolean;
+  /** At the right hour of the pass, the strongest cross stream when it exceeds half of the boat's speed: the least bad hour, not a good one. */
+  driftKn?: number;
   /** What the contrary stream does to the hour of arrival: late, nobody can say by how much, or no way through. */
   held?: 'late' | 'stopped';
   /** Since when the hours of the plan no longer hold. */
@@ -165,6 +167,7 @@ function crossing(n: Narrows, inside: Sample[], wind: PassageWind, nodes: RouteN
   let against = false;
   let windAgainst = false;
   let swept = false;
+  let driftKn = 0;
   for (const x of inside) {
     const s = along(n, x.tMs, x.heading);
     if (!s) return { ...base, stream: null, against: false, windAgainst: false, across: false };
@@ -173,7 +176,10 @@ function crossing(n: Narrows, inside: Sample[], wind: PassageWind, nodes: RouteN
     if (!top || met.kn > top.kn) top = { ...met, at: x };
     if (s.along < 0 && (!contrary || -s.along > contrary.kn)) contrary = { kn: -s.along, way: 'against', at: x };
     if (s.along < 0 && (-s.along > STREAM_AGAINST_KN || -s.along > x.boatKn * STREAM_SHARE)) against = true;
-    if (across > SLACK_KN && across > x.boatKn * STREAM_SHARE) swept = true;
+    if (across > SLACK_KN && across > x.boatKn * STREAM_SHARE) {
+      swept = true;
+      driftKn = Math.max(driftKn, across);
+    }
     const w = wind(x.p, x.tMs, x.distKm);
     // The wind is named from where it blows, the stream to where it runs: opposed when they agree
     if (w && w.twsKn >= ROUGH_WIND_KN && s.kn >= ROUGH_STREAM_KN && Math.cos(rad(w.twd - s.to)) > 0.5) windAgainst = true;
@@ -181,7 +187,7 @@ function crossing(n: Narrows, inside: Sample[], wind: PassageWind, nodes: RouteN
   const ruled = swept ? sweptAtItsHour(n, inside, nodes) : undefined;
   if (ruled === null) swept = false;
   const t = against ? contrary! : (ruled ?? top!);
-  return { ...base, stream: { kn: t.kn, way: t.kn < SLACK_KN ? 'slack' : t.way, turnMs: turnAfter(n, t.at.tMs) }, against, windAgainst, across: swept, ...(against ? heldIn(n, inside, nodes[0].tMs) : {}) };
+  return { ...base, stream: { kn: t.kn, way: t.kn < SLACK_KN ? 'slack' : t.way, turnMs: turnAfter(n, t.at.tMs) }, against, windAgainst, across: swept, ...(ruled === null ? { driftKn } : {}), ...(against ? heldIn(n, inside, nodes[0].tMs) : {}) };
 }
 
 /** The narrows met along the way, in order. */

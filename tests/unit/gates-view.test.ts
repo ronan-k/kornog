@@ -29,6 +29,18 @@ describe('one line per pass', () => {
     expect(t).toContain('mais courant de travers trop fort pour votre vitesse (3,4 nd)');
     expect(t).not.toContain('bonne');
   });
+  it('at the hour of the tide, across a stream of more than half the speed of the boat: the least bad hour, with the figure', () => {
+    const c = raz({ atMs: at(12, 5), state: 'good' });
+    const p = met({ against: false, driftKn: 5.3, stream: { kn: 5.3, way: 'across', turnMs: null } });
+    expect(say(c, p)).toBe('Raz de Sein : vous y passez à 12:05, l’heure la moins mauvaise (de 11:40 à 12:30) : courant de travers jusqu’à 5,3 nd, plus de la moitié de votre vitesse.');
+    const v = renderGates({ gates: [c], passages: [p], onLeave: vi.fn() })!;
+    const item = v.root.querySelector('.gates__item')!;
+    const tick = renderGates({ gates: [c], passages: [met({ against: false, stream: { kn: 1, way: 'with', turnMs: null } })], onLeave: vi.fn() })!.root.querySelector('.gates__item .icon')!;
+    expect(item.classList.contains('gates__item--least')).toBe(true);
+    expect(item.querySelector('.icon')!.innerHTML).not.toBe(tick.innerHTML);
+    // There is no better hour to look for
+    expect(v.wanted).toBe(false);
+  });
   it('close to the turn, already strong, or too close to the ends', () => {
     expect(say(raz({ state: 'turn' }))).toContain('trop près de la renverse');
     expect(say(raz({ state: 'late' }), met({ against: false, stream: { kn: 5.6, way: 'with', turnMs: null } }))).toContain('courant avec vous mais déjà fort (5,6 nd)');
@@ -63,6 +75,16 @@ describe('the block', () => {
     expect(flat(b.textContent)).toBe('Partir à 08:15');
     b.click();
     expect(onLeave).toHaveBeenCalledWith(at(8, 15));
+  });
+  it('a departure offered tells the cross stream it meets, and the one planned is not offered again', () => {
+    const leave = (dep: number) => ({ ...judged(dep), passages: [met({ against: false, driftKn: 5.3 })] }) as JudgedOk;
+    const v = renderGates({ gates: [raz()], passages: [met()], startMs: at(10, 0), onLeave: vi.fn() })!;
+    const window = { fromMs: at(11, 40), toMs: at(12, 30) };
+    v.hours([{ gate: RAZ, way: 0, turns: [], errorMin: 10, hours: [{ window, leave: leave(at(8, 15)) }, { window, leave: leave(at(10, 0)) }] }]);
+    const rows = [...v.root.querySelectorAll('.gates__hours li')];
+    expect(flat(rows[0].textContent)).toContain('courant de travers jusqu’à 5,3 nd');
+    expect(rows[1].querySelector('button')).toBeNull();
+    expect(flat(rows[1].textContent)).toContain('votre départ actuel');
   });
   it('the departure that fits the tide but not the limits is told', () => {
     const v = renderGates({ gates: [raz()], passages: [met()], onLeave: vi.fn() })!;

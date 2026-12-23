@@ -25,6 +25,8 @@ const rough = (p: PassageCrossing | undefined) => !!p && (p.against || p.across 
 export const passageOf = (c: GateCrossing, passages: readonly PassageCrossing[]): PassageCrossing | undefined =>
   passages.filter((x) => x.name === c.gate.name).sort((a, b) => Math.abs((a.fromMs + a.toMs) / 2 - c.atMs) - Math.abs((b.fromMs + b.toMs) / 2 - c.atMs))[0];
 
+const driftWords = (kn: number, units: UnitPrefs) => L(`courant de travers jusqu’à ${knots(kn, units)}`, `cross stream up to ${knots(kn, units)}`);
+
 /** « Raz de Sein : vous y passez à 14:20, courant contre vous (3,1 nd). Passez entre 11:40 et 12:30. » */
 export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units: UnitPrefs = DEFAULT_UNITS, startMs = c.atMs, listed = false): string {
   const name = c.gate.name;
@@ -42,6 +44,7 @@ export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units:
       const trouble = p.against ? L(`courant contraire trop fort aux abords (${knots(p.stream.kn, units)})`, `the stream against you is too strong in the approaches (${knots(p.stream.kn, units)})`) : L(`courant de travers trop fort pour votre vitesse (${knots(p.stream.kn, units)})`, `the cross stream is too strong for your speed (${knots(p.stream.kn, units)})`);
       return L(`${name} : vous y passez à ${time}, à l’heure de la marée ${window}, mais ${trouble}.${wind}`, `${name}: you pass at ${time}, at the right time of tide ${window}, but ${trouble}.${wind}`);
     }
+    if (p?.driftKn) return L(`${name} : vous y passez à ${time}, l’heure la moins mauvaise ${window} : ${driftWords(p.driftKn, units)}, plus de la moitié de votre vitesse.${wind}`, `${name}: you pass at ${time}, the least bad time ${window}: ${driftWords(p.driftKn, units)}, more than half your speed.${wind}`);
     const stream = !p?.stream ? L('Courant avec vous, force non connue de Kornog.', 'Stream with you, strength not known to Kornog.') : p.stream.way === 'slack' ? L('Courant faible.', 'Weak stream.') : L(`Courant ${streamWords(p.stream, units)}.`, `Stream ${streamWords(p.stream, units)}.`);
     return L(`${name} : vous y passez à ${time}, bonne heure de marée ${window}. ${stream}${wind}`, `${name}: you pass at ${time}, a good time of tide ${window}. ${stream}${wind}`);
   }
@@ -67,10 +70,12 @@ export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units:
 }
 
 /** The next hours of a pass, folded when the one planned is right. */
-function hoursNode(p: PassHours, open: boolean, onLeave: (ms: number) => void): HTMLElement {
+function hoursNode(p: PassHours, open: boolean, onLeave: (ms: number) => void, units: UnitPrefs, plannedMs?: number): HTMLElement {
   const title = L(`${p.gate.name}, prochaines bonnes heures`, `${p.gate.name}, next right times`);
+  const drift = (r: JudgedOk) => r.passages?.find((x) => x.name === p.gate.name && x.driftKn)?.driftKn;
   const said = (r: JudgedOk) =>
     [
+      drift(r) && driftWords(drift(r)!, units),
       // Told before the tap: the plan will say the same
       r.gates?.some((g) => g.gate.id === p.gate.id && g.state === 'tight') && L('heure juste : peu de marge', 'fine timing: little margin'),
       over(r) ? L(`hors de vos limites : ${over(r)}`, `outside your limits: ${over(r)}`) : r.breaches.length ? L('météo pas toute connue', 'weather not all known') : ''
@@ -83,7 +88,7 @@ function hoursNode(p: PassHours, open: boolean, onLeave: (ms: number) => void): 
       'li',
       null,
       h('strong', null, windowWords(w)),
-      leave ? h('button.btn', { type: 'button', onclick: () => onLeave(leave.departureMs) }, L(`Partir ${when}`, `Leave ${when}`)) : h('span', null, L('départ à calculer en approchant', 'departure to be worked out closer to the day')),
+      leave && leave.departureMs === plannedMs ? h('span', null, L('votre départ actuel', 'your present departure')) : leave ? h('button.btn', { type: 'button', onclick: () => onLeave(leave.departureMs) }, L(`Partir ${when}`, `Leave ${when}`)) : h('span', null, L('départ à calculer en approchant', 'departure to be worked out closer to the day')),
       leave && said(leave) ? h('span', null, said(leave)) : null
     );
   };
@@ -117,7 +122,9 @@ export function renderGates(input: GatesInput): GatesView | null {
   const items = gates.map((c) => {
     const p = passageOf(c, passages);
     const fine = c.state === 'good' && !rough(p);
-    return { fine, node: h('li.gates__item', { class: fine ? undefined : 'gates__item--change' }, icon(fine ? ICONS.check : ICONS.alert), h('span', null, gateText(c, p, units, input.startMs, true))) };
+    // Nothing better to look for, but nothing to tick either
+    const least = fine && !!p?.driftKn;
+    return { ok: fine, node: h('li.gates__item', { class: least ? 'gates__item--least' : fine ? undefined : 'gates__item--change' }, icon(fine && !least ? ICONS.check : ICONS.alert), h('span', null, gateText(c, p, units, input.startMs, true))) };
   });
   const answer = h('div.gates__answer', { hidden: true });
   const next = h('div.gates__hours', { hidden: true, 'data-testid': 'route-gates-hours' });
@@ -142,7 +149,7 @@ export function renderGates(input: GatesInput): GatesView | null {
   let listed: PassHours[] = [];
   return {
     root,
-    wanted: items.some((x) => !x.fine),
+    wanted: items.some((x) => !x.ok),
     offer: (found, planned) => {
       // One pass, its hours listed: a second departure for the same tide would only cast doubt.
       // It is given when it meets several passes at once, or alone stays within the limits.
@@ -162,7 +169,7 @@ export function renderGates(input: GatesInput): GatesView | null {
     hours: (list) => {
       listed = list;
       next.hidden = !list.length;
-      next.replaceChildren(...list.map((p) => hoursNode(p, items.some((x) => !x.fine), onLeave)));
+      next.replaceChildren(...list.map((p) => hoursNode(p, items.some((x) => !x.ok), onLeave, units, input.startMs)));
     }
   };
 }

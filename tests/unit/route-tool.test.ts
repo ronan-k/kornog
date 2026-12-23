@@ -316,13 +316,13 @@ describe('passage plan through the Raz de Sein', () => {
     vi.setSystemTime(Date.UTC(2026, 11, 22, 8, 20));
     const t = open(RAZ);
     await until(() => t.host.querySelector('.gates'));
-    if (!/bonne heure de marée/.test(t.text('.gates'))) {
+    if (!/bonne heure de marée|heure la moins mauvaise/.test(t.text('.gates'))) {
       // Beside its hours, or above them when another departure does better
       const button = () => t.host.querySelector<HTMLButtonElement>('.gates__answer:not([hidden]) button, [data-testid="route-gates-hours"] button');
       await until(button);
       const leave = button()!;
       leave.click();
-      await until(() => /bonne heure de marée/.test(t.text('.gates')));
+      await until(() => /bonne heure de marée|heure la moins mauvaise/.test(t.text('.gates')));
     }
     expect(t.host.querySelector('[data-testid="route-gates-leave"]')).toBeNull();
     t.close();
