@@ -29,10 +29,13 @@ The screenshots show the French interface; the app switches to English according
 | see the forecast for a place | search for its name, or tap the map |
 | change the time | drag the timeline at the bottom, or tap its arrows |
 | change what the map shows | **Layers** on a phone, left-hand column on a computer |
+| know when to go out | the **When to go?** tab of a place |
+| draw a route, then follow it by GPS | **Route**, then **Navigate** |
 | open a tool | **Tools** on a phone, top bar on a computer |
+| compare two models on the map | **Layers** on a phone, the name of the model on a computer |
 | save a place | tap the star in its forecast |
-| change the units or the theme | **Tools**, then **Settings** |
-| read these explanations again | **Tools**, then **Help** |
+| change the units or the theme | **Tools**, then **Settings** (on a computer: **More**) |
+| read these explanations again | **Tools**, then **Help** (on a computer: **More**) |
 
 On a phone, the forecast for a place opens at the bottom of the screen. Drag the bar at the top of the panel to enlarge or shrink it. As long as it is not full screen, the timeline stays underneath: you can change the time while keeping the map and the wind at that place in view.
 
@@ -49,7 +52,7 @@ On iPhone, Safari and the home screen app do not share their data: save your fav
 
 ## For sailing
 
-- **Forecast for a place.** At the top, the current wind, the sea, the rain, the day in one sentence and the next 24 hours; below, the hour-by-hour table and the graphs. If you move the timeline or tap an hour in the table, the top tile shows that hour and names its day (“Tomorrow, 15:00”). The **Sea** tab gives the waves, the swell, the tide with its coefficient and the tidal stream near known passages; the **Window** tab, the hours that stay within your limits for wind, sea and rain. Days of force 7 or more are flagged.
+- **Forecast for a place.** At the top, the current wind, the sea, the rain, the day in one sentence and the next 24 hours; below, the hour-by-hour table and the graphs. If you move the timeline or tap an hour in the table, the top tile shows that hour and names its day (“Tomorrow, 15:00”). The **When to go?** tab gives the hours that stay within your limits for wind, sea and rain; the **Sea** tab, the waves, the swell, the tide with its coefficient and the tidal stream near known passages; the **Models** tab, the comparison of models, the ensembles and the sounding. Air quality, UV and pollen unfold inside **Forecast**. Days of force 7 or more are flagged.
 - **Chart.** The **Chart** layer replaces the weather colours with land, sea, depths and buoys. You can add wind arrows to it. It is an aid, not an official nautical chart.
 - **Route.** Place your waypoints on the map, or import a GPX file. Kornog:
   - goes round the drawn coastline and keeps clear of the rocks, wrecks and shoals known to OpenStreetMap; whatever remains too close to the track is named, leg by leg;
@@ -61,7 +64,7 @@ On iPhone, Safari and the home screen app do not share their data: save your fav
   The track remains indicative: it knows nothing about depths, bridges or regulated areas.
 
   <p align="center"><img src="docs/screenshots/itineraire.jpg" width="720" alt="Route from the roadstead of Brest to Douarnenez bay: the track goes round the Crozon peninsula, the direct path remains dotted, the passage plan flags night and the tidal stream in the Goulet"></p>
-- **Navigation.** Heading and distance to the next waypoint, GPS speed and course, anchoring (how much chain for the tide and the gusts, swinging circle, then alarm), logbook with GPX export. Keep Kornog open and the screen on: if it is closed, it cannot sound.
+- **Navigate.** Starts from the route. Heading and distance to the next waypoint, GPS speed and course, anchoring (how much chain for the tide and the gusts, swinging circle, then alarm), logbook with GPX export. Keep Kornog open and the screen on: if it is closed, it cannot sound.
 - **Race.** A screen with five tabs, made to be read on deck:
   - **Start**: countdown, flags, start line and time to reach it;
   - **Course**: marks, rounding direction, saved courses;
@@ -140,7 +143,8 @@ When the network returns, the map fills itself in.
   - Skew-T sounding;
   - sea;
   - air quality and pollen.
-- **Tools**: place search, favourites (export and import), distance measurement, weather along a route, side-by-side curtain comparison of two models, sharing the view by link.
+- **Tools**: favourites (export and import), position, route, anchor, race, offline areas; then cockpit view (large figures), distance measurement, sharing the view by link.
+- **Compare two models**: the map cut in two, one model on each side.
 - **Observations**: recent radar and satellite, with the coverage and age of each image.
 - **Observed wind**: the nearest coastal stations (mean, gust, direction, time), set against the forecast for the same hour; on the map from zoom 8; the measured water level near a tide gauge.
 - **Accessibility**:

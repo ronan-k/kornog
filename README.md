@@ -27,10 +27,13 @@ Carte météo animée pour la voile, libre et gratuite : **https://ronan-k.githu
 | voir la prévision d'un lieu | cherchez son nom, ou touchez la carte |
 | changer d'heure | faites glisser la frise du bas, ou touchez ses flèches |
 | changer ce que montre la carte | **Couches** sur téléphone, colonne de gauche sur ordinateur |
+| savoir quand sortir | l'onglet **Quand sortir ?** d'un lieu |
+| tracer une route, puis la suivre au GPS | **Itinéraire**, puis **Naviguer** |
 | ouvrir un outil | **Outils** sur téléphone, barre du haut sur ordinateur |
+| comparer deux modèles sur la carte | **Couches** sur téléphone, le nom du modèle sur ordinateur |
 | garder un lieu | touchez l'étoile de sa prévision |
-| changer les unités ou le thème | **Outils**, puis **Réglages** |
-| relire ces explications | **Outils**, puis **Aide** |
+| changer les unités ou le thème | **Outils**, puis **Réglages** (sur ordinateur : **Plus**) |
+| relire ces explications | **Outils**, puis **Aide** (sur ordinateur : **Plus**) |
 
 Sur téléphone, la prévision d'un lieu s'ouvre en bas de l'écran. Glissez la barre en haut du panneau pour l'agrandir ou le réduire. Tant qu'il n'est pas en plein écran, la frise reste dessous : vous changez d'heure en gardant la carte et le vent du lieu sous les yeux.
 
@@ -47,7 +50,7 @@ Sur iPhone, Safari et l'app de l'écran d'accueil ne partagent pas leurs donnée
 
 ## Pour la voile
 
-- **Prévision d'un lieu.** En tête, le vent du moment, la mer, la pluie, la journée en une phrase et les 24 heures à venir ; dessous, le tableau heure par heure et les graphiques. Si vous déplacez la frise ou touchez une heure du tableau, la tuile du haut montre cette heure et nomme son jour (« Demain, 15 h »). L'onglet **Mer** donne les vagues, la houle, la marée avec son coefficient et le courant près des passages connus ; l'onglet **Fenêtre**, les heures qui respectent vos limites de vent, de mer et de pluie. Les jours à force 7 ou plus sont signalés.
+- **Prévision d'un lieu.** En tête, le vent du moment, la mer, la pluie, la journée en une phrase et les 24 heures à venir ; dessous, le tableau heure par heure et les graphiques. Si vous déplacez la frise ou touchez une heure du tableau, la tuile du haut montre cette heure et nomme son jour (« Demain, 15 h »). L'onglet **Quand sortir ?** donne les heures qui respectent vos limites de vent, de mer et de pluie ; l'onglet **Mer**, les vagues, la houle, la marée avec son coefficient et le courant près des passages connus ; l'onglet **Modèles**, la comparaison des modèles, les ensembles et le sondage. La qualité de l'air, l'UV et les pollens se déplient dans **Prévision**. Les jours à force 7 ou plus sont signalés.
 - **Balises.** Les bouées, balises et phares apparaissent d'eux-mêmes quand vous zoomez, sur toutes les couches. Un interrupteur les masque.
 - **Carte.** La couche **Carte** remplace les couleurs météo par la terre, la mer, les profondeurs et les balises. Vous pouvez y ajouter les flèches de vent. C'est une aide, pas une carte marine officielle.
 - **Itinéraire.** Posez vos étapes sur la carte, ou importez un fichier GPX. Kornog :
@@ -60,7 +63,7 @@ Sur iPhone, Safari et l'app de l'écran d'accueil ne partagent pas leurs donnée
   Le tracé reste indicatif : il ne connaît ni les fonds, ni les ponts, ni les zones réglementées.
 
   <p align="center"><img src="docs/screenshots/itineraire.jpg" width="720" alt="Itinéraire de la rade de Brest à la baie de Douarnenez : le tracé contourne la presqu'île de Crozon, le trajet direct reste en pointillé, le plan de passage signale la nuit et le courant du goulet"></p>
-- **Navigation.** Cap et distance vers la prochaine étape, vitesse et route du GPS, mouillage (combien de chaîne selon la marée et les rafales, cercle d'évitage, puis alarme), journal de bord avec export GPX. Gardez Kornog ouvert et l'écran allumé : fermé, il ne peut pas sonner.
+- **Naviguer.** Se lance depuis l'itinéraire. Cap et distance vers la prochaine étape, vitesse et route du GPS, mouillage (combien de chaîne selon la marée et les rafales, cercle d'évitage, puis alarme), journal de bord avec export GPX. Gardez Kornog ouvert et l'écran allumé : fermé, il ne peut pas sonner.
 - **Régate.** Un écran à cinq onglets, à lire sur le pont :
   - **Départ** : compte à rebours, pavillons, ligne et temps pour la rejoindre ;
   - **Parcours** : marques, sens de passage, parcours enregistrés ;
@@ -139,7 +142,8 @@ Au retour du réseau, la carte se complète d'elle-même.
   - sondage Skew-T ;
   - mer ;
   - qualité de l'air et pollens.
-- **Outils** : recherche de lieu, favoris (export et import), mesure de distance, météo le long d'un itinéraire, comparaison de deux modèles en rideau, partage de la vue par lien.
+- **Outils** : favoris (export et import), position, itinéraire, mouillage, régate, zones hors ligne ; puis vue cockpit (gros chiffres), mesure de distance, partage de la vue par lien.
+- **Comparer deux modèles** : la carte coupée en deux, un modèle de chaque côté.
 - **Observations** : radar et satellite récents, avec la couverture et l'âge de chaque image.
 - **Vent observé** : les stations côtières les plus proches d'un lieu (moyen, rafales, direction, heure), comparées à la prévision de la même heure ; sur la carte à partir du zoom 8 ; le niveau mesuré près d'un marégraphe.
 - **Accessibilité** :
