@@ -123,3 +123,72 @@ describe('WeatherLayer repaint nudge', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('WeatherLayer: the part in view first', () => {
+  beforeEach(() => {
+    h.setUrl.mockReset();
+    h.setUrl.mockResolvedValue(undefined);
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+  });
+  afterEach(() => void vi.unstubAllGlobals());
+
+  function withView(open: (url: string) => Promise<string | null>) {
+    let warmed!: () => void;
+    const warm = vi.fn(() => new Promise<void>((r) => (warmed = r)));
+    const layer = new WeatherLayer(fakeMap() as never, { id: 't', drawRaster: true, settings: {} as never, firstView: { open, warm } });
+    return { layer, warm, warmed: () => warmed() };
+  }
+  const urls = () => h.setUrl.mock.calls.map(([u]) => u);
+  const settle = () => new Promise((r) => setTimeout(r));
+
+  it('shows the view, says so, and swaps in the whole field once it is read', async () => {
+    const { layer, warmed } = withView(async (u) => `${u}#view`);
+    const onView = vi.fn();
+    const load = layer.show('om://a', false, onView);
+    await settle();
+    expect(urls()).toEqual(['om://a#view']);
+    expect(onView).toHaveBeenCalledTimes(1);
+    // The value picker reads what is on screen
+    expect(layer.currentUrl).toBe('om://a#view');
+    warmed();
+    await load;
+    expect(urls()).toEqual(['om://a#view', 'om://a']);
+    expect(layer.currentUrl).toBe('om://a');
+  });
+
+  it('follows the map while the rest is being read, and no longer', async () => {
+    let view = 1;
+    const { layer, warmed } = withView(async (u) => `${u}#${view}`);
+    const load = layer.show('om://a', false, () => undefined);
+    await settle();
+    await layer.viewMoved();
+    expect(urls()).toEqual(['om://a#1']);
+    view = 2;
+    await layer.viewMoved();
+    expect(urls()).toEqual(['om://a#1', 'om://a#2']);
+    warmed();
+    await load;
+    view = 3;
+    await layer.viewMoved();
+    expect(urls()).toEqual(['om://a#1', 'om://a#2', 'om://a']);
+  });
+
+  it('reads the whole field at once when there is no view to show, or when it cannot be read', async () => {
+    const onView = vi.fn();
+    await withView(async () => null).layer.show('om://a', false, onView);
+    await withView(() => Promise.reject(new Error('cut'))).layer.show('om://b', false, onView);
+    expect(urls()).toEqual(['om://a', 'om://b']);
+    expect(onView).not.toHaveBeenCalled();
+  });
+
+  it('a newer hour stops the older one before its whole field', async () => {
+    const { layer, warmed } = withView(async (u) => `${u}#view`);
+    void layer.show('om://a', false, () => undefined).catch(() => undefined);
+    await settle();
+    void layer.show('om://b', false, () => undefined);
+    warmed();
+    await settle();
+    expect(urls()).toEqual(['om://a#view', 'om://b#view']);
+  });
+});

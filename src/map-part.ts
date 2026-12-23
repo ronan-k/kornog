@@ -8,6 +8,7 @@ export { resolveSource } from './data/availability';
 export { omBlockCache } from './layers/block-cache';
 export { ChartOverlays } from './layers/chart-overlays';
 export { WeatherController } from './layers/controller';
+export { boundsOfView, firstViews } from './layers/first-view';
 export { Observations } from './layers/observations';
 export { recoverContext } from './map/context-recovery';
 export { createMap, webgl2Available } from './map/create-map';

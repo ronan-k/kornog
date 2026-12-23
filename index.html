@@ -14,6 +14,34 @@
     <meta property="og:image" content="https://ronan-k.github.io/kornog/icons/icon-512.png" />
     <meta property="og:url" content="https://ronan-k.github.io/kornog/" />
     <meta name="twitter:card" content="summary" />
+    <link rel="preconnect" href="https://openmeteo.s3.amazonaws.com" crossorigin />
+    <script>
+      /* The weather comes from far away: ask for the runs, and for the size of the files that may be
+         shown first, before the code has arrived. src/data/early.ts goes on from here. */
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search), model = q.get('modele'), layer = q.get('couche');
+          if (!navigator.onLine || (model && model.indexOf('ecmwf_ifs') !== 0) || (layer && !model && layer !== 'wind')) return;
+          var base = 'https://openmeteo.s3.amazonaws.com/data_spatial/ecmwf_ifs025/', H = 3600000;
+          var early = (window.__kornogEarly = { runs: {}, sizes: {} });
+          var asked = (early.runs[base + 'latest.json'] = fetch(base + 'latest.json', { cache: 'no-cache' }));
+          asked.catch(function () {});
+          var now = Date.now(), at = q.get('t') ? Date.parse(q.get('t')) : now;
+          /* Steps are 3 hours apart and the earlier of two equally near is shown */
+          var valid = new Date(Math.ceil(at / (3 * H) - 0.5) * 3 * H).toISOString();
+          /* A run is published 7 to 9 hours after its hour: the newest is one of these two */
+          for (var i = 0; i < 2; i++) {
+            var run = new Date((Math.floor((now - 7 * H) / (6 * H)) - i) * 6 * H).toISOString();
+            (function (url) {
+              early.sizes[url] = fetch(url, { method: 'HEAD' }).then(
+                function (r) { return r.ok ? Number(r.headers.get('content-length')) || null : null; },
+                function () { return null; }
+              );
+            })(base + run.slice(0, 10).replace(/-/g, '/') + '/' + run.slice(11, 13) + '00Z/' + valid.slice(0, 13) + '00.om');
+          }
+        } catch (e) { /* the app asks by itself */ }
+      })();
+    </script>
     <link rel="manifest" href="./manifest.webmanifest" />
     <style>
       /* On screen until the app starts. Colours repeat tokens.css, not loaded yet. */

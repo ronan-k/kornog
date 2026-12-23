@@ -14,12 +14,16 @@
  * downloaded into, their own caches (see offline/pinned-blocks.ts).
  */
 import { BrowserBlockCache, LruBlockCache } from '@openmeteo/weather-map-layer';
+import { OM_BLOCK_BYTES } from '../data/early';
 import { PinnedBlockCache, storedRegionCache } from '../offline/pinned-blocks';
 
-export const BLOCK_BYTES = 256 * 1024;
+export const BLOCK_BYTES = OM_BLOCK_BYTES;
 const PERSISTENT_BUDGET = 400 * 1024 * 1024;
-/** S3 speaks HTTP/1.1: browsers open ~6 connections per host, more queued requests only wait. */
-const MAX_PARALLEL = 6;
+/**
+ * S3 speaks HTTP/1.1: browsers open 6 connections per host, more queued requests only wait. Two are
+ * left free for the small reads of the part of the map in view (see first-view.ts).
+ */
+const MAX_PARALLEL = 4;
 
 type OmBlockCache = PinnedBlockCache | LruBlockCache;
 let shared: OmBlockCache | null = null;

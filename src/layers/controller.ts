@@ -5,7 +5,7 @@
  */
 import { L, LOCALE } from '../i18n';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { defaultOmProtocolSettings, getProtocolInstance, variableHasDirections, variableUsesDeltaTime, type OmProtocolSettings } from '@openmeteo/weather-map-layer';
+import { defaultOmProtocolSettings, variableHasDirections, variableUsesDeltaTime, type OmProtocolSettings } from '@openmeteo/weather-map-layer';
 import type { GpuArrowConfig, GpuContourStyle, GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
 import type { AppContext } from '../app';
 import { resolveSource, type ResolvedSource } from '../data/availability';
@@ -15,6 +15,7 @@ import type { AppState } from '../state/store';
 import { nearestStepIndex, omFileUrl, stepHours, type Step } from '../data/runs';
 import type { RegionManifest } from '../offline/regions';
 import { omBlockCache } from './block-cache';
+import { firstViews } from './first-view';
 import { LOAD_PRIORITY, LoadGate } from './load-priority';
 import { prefetchAllowed, StepPrefetcher, type PrefetchTarget } from './prefetch';
 import { colorScalesFor } from './palettes';
@@ -22,7 +23,7 @@ import { lightMode } from '../boot-guard';
 import { LAND_VEIL } from '../map/basemap';
 import { particleLook } from './particle-look';
 import { getLayer, isChart, layerVariable, type LayerDef } from './registry';
-import { WeatherLayer } from './weather-layer';
+import { WeatherLayer, type FirstViewSource } from './weather-layer';
 
 export type MapStatusKind = 'resolving' | 'loading' | 'ready' | 'unavailable' | 'error';
 
@@ -128,9 +129,18 @@ export class WeatherController {
     gate: this.gate,
     allowed: () => !lightMode() && !this.offlineNow() && prefetchAllowed(navigator as { connection?: { saveData?: boolean; effectiveType?: string } }, document),
     settle: (signal) => this.settleMap(signal),
-    warm: (file, signal) => getProtocolInstance(this.protocol).omFileReader.prefetchVariable(file.url, file.variable, null, signal),
+    warm: (file, signal) => firstViews(omBlockCache()).ahead(file.url, file.variable, signal),
     warn: (m, e) => console.warn(m, e)
   });
+  /** The part of the map in view comes first, on a map that is not playing and has a network. */
+  private firstView: FirstViewSource = {
+    open: async (url) => {
+      if (this.ctx.playing || this.offlineNow()) return null;
+      const b = this.map.getBounds();
+      return firstViews(omBlockCache()).open(url, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    },
+    warm: (url, signal) => firstViews(omBlockCache()).warm(url, signal)
+  };
   /** Targets of the shown step, kept to start the prefetch again after a pause (hidden tab, panning). */
   private prefetchPlan: (() => PrefetchTarget[]) | null = null;
 
@@ -188,6 +198,7 @@ export class WeatherController {
     // Panning, zooming or leaving the tab frees the network for what the user is looking at
     map.on('movestart', this.pausePrefetch);
     map.on('moveend', this.resumePrefetch);
+    map.on('moveend', this.onMoved);
     document.addEventListener('visibilitychange', this.onVisibility);
     if (side === 'a') {
       let chart = isChart(ctx.store.get().layer);
@@ -213,12 +224,12 @@ export class WeatherController {
 
   private createLayers(): [WeatherLayer, WeatherLayer, WeatherLayer] {
     const onFatal = (e: Error) => this.onGpuFailure(e);
-    const settings = this.protocol;
-    const iso = new WeatherLayer(this.map, { id: 'wx-iso', drawRaster: false, beforeId: this.beforeId, settings, onFatal });
+    const { protocol: settings, firstView } = this;
+    const iso = new WeatherLayer(this.map, { id: 'wx-iso', drawRaster: false, beforeId: this.beforeId, settings, onFatal, firstView });
     // Field below isolines, particles on top of the field, both under the land drawn at close zoom
     const under = this.map.getLayer(LAND_VEIL) ? LAND_VEIL : 'wx-iso';
-    const field = new WeatherLayer(this.map, { id: 'wx-field', drawRaster: true, beforeId: under, settings, onFatal });
-    const flow = new WeatherLayer(this.map, { id: 'wx-flow', drawRaster: false, beforeId: under, settings, onFatal });
+    const field = new WeatherLayer(this.map, { id: 'wx-field', drawRaster: true, beforeId: under, settings, onFatal, firstView });
+    const flow = new WeatherLayer(this.map, { id: 'wx-flow', drawRaster: false, beforeId: under, settings, onFatal, firstView });
     return [iso, field, flow];
   }
 
@@ -535,14 +546,21 @@ export class WeatherController {
     // Wind first. A wind layer is the wind; any other layer starts its particles before its field.
     let wind: Promise<void> = Promise.resolve();
     if (!directional) {
-      wind = this.renderFlow(seq, stepTime, model).finally(endWind);
+      wind = this.renderFlow(seq, stepTime, model, endWind).finally(endWind);
     }
     const endField = this.gate.start(directional ? LOAD_PRIORITY.wind : LOAD_PRIORITY.field);
     try {
       if (!directional) await this.gate.wait(LOAD_PRIORITY.field);
       if (seq !== this.seq) return;
       // A forced reload of the shown URL (new colours) keeps the old field on screen until the new one lands
-      await this.field.show(url, force);
+      await this.field.show(url, force, () => {
+        if (seq !== this.seq) return;
+        // What is in view is there and true: the loading bar alone tells of the rest
+        if (directional) this.applyFlowForDirectional();
+        else this.applyParticles();
+        this.emit({ kind: 'ready' });
+        endField();
+      });
       if (seq !== this.seq) return;
       this.emit({ kind: 'ready' });
     } catch (e) {
@@ -579,7 +597,12 @@ export class WeatherController {
   private async renderChartWind(seq: number, src: ResolvedSource, url: string, force: boolean): Promise<'error' | void> {
     if (this.field.currentUrl) this.field.clear();
     try {
-      await this.flow.show(url, force);
+      await this.flow.show(url, force, () => {
+        if (seq !== this.seq) return;
+        this.flowSource = src;
+        this.applyParticles();
+        this.emit({ kind: 'ready' });
+      });
     } catch (e) {
       if (seq !== this.seq) return;
       console.warn('[kornog] chart wind failed', e);
@@ -593,6 +616,10 @@ export class WeatherController {
     this.applyParticles();
     this.emit({ kind: 'ready' });
   }
+
+  private onMoved = () => {
+    for (const l of [this.flow, this.field, this.iso]) void l.viewMoved();
+  };
 
   private pausePrefetch = () => this.prefetcher.cancel();
 
@@ -722,7 +749,7 @@ export class WeatherController {
   }
 
   /** Particles on a separate wind layer, for layers whose own field has no directions. */
-  private async renderFlow(seq: number, time: Date, model: ModelInfo) {
+  private async renderFlow(seq: number, time: Date, model: ModelInfo, onView: () => void) {
     const s = this.ctx.store.get();
     const layer = getLayer(s.layer)!;
     this.field.setParticles(undefined);
@@ -749,7 +776,11 @@ export class WeatherController {
     }
     this.flowSource = res.source;
     try {
-      await this.flow.show(this.buildUrl(res.source, idx, windVar));
+      await this.flow.show(this.buildUrl(res.source, idx, windVar), false, () => {
+        if (seq !== this.seq) return;
+        this.applyParticles();
+        onView();
+      });
     } catch {
       // The field stays visible, but the previous step's wind must not stay drawn as current
       if (seq === this.seq) {
@@ -864,7 +895,7 @@ export class WeatherController {
     if (force) this.iso.clear();
     this.iso.setContours(style);
     try {
-      await this.iso.show(url);
+      await this.iso.show(url, false, () => {});
     } catch {
       // The field stays usable, but the previous step's isolines must not stay drawn as current
       if (seq === this.isoSeq) {
@@ -918,6 +949,7 @@ export class WeatherController {
     this.prefetcher.cancel();
     this.map.off('movestart', this.pausePrefetch);
     this.map.off('moveend', this.resumePrefetch);
+    this.map.off('moveend', this.onMoved);
     document.removeEventListener('visibilitychange', this.onVisibility);
     for (const u of this.unsubs) u();
     this.listeners.clear();

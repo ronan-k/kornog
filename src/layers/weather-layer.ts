@@ -7,6 +7,14 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { WeatherGpuLayer, type GpuArrowConfig, type GpuContourStyle, type GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
 import type { OmProtocolSettings } from '@openmeteo/weather-map-layer';
 
+/** The part of a field in view, read and shown before the whole of it (see first-view.ts). */
+export interface FirstViewSource {
+  /** Address of the part in view of a field, null when it should be read whole at once. */
+  open(url: string): Promise<string | null>;
+  /** Reads the whole field into the block cache. */
+  warm(url: string, signal: AbortSignal): Promise<void>;
+}
+
 export interface WeatherLayerOptions {
   id: string;
   /** Draw the coloured field; false for particles-only or isolines-only layers. */
@@ -15,6 +23,7 @@ export interface WeatherLayerOptions {
   beforeId?: string;
   settings: OmProtocolSettings;
   onFatal?: (error: Error) => void;
+  firstView?: FirstViewSource;
 }
 
 /** Repaint window after a swap: the 300 ms fade plus time to upload the field. */
@@ -27,6 +36,10 @@ export class WeatherLayer {
   private abort: AbortController | null = null;
   /** The load of `url`, shared by same-URL callers; null once settled or cleared. */
   private loading: Promise<void> | null = null;
+  /** Address of the part of `url` on screen while the rest is being read. */
+  private partUrl: string | null = null;
+  /** The rest of the field is being read: until it is swapped in, the part shown may follow the map. */
+  private warming = false;
   private nudgeUntil = 0;
   private nudgeFrame = 0;
   private opacity = 1;
@@ -46,7 +59,7 @@ export class WeatherLayer {
   }
 
   get currentUrl(): string | null {
-    return this.url;
+    return this.partUrl ?? this.url;
   }
 
   get usesFallback(): boolean {
@@ -56,11 +69,13 @@ export class WeatherLayer {
   /**
    * Load and show an om:// URL; resolves once visible. Newer calls supersede older ones. What is
    * on screen stays until the new field has landed. `force` loads the URL again even when it is
-   * the one shown (new colour scales), still without blanking the layer.
+   * the one shown (new colour scales), still without blanking the layer. `onView` is called when the
+   * part in view is on screen before the whole field.
    */
-  async show(url: string, force = false): Promise<void> {
+  async show(url: string, force = false, onView?: () => void): Promise<void> {
     if (url === this.url && !force) return this.loading ?? undefined;
     this.url = url;
+    this.partUrl = null;
     this.abort?.abort();
     const abort = new AbortController();
     this.abort = abort;
@@ -69,15 +84,17 @@ export class WeatherLayer {
       this.showRaster(url);
       return;
     }
-    const load = this.load(url, abort);
+    const load = this.load(url, abort, force ? undefined : onView);
     this.loading = load;
     return load;
   }
 
-  private async load(url: string, abort: AbortController): Promise<void> {
+  private async load(url: string, abort: AbortController, onView?: () => void): Promise<void> {
     try {
+      if (onView && this.opts.firstView) await this.loadView(url, abort, onView);
       // setUrl keeps only the latest load and swaps it in on the next frame
-      await this.gpu!.setUrl(url, abort.signal);
+      await this.gpu?.setUrl(url, abort.signal);
+      if (this.abort === abort) this.partUrl = null;
       this.nudge();
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return;
@@ -91,6 +108,40 @@ export class WeatherLayer {
     } finally {
       if (this.abort === abort) this.loading = null;
     }
+  }
+
+  /** Show the part in view, then read the rest. A part that cannot be read leaves it to the whole field. */
+  private async loadView(url: string, abort: AbortController, onView: () => void): Promise<void> {
+    const source = this.opts.firstView!;
+    try {
+      if (!(await this.showPart(url, abort))) return;
+      onView();
+      this.warming = true;
+      await source.warm(url, abort.signal);
+    } catch (e) {
+      if (!abort.signal.aborted) console.warn('[kornog] first view failed', e);
+    } finally {
+      if (this.abort === abort) this.warming = false;
+    }
+    abort.signal.throwIfAborted();
+  }
+
+  private async showPart(url: string, abort: AbortController, wanted = () => true): Promise<boolean> {
+    const part = await this.opts.firstView!.open(url);
+    // The whole field, or another one, may have been asked for meanwhile: it must not be replaced
+    if (!part || part === this.partUrl || abort.signal.aborted || !wanted()) return false;
+    await this.gpu?.setUrl(part, abort.signal);
+    if (!this.gpu || abort.signal.aborted || !wanted()) return false;
+    this.partUrl = part;
+    this.nudge();
+    return true;
+  }
+
+  /** The map has moved: while only a part of the field is there, read what is in view now. */
+  async viewMoved(): Promise<void> {
+    const { url, abort } = this;
+    if (!url || !abort || !this.warming) return;
+    await this.showPart(url, abort, () => this.warming && this.abort === abort).catch(() => false);
   }
 
   /**
@@ -117,6 +168,7 @@ export class WeatherLayer {
 
   clear(): void {
     this.url = null;
+    this.partUrl = null;
     this.loading = null;
     this.abort?.abort();
     this.stopNudge();

@@ -18,12 +18,14 @@ import './styles/race.css';
 import './styles/chart.css';
 import type { AppContext } from './app';
 import { createCache } from './data/cache';
+import { EarlyWeather, type EarlyStart } from './data/early';
 import { PointClient } from './data/point-client';
 import { RunResolver, storedRunsProvider } from './data/runs';
 import { WEATHER_ANCHOR, loadBasemap, setBasemapRegionProvider, setPoleFade } from './map/basemap';
+import { firstWeather } from './layers/first-weather';
 import { basemapView, offerChartAtSea } from './map/chart-view';
 import { Connectivity, reportingFetch } from './offline/connectivity';
-import { PinnedBlockCache, setPinnedFileStore } from './offline/pinned-blocks';
+import { blockCacheUrl, PinnedBlockCache, setPinnedFileStore } from './offline/pinned-blocks';
 import { PinnedResponseCache, pin } from './offline/pinned-responses';
 import { RegionStore } from './offline/store';
 import { ScreenWakeLock } from './offline/wake-lock';
@@ -46,7 +48,7 @@ import { LoadingBar, LoadingTracker } from './ui/loading-bar';
 import { Notices } from './ui/notices';
 import { PlaceHour } from './ui/place-hour';
 import { createOfflineBadge, createOfflineNotice, isOffline } from './ui/offline-badge';
-import { StartNote } from './ui/start-note';
+import { StartNote, StillShownNote } from './ui/start-note';
 import { createWelcome } from './ui/welcome';
 import { leaveLightMode, startBootGuard } from './boot-guard';
 import { registerServiceWorker, watchStaleVersion } from './pwa';
@@ -86,6 +88,15 @@ async function boot() {
 
   const { state, invalid } = decodeState(location.search);
   const store = new Store({ ...DEFAULT_STATE, ...state });
+  // The first weather is asked for now, while the code that draws it is loading
+  const early = new EarlyWeather({
+    fetch: (u, i) => fetch(u, i),
+    start: (window as unknown as { __kornogEarly?: EarlyStart }).__kornogEarly,
+    // In the block cache or in a saved region
+    held: async (file) => !!(await cacheStorage()?.match(blockCacheUrl(`${file}/block/0`)))
+  });
+  const first = navigator.onLine ? firstWeather(store.get()) : null;
+  const firstFile = first ? early.begin(first.domain, store.get().time) : null;
   const notices = new Notices();
   const live = h('div.sr-only', { 'aria-live': 'polite', role: 'status' });
   // Persist the API budget ledger and the 429 block across reloads; storage can throw (private mode)
@@ -125,7 +136,7 @@ async function boot() {
   setPinnedFileStore(regions);
   if (cacheApi) await regions.reconcile(cacheApi);
   const connectivity = new Connectivity(navigator, window);
-  const network = reportingFetch(connectivity, (u, i) => fetch(u, i));
+  const network = reportingFetch(connectivity, early.fetcher);
   const runs = new RunResolver(network, storedRunsProvider(regions));
   const responses = createCache();
   const client = new PointClient({ cache: cacheApi ? new PinnedResponseCache(responses, regions, cacheApi) : responses, storage, fetcher: network, offline: () => isOffline(connectivity) });
@@ -353,6 +364,8 @@ async function boot() {
     omBlockCache,
     ChartOverlays,
     WeatherController,
+    boundsOfView,
+    firstViews,
     Observations,
     recoverContext,
     createMap,
@@ -385,6 +398,12 @@ async function boot() {
 
   // Saving a region needs storage for its index and the Cache API for its files
   const blocks = omBlockCache();
+  // The part of the first field in view, read while the map is being built
+  void firstFile?.then((file) => {
+    if (!first || !file || !early.tail(file.url)) return;
+    const s = store.get();
+    firstViews(blocks).prepare(file.url, first.variable, boundsOfView(s, innerWidth, innerHeight), early.tail(file.url));
+  });
   const protocol = { ...defaultOmProtocolSettings, fileReaderConfig: { ...defaultOmProtocolSettings.fileReaderConfig, cache: blocks } };
   const downloader =
     cacheApi && regions.available && blocks instanceof PinnedBlockCache
@@ -476,10 +495,13 @@ async function boot() {
     dimForObs(store.get().obs);
     store.on(['obs'], (s) => dimForObs(s.obs));
 
-    startNote.say(L('Chargement de la couche météo…', 'Loading the weather layer…'));
+    startNote.say(L('Chargement de la météo…', 'Loading the weather…'));
+    const stillShown = new StillShownNote();
+    startNote.el.after(stillShown.el);
     const offlineNotice = createOfflineNotice(notices, connectivity);
     controller.subscribe((s) => {
       offlineNotice(s);
+      stillShown.update(s);
       if (s.kind !== 'loading' && s.kind !== 'resolving') startNote.done();
       if (s.kind === 'error') notices.show({ id: 'layer-error', kind: 'error', text: s.reason ?? L('Erreur de chargement.', 'Loading error.'), actions: [{ label: L('Réessayer', 'Try again'), run: () => controller.retry() }] });
       else notices.dismiss('layer-error');
