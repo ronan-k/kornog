@@ -8,7 +8,7 @@ import type { PointClient } from '../data/point-client';
 import type { Connectivity } from '../offline/connectivity';
 import { OFFLINE_REASONS, type Downloader, type RefusalReason, type StopReason } from '../offline/downloader';
 import { regionBytes, type RegionManifest } from '../offline/regions';
-import { routeKey, type Answer } from '../offline/route-pack';
+import { KEPT_ROUTES, routeKey, type Answer } from '../offline/route-pack';
 import type { RegionStore } from '../offline/store';
 import { clear, h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
@@ -106,6 +106,8 @@ export function createRouteReady(deps: ReadyDeps): RouteReady {
   let marks = true;
   let refusal: RefusalReason | null = null;
   let failure: StopReason | RefusalReason | null = null;
+  /** What was removed to make room for this route. */
+  let made = '';
   /** The download of this line, under way. */
   let working: { id: string; percent: number } | null = null;
   let sizing = 0;
@@ -165,7 +167,15 @@ export function createRouteReady(deps: ReadyDeps): RouteReady {
       const title = old ? L(`Prévision ancienne, reçue ${ago}.`, `Old forecast, received ${ago}.`) : L('La prévision gardée est plus ancienne que ce plan.', 'The forecast kept is older than this plan.');
       return put('todo', title, said + held, { label: L('Actualiser', 'Update'), run: () => void keep() });
     }
-    put('ok', L('Prêt à partir sans réseau.', 'Ready to leave without network.'), said + held, null);
+    put('ok', L('Prêt à partir sans réseau.', 'Ready to leave without network.'), said + made + held, null);
+  }
+
+  /** « Audierne – Le Guilvinec » a été retirée… */
+  function removedText(names: string[]): string {
+    if (!names.length) return '';
+    const list = listed.format(names.map((n) => L(`«\u00a0${n}\u00a0»`, `“${n}”`)));
+    const many = names.length > 1;
+    return L(`${list} ${many ? 'ont été retirées' : 'a été retirée'} de l’appareil\u00a0: ${KEPT_ROUTES}\u00a0routes sont gardées au plus. `, `${list} ${many ? 'were' : 'was'} removed from the device: at most ${KEPT_ROUTES} routes are kept. `);
   }
 
   async function keep() {
@@ -177,12 +187,12 @@ export function createRouteReady(deps: ReadyDeps): RouteReady {
     try {
       const r = await downloads.start(await downloads.planRoute(mine));
       failure = r.status === 'complete' ? null : r.status === 'refused' ? r.refusal : r.stopReason;
-      if (!failure) await downloads.pruneRoutes(deps.inUse()).catch(() => {});
+      if (!failure) made = removedText(await downloads.pruneRoutes(deps.inUse()).catch(() => []));
     } catch {
       failure = 'error';
     }
     working = null;
-    deps.announce(failure ? OFFLINE_REASONS[failure] : L('Route gardée pour partir sans réseau.', 'Route kept to leave without network.'));
+    deps.announce(failure ? OFFLINE_REASONS[failure] : `${L('Route gardée pour partir sans réseau.', 'Route kept to leave without network.')} ${made}`.trim());
     render();
     if (!failure && plan === mine && now() - mine.fetchedAt >= FRESH_MS) deps.onRenewed();
   }
@@ -215,7 +225,9 @@ export function createRouteReady(deps: ReadyDeps): RouteReady {
       failure = null;
       const mine = ++sizing;
       if (plan) {
-        id = routeKey(plan.track);
+        const key = routeKey(plan.track);
+        if (key !== id) made = '';
+        id = key;
         marks = deps.marksKnown(plan.track);
         void downloads.planRoute(plan).then(
           (p) => {

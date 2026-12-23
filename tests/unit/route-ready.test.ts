@@ -40,7 +40,7 @@ function setup(kept: RegionManifest | null = null, patch: Partial<ReadyDeps> = {
     planRoute: vi.fn(async () => sized),
     start: vi.fn(() => new Promise<DownloadResult>((r) => (world.end = r))),
     cancel: vi.fn(),
-    pruneRoutes: vi.fn(async () => {}),
+    pruneRoutes: vi.fn(async (): Promise<string[]> => []),
     subscribe: vi.fn((l: (s: DownloadState) => void) => {
       world.tell = l;
       return () => {};
@@ -93,6 +93,26 @@ describe('what a route takes to sea', () => {
     expect(t.button()).toBeNull();
     expect(t.downloads.pruneRoutes).toHaveBeenCalledWith(['sailing']);
     expect(t.onRenewed).not.toHaveBeenCalled();
+  });
+
+  it('names the older route that made room for this one, on the line and aloud', async () => {
+    const announce = vi.fn();
+    const t = setup(null, { announce });
+    t.downloads.pruneRoutes.mockResolvedValue(['Audierne – Le Guilvinec']);
+    t.ready.show(PLAN);
+    t.button()!.click();
+    await settle();
+    t.world.kept = manifest();
+    t.world.end({ status: 'complete', regionId: id });
+    await settle();
+    expect(t.text()).toContain('Prêt à partir sans réseau');
+    expect(t.text()).toContain('« Audierne – Le Guilvinec » a été retirée');
+    expect(announce.mock.calls.flat().join()).toContain('Audierne – Le Guilvinec');
+    // The plan made again is the same route: still said
+    t.ready.show({ ...PLAN, fetchedAt: NOW + 1 });
+    expect(t.text()).toContain('a été retirée');
+    t.ready.show({ ...PLAN, track: [...TRACK].reverse() });
+    expect(t.text()).not.toContain('a été retirée');
   });
 
   it('names what a cut download left out', () => {

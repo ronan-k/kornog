@@ -846,18 +846,20 @@ describe('a route kept for the sea', () => {
     expect(t.store.get(plan.manifest.id)!.previousUrls).toBeUndefined();
   });
 
-  it('keeps the two last routes, and the one being sailed', async () => {
+  it('keeps the last five routes and the one being sailed, and names those it removes', async () => {
     const t = setup();
     await t.download();
     const ids: string[] = [];
-    for (let i = 0; i < 4; i++) {
+    const gone: string[][] = [];
+    for (let i = 0; i < 7; i++) {
       t.world.now += HOUR;
-      const plan = await t.downloader.planRoute({ ...route, track: TRACK.map((p) => ({ ...p, lon: p.lon - i / 100 })) });
+      const plan = await t.downloader.planRoute({ ...route, name: `Route ${i}`, track: TRACK.map((p) => ({ ...p, lon: p.lon - i / 100 })) });
       ids.push(plan.manifest.id);
       await t.downloader.start(plan);
-      await t.downloader.pruneRoutes([ids[0]]);
+      gone.push(await t.downloader.pruneRoutes([ids[0]]));
     }
-    expect(t.store.list().map((r) => r.id)).toEqual(['r1', ids[0], ids[2], ids[3]]);
+    expect(t.store.list().map((r) => r.id)).toEqual(['r1', ids[0], ...ids.slice(2)]);
+    expect(gone).toEqual([[], [], [], [], [], [], ['Route 1']]);
     expect(t.caches.stores.has(regionCacheName(ids[1]))).toBe(false);
   });
 });

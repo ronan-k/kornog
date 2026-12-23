@@ -373,10 +373,16 @@ export class Downloader {
     return this.withinBudgets(plan);
   }
 
-  /** Remove the routes kept before the last ones, never one of `inUse`. */
-  async pruneRoutes(inUse: readonly string[] = []): Promise<void> {
+  /** Remove the routes kept before the last ones, never one of `inUse`. Returns their names. */
+  async pruneRoutes(inUse: readonly string[] = []): Promise<string[]> {
     const routes = this.deps.store.list().filter((r) => r.route).sort((a, b) => b.savedAt - a.savedAt);
-    for (const r of routes.slice(KEPT_ROUTES)) if (!inUse.includes(r.id) && r.id !== this.activeRegionId) await this.remove(r.id);
+    const removed: string[] = [];
+    for (const r of routes.slice(KEPT_ROUTES)) {
+      if (inUse.includes(r.id) || r.id === this.activeRegionId) continue;
+      await this.remove(r.id);
+      removed.push(r.name);
+    }
+    return removed;
   }
 
   private async size(mode: 'create' | 'update', manifest: RegionManifest, models: { atmosphere: ModelInfo; waves?: ModelInfo }): Promise<DownloadPlan> {

@@ -13,8 +13,12 @@ import { rasterTiles, REGION_LIMITS, regionTiles, type RegionBBox, type Tile } f
  * offline download (REGION_LIMITS.maxTiles), 5 to 20 MB. A day's coastal passage takes 150 to 400.
  */
 export const MAX_ROUTE_TILES = 1_000;
-/** Out and back: older routes are removed when a new one is kept. */
-export const KEPT_ROUTES = 2;
+/**
+ * Older routes are removed when a new one is kept. Five: the legs of a long weekend, or out and back
+ * with a plan B. A coastal passage weighs 5 to 8 MB and the heaviest route 20, so 25 to 100 MB in
+ * all, of the 500 the regions may take (REGION_LIMITS.maxAllRegionsBytes).
+ */
+export const KEPT_ROUTES = 5;
 /** Everything in the box of the route up to this zoom: what is around, seen from far. */
 const OVERVIEW_ZOOM = 8;
 /** Water kept on each side of the track, km, by zoom: a detour at sea, then the marks passed close to. */
