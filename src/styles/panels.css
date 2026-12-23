@@ -783,6 +783,103 @@
 .tide-none {
   margin-bottom: var(--space-4);
 }
+
+/* ---------- Sill and drying berth: the hours, then the fold where the height is typed ---------- */
+.sill {
+  margin-bottom: var(--space-4);
+}
+/* What takes the focus stays clear of the bar that sticks to the top of the tab, its label with it */
+.sill :is(h3, summary, button) {
+  scroll-margin-top: 5rem;
+}
+.sill h3:focus {
+  outline: none;
+}
+.sill__input {
+  scroll-margin-top: 10rem;
+}
+.sill p {
+  max-width: 75ch;
+  margin: 0 0 var(--space-1);
+}
+.sill .sill__answer {
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  font-variant-numeric: tabular-nums;
+}
+.sill__days {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.sill__days li {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+.sill__day {
+  min-width: 4em;
+  color: var(--color-text-muted);
+}
+.sill__fold > summary {
+  display: list-item;
+  width: fit-content;
+  padding-block: calc((var(--touch-target) - 1.4em) / 2);
+  color: var(--color-accent);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  cursor: pointer;
+}
+.sill__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  max-width: 24rem;
+  padding-bottom: var(--space-3);
+}
+.sill__form label {
+  color: var(--color-text);
+}
+.sill__input {
+  width: 6.5em;
+  min-width: 0;
+  /* Under 16 px a phone zooms the page on focus */
+  font-size: max(1rem, var(--font-size-md));
+}
+.sill__input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+.sill__error {
+  color: var(--color-danger);
+}
+.sill__below {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+  font-size: var(--font-size-sm);
+}
+.sill__below input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--color-accent-fill);
+}
+.sill__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sill__actions .btn {
+  max-width: 100%;
+  white-space: normal;
+}
 .land-note {
   display: flex;
   flex-wrap: wrap;

@@ -12,7 +12,7 @@ import { formatDay } from './charts';
 const HOUR = 3600;
 /** From this far on, the port's tide is not the tide of the place. */
 const NEIGHBOUR_KM = 3;
-const TIDE_TABLES = 'https://maree.shom.fr/';
+export const TIDE_TABLES = 'https://maree.shom.fr/';
 const STREAM_ATLAS = 'https://data.shom.fr/';
 
 const clock = (t: number, tz: string) => new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(t * 1000);
@@ -79,7 +79,7 @@ export function tideNotes(tides: PlaceTides): string {
   return L(`Marée tirée d’un modèle : heures à une demi-heure près, davantage au fond des baies et dans les estuaires. ${heights}`, `Tide taken from a model: times to within half an hour, worse at the head of bays and in estuaries. ${heights}`);
 }
 
-const outside = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text, h('span.sr-only', null, L(' (nouvel onglet)', ' (new tab)')));
+export const outside = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text, h('span.sr-only', null, L(' (nouvel onglet)', ' (new tab)')));
 
 export function tideSource(tides: PlaceTides, withCoefficient: boolean): HTMLElement {
   return h(

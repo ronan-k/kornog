@@ -32,6 +32,7 @@ import {
 import { fmtConverted, num, yFloor } from './meteogram';
 import { officialNote } from './official';
 import { createObservedLevel } from './observed-level';
+import { createSillCard, type SillCard } from './sill-view';
 import { BMS_FORCE, bulletinText, fromCompass, seaBulletin } from './sailing';
 import { approxClock, coefficientLabel, slackSentence, streamSentence, streamSource, streamSpeed, tideList, tideNotes, tideSource, tideTitle } from './tide-view';
 import { h, token } from '../ui/dom';
@@ -83,6 +84,8 @@ export function marineUrl(lat: number, lon: number): string {
 export function createMarineTab(ctx: AppContext, place: { lat: number; lon: number }, cb?: PlaceCallbacks): TabView {
   const url = marineUrl(place.lat, place.lon);
   const windRequest = windUrl(place.lat, place.lon);
+  // One for the life of the tab: a redraw must not take what is being typed
+  const sill = createSillCard(ctx, place);
   const loader = new TabLoader<MarineResponse>(ctx, {
     skeletonCount: 3,
     zoom: '48h',
@@ -110,9 +113,18 @@ export function createMarineTab(ctx: AppContext, place: { lat: number; lon: numb
     },
     empty: (d) => (hasMarineData(d) ? null : NO_MARINE_DATA),
     emptyOnError: (err) => (err instanceof UpstreamError && err.status >= 400 && err.status < 500 ? NO_MARINE_DATA : null),
-    withoutData: () => knownWithoutNetwork(place, ctx.settings.get().units, Date.now() / 1000, Intl.DateTimeFormat().resolvedOptions().timeZone),
+    withoutData: () => {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const now = Date.now() / 1000;
+      const el = knownWithoutNetwork(place, ctx.settings.get().units, now, zone);
+      if (el && placeTides(place.lat, place.lon, [], null, now, now + 3600).kind === 'port') {
+        sill.draw(zone);
+        el.append(sill.el);
+      }
+      return el;
+    },
     onLoaded: (d) => reportZone(cb, d),
-    draw: (d, body, charts) => drawMarine(ctx, place, d, body, charts)
+    draw: (d, body, charts) => drawMarine(ctx, place, d, body, charts, sill)
   });
   void loader.load();
   return { el: loader.el, render: () => loader.render(), suspend: () => loader.suspend(), destroy: () => loader.destroy() };
@@ -146,7 +158,7 @@ export function formatCurrent(ms: number | null | undefined, prefs: UnitPrefs): 
   return currentText(ms === null || ms === undefined ? null : convert(ms, 'speed', prefs), prefs);
 }
 
-async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, d: MarineResponse, body: HTMLElement, charts: ChartGroup): Promise<void> {
+async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, d: MarineResponse, body: HTMLElement, charts: ChartGroup, sill: SillCard): Promise<void> {
   const prefs = ctx.settings.get().units;
   const time = d.hourly.time.map(Number);
   const zone = { tz: d.timezone, offset: d.utc_offset_seconds };
@@ -190,6 +202,8 @@ async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, 
 
   drawBulletin(ctx, d, body, time, zone);
   await drawTide(ctx, place, d, body, charts, time, zone, sync);
+  sill.draw(zone.tz);
+  body.append(sill.el);
   body.append(createObservedLevel(ctx, place, {}, zone.tz));
   await drawStream(place, body, charts, zone, prefs);
 

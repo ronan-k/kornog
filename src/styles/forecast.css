@@ -366,6 +366,15 @@
   color: var(--color-text-muted);
 }
 
+.today__sill {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+  font-variant-numeric: tabular-nums;
+}
+.today__sill-note {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
 .today__stream {
   padding: var(--space-1) var(--space-2);
   border-left: 3px solid var(--color-warning);

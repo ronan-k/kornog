@@ -17,6 +17,7 @@ import { createChangeLine, changeMemory, seenSnapshot, type ChangeLine } from '.
 import { errorState, formatFetchedAt, skeleton } from './charts';
 import { defaultChoice, halfDays, rankSpots, rateHalfDay, type Choice, type Half, type Kind, type Rating } from './half-day';
 import { fillObservedLine } from './observed-line';
+import { sillLine } from './sill-view';
 import { fetchSources } from './sources';
 import { createToday, type TodayView } from './today';
 
@@ -161,7 +162,7 @@ export class HomeCard {
       this.data = null;
       this.places = places;
       this.changes = createChangeLine(this.ctx, home);
-      this.today = createToday(this.ctx, home, { compact: true, changes: this.changes.el, openLimits: () => this.openHome('window') });
+      this.today = createToday(this.ctx, home, { compact: true, changes: this.changes.el, sill: (zone) => sillLine(this.ctx, home, zone), openLimits: () => this.openHome('window') });
       this.answer.replaceChildren(this.today.el);
       fillObservedLine(this.today.observed, this.ctx, home);
     }
