@@ -34,6 +34,35 @@ describe('the next hours of a pass', () => {
       expect(x.leave!.breaches).toContain('wave');
     }
   });
+  it('offers a departure that holds: the plan made from it finds the hour good, not at the edge of the window', async () => {
+    // Tonight the boat is slower than on the days after: shifting tonight's passage lands early in the window
+    const boat = (dep: number, slowMin: number) => {
+      const min = dep < DEP + 2 * H ? 90 + slowMin : 90;
+      return [{ ...RAZ[0], tMs: dep }, { ...RAZ[1], tMs: dep + min * MIN }];
+    };
+    for (const slowMin of [0, 15, 30, 45]) {
+      const real = (dep: number) => steadySail(boat(dep, slowMin))(dep);
+      const start = gateCrossings(boat(DEP, slowMin));
+      const [p] = await passHours(start, DEP, LIMITS, { sail: real, notBeforeMs: DEP, ...now });
+      const offered = p.hours.filter((x) => x.leave);
+      expect(offered.length).toBeGreaterThan(0);
+      for (const { window: w, leave } of offered) {
+        const [c] = (real(leave!.departureMs) as { gates: GateCrossing[] }).gates;
+        expect(Math.abs(c.atMs - (w.fromMs + w.toMs) / 2)).toBeLessThanOrEqual(5 * MIN);
+        const best = [-10, -5, 0, 5, 10].some((d) => (real(leave!.departureMs + d * MIN) as { gates: GateCrossing[] }).gates[0].state === 'good');
+        if (best) expect(c.state).toBe('good');
+      }
+    }
+  });
+  it('a pass at the start of the way, at the end of its window when leaving at once, is still offered', async () => {
+    const [w] = gateWindows(gatesAt(DEP)[0].gate, gatesAt(DEP)[0].way, DEP, DEP + 72 * H);
+    // Leaving now, the boat gets there five minutes before the window closes
+    const under = gatesAt(DEP)[0].atMs - DEP;
+    const from = w.toMs - 5 * MIN - under;
+    const [p] = await passHours(gatesAt(from), from, LIMITS, { sail, notBeforeMs: from, ...now });
+    expect(p.hours[0].window).toEqual(w);
+    expect(p.hours[0].leave).not.toBeNull();
+  });
   it('without a forecast that far, the hours stay and only the departure is missing', async () => {
     const blind = (t: number): DepartureEval => ({ ok: false, departureMs: t, reason: 'no wind' });
     const [p] = await passHours(gatesAt(DEP), DEP, LIMITS, { sail: blind, notBeforeMs: DEP, ...now });
@@ -73,6 +102,12 @@ describe('told', () => {
     expect(t).toContain('à 25 min près');
     v.root.querySelector<HTMLButtonElement>('.gates__hours button')!.click();
     expect(onLeave).toHaveBeenCalledWith(at(24, 19, 15));
+  });
+  it('an hour that stays tight whatever the departure is said to be so before it is taken', () => {
+    const tight = { ok: true, departureMs: at(24, 19, 15), breaches: [], gates: [{ ...raz, atMs: at(24, 23, 23), state: 'tight' }] } as never;
+    const v = renderGates({ gates: [raz], passages: [], startMs: at(24, 9), onLeave: vi.fn() })!;
+    v.hours([{ ...list, hours: [{ window: list.hours[0].window, leave: tight }] }]);
+    expect(plain(v.root.querySelector('.gates__hours')?.textContent)).toMatch(/Partir jeu\. 24,? 19:15 ?heure juste : peu de marge/);
   });
   it('when no hour is sure, when the stream turns', () => {
     const v = renderGates({ gates: [{ ...raz, none: 'strong' }], passages: [], onLeave: vi.fn() })!;

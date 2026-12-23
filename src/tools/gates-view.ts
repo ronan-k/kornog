@@ -69,7 +69,14 @@ export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units:
 /** The next hours of a pass, folded when the one planned is right. */
 function hoursNode(p: PassHours, open: boolean, onLeave: (ms: number) => void): HTMLElement {
   const title = L(`${p.gate.name}, prochaines bonnes heures`, `${p.gate.name}, next right times`);
-  const said = (r: JudgedOk) => (over(r) ? L(`hors de vos limites : ${over(r)}`, `outside your limits: ${over(r)}`) : r.breaches.length ? L('météo pas toute connue', 'weather not all known') : '');
+  const said = (r: JudgedOk) =>
+    [
+      // Told before the tap: the plan will say the same
+      r.gates?.some((g) => g.gate.id === p.gate.id && g.state === 'tight') && L('heure juste : peu de marge', 'fine timing: little margin'),
+      over(r) ? L(`hors de vos limites : ${over(r)}`, `outside your limits: ${over(r)}`) : r.breaches.length ? L('météo pas toute connue', 'weather not all known') : ''
+    ]
+      .filter(Boolean)
+      .join(' · ');
   const row = ({ window: w, leave }: PassHours['hours'][number]) => {
     const when = leave && dayHm.format(leave.departureMs);
     return h(

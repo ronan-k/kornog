@@ -52,22 +52,29 @@ const ahead = (c: GateCrossing, startMs: number, notBeforeMs: number): TideWindo
     .filter((w) => w.toMs - (c.atMs - startMs) >= notBeforeMs)
     .sort((a, b) => a.fromMs - b.fromMs);
 
-/** The departure whose passage falls in the window: the route sailed again until it does. */
+/**
+ * The departure whose passage falls nearest to the middle of the window: the route sailed again until it
+ * does. The first one inside is not enough: at the edge, the plan made from it calls its hour too tight.
+ */
 function leaveFor(c: GateCrossing, w: TideWindow, startMs: number, limits: DepartureLimits, sail: (t: number) => DepartureEval, notBeforeMs: number): JudgedOk | null | 'missed' {
   const mid = (w.fromMs + w.toMs) / 2;
-  let t = startMs + mid - c.atMs;
+  const first = Math.ceil(notBeforeMs / STEP_MS) * STEP_MS;
+  let best: { off: number; leave: JudgedOk } | null = null;
+  let t = Math.max(first, Math.round((startMs + mid - c.atMs) / STEP_MS) * STEP_MS);
   for (let i = 0; i < TRIES; i++) {
-    t = Math.max(Math.ceil(notBeforeMs / STEP_MS) * STEP_MS, Math.round(t / STEP_MS) * STEP_MS);
     const e = sail(t);
-    if (!e.ok) return null;
+    if (!e.ok) break;
     const at = nearest(e.gates ?? [], c, mid)?.atMs;
-    if (at === undefined) return null;
-    if (at >= w.fromMs && at <= w.toMs) return judge(e, limits);
+    if (at === undefined) break;
+    const off = Math.abs(at - mid);
+    if (at >= w.fromMs && at <= w.toMs && (!best || off < best.off)) best = { off, leave: judge(e, limits) };
     // Leaving at once, the pass is reached after the window has closed
-    if (t < notBeforeMs + STEP_MS && at > w.toMs) return 'missed';
-    t += mid - at;
+    if (t === first && at > w.toMs) return best?.leave ?? 'missed';
+    const next = Math.max(first, Math.round((t + mid - at) / STEP_MS) * STEP_MS);
+    if (next === t) break;
+    t = next;
   }
-  return null;
+  return best?.leave ?? null;
 }
 
 const errorOf = (c: GateCrossing, startMs: number) => Math.ceil(timingErrorMin(c.atMs - startMs) / 5) * 5;
