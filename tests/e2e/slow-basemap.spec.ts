@@ -14,7 +14,7 @@ const shot = async (page: Page, name: string) => {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
 };
 const leaveUnderWay = (page: Page) => page.addInitScript((s) => {
-  if (!localStorage.getItem('kornog.nav.v1')) localStorage.setItem('kornog.nav.v1', JSON.stringify({ ...s, seenMs: Date.now() }));
+  if (!localStorage.getItem('kornog.nav.session.v1')) localStorage.setItem('kornog.nav.session.v1', JSON.stringify({ ...s, seenMs: Date.now() }));
 }, LEFT);
 /** Average colour of the map alone in a square around a point of the screen. */
 async function colourAt(page: Page, x: number, y: number): Promise<number[]> {

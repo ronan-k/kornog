@@ -6,7 +6,9 @@ import type { RoutePoint } from '../state/route-link';
 import { parseStoredObject, safeStorage } from '../state/storage';
 import type { NavPoint } from './nav-math';
 
-const KEY = 'kornog.nav.v1';
+const KEY = 'kornog.nav.session.v1';
+/** The key of the settings (nav-settings.ts), where the route was written too until December 2026. */
+const OLD_KEY = 'kornog.nav.v1';
 /** Not sailed for this long: another day. */
 export const SESSION_KEPT_MS = 24 * 3_600_000;
 
@@ -56,8 +58,30 @@ export function saveSession(s: NavSession, now: number): void {
   }
 }
 
+/** A route found under the key of the settings; settings are not one. */
+const oldRecord = (): string | null => {
+  const raw = safeStorage()?.getItem(OLD_KEY) ?? null;
+  return Array.isArray(parseStoredObject(raw).points) ? raw : null;
+};
+
+/** The route kept, taken away from the settings first if it is still among them. */
+function readRecord(): string | null | undefined {
+  const own = safeStorage()?.getItem(KEY);
+  if (own) return own;
+  const old = oldRecord();
+  if (old === null) return own;
+  try {
+    safeStorage()?.setItem(KEY, old);
+    safeStorage()?.setItem(OLD_KEY, '');
+  } catch {
+    // no room to move it: read where it is
+  }
+  return old;
+}
+
 export function clearSession(): void {
   try {
+    if (oldRecord() !== null) safeStorage()?.setItem(OLD_KEY, '');
     safeStorage()?.setItem(KEY, '');
   } catch {
     // nothing was kept either
@@ -67,7 +91,7 @@ export function clearSession(): void {
 export function loadSession(now: number): NavSession | null {
   let raw: string | null | undefined;
   try {
-    raw = safeStorage()?.getItem(KEY);
+    raw = readRecord();
   } catch {
     return null;
   }
