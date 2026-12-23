@@ -671,3 +671,68 @@ describe('right or left on the first beat', () => {
     expect(q.$('race-first-beat').hidden).toBe(true);
   });
 });
+
+describe('« Réglages avancés » of each race screen', () => {
+  const fold = (view: string) => {
+    const all = document.querySelectorAll<HTMLDetailsElement>(`.race-view--${view} details.advanced`);
+    expect(all).toHaveLength(1);
+    expect(all[0].open).toBe(false);
+    expect(all[0].querySelector('details')).toBeNull();
+    const root = document.querySelector(`.race-view--${view}`)!;
+    // The last thing of the screen
+    let e: Element = root;
+    while (e !== all[0] && e.lastElementChild) e = e.lastElementChild;
+    expect(e).toBe(all[0]);
+    return all[0];
+  };
+  const text = (e: Element | null) => (e?.textContent ?? '').replace(/[\u00a0\u202f]/g, ' ');
+  const title = (f: Element) => text(f.querySelector('summary'));
+  const press = (f: Element, name: RegExp) => [...f.querySelectorAll<HTMLButtonElement>('button')].find((b) => name.test(b.getAttribute('aria-label') ?? text(b)))!.click();
+
+  it('start: the sequence and the line in sight; the bow offset, the sound and the buzzer folded, the offset said', async () => {
+    const p = mount({ line });
+    p.race.open();
+    await p.pass(10);
+    const f = fold('start');
+    expect(f.contains(p.$('race-ping-pin'))).toBe(false);
+    expect(text(p.$('race-bow'))).toBe('Étrave comptée 5 m devant le téléphone.');
+    press(f, /Du téléphone à l’étrave.*plus/);
+    press(f, /^Son$/);
+    expect(title(f)).toBe('Réglages avancés · 2 modifiés');
+    await p.pass(1100);
+    expect(text(p.$('race-bow'))).toBe('Étrave comptée 6 m devant le téléphone.');
+    f.querySelector<HTMLButtonElement>('.advanced__reset')!.click();
+    expect(p.data().settings).toMatchObject({ bowM: 5, sound: true });
+    expect(title(f)).toBe('Réglages avancés');
+  });
+
+  it('wind: the current is said in sight, its figures are folded with the duration and the variation', async () => {
+    const p = mount({ line });
+    p.race.open();
+    await p.pass(10);
+    p.click('race-tab-wind');
+    await p.pass(10);
+    const f = fold('wind');
+    expect(f.contains(p.$('race-hours'))).toBe(true);
+    expect(f.contains(p.$('race-current-line'))).toBe(false);
+    press(f, /Sans courant/);
+    expect(text(p.$('race-current-line'))).toBe('Courant : nul');
+    press(f, /Déclinaison.*plus/);
+    expect(title(f)).toBe('Réglages avancés · 2 modifiés');
+    f.querySelector<HTMLButtonElement>('.advanced__reset')!.click();
+    await p.pass(10);
+    expect(p.data().settings.declination).toBe(0);
+    expect(p.data().current?.source).not.toBe('manual');
+    expect(title(f)).toBe('Réglages avancés');
+  });
+
+  it('leg: the target is said, its setting folded', async () => {
+    const p = mount({ line });
+    p.race.open();
+    await p.pass(10);
+    p.click('race-tab-leg');
+    await p.pass(10);
+    fold('leg');
+    expect(text(p.$('race-target'))).toMatch(/^Cible : \d+ % de la polaire\.$/);
+  });
+});

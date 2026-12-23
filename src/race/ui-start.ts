@@ -3,6 +3,7 @@
  * rail places the boat between « late » and « early », its marker as wide as the GPS is unsure.
  */
 import { L } from '../i18n';
+import { advancedFold, differing } from '../ui/advanced';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import type { LineEndId } from './line';
@@ -11,7 +12,8 @@ import { bearingOf, MS_PER_KN, polar, toLocal } from './plane';
 import { courseName, hasTwoEnds, markTarget, midpoint } from './course';
 import { OLD_WIND_MS, type Snapshot } from './session';
 import { formatClock, nextOfficial, sequenceMinutes, syncTarget } from './timer';
-import { block, button, choice, dayTime, deg3, duration, holdButton, minutesInWords, note, num, readout, since, stepper, svg, type Tone } from './ui-parts';
+import { button, choice, dayTime, deg3, duration, holdButton, minutesInWords, note, num, readout, since, stepper, svg, type Tone } from './ui-parts';
+import { emptyRace } from './store';
 import { startSentence } from './ui-gun';
 import { createRelay, relayReason } from './ui-relay';
 import { canVibrate } from './ui-sound';
@@ -202,11 +204,20 @@ export function createStartView(ui: RaceUi): RaceView {
       return more;
     });
   }, { testId: 'race-place-line' });
-  const settings = block(
-    L('Réglages du départ', 'Start settings'),
+  const lineRow = h('div.race-row', null, ui.hasMap ? place : null, holdButton(L('Effacer la ligne', 'Clear the line'), () => session.clearLine()));
+  /** Over the line or not depends on it: said, its setting being folded. */
+  const bowNote = h('p.race-note', { 'data-testid': 'race-bow' });
+  const { settings: usual } = emptyRace();
+  const settings = advancedFold(
+    {
+      testid: 'race-start-advanced',
+      changed: () => differing(session.data.settings, usual, ['bowM', 'sound', 'vibrate']),
+      reset: () => {
+        for (const k of ['bowM', 'sound', 'vibrate'] as const) session.setSetting(k, usual[k]);
+      }
+    },
     bow.el,
     h('div.race-row', null, sound.b, canVibrate() ? buzz.b : null, button(L('Tester le son', 'Test the sound'), () => (ui.sound.unlock(), ui.sound.play('signal', session.data.settings)))),
-    h('div.race-row', null, ui.hasMap ? place : null, holdButton(L('Effacer la ligne', 'Clear the line'), () => session.clearLine())),
     canVibrate() ? null : note(L('Ce navigateur ne sait pas vibrer (c’est le cas de Safari sur iPhone) : comptez sur le son et l’écran.', 'This browser cannot vibrate (Safari on iPhone is one of them): rely on the sound and the screen.')),
     note(L('Le pavillon fait foi, pas le son (RCV 26) : calez le compte à rebours sur les signaux visuels du comité.', 'Times are taken from the flags, not the sound (RRS 26): sync the countdown to the race committee’s visual signals.')),
     note(L('Un GPS de téléphone se trompe de quelques mètres, soit souvent plus d’une demi-longueur : dans la marge affichée, seul le comité sait qui est au-dessus.', 'A phone GPS is a few metres out, often more than half a boat length: within the margin shown, only the race committee knows who is over the line.')),
@@ -214,7 +225,7 @@ export function createStartView(ui: RaceUi): RaceView {
   );
 
   const rules = h('p.race-rules', null, L('Avant de courir, vérifiez dans l’avis de course et les instructions que cette aide électronique est autorisée (RCV 41, aide extérieure).', 'Before racing, check in the notice of race and the sailing instructions that this electronic aid is allowed (RRS 41, outside help).'));
-  const el = h('div.race-view.race-view--start', null, h('div.race-start__main', null, band, idle, mute, counting, rail), h('div.race-start__line', null, grid, line, more), h('div.race-start__more', null, running, rules, settings));
+  const el = h('div.race-view.race-view--start', null, h('div.race-start__main', null, band, idle, mute, counting, rail), h('div.race-start__line', null, grid, bowNote, line, lineRow, more), h('div.race-start__more', null, running, rules, settings.root));
 
   /* ---------------------------------------------------------------- readings */
 
@@ -356,6 +367,9 @@ export function createStartView(ui: RaceUi): RaceView {
       seq.refresh();
       free.refresh();
       bow.refresh();
+      const { bowM } = session.data.settings;
+      bowNote.textContent = bowM ? L(`Étrave comptée ${bowM}\u00a0m devant le téléphone.`, `Bow counted ${bowM}\u00a0m ahead of the phone.`) : L('Téléphone supposé à l’étrave.', 'Phone assumed to be at the bow.');
+      settings.sync();
       sound.sync();
       buzz.sync();
       for (const end of ['pin', 'committee'] as const) {

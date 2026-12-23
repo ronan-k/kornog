@@ -1387,7 +1387,7 @@ html[data-race-night] .race-boat--other path {
     align-items: start;
   }
   .race[data-map='off'] .race-view--start .race-start__more,
-  .race[data-map='off'] .race-view--wind > .race-note {
+  .race[data-map='off'] .race-view--wind > :is(.race-note, .advanced) {
     grid-column: 1 / -1;
   }
   .race[data-map='off'] .race-key {
@@ -1439,14 +1439,14 @@ html[data-race-night] .race-boat--other path {
     grid-template-rows: auto auto 1fr;
     gap: var(--space-2) var(--space-3);
   }
-  .race[data-map='off'] .race-view--leg > :not(.race-key, .race-block) {
+  .race[data-map='off'] .race-view--leg > :not(.race-key, .race-block, .advanced) {
     grid-column: 2;
   }
   .race[data-map='off'] .race-view--leg > .race-key {
     grid-area: 1 / 1 / 4 / 2;
     align-self: start;
   }
-  .race[data-map='off'] .race-view--leg > .race-block {
+  .race[data-map='off'] .race-view--leg > :is(.race-block, .advanced) {
     grid-column: 1 / -1;
   }
   .race[data-map='off'] .race-key .race-num {

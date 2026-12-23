@@ -1,5 +1,6 @@
 /** On the leg: speed against the target, angle, the way to the layline, and which tack pays. */
 import { L } from '../i18n';
+import { advancedFold } from '../ui/advanced';
 import { h } from '../ui/dom';
 import { boatButton } from '../tools/boat-picker';
 import { loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, savePolarPrefs } from '../tools/polars';
@@ -60,6 +61,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
     announce: ui.ctx.announce,
     onChange: () => {
       efficiency.refresh();
+      sayShare();
       onPolar();
     }
   });
@@ -69,6 +71,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
     set: (v) => {
       savePolarPrefs({ ...prefs(), efficiency: v / 100 });
       boat.refresh();
+      sayShare();
       onPolar();
     },
     step: 1,
@@ -76,10 +79,13 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
     max: MAX_EFFICIENCY * 100,
     format: (v) => L(`${num(v)} %`, `${num(v)}%`)
   });
-  const polar = block(L('Polaire', 'Polar'), boat.root, efficiency.el, note(L('Les vitesses ORC d’un modèle sont celles d’un bateau bien mené : réglez la cible sur ce que le vôtre atteint.', 'The ORC speeds of a model are those of a well-sailed boat: set the target to what yours reaches.')));
+  const share = h('p.race-note', { 'data-testid': 'race-target' });
+  const polar = block(L('Polaire', 'Polar'), boat.root, share);
+  const advanced = advancedFold({ testid: 'race-leg-advanced' }, efficiency.el, note(L('Les vitesses ORC d’un modèle sont celles d’un bateau bien mené : réglez la cible sur ce que le vôtre atteint.', 'The ORC speeds of a model are those of a well-sailed boat: set the target to what yours reaches.')));
   const finish = holdButton(L('Arrivée', 'Finish'), () => session.finish());
 
-  const el = h('div.race-view.race-view--leg', null, head, key, h('div.race-leg__say', null, need, shift, arrival, tacks), h('div.race-row', null, finish), polar);
+  const el = h('div.race-view.race-view--leg', null, head, key, h('div.race-leg__say', null, need, shift, arrival, tacks), h('div.race-row', null, finish), polar, advanced.root);
+  const sayShare = () => (share.textContent = L(`Cible\u00a0: ${num(prefs().efficiency * 100)}\u00a0% de la polaire.`, `Target: ${num(prefs().efficiency * 100)}% of the polar.`));
 
   function why(s: Snapshot): string {
     if (s.stale) return L('GPS muet : les chiffres reviendront avec la position.', 'GPS silent: the numbers will come back with the position.');
@@ -166,6 +172,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
       finish.hidden = session.phase !== 'racing';
       boat.refresh();
       efficiency.refresh();
+      sayShare();
     }
   };
 }

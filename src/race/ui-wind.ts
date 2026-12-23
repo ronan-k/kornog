@@ -1,5 +1,6 @@
 /** Wind screen: the wind now, from the tacks or by hand, its shifts so far, and the forecast briefing. */
 import { L } from '../i18n';
+import { advancedFold } from '../ui/advanced';
 import { h } from '../ui/dom';
 import { angleDiff } from '../tools/nav-math';
 import type { Briefing } from './briefing';
@@ -219,18 +220,40 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   const curNote = h('p.race-note', { 'data-testid': 'race-current' });
 
   const clearLog = holdButton(L('Effacer les relevés', 'Clear the readings'), () => session.clearLog(), 'race-clear-log');
-  const windBlock = block(L('Vent sur le parcours', 'Wind on the course'), now, from, dir.el, force.el, useForecast);
-  const before = block(L('Avant le départ', 'Before the start'), startAt.el, shortcuts, hours.el, headline, side, hourly, byModel, retry);
-  const measure = h('details.race-fold', { 'data-testid': 'race-measure-fold' }, h('summary', null, L('Mesurer au près', 'Measure it upwind')), h('div.race-fold__body', null, capA.el, capB.el, compute, result, angle, forget, declination.el));
-  const shifts = block(L('Bascules', 'Shifts'), chart, stats, h('div.race-row', null, clearLog), note(L('Chaque vent saisi ou mesuré par deux virements s’ajoute ici. En course, Kornog le mesure seul quand vous virez après 20 secondes stables sur chaque bord. Le courant indiqué plus bas est retiré ; la dérive et un courant mal connu faussent la mesure de quelques degrés.', 'Every wind you enter or measure on two tacks is added here. While racing, Kornog measures it by itself when you tack after 20 steady seconds on each tack. The current given below is taken out; leeway and a poorly known current put the measurement out by a few degrees.')));
-  const curTitle = h('span');
-  const current = h('details.race-fold', { 'data-testid': 'race-current-fold' }, h('summary', null, curTitle), h('div.race-fold__body', null, curNote, set.el, drift.el, h('div.race-row', null, button(L('Courant prévu', 'Forecast current'), deps.forecastCurrent), button(L('Sans courant', 'No current'), () => session.setCurrent({ kn: 0, to: 0, source: 'manual' })))));
+  const curTitle = h('p.race-note', { 'data-testid': 'race-current-line' });
+  const windBlock = block(L('Vent sur le parcours', 'Wind on the course'), now, from, curTitle, dir.el, force.el, useForecast);
+  const before = block(L('Avant le départ', 'Before the start'), startAt.el, shortcuts, headline, side, hourly, byModel, retry);
+  const measure = h('details.race-fold', { 'data-testid': 'race-measure-fold' }, h('summary', null, L('Mesurer au près', 'Measure it upwind')), h('div.race-fold__body', null, capA.el, capB.el, compute, result, angle, forget));
+  const shifts = block(L('Bascules', 'Shifts'), chart, stats, h('div.race-row', null, clearLog), note(L('Chaque vent saisi ou mesuré par deux virements s’ajoute ici. En course, Kornog le mesure seul quand vous virez après 20 secondes stables sur chaque bord. Le courant indiqué plus haut est retiré ; la dérive et un courant mal connu faussent la mesure de quelques degrés.', 'Every wind you enter or measure on two tacks is added here. While racing, Kornog measures it by itself when you tack after 20 steady seconds on each tack. The current given above is taken out; leeway and a poorly known current put the measurement out by a few degrees.')));
+  const usualHours = deps.hours();
+  const advanced = advancedFold(
+    {
+      testid: 'race-wind-advanced',
+      changed: () => [deps.hours() !== usualHours, session.data.settings.declination !== 0, cur()?.source === 'manual'].filter(Boolean).length,
+      reset: () => {
+        if (deps.hours() !== usualHours) deps.setHours(usualHours);
+        session.setSetting('declination', 0);
+        if (cur()?.source === 'manual') deps.forecastCurrent();
+        // No forecast here: unknown, and said so
+        if (cur()?.source === 'manual') session.setCurrent(null);
+        rebuild();
+      }
+    },
+    hours.el,
+    declination.el,
+    h('h3', null, L('Courant', 'Current')),
+    curNote,
+    set.el,
+    drift.el,
+    h('div.race-row', null, button(L('Courant prévu', 'Forecast current'), deps.forecastCurrent), button(L('Sans courant', 'No current'), () => session.setCurrent({ kn: 0, to: 0, source: 'manual' })))
+  );
   const el = h(
     'div.race-view.race-view--wind',
     null,
     h('div', null, windBlock, shifts),
-    h('div', null, measure, current),
-    note(L('Girouette, speedo et compas du bord ne sont pas lus : une page web n’a pas accès au réseau NMEA, et un serveur Signal K ne répond à une page sécurisée que s’il a un certificat reconnu par le téléphone, ce qui est rare à bord.', 'The boat’s wind vane, log and compass are not read: a web page has no access to the NMEA network, and a Signal K server answers a secure page only if it has a certificate the phone recognises, which is rare on board.'))
+    h('div', null, measure),
+    note(L('Girouette, speedo et compas du bord ne sont pas lus : une page web n’a pas accès au réseau NMEA, et un serveur Signal K ne répond à une page sécurisée que s’il a un certificat reconnu par le téléphone, ce qui est rare à bord.', 'The boat’s wind vane, log and compass are not read: a web page has no access to the NMEA network, and a Signal K server answers a secure page only if it has a certificate the phone recognises, which is rare on board.')),
+    advanced.root
   );
 
   let phaseShown = '';
@@ -259,6 +282,7 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
     curTitle.textContent = !c ? L('Courant : inconnu', 'Current: unknown') : c.kn < 0.05 ? L('Courant : nul', 'Current: none') : L(`Courant : ${num(c.kn, 1)} nd vers le ${deg3(c.to)}`, `Current: ${num(c.kn, 1)} kn towards ${deg3(c.to)}`);
     const time = c?.source === 'forecast' && c.for !== undefined ? L(`, prévu pour ${dayTime(c.for)}`, `, forecast for ${dayTime(c.for)}`) : '';
     curNote.textContent = !c ? L('Courant inconnu : laylines calculées sans lui.', 'Current unknown: laylines worked out without it.') : c.kn < 0.05 ? L(`Sans courant${time}.`, `No current${time}.`) : L(`${num(c.kn, 1)} nd vers le ${deg3(c.to)} vrai${time} (${c.source === 'forecast' ? 'modèle océanique à 8 km : ne voit ni les passes ni les veines côtières' : 'saisi à bord'}).`, `${num(c.kn, 1)} kn towards ${deg3(c.to)} true${time} (${c.source === 'forecast' ? '8 km ocean model: sees neither narrows nor inshore streams' : 'entered on board'}).`);
+    advanced.sync();
   }
 
   return {
