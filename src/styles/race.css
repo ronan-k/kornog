@@ -1197,6 +1197,24 @@ html[data-race-night] .race-boat--other path {
   gap: var(--space-2);
 }
 
+.race-side {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 2px solid var(--race-line);
+  border-radius: var(--radius-md);
+}
+.race-side__title {
+  margin: 0;
+  color: var(--race-muted);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
+}
+.race-side__say {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+}
+
 /* ---------- review ---------- */
 .race-view--review > .race-replay:not([hidden]) {
   display: contents;

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppContext } from '../../src/app';
 import { LivePosition } from '../../src/tools/position';
 import { newMark } from '../../src/race/course';
-import { distanceM, fromLocal } from '../../src/race/plane';
+import { distanceM, fromLocal, offset } from '../../src/race/plane';
 import { bearing } from '../../src/tools/geo';
 import { toGpx, type TrackPoint } from '../../src/tools/logbook';
 import { decodeCourse, encodeCourse } from '../../src/race/link';
@@ -21,6 +21,9 @@ const type = (el: HTMLElement, v: string) => {
   (el as HTMLInputElement).value = v;
   el.dispatchEvent(new Event('change', { bubbles: true }));
 };
+
+/** Wind direction of every model, by UNIX second. */
+let blows = (_t: number) => 230;
 
 /** The module on a phone without a map: real position module, scripted GPS, screen lock and network. */
 function phone(stored: Partial<RaceData> = {}) {
@@ -48,7 +51,7 @@ function phone(stored: Partial<RaceData> = {}) {
       // Current: slack at noon, one more knot each hour, to the east
       if (url.includes('ocean_current')) return { data: Array.from({ length: 4 }, () => ({ hourly: { time, ocean_current_velocity: time.map((t) => Math.max(0, (t * 1000 - NOW) / HOUR)), ocean_current_direction: time.map(() => 90) } })), stale: false, fetchedAt: Date.now() };
       const hourly: Record<string, number[]> = { time };
-      for (const m of ['icon_seamless', 'ecmwf_ifs', 'gfs_global']) Object.assign(hourly, { [`wind_speed_10m_${m}`]: time.map(() => 14), [`wind_direction_10m_${m}`]: time.map(() => 230), [`wind_gusts_10m_${m}`]: time.map(() => 18) });
+      for (const m of ['icon_seamless', 'ecmwf_ifs', 'gfs_global']) Object.assign(hourly, { [`wind_speed_10m_${m}`]: time.map(() => 14), [`wind_direction_10m_${m}`]: time.map(blows), [`wind_gusts_10m_${m}`]: time.map(() => 18) });
       return { data: { hourly }, stale: false, fetchedAt: Date.now() };
     }
   };
@@ -614,5 +617,38 @@ describe('several boats after the race', () => {
   it('a boat that was not sailing at that time is said so', async () => {
     const p = await review([gpx('Hier', track(-86_400))]);
     expect(p.$('race-fleet').textContent).toContain('pas en course en même temps');
+  });
+});
+
+describe('right or left on the first beat', () => {
+  afterEach(() => {
+    blows = () => 230;
+  });
+  const upwind = (m: number): RaceData['course'] => ({ name: '', marks: [newMark('windward', offset(O, 230, m))] });
+  const open = async (stored: Partial<RaceData>) => {
+    blows = (t) => 230 + Math.max(0, Math.min(3, (t * 1000 - NOW) / HOUR)) * 25;
+    const p = mount({ line, ...stored });
+    p.race.open();
+    p.click('race-tab-wind');
+    await p.pass(100);
+    return p;
+  };
+
+  it('is a tendency, with the count of models, the gain and the loss; from the same forecast', async () => {
+    const p = await open({ course: upwind(5000) });
+    const said = p.$('race-first-beat');
+    expect(said.hidden).toBe(false);
+    expect(said.textContent).toMatch(/Tendance\s: à droite/);
+    expect(said.textContent).toMatch(/3 modèles sur 3/);
+    expect(said.textContent).toMatch(/Gain si c’est juste\s?: environ \d+/);
+    expect(said.textContent).toMatch(/Perte sinon\s?: environ \d+/);
+    expect(p.urls.filter((u) => u.includes('wind_direction_10m'))).toHaveLength(1);
+  });
+  it('is not there on a short beat, nor once racing', async () => {
+    const p = await open({ course: upwind(900) });
+    expect(p.$('race-first-beat').hidden).toBe(true);
+    document.body.replaceChildren();
+    const q = await open({ course: upwind(5000), timer: { sequence: '5410', freeMin: 5, gunAt: NOW - 60_000 }, startedAt: NOW - 55_000 });
+    expect(q.$('race-first-beat').hidden).toBe(true);
   });
 });

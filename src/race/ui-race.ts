@@ -15,8 +15,9 @@ import type { LivePosition } from '../tools/position';
 import { CurrentGrid, fetchCurrentGrid } from '../tools/routing/current';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
-import { briefingRequest, buildBriefing, modelsFromResponse, type BriefingResponse } from './briefing';
-import { MARK_KINDS, midpoint } from './course';
+import { briefingRequest, buildBriefing, modelsFromResponse, type BriefingResponse, type ModelWind } from './briefing';
+import { firstBeat, type FirstBeat } from './first-beat';
+import { MARK_KINDS, markTarget, midpoint } from './course';
 import { distanceM } from './plane';
 import { RaceSession, WARM_UP_MS, type Snapshot } from './session';
 import { formatClock } from './timer';
@@ -89,6 +90,9 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   let brief: BriefingState = { status: 'idle' };
   let briefAt: { place: LatLon; from: number; to: number; at: number } | null = null;
   let hours = 2;
+  /** Wind of each model, from the same answer as the briefing. */
+  let winds: ModelWind[] = [];
+  let beat: { key: string; winds: ModelWind[]; is: FirstBeat | null } | null = null;
   let seq = 0;
   let currentGrid: CurrentGrid | null = null;
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -117,6 +121,19 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     const c = currentGrid.at(p, t);
     const old = session.data.current;
     if (c && (!old || old.source !== 'forecast' || Math.abs(old.kn - c.kn) > 0.05 || Math.abs(old.to - c.to) > 3 || Math.abs((old.for ?? 0) - t) >= 60_000)) session.setCurrent({ ...c, source: 'forecast', for: t });
+  };
+
+  /** Worked out again only when what it rests on has changed. */
+  const sideOfFirstBeat = (): FirstBeat | null => {
+    const mark = session.data.course.marks[0];
+    const to = mark && markTarget(mark);
+    if (brief.status !== 'ready' || !to || !session.line) return null;
+    const from = midpoint(session.line.pin, session.line.committee);
+    const { current } = session.data;
+    const startS = raceWindow().from / 1000;
+    const key = JSON.stringify([from, to, startS, current?.kn, current?.to, boat]);
+    if (beat?.key !== key || beat.winds !== winds) beat = { key, winds, is: firstBeat({ models: winds, from, mark: to, startS, polar: boat.polar, sail: boat.sail, current }) };
+    return beat.is;
   };
 
   const running = () => session.phase === 'countdown' || session.phase === 'racing';
@@ -152,7 +169,8 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
       const { url, cost, models } = briefingRequest(p.lat, p.lon, from / 1000, to / 1000, Date.now() / 1000);
       const r = await ctx.client.get<BriefingResponse>(url, { cost, ttlMs: FORECAST_TTL_MS });
       if (mine !== seq) return;
-      const b = buildBriefing(modelsFromResponse(r.data, models), from / 1000, to / 1000);
+      winds = modelsFromResponse(r.data, models);
+      const b = buildBriefing(winds, from / 1000, to / 1000);
       brief = { status: 'ready', briefing: b, stale: r.stale, at: r.fetchedAt };
       applyBriefing();
     } catch {
@@ -228,6 +246,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
         reloadSoon();
       },
       state: () => brief,
+      firstBeat: sideOfFirstBeat,
       reload: () => void loadForecast(true),
       forecastCurrent: () => {
         if (currentGrid) useCurrent(true);

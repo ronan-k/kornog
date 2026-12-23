@@ -5,9 +5,10 @@ import { angleDiff } from '../tools/nav-math';
 import type { Briefing } from './briefing';
 import { norm360 } from './plane';
 import type { WindSource } from './store';
+import type { FirstBeat } from './first-beat';
 import { SIGMA_MANUAL } from './session';
 import { throughWater } from './targets';
-import { block, button, clockTime, dayTime, deg3, holdButton, note, num, since, stepper, svg } from './ui-parts';
+import { block, button, clockTime, dayTime, deg3, duration, holdButton, note, num, since, stepper, svg } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
 
 const SOURCES: Record<WindSource, string> = { forecast: L('prévision', 'forecast'), manual: L('saisi à bord', 'entered on board'), tacks: L('mesuré par les deux bords', 'measured on both tacks') };
@@ -30,6 +31,8 @@ export interface WindDeps {
   reload: () => void;
   /** Hands the current back to the ocean model. */
   forecastCurrent: () => void;
+  /** Which side of the first beat the models favour; null when it would mean nothing. */
+  firstBeat: () => FirstBeat | null;
 }
 
 export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
@@ -141,7 +144,35 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   const byModel = h('details.race-fold', null, h('summary', null, L('Modèle par modèle', 'Model by model')), table);
   const retry = button(L('Réessayer', 'Try again'), deps.reload);
 
+  /* ---------- right or left ---------- */
+  const side = h('div.race-side', { hidden: true, 'data-testid': 'race-first-beat' });
+
+  function drawSide(): void {
+    const b = session.data.startedAt === null && session.phase !== 'racing' && session.phase !== 'finished' ? deps.firstBeat() : null;
+    side.hidden = !b;
+    if (!b) return;
+    const about = (s: number) => (s < 90 ? L(`environ ${num(Math.max(5, Math.round(s / 5) * 5))} s`, `about ${num(Math.max(5, Math.round(s / 5) * 5))} s`) : L(`environ ${duration(Math.round(s / 10) * 10)}`, `about ${duration(Math.round(s / 10) * 10)}`));
+    const models = (n: number) => L(`${n} modèle${n > 1 ? 's' : ''} sur ${b.total}`, `${n} of ${b.total} models`);
+    const [n, contrary] = b.favoured === 'right' ? [b.right, b.left] : [b.left, b.right];
+    const counts = b.favoured
+      ? L(`${models(n)}${contrary ? `, ${contrary} pour l’autre côté` : ''}${b.even ? `, ${b.even} sans avis` : ''}.`, `${models(n)}${contrary ? `, ${contrary} for the other side` : ''}${b.even ? `, ${b.even} without a view` : ''}.`)
+      : L(`À droite : ${b.right}, à gauche : ${b.left}, sans avis : ${b.even}, sur ${b.total} modèles.`, `Right: ${b.right}, left: ${b.left}, no view: ${b.even}, of ${b.total} models.`);
+    side.replaceChildren(
+      h('h4.race-side__title', null, L(`Droite ou gauche sur le premier près (${num(b.beatS / 60)} min) ?`, `Right or left on the first beat (${num(b.beatS / 60)} min)?`)),
+      h('p.race-side__say', null, b.favoured === 'right' ? L('Tendance : à droite', 'Tendency: right') : b.favoured === 'left' ? L('Tendance : à gauche', 'Tendency: left') : L('Pas de tendance', 'No tendency')),
+      h('p', null, counts),
+      ...(b.favoured
+        ? [
+            h('p', null, L(`Gain si c’est juste : ${about(b.gainS)}.`, `Gain if it is right: ${about(b.gainS)}.`)),
+            h('p', null, L(`Perte sinon : ${about(b.lossS)}${b.against ? ', selon le modèle le plus contraire' : ', si le vent tourne autant dans l’autre sens'}.`, `Loss otherwise: ${about(b.lossS)}${b.against ? ', by the model most opposed' : ', if the wind turns as much the other way'}.`))
+          ]
+        : []),
+      note(L('En allant au bout de chaque côté, à la vitesse de votre polaire. Effets de côte, risées et courant inégal ne sont pas comptés : l’eau a raison.', 'Going all the way to each side, at the speed of your polar. Coastal effects, puffs and uneven current are not counted: trust the water.'))
+    );
+  }
+
   function drawBriefing(): void {
+    drawSide();
     const s = deps.state();
     retry.hidden = s.status !== 'error';
     if (s.status !== 'ready' || !s.briefing) {
@@ -185,7 +216,7 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
 
   const clearLog = holdButton(L('Effacer les relevés', 'Clear the readings'), () => session.clearLog(), 'race-clear-log');
   const windBlock = block(L('Vent sur le parcours', 'Wind on the course'), now, from, dir.el, force.el, useForecast);
-  const before = block(L('Avant le départ', 'Before the start'), startAt.el, shortcuts, hours.el, headline, hourly, byModel, retry);
+  const before = block(L('Avant le départ', 'Before the start'), startAt.el, shortcuts, hours.el, headline, side, hourly, byModel, retry);
   const measure = h('details.race-fold', { 'data-testid': 'race-measure-fold' }, h('summary', null, L('Mesurer au près', 'Measure it upwind')), h('div.race-fold__body', null, capA.el, capB.el, compute, result, angle, forget, declination.el));
   const shifts = block(L('Bascules', 'Shifts'), chart, stats, h('div.race-row', null, clearLog), note(L('Chaque vent saisi ou mesuré par deux virements s’ajoute ici. En course, Kornog le mesure seul quand vous virez après 20 secondes stables sur chaque bord. Le courant indiqué plus bas est retiré ; la dérive et un courant mal connu faussent la mesure de quelques degrés.', 'Every wind you enter or measure on two tacks is added here. While racing, Kornog measures it by itself when you tack after 20 steady seconds on each tack. The current given below is taken out; leeway and a poorly known current put the measurement out by a few degrees.')));
   const curTitle = h('span');

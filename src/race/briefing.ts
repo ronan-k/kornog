@@ -112,7 +112,7 @@ export interface Briefing {
 /** Under this, a rotation over the window is not worth a plan. */
 const STEADY_DEG = 5;
 
-function windAt(m: ModelWind, t: number): { dir: number; kn: number } | null {
+export function windAt(m: ModelWind, t: number): { dir: number; kn: number } | null {
   const i = m.time.findIndex((x, k) => k + 1 < m.time.length && x <= t && t <= m.time[k + 1]);
   if (i < 0) return null;
   const [d0, d1, s0, s1] = [m.dir[i], m.dir[i + 1], m.speed[i], m.speed[i + 1]];

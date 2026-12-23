@@ -281,7 +281,7 @@ describe('wind screen', () => {
   const view = (r: ReturnType<typeof rig>) => {
     const said: string[] = [];
     const ui = { ctx: {} as AppContext, session: r.session, say: (t: string) => said.push(t) } as unknown as RaceUi;
-    const deps: WindDeps = { window: () => ({ from: r.clock.now, to: r.clock.now + 2 * HOUR }), setStart: () => undefined, hours: () => 2, setHours: () => undefined, state: () => ({ status: 'error' }), reload: () => undefined, forecastCurrent: () => undefined };
+    const deps: WindDeps = { window: () => ({ from: r.clock.now, to: r.clock.now + 2 * HOUR }), setStart: () => undefined, hours: () => 2, setHours: () => undefined, state: () => ({ status: 'error' }), reload: () => undefined, forecastCurrent: () => undefined, firstBeat: () => null };
     const v = createWindView(ui, deps);
     document.body.replaceChildren(v.el);
     const show = () => (v.rebuild(), v.update(r.session.snapshot()));
