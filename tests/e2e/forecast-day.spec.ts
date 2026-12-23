@@ -58,7 +58,7 @@ test.describe('desktop', () => {
     const before = calls.length;
     await page.getByLabel('Modèle du tableau').selectOption({ index: 0 });
     await expect(page.locator('.forecast-table__note')).toContainText('s’arrête');
-    expect(calls.length).toBe(before + 1);
+    expect(calls.slice(before).map((u) => u.search)).toHaveLength(1);
     // Back on the blend, which runs past AROME: its row must say where it stops
     await page.getByLabel('Modèle du tableau').selectOption('auto');
     await page.getByRole('button', { name: 'Comparer', exact: true }).click();

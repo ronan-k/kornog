@@ -3,6 +3,8 @@
  * weather service of their own (open-meteo.ts) instead of the live one.
  *
  * - Every context gets it, those opened by hand included. A `page.route` in a test goes first.
+ * - Wind stations and tide gauges, whose readings change by the minute, are out of sight: a test
+ *   about them brings its own.
  * - A question the service cannot answer, or a request that would have left for the live service,
  *   fails the test and says which. The browser cannot reach these hosts at all: see
  *   `--host-resolver-rules` in playwright.config.ts.
@@ -14,6 +16,8 @@ import { answer, Unanswerable, type Answer } from './open-meteo';
 export { expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 
 const WEATHER = /^https?:\/\/([a-z-]+\.)?open-meteo\.com\//;
+/** Measured wind and sea level. */
+const READINGS = /^https:\/\/(winds\.mobi\/api|services\.data\.shom\.fr\/maregraphie)\//;
 /** What went wrong with the weather during the test that runs. */
 let faults: string[] = [];
 
@@ -32,6 +36,7 @@ async function pageNow(request: Request): Promise<number> {
 
 async function serveWeather(context: BrowserContext): Promise<void> {
   if (AHEAD_MS) await context.addInitScript(moveClock, AHEAD_MS);
+  await context.route(READINGS, (route) => route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' }).catch(() => undefined));
   await context.route(WEATHER, async (route) => {
     const url = route.request().url();
     let found: Answer;

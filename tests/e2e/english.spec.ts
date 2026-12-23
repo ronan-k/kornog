@@ -1,8 +1,6 @@
 import { expect, test, type Page } from './fixtures';
 
 test.use({ locale: 'en-GB' });
-// Names of wind stations are proper names, mostly French: keep the live ones out of the reading
-test.beforeEach(({ page }) => page.route(/winds\.mobi\/api/, (route) => route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' })));
 
 /** Texts on screen, and those a screen reader or a hover gives, that still read as French. */
 const french = (page: Page) =>
