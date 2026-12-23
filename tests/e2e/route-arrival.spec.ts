@@ -46,14 +46,19 @@ test('the tide is said at both ports, and the legs are folded', async ({ page })
   await expect(legs.locator('table')).toBeVisible();
 });
 
+/** The form folds when a result arrives, perhaps between the look and the tap: opened again then. */
+const pick = (page: Page, name: string) =>
+  expect(async () => {
+    if (await page.locator('.route__setup').isHidden()) await page.locator('.route-line').click({ timeout: 2000 });
+    await page.getByRole('radio', { name }).click({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
+
 for (const width of [390, 320]) {
   test(`« Choisir » keeps the form open with its date in view: ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await open(page, RE);
-    if (await page.locator('.route__setup').isHidden()) await page.locator('.route-line').click();
-    await page.getByRole('radio', { name: 'Maintenant' }).click();
-    if (await page.locator('.route__setup').isHidden()) await page.locator('.route-line').click();
-    await page.getByRole('radio', { name: 'Choisir' }).click();
+    await pick(page, 'Maintenant');
+    await pick(page, 'Choisir');
     const date = page.locator('.route__setup input[type="datetime-local"]:visible').first();
     await expect(date).toBeInViewport();
     await page.waitForTimeout(2500);
