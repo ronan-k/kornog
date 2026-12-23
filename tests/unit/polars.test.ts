@@ -44,10 +44,19 @@ describe('polarSpeed', () => {
     expect(polarSpeed(P, 44.9, 10)).toBe(0);
     expect(polarSpeed(P, 0, 10)).toBe(0);
   });
-  it('holds the last value above the largest TWS and past the last TWA', () => {
+  it('holds the last value above the largest TWS', () => {
     expect(polarSpeed(P, 90, 40)).toBe(9);
-    const short: Polar = { ...P, twa: [45, 90, 135], speeds: P.speeds.slice(0, 3) };
-    expect(polarSpeed(short, 180, 10)).toBe(6);
+  });
+  it('gains nothing by running deeper than the last angle of the table', () => {
+    const short: Polar = { ...P, twa: [45, 90, 150], speeds: P.speeds.slice(0, 3) };
+    // 6 kn at 150° is 5.2 kn straight downwind: dead downwind the boat is not given more
+    expect(polarSpeed(short, 180, 10)).toBeCloseTo(6 * Math.cos(Math.PI / 6), 9);
+    expect(polarSpeed(short, 165, 10) * Math.cos(Math.PI / 12)).toBeCloseTo(6 * Math.cos(Math.PI / 6), 9);
+    expect(polarSpeed(short, 150, 10)).toBe(6);
+  });
+  it('still holds the last value of a table that stops on a reach', () => {
+    const reach: Polar = { ...P, twa: [45, 90, 100], speeds: P.speeds.slice(0, 3) };
+    expect(polarSpeed(reach, 150, 10)).toBe(6);
   });
   it('fades to zero toward no wind below the smallest TWS', () => {
     expect(polarSpeed(P, 90, 0)).toBe(0);
@@ -172,7 +181,43 @@ describe('parsePolar', () => {
     const r = parsePolar('\nTWA\\TWS;6;10;\n\n45;3;5;\n90;4;6;\n\n', 'x');
     expect(r.ok).toBe(true);
   });
+  it('reads angle and speed pairs, each wind with its own angles', () => {
+    const text = '!\tTwa0\tBsp0\tTwaUp\tBspUp\tTwa1\tBsp1\tTwa2\tBsp2\n6\t0\t0\t46\t5\t90\t6.6\t180\t3.3\n12\t0\t0\t40\t6.5\t90\t8.2\t180\t5.6\n';
+    const r = parsePolar(text, 'x');
+    expect(r).toMatchObject({ ok: true });
+    if (!r.ok) return;
+    expect(r.polar.tws).toEqual([6, 12]);
+    expect(polarSpeed(r.polar, 46, 6)).toBeCloseTo(5, 9);
+    expect(polarSpeed(r.polar, 40, 12)).toBeCloseTo(6.5, 9);
+    expect(polarSpeed(r.polar, 90, 9)).toBeCloseTo(7.4, 9);
+    // Between two angles of its own wind, at an angle that only the other wind lists
+    expect(polarSpeed(r.polar, 46, 12)).toBeCloseTo(6.5 + (1.7 * 6) / 50, 9);
+  });
+  it('does not make a boat sail closer to the wind than its pairs say', () => {
+    const r = parsePolar('pol\tTwa0\tBsp0\tUpTwa\tUpBsp\tTwa\tBsp\n6\t0\t0\t46\t5\t180\t3\n12\t0\t0\t40\t6.5\t180\t5.6\n', 'x');
+    expect(r).toMatchObject({ ok: true });
+    if (!r.ok) return;
+    expect(polarSpeed(r.polar, 30, 12)).toBe(0);
+    expect(polarSpeed(r.polar, 40, 6)).toBe(0);
+  });
+  it('reads speed and angle pairs, in that order, under a header on its own', () => {
+    const r = parsePolar('      v1   a1   v2   a2   v3   a3\n\n  4.0 4.72  44 6.05  70 2.50 180\n  6.0 6.23  42 7.58  70 3.70 180\n', 'x');
+    expect(r).toMatchObject({ ok: true });
+    if (!r.ok) return;
+    expect(r.polar.tws).toEqual([4, 6]);
+    expect(polarSpeed(r.polar, 70, 4)).toBeCloseTo(6.05, 9);
+    expect(polarSpeed(r.polar, 42, 6)).toBeCloseTo(6.23, 9);
+  });
+  it('reads a grid with the name of the boat above, degree signs and a VMG line below', () => {
+    const r = parsePolar('BOAT 40\nTWA\\TWS\t6\t8\n52° 5.34 6.44 \n90° 6.18 7.29 \nRun VMG 3.55 4.52\n', 'x');
+    expect(r).toMatchObject({ ok: true });
+    if (!r.ok) return;
+    expect(r.polar.twa).toEqual([52, 90]);
+    expect(polarSpeed(r.polar, 90, 8)).toBe(7.29);
+  });
   const bad: [string, string, RegExp][] = [
+    ['pairs whose angles go backwards', '6\t46\t5\t40\t6\t180\t3\n12\t40\t6\t90\t8\t180\t5\n', /ligne 1.*angles.*croissants/i],
+    ['pairs with an absurd boat speed', '6\t46\t5\t90\t80\t180\t3\n12\t40\t6\t90\t8\t180\t5\n', /ligne 1.*invraisemblable/i],
     ['empty file', '', /vide/i],
     ['a single column of wind speeds', 'TWA\\TWS;6\n45;3\n90;4\n', /au moins deux vitesses de vent/i],
     ['a single angle', 'TWA\\TWS;6;10\n45;3;5\n', /au moins deux angles/i],

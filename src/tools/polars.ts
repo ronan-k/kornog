@@ -45,6 +45,17 @@ function rowSpeed(polar: Polar, row: number[], tws: number): number {
   return row[i] + (row[i + 1] - row[i]) * f;
 }
 
+const RUNNING_FROM = 120;
+
+/**
+ * Share of the last speed of the table kept deeper downwind than its last angle. Many files stop at
+ * 150°: running deeper brings the boat no faster to leeward than that angle does. A table that stops
+ * on a reach says nothing of running, and its last speed is held.
+ */
+function beyondLast(lastTwa: number, twa: number): number {
+  return lastTwa < RUNNING_FROM || twa <= lastTwa ? 1 : Math.cos(rad(lastTwa)) / Math.cos(rad(twa));
+}
+
 /**
  * Boat speed in knots at a TWA and TWS. Zero in the no-go zone (TWA under the table's smallest
  * angle); beyond the largest TWA the last row holds, above the largest TWS the last column holds.
@@ -53,7 +64,7 @@ export function polarSpeed(polar: Polar, twa: number, twsKn: number): number {
   const a = foldAngle(twa);
   if (a < polar.twa[0]) return 0;
   const last = polar.twa.length - 1;
-  if (a >= polar.twa[last]) return rowSpeed(polar, polar.speeds[last], twsKn);
+  if (a >= polar.twa[last]) return rowSpeed(polar, polar.speeds[last], twsKn) * beyondLast(polar.twa[last], a);
   const { i, f } = locate(polar.twa, a);
   const lo = rowSpeed(polar, polar.speeds[i], twsKn);
   const hi = rowSpeed(polar, polar.speeds[i + 1], twsKn);
@@ -90,7 +101,7 @@ function scanVmg(polar: Polar, twsKn: number): BestVmg {
   // The table at this wind speed, read once for the whole scan
   const column = polar.speeds.map((row) => rowSpeed(polar, row, twsKn));
   const at = (a: number) => {
-    if (a >= polar.twa[end]) return column[end];
+    if (a >= polar.twa[end]) return column[end] * beyondLast(polar.twa[end], a);
     const { i, f } = locate(polar.twa, a);
     return column[i] + (column[i + 1] - column[i]) * f;
   };
@@ -225,19 +236,73 @@ function splitCells(line: string): string[] {
   return cells;
 }
 
+type Line = { n: number; raw: string };
+type Pair = { twa: number; kn: number };
+
 /**
- * Reads a polar grid: first row = wind speeds (the first cell, « TWA\TWS » or « twa/tws », is
- * ignored), first column = angles. Cells are separated by tabs, semicolons, commas or spaces;
- * decimal commas are accepted unless commas are the separator.
+ * The polar files of racing software: one row a wind speed, then pairs of angle and boat speed, each
+ * row with its own angles. Null when the lines are not of that kind. The order inside a pair is read
+ * from the numbers: the angles are the ones that end beyond any boat speed. Angles listed at no speed
+ * (the usual 0° row) are left out, so that the boat is not made to sail closer to the wind than its
+ * first real angle.
+ */
+function parsePairs(lines: Line[], label: string): ParseResult | null {
+  const rows = lines.map(({ n, raw }) => ({ n, v: splitCells(raw).map((c) => (NUMBER.test(c) ? Number(c.replace(',', '.')) : NaN)) })).filter((r) => Number.isFinite(r.v[0]));
+  if (rows.length < 2 || !rows.every(({ v }) => v.length >= 5 && v.length % 2 === 1 && v.every(Number.isFinite))) return null;
+  const last = (at: 1 | 2) => rows.every(({ v }) => v[v.length - 3 + at] > MAX_BOAT_KNOTS);
+  const speedFirst = last(2);
+  if (speedFirst === last(1)) return null;
+
+  const fail = (error: string): ParseResult => ({ ok: false, error });
+  const tws = rows.map((r) => r.v[0]);
+  if (tws[0] < 0 || tws.some((v, i) => i > 0 && v <= tws[i - 1])) return fail(L('Les vitesses de vent (première colonne) doivent être strictement croissantes.', 'The wind speeds (first column) must be strictly increasing.'));
+  const curves: Pair[][] = [];
+  for (const { n, v } of rows) {
+    const curve: Pair[] = [];
+    for (let i = 1; i < v.length; i += 2) {
+      const [twa, kn] = speedFirst ? [v[i + 1], v[i]] : [v[i], v[i + 1]];
+      if (twa < 0 || twa > 180) return fail(L(`Ligne ${n} : angle ${twa}° hors de l’intervalle entre 0 et 180°.`, `Line ${n}: angle ${twa}° is outside the range 0 to 180°.`));
+      if (kn < 0) return fail(L(`Ligne ${n} : vitesse négative (${kn}).`, `Line ${n}: negative speed (${kn}).`));
+      if (kn > MAX_BOAT_KNOTS) return fail(L(`Ligne ${n} : vitesse invraisemblable (${kn} nœuds).`, `Line ${n}: unlikely speed (${kn} knots).`));
+      if (curve.length && twa <= curve[curve.length - 1].twa) return fail(L(`Ligne ${n} : les angles doivent être strictement croissants.`, `Line ${n}: the angles must be strictly increasing.`));
+      if (kn > 0 || curve.length) curve.push({ twa, kn });
+    }
+    if (!curve.length) return fail(L(`Ligne ${n} : aucune vitesse positive.`, `Line ${n}: no speed above zero.`));
+    curves.push(curve);
+  }
+  const twa = [...new Set(curves.flatMap((c) => c.map((p) => p.twa)))].sort((a, b) => a - b);
+  return { ok: true, polar: { id: 'custom', label, twa, tws, speeds: twa.map((a) => curves.map((c) => speedAt(c, a))) } };
+}
+
+/** Along one wind's curve: nothing before its first angle, its last speed after the last one. */
+function speedAt(curve: Pair[], twa: number): number {
+  const i = curve.findIndex((p) => p.twa >= twa);
+  if (i < 0) return curve[curve.length - 1].kn;
+  const b = curve[i];
+  if (b.twa === twa) return b.kn;
+  if (i === 0) return 0;
+  const a = curve[i - 1];
+  return a.kn + ((b.kn - a.kn) * (twa - a.twa)) / (b.twa - a.twa);
+}
+
+/**
+ * Reads a polar file: pairs of angle and speed (above), or a grid. In a grid, first row = wind speeds (the first cell, « TWA\TWS » or « twa/tws », is
+ * ignored), first column = angles, with or without a degree sign. Cells are separated by tabs,
+ * semicolons, commas or spaces; decimal commas are accepted unless commas are the separator. A title
+ * above the « TWA » row and lines of best VMG are passed over.
  */
 export function parsePolar(text: string, label: string): ParseResult {
   const fail = (error: string): ParseResult => ({ ok: false, error });
-  const lines = text
+  const all: Line[] = text
     .replace(/^﻿/, '')
     .split(/\r\n|\r|\n/)
     .map((raw, i) => ({ n: i + 1, raw }))
     .filter((l) => l.raw.trim() !== '');
-  if (lines.length === 0) return fail(L('Le fichier est vide.', 'The file is empty.'));
+  if (all.length === 0) return fail(L('Le fichier est vide.', 'The file is empty.'));
+  const pairs = parsePairs(all, label);
+  if (pairs) return pairs;
+  const top = all.findIndex((l) => /^\s*twa\b/i.test(l.raw));
+  const lines = all.slice(Math.max(0, top)).filter((l) => !/^\s*[a-z ]*vmg\b/i.test(l.raw));
   const commaSeparated = !/[\t;]/.test(lines[0].raw) && lines[0].raw.includes(',');
   const num = (c: string) => (NUMBER.test(c) && !(commaSeparated && c.includes(',')) ? Number(c.replace(',', '.')) : NaN);
 
@@ -256,7 +321,7 @@ export function parsePolar(text: string, label: string): ParseResult {
   for (const { n, raw } of lines.slice(1)) {
     const cells = splitCells(raw);
     if (cells.length !== tws.length + 1) return fail(L(`Ligne ${n} : ${cells.length} colonnes au lieu de ${tws.length + 1}.`, `Line ${n}: ${cells.length} columns instead of ${tws.length + 1}.`));
-    const angle = num(cells[0]);
+    const angle = num(cells[0].replace(/\s*°$/, ''));
     if (!Number.isFinite(angle)) return fail(L(`Ligne ${n} : « ${cells[0]} » n’est pas un angle de vent valide.`, `Line ${n}: “${cells[0]}” is not a valid wind angle.`));
     if (angle < 0 || angle > 180) return fail(L(`Ligne ${n} : angle ${angle}° hors de l’intervalle entre 0 et 180°.`, `Line ${n}: angle ${angle}° is outside the range 0 to 180°.`));
     const row: number[] = [];
