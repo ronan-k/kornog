@@ -66,7 +66,7 @@ describe('the words of the turn-back time', () => {
 
 type State = { status: string; fix: { lat: number; lon: number; t: number; accuracy: number } | null; motion: unknown };
 let controls: TurnBackControl[] = [];
-function setup(fail = false, ms = 6) {
+function setup(fail = false, ms = 6, stream: ((hour: number) => number | null) | null = null) {
   const net = { fail };
   const listeners = new Set<(s: State) => void>();
   const live = { state: { status: 'off', fix: null, motion: null } as State, subscribe: (l: (s: State) => void) => (listeners.add(l), l(live.state), () => listeners.delete(l)) };
@@ -74,7 +74,11 @@ function setup(fail = false, ms = 6) {
   const get = vi.fn(async (url: string) => {
     if (net.fail) throw new Error('offline');
     const n = (new URL(url).searchParams.get('latitude') ?? '').split(',').length;
-    if (url.includes('marine')) throw new Error('no current');
+    if (url.includes('marine')) {
+      if (!stream) throw new Error('no current');
+      const sea = { hourly: { time: hours, ocean_current_velocity: hours.map((t) => stream(t - NOW / 1000)), ocean_current_direction: hours.map(() => 0) } };
+      return { data: Array.from({ length: n }, () => sea), fetchedAt: NOW, stale: false };
+    }
     const one = { timezone: TZ, hourly: { time: hours, wind_speed_10m: hours.map(() => ms), wind_direction_10m: hours.map(() => 270), wind_gusts_10m: hours.map(() => ms * 1.4) } };
     return { data: n > 1 ? Array.from({ length: n }, () => one) : one, fetchedAt: NOW, stale: false };
   });
@@ -283,6 +287,14 @@ describe('the turn-back control', () => {
     expect(said(s.view).detail).toMatch(/^Vent fort au retour : 47 nd, rafales 65 nd, au-dessus des limites par défaut\./);
     expect(s.ctx.announce).toHaveBeenCalledTimes(1);
   });
+
+  it('says why a later return would fail: the stream, not a calm', async () => {
+    const s = setup(false, 6, (t) => (t >= 2 * 3600 ? 12 : 0));
+    await sailing(s, '18:00');
+    expect(plain(s.view.textContent)).toContain('En partant plus tard, un courant trop fort arrête le voilier.');
+    expect(plain(s.view.textContent)).not.toContain('calme');
+  });
+
 
   it('forgets the goal of a past outing', () => {
     localStorage.setItem(TURN_BACK_KEY, JSON.stringify({ ...goal, deadlineMs: NOW - 13 * H }));

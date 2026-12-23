@@ -81,6 +81,15 @@ describe('the last moment to turn back', () => {
     expect(turnBack(input({ polar: still }))).toMatchObject({ ok: false, kind: 'calm' });
   });
 
+  it('a foul stream that stops the boat is not called a calm', () => {
+    const foul = { kn: 12, to: 0 };
+    const r = turnBack(input({ current: (_p, t) => (t > NOW + 2 * H ? foul : null) }));
+    if (!r.ok) throw new Error('no');
+    expect(r.because).toBe('current');
+    expect(turnBack(input({ current: () => foul }))).toMatchObject({ ok: false, kind: 'current', message: expect.stringContaining('courant') });
+  });
+
+
   it('turns back before the wind drops, even if it would come back later', () => {
     // No wind data between 12:00 and 13:00: leaving after 11:00 minus the way back meets it
     const r = turnBack(input({ wind: (_p, t) => (t > NOW + 2 * H && t < NOW + 3 * H ? null : { twsKn: 12, twd: 270 }) }));

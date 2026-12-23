@@ -211,7 +211,7 @@ export class TurnBackControl {
         const fmt = new Intl.DateTimeFormat(LOCALE, { timeZone: goal.tz, hour: '2-digit', minute: '2-digit' });
         const { units } = this.ctx.settings.get();
         for (const c of crossings(trackNodes(result.back, result.track), () => null)) if (c.against || c.across || !c.stream) notes.unshift(crossingText(c, fmt, units));
-        if (result.because) notes.unshift(result.because === 'calm' ? L('En partant plus tard, le voilier rencontre un calme où il n’avance plus.', 'Leaving later, the boat meets a calm where it makes no way.') : L('En partant plus tard, le retour sort de la prévision de vent.', 'Leaving later, the return goes past the wind forecast.'));
+        if (result.because) notes.unshift(result.because === 'current' ? L('En partant plus tard, un courant trop fort arrête le voilier.', 'Leaving later, too strong a stream stops the boat.') : result.because === 'calm' ? L('En partant plus tard, le voilier rencontre un calme où il n’avance plus.', 'Leaving later, the boat meets a calm where it makes no way.') : L('En partant plus tard, le retour sort de la prévision de vent.', 'Leaving later, the return goes past the wind forecast.'));
       }
       done(result, notes);
     } catch {

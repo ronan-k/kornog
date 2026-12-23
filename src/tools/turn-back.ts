@@ -17,7 +17,7 @@ const STEP_MS = 10 * MIN;
 /** A return longer than this past the deadline is not looked at. */
 const MAX_LATE_MS = 24 * HOUR;
 
-export type TurnBackFail = 'no-wind' | 'calm' | 'horizon';
+export type TurnBackFail = 'no-wind' | 'calm' | 'current' | 'horizon';
 
 export interface TurnBackInput {
   now: number;

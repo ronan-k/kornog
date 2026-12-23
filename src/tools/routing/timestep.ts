@@ -76,7 +76,8 @@ export interface TrackPoint {
 }
 
 export type TimeStepError = {
-  kind: 'no-wind' | 'calm' | 'horizon';
+  /** `current`: the stream stops the boat, whatever the wind. */
+  kind: 'no-wind' | 'calm' | 'current' | 'horizon';
   message: string;
   atMs: number;
   /** Distance sailed when it stopped, km. */
@@ -141,7 +142,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       }
       if (ls.alongKn < sail.minAlongKn) return fail('calm', L(`Vent trop faible (${windText(w.twsKn)}) le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus, calcul arrêté.`, `Too little wind (${windText(w.twsKn)}) on ${clock.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: the boat makes no more way, calculation stopped.`));
       const sog = groundAlongKn(ls.alongKn, heading, input.current?.(cur, t) ?? null);
-      if (sog < sail.minAlongKn) return fail('calm', L(`Le courant empêche le voilier d’avancer sur le fond le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus sur le fond, calcul arrêté.`, `The current keeps the boat from making way over the ground on ${clock.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: the boat no longer moves over the ground, calculation stopped.`));
+      if (sog < sail.minAlongKn) return fail('current', L(`Le courant empêche le voilier d’avancer sur le fond le ${clock.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus sur le fond, calcul arrêté.`, `The current keeps the boat from making way over the ground on ${clock.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: the boat no longer moves over the ground, calculation stopped.`));
       const kmh = sog * KM_PER_NM;
       const remain = haversine(cur, end);
       const stepKm = (kmh * dt) / HOUR;
