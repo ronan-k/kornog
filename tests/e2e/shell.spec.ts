@@ -150,3 +150,23 @@ test.describe('sheet of a place while the map is on its way', () => {
     await expect(panel).toHaveAttribute('data-snap', 'full');
   });
 });
+
+test.describe('very narrow screen', () => {
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
+
+  test('the line under the name of a place is read whole, time zone included', async ({ page }) => {
+    await page.goto('./?c=47.5,-3,8&pt=47.58,-3.02,forecast');
+    await expect(page.locator('.point-panel__zone')).toHaveText(/Heure locale : Europe\/Paris/);
+    const cut = await page.locator('.point-panel__meta').evaluate((meta) => {
+      const box = meta.getBoundingClientRect();
+      return [...meta.children]
+        .filter((c) => c.textContent)
+        .filter((c) => {
+          const b = c.getBoundingClientRect();
+          return c.scrollWidth > c.clientWidth + 1 || b.bottom > box.bottom + 1 || b.right > innerWidth + 1;
+        })
+        .map((c) => c.textContent);
+    });
+    expect(cut).toEqual([]);
+  });
+});

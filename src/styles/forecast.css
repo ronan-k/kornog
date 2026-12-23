@@ -25,6 +25,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Very narrow (320 px, or a desktop zoomed to 400 %): nothing fits on one line, so the line wraps
+   and every word stays readable instead of ending in an ellipsis */
+@media (max-width: 359px) {
+  .point-panel__meta {
+    max-height: none;
+    white-space: normal;
+  }
+  .point-panel__meta > * {
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+}
 /* Seven tabs, all in sight at the narrow width */
 .point-panel__tabs [role='tab'] {
   padding: 0 var(--space-1);
