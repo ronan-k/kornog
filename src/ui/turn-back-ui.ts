@@ -109,7 +109,8 @@ export class TurnBackControl {
   private lastFix: unknown = null;
   private views: View[] = [];
   private live_: LiveState;
-  private tone: Words['tone'] = 'plain';
+  /** The most pressing step already announced. */
+  private stage = 0;
   private ticker: ReturnType<typeof setInterval>;
   private unsub: () => void;
   private wayHome: (points: LatLon[]) => Promise<WayHome>;
@@ -151,14 +152,22 @@ export class TurnBackControl {
   /* ---------------------------------------------------------------- calculation */
 
   private update(): void {
-    const { goal, answer } = this;
+    const { goal } = this;
     const { fix } = this.live_;
     const now = Date.now();
-    if (goal && fix && now - fix.t <= SILENT_MS && !this.busy && now < goal.deadlineMs + AFTER_MS) {
+    // Home again: the hour to turn back means nothing any more, and must not ring later
+    const home = fix !== null && this.atHome(fix);
+    if (home) this.answer = null;
+    const { answer } = this;
+    if (goal && fix && !home && now - fix.t <= SILENT_MS && !this.busy && now < goal.deadlineMs + AFTER_MS) {
       const due = !answer || now - answer.triedAt >= (answer.failed ? RETRY_MS : AGAIN_MS) || (!answer.failed && now - answer.at > 60_000 && haversine(answer.from, fix) > AGAIN_NM * KM_PER_NM);
       if (due) void this.compute(goal, { lat: fix.lat, lon: fix.lon }, now);
     }
     this.draw();
+  }
+
+  private atHome(p: LatLon): boolean {
+    return this.goal !== null && haversine(p, this.goal.home) < HOME_NM * KM_PER_NM;
   }
 
   private async compute(goal: TurnBackGoal, here: LatLon, now: number): Promise<void> {
@@ -220,8 +229,8 @@ export class TurnBackControl {
     const { goal, answer } = this;
     if (!goal) return { line: L('Rentrer avant…', 'Be back before…'), detail: L('L’heure limite pour faire demi-tour, selon la prévision.', 'The latest time to turn back, by the forecast.'), tone: 'plain' };
     const { fix } = this.live_;
-    if (fix && haversine(fix, goal.home) < HOME_NM * KM_PER_NM) return { line: L('Vous êtes au lieu de retour', 'You are at the place to come back to'), detail: `${goal.home.name}`, tone: 'plain' };
     const silent = fix ? now - fix.t > SILENT_MS : false;
+    if (fix && !silent && this.atHome(fix)) return { line: L('Vous êtes au lieu de retour', 'You are at the place to come back to'), detail: `${goal.home.name}`, tone: 'plain' };
     const why = !fix ? L('En attente de la position GPS.', 'Waiting for the GPS position.') : silent ? L(`GPS muet depuis ${ageText(now - fix.t)}.`, `GPS silent for ${ageText(now - fix.t)}.`) : '';
     if (!answer) return why ? { line: L('Demi-tour non calculé', 'Turn-back time not computed'), detail: why, tone: 'unknown' } : { line: L('Demi-tour : calcul en cours…', 'Turn-back time: computing…'), detail: '', tone: 'plain' };
     const w = turnBackWords(goal, answer.result, now);
@@ -230,7 +239,7 @@ export class TurnBackControl {
     if (!why && !old && !kept) return w;
     const at = clockText(answer.at, now, goal.tz);
     const dated = kept ? L(`Calculé à ${at}, prévision non rechargée depuis.`, `Computed at ${at}, forecast not reloaded since.`) : L(`Calculé à ${at}.`, `Computed at ${at}.`);
-    return { line: w.line, detail: `${w.detail} ${dated} ${why}`.trim(), tone: old ? 'unknown' : w.tone };
+    return { line: w.line, detail: `${w.detail} ${dated} ${why}`.trim(), tone: old && w.tone === 'plain' ? 'unknown' : w.tone, stage: w.stage };
   }
 
   private draw(): void {
@@ -249,7 +258,11 @@ export class TurnBackControl {
         v.notes.replaceChildren(...notes.map((n) => h('li', null, h('span', null, tieMarks(n)))));
       }
     }
-    if (w.tone === 'watch' && this.tone !== 'watch') {
+    const stage = w.stage ?? 0;
+    // Back to a calm answer: the next alert is a new one. An unknown one clears nothing
+    if (w.tone === 'plain') this.stage = 0;
+    if (stage > this.stage) {
+      this.stage = stage;
       this.ctx.announce(`${w.line}. ${w.detail}`);
       try {
         navigator.vibrate?.([220, 110, 220]);
@@ -257,7 +270,6 @@ export class TurnBackControl {
         // not supported
       }
     }
-    this.tone = w.tone;
   }
 
   /* ---------------------------------------------------------------- choices */
@@ -304,7 +316,7 @@ export class TurnBackControl {
     this.seq++;
     this.busy = false;
     this.answer = null;
-    this.tone = 'plain';
+    this.stage = 0;
     this.update();
     for (const v of this.views) v.sync();
   }

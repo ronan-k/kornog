@@ -35,6 +35,8 @@ export interface Words {
   line: string;
   detail: string;
   tone: 'plain' | 'watch' | 'unknown';
+  /** How pressing: each step up is announced once. 2: soon, 3: now, 4: past. */
+  stage?: number;
 }
 
 export function turnBackWords(g: TurnBackGoal, r: TurnBackResult, now: number): Words {
@@ -42,20 +44,20 @@ export function turnBackWords(g: TurnBackGoal, r: TurnBackResult, now: number): 
   const deadline = g.kind === 'sunset' ? L(`le coucher du soleil (${at(g.deadlineMs)})`, `sunset (${at(g.deadlineMs)})`) : at(g.deadlineMs);
   if (r.ok) {
     const limit = at(r.limitMs);
-    if (now >= r.limitMs) return { line: L(`L’heure du demi-tour est passée (${limit})`, `The time to turn back is past (${limit})`), detail: L('Rentrez maintenant : le calcul reprend à la prochaine position.', 'Head back now: the calculation resumes with the next position.'), tone: 'watch' };
-    if (now >= r.leaveMs) return { line: L('Demi-tour maintenant : la marge est entamée', 'Turn back now: you are using the margin'), detail: L(`Dernière limite, sans marge : ${limit}, pour rentrer avant ${deadline}.`, `Last limit, without margin: ${limit}, to be back before ${deadline}.`), tone: 'watch' };
+    if (now >= r.limitMs) return { line: L(`L’heure du demi-tour est passée (${limit})`, `The time to turn back is past (${limit})`), detail: L('Rentrez maintenant : le calcul reprend à la prochaine position.', 'Head back now: the calculation resumes with the next position.'), tone: 'watch', stage: 4 };
+    if (now >= r.leaveMs) return { line: L('Demi-tour maintenant : la marge est entamée', 'Turn back now: you are using the margin'), detail: L(`Dernière limite, sans marge : ${limit}, pour rentrer avant ${deadline}.`, `Last limit, without margin: ${limit}, to be back before ${deadline}.`), tone: 'watch', stage: 3 };
     return {
       line: L(`Demi-tour au plus tard à ${at(r.leaveMs)}, dans ${ageText(r.leaveMs - now)}`, `Turn back by ${at(r.leaveMs)}, in ${ageText(r.leaveMs - now)}`),
       detail: L(`Retour à ${at(r.etaMs)}, ${g.marginMin} min de marge avant ${deadline}. Sans marge : ${limit}.`, `Back at ${at(r.etaMs)}, ${g.marginMin} min of margin before ${deadline}. Without margin: ${limit}.`),
-      tone: r.leaveMs - now <= SOON_MS ? 'watch' : 'plain'
+      ...(r.leaveMs - now <= SOON_MS ? { tone: 'watch', stage: 2 } : { tone: 'plain' })
     };
   }
   if (r.kind === 'margin') {
     const left = Math.max(0, Math.round((g.deadlineMs - r.etaMs) / MIN));
-    return { line: L(`Demi-tour maintenant : retour prévu à ${at(r.etaMs)}`, `Turn back now: back around ${at(r.etaMs)}`), detail: L(`${left} min de marge au lieu de ${g.marginMin} avant ${deadline}.`, `${left} min of margin instead of ${g.marginMin} before ${deadline}.`), tone: 'watch' };
+    return { line: L(`Demi-tour maintenant : retour prévu à ${at(r.etaMs)}`, `Turn back now: back around ${at(r.etaMs)}`), detail: L(`${left} min de marge au lieu de ${g.marginMin} avant ${deadline}.`, `${left} min of margin instead of ${g.marginMin} before ${deadline}.`), tone: 'watch', stage: 3 };
   }
   if ('message' in r) return { line: L('Demi-tour non calculé', 'Turn-back time not computed'), detail: r.message, tone: 'unknown' };
-  return { line: L(`Trop tard pour ${deadline}`, `Too late for ${deadline}`), detail: L(`En rentrant maintenant : retour prévu à ${at(r.etaMs)}.`, `Heading back now: back around ${at(r.etaMs)}.`), tone: 'watch' };
+  return { line: L(`Trop tard pour ${deadline}`, `Too late for ${deadline}`), detail: L(`En rentrant maintenant : retour prévu à ${at(r.etaMs)}.`, `Heading back now: back around ${at(r.etaMs)}.`), tone: 'watch', stage: 4 };
 }
 
 /* ------------------------------------------------------------------ way home by water */

@@ -215,6 +215,49 @@ describe('the turn-back control', () => {
     expect(said(s.view).detail).not.toContain('non rechargée');
   });
 
+  it('a silent GPS does not mute the alert: soon, then now, then past', async () => {
+    const s = setup();
+    const buzz = vi.fn();
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { vibrate: buzz }));
+    await sailing(s);
+    s.ctx.announce.mockClear();
+    await pass(70);
+    expect(said(s.view)).toMatchObject({ tone: 'unknown' });
+    expect(s.ctx.announce).not.toHaveBeenCalled();
+    await pass(60);
+    const told = s.ctx.announce.mock.calls.map((c) => plain(c[0]));
+    expect(told).toHaveLength(3);
+    expect(told[0]).toMatch(/^Demi-tour au plus tard à 12:31, dans 15 min/);
+    expect(told[1]).toMatch(/^Demi-tour maintenant : la marge est entamée/);
+    expect(told[2]).toMatch(/^L’heure du demi-tour est passée \(13:01\)/);
+    expect(told[2]).toContain('Calculé à 11:00. GPS muet depuis');
+    expect(buzz).toHaveBeenCalledTimes(3);
+    expect(said(s.view).tone).toBe('watch');
+    vi.unstubAllGlobals();
+  });
+
+  it('once home, no alert comes later, whatever the GPS does', async () => {
+    const s = setup();
+    await sailing(s);
+    s.emit(at(0));
+    await settle();
+    expect(said(s.view).line).toBe('Vous êtes au lieu de retour');
+    s.ctx.announce.mockClear();
+    s.emit(null);
+    await pass(180);
+    expect(s.ctx.announce).not.toHaveBeenCalled();
+  });
+
+  it('a silent GPS last seen at the place to come back to does not say that the boat is there', async () => {
+    const s = setup();
+    s.emit(at(0));
+    choose(s.view, '14:00');
+    await settle();
+    expect(said(s.view).line).toBe('Vous êtes au lieu de retour');
+    await pass(30);
+    expect(said(s.view)).toMatchObject({ line: 'Demi-tour non calculé', detail: 'GPS muet depuis 30 min.', tone: 'unknown' });
+  });
+
   it('forgets the goal of a past outing', () => {
     localStorage.setItem(TURN_BACK_KEY, JSON.stringify({ ...goal, deadlineMs: NOW - 13 * H }));
     const { view } = setup();
