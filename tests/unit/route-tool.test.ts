@@ -7,6 +7,7 @@ import { encodeState } from '../../src/state/url';
 import { setNavigator, type Navigator } from '../../src/tools/nav';
 import { reopenTrip, startRoute } from '../../src/tools/route';
 import { Notices } from '../../src/ui/notices';
+import { toRouteHandoff } from '../../src/tools/waypoint-ops';
 import { until } from './route-helpers';
 
 /** The passage plan, not the departures that share its look. */
@@ -732,6 +733,37 @@ describe('departure, arrival, go', () => {
     expect(coords(t.host)).toHaveLength(2);
     expect(t.text('.plan:not(.departures)')).toContain('Houat');
     setNavigator(null);
+    t.close();
+  });
+});
+
+describe('a route opened from a day already chosen', () => {
+  const line = (t: ReturnType<typeof open>) => t.text('.route-line__sub');
+  const SATURDAY = Date.UTC(2026, 11, 26, 8);
+  beforeEach(() => document.documentElement.setAttribute('data-compact', ''));
+  afterEach(() => document.documentElement.removeAttribute('data-compact'));
+  it('leaves at the hour looked at, not now', async () => {
+    toRouteHandoff('route', [A, B], SATURDAY);
+    const t = open(null as never);
+    await until(() => planOf(t.host) && line(t));
+    expect(line(t)).toMatch(/départ sam\. 26/);
+    expect(t.ctx.store.get().route?.departure).toBe(new Date(SATURDAY).toISOString());
+    t.close();
+  });
+  it('an hour already past, or none, leaves now', async () => {
+    for (const at of [NOW - H, null]) {
+      toRouteHandoff('route', [A, B], at);
+      const t = open(null as never);
+      await until(() => planOf(t.host) && line(t));
+      expect(line(t)).toContain('départ maintenant');
+      t.close();
+    }
+  });
+  it('the folded line follows a departure changed under it, before the new plan is there', async () => {
+    const t = open();
+    await until(() => planOf(t.host) && line(t));
+    [...t.host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((x) => x.textContent === 'Choisir')!.click();
+    expect(line(t)).not.toContain('maintenant');
     t.close();
   });
 });

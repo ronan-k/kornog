@@ -37,8 +37,11 @@ export function removePoint(points: LatLon[], i: number): LatLon[] {
 
 /* The measure tool hands its points to the route tool (and back) through this one slot. */
 let handoff: { to: 'measure' | 'route'; points: LatLon[] } | null = null;
+/** The hour looked at when the route was asked for: its departure. */
+let handedDeparture: number | null = null;
 
-export function toRouteHandoff(to: 'measure' | 'route', points: LatLon[]): void {
+export function toRouteHandoff(to: 'measure' | 'route', points: LatLon[], departureMs: number | null = null): void {
+  handedDeparture = departureMs;
   handoff = { to, points: points.map((p) => ({ ...p })) };
 }
 
@@ -48,6 +51,13 @@ export function takeHandoff(to: 'measure' | 'route'): LatLon[] | null {
   const pts = handoff.points;
   handoff = null;
   return pts;
+}
+
+/** The departure handed over with the points, once. */
+export function takeHandedDeparture(): number | null {
+  const at = handedDeparture;
+  handedDeparture = null;
+  return at;
 }
 
 /* "Itinéraire vers ce lieu" and "Partir d'ici": what the route tool starts with. */

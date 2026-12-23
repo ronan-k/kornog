@@ -685,7 +685,9 @@ async function boot() {
       if (!p) return;
       const fix = live.state.fix;
       const { points, startFirst } = placeRoutePoints(kind, { lat: p.lat, lon: p.lon, ...(p.name ? { name: p.name } : {}) }, { gps: live.state.status === 'active' && fix ? { lat: fix.lat, lon: fix.lon, name: MY_POSITION, here: true } : null, last: null });
-      toRouteHandoff('route', points);
+      // Saturday was looked at: Saturday is when the route leaves
+      const { time } = store.get();
+      toRouteHandoff('route', points, time ? new Date(time).getTime() : null);
       setStartFirst(startFirst);
       // The route toolbar button starts the tool (and closes this panel); a running route restarts with these points
       toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();

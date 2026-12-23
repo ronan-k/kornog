@@ -30,7 +30,7 @@ import { renderPlan, type PlanWarning } from './plan-view';
 import { CLEARANCES_NM, clearanceSentences, COAST_CAUTION, coastSentences, followedRoute, loadClearance, loadGoRound, optimisedNames, saveClearance, saveGoRound, type CoastStatus, type FollowedRoute } from './route-coast';
 import { hazardSentences, readRouteHazards, type HazardReport } from './route-hazards';
 import { createPolarPanel } from './polar-view';
-import { holdRouteStart, rememberRouteStart, takeHandoff, takeStartFirst } from './waypoint-ops';
+import { holdRouteStart, rememberRouteStart, takeHandedDeparture, takeHandoff, takeStartFirst } from './waypoint-ops';
 import { Favourites } from './favourites';
 import { createRouteFields, type Slot } from './route-fields';
 import { createChoices, type Choice } from './route-choices';
@@ -582,6 +582,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const folded = () => compact() && panel.root.hasAttribute('data-folded');
   function setFolded(on: boolean) {
     panel.root.toggleAttribute('data-folded', on);
+    sayLine();
+  }
+  function sayLine() {
     lineTitle.textContent = routeTitle(placed());
     const leave = when === 'now' ? L('départ maintenant', 'leaving now') : L(`départ ${dayTimeFmt.format(departure)}`, `leaving ${dayTimeFmt.format(departure)}`);
     lineSub.textContent = polarMode() ? `${profilePolar(prefs).label} · ${leave}` : leave;
@@ -645,6 +648,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     depInput.value = localInputValue(ms);
     seeResult.hidden = depField.hidden = false;
     whenGroup.sync();
+    sayLine();
   }
   /** Another departure: the comparison of departures still holds, the plan does not. */
   function departureChanged() {
@@ -2394,6 +2398,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   // "Itinéraire vers ce lieu" without a known start: the destination is placed, the start is looked for
   const startFirst = takeStartFirst();
   const handed = (initial ?? takeHandoff('route')) as RoutePoint[] | null;
+  const handedAt = takeHandedDeparture();
   const link = handed?.length ? null : ctx.store.get().route;
   if (link) {
     fields.set(link.points.map((p) => ('lat' in p ? { ...p } : null)));
@@ -2403,6 +2408,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     shownAll = false;
   } else if (handed?.length) {
     fields.set(startFirst ? [null, ...handed] : handed);
+    if (handedAt !== null && handedAt > Date.now()) setDeparture(handedAt);
     shownAll = false;
   }
   wp.points = placed();
