@@ -343,6 +343,8 @@ export interface AssumptionInput {
   /** Unit of the winds named (default: knots). */
   units?: UnitPrefs;
   imported: boolean;
+  /** For a boat chosen by its model: the number of certified boats behind it. */
+  modelBoats?: number;
   edited: boolean;
   settings: SailSettings;
   marginPct: number;
@@ -376,7 +378,7 @@ export function assumptions(a: AssumptionInput): { label: string; value: string;
   if (s.effDownwind !== 1) eff.push(L(`portant ${pctFmt(s.effDownwind)}`, `downwind ${pctFmt(s.effDownwind)}`));
   const model = a.models ? a.models : a.models === null ? L('mélange automatique, modèle non identifié', 'automatic blend, model not identified') : L('modèle automatique', 'automatic model');
   const rows: { label: string; value: string; key?: string }[] = [
-    { label: L('Polaire', 'Polar'), value: `${a.profileLabel}${a.imported ? L(' (importée, non vérifiée)', ' (imported, not verified)') : L(' (profil générique)', ' (generic profile)')}${a.edited ? L(', valeurs modifiées', ', values edited') : ''}` },
+    { label: L('Polaire', 'Polar'), value: `${a.profileLabel}${a.modelBoats ? L(` (médiane des certificats ORC de ${a.modelBoats} bateau${a.modelBoats > 1 ? 'x' : ''}, bien menés, voiles de régate)`, ` (median of the ORC certificates of ${a.modelBoats} boat${a.modelBoats > 1 ? 's' : ''}, well sailed, racing sails)`) : a.imported ? L(' (importée, non vérifiée)', ' (imported, not verified)') : L(' (profil générique)', ' (generic profile)')}${a.edited ? L(', valeurs modifiées', ', values edited') : ''}` },
     { label: L('Rendement', 'Efficiency'), value: eff.join(', ') },
     { label: L('Ris', 'Reef'), value: s.reefTws === null ? L('aucune règle (vitesse polaire à tout vent)', 'no rule (polar speed in any wind)') : L(`au-delà de ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} nd`}, vitesse × ${numFr(s.reefFactor, 2)}`, `above ${a.units && a.units.speed !== 'kt' ? windText(s.reefTws, a.units) : `${numFr(s.reefTws)} kn`}, speed × ${numFr(s.reefFactor, 2)}`) },
     { label: L('Angle de virement mini', 'Min. tacking angle'), value: s.minTwa === null ? L('celui de la polaire', 'that of the polar') : L(`${Math.round(s.minTwa)}° (zone interdite élargie si la polaire descend plus bas)`, `${Math.round(s.minTwa)}° (no-go zone widened if the polar goes closer to the wind)`) },

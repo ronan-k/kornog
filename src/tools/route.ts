@@ -30,7 +30,8 @@ import { CLEARANCES_NM, clearanceSentences, COAST_CAUTION, coastSentences, follo
 import { hazardSentences, readRouteHazards, type HazardReport } from './route-hazards';
 import { createPolarPanel } from './polar-view';
 import { holdRouteStart, rememberRouteStart, takeHandoff, takeStartFirst } from './waypoint-ops';
-import { BUILTIN_POLARS, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, parsePolar, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, withMargin, type CalcMode, type Polar, type PolarPrefs } from './polars';
+import { boatButton } from './boat-picker';
+import { clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, polarOrigin, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, withMargin, type CalcMode, type Polar, type PolarOrigin } from './polars';
 import { RoutingOverlay } from './routing/overlay';
 import { assumptions, attachField, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFromTimeStep, parseGpx, summarize, type PlanLeg } from './routing/plan';
 import { findTileSource, maskBox, WIDEST } from './routing/land-tiles';
@@ -253,9 +254,9 @@ function formatDuration(hours: number): string {
 }
 
 /** Mandatory caution shown with every polar or optimised result; `seaJudged`: the waves were compared to a limit. */
-export function routingCaution(customPolar: boolean, withCurrent = false, coast: CoastStatus = 'unchecked', seaJudged = false): string {
+export function routingCaution(polar: PolarOrigin | boolean, withCurrent = false, coast: CoastStatus = 'unchecked', seaJudged = false): string {
   const sea = seaJudged ? L('pas de courant, vagues sans effet sur la durée', 'no current, waves with no effect on the duration') : withCurrent ? L('courant modèle (pas un atlas de marée), pas de vagues', 'model current (not a tidal stream atlas), no waves') : L('pas de courant ni de vagues', 'no current and no waves');
-  return L(`Routage indicatif : ${customPolar ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, ${sea} ; ${COAST_CAUTION[coast]}. Ne remplace pas la préparation de navigation.`, `Routing for guidance only: ${customPolar ? 'imported polar, not verified' : 'generic polars'}, model wind, ${sea}; ${COAST_CAUTION[coast]}. It does not replace passage planning.`);
+  return L(`Routage indicatif : ${polar === 'model' ? 'polaire ORC du modèle' : polar === true || polar === 'imported' ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, ${sea} ; ${COAST_CAUTION[coast]}. Ne remplace pas la préparation de navigation.`, `Routing for guidance only: ${polar === 'model' ? 'ORC polar of the model' : polar === true || polar === 'imported' ? 'imported polar, not verified' : 'generic polars'}, model wind, ${sea}; ${COAST_CAUTION[coast]}. It does not replace passage planning.`);
 }
 
 /** MarineTraffic's map centred where the user is looking (no account, no key: a plain link). */
@@ -275,8 +276,8 @@ export function currentSentence(current: { maxKn: number; endMs: number | null }
   return current.endMs !== null && current.endMs < etaMs ? L(`${base} La prévision de courant s’arrête le ${dayTimeFmt.format(current.endMs)} : courant nul ensuite.`, `${base} The current forecast ends on ${dayTimeFmt.format(current.endMs)}: no current after that.`) : base;
 }
 
-function cautionNode(custom: boolean, coast: CoastStatus, withCurrent = false, seaJudged = false): HTMLElement {
-  return h('p.route__caution', { role: 'note' }, icon(ICONS.info), routingCaution(custom, withCurrent, coast, seaJudged));
+function cautionNode(polar: PolarOrigin, coast: CoastStatus, withCurrent = false, seaJudged = false): HTMLElement {
+  return h('p.route__caution', { role: 'note' }, icon(ICONS.info), routingCaution(polar, withCurrent, coast, seaJudged));
 }
 
 /** What the polar and optimised modes add to the generic results. */
@@ -291,12 +292,6 @@ interface RenderExtra {
   nodes: Node[];
   /** Arrival time at a distance along the route, ms; the constant speed when absent. */
   etaAtKm?: (km: number) => number;
-}
-
-function profileOptions(prefs: PolarPrefs): { value: string; label: string }[] {
-  const list = BUILTIN_POLARS.map((p) => ({ value: p.id, label: p.label }));
-  if (prefs.custom) list.push({ value: 'custom', label: L(`Importée : ${prefs.custom.label}`, `Imported: ${prefs.custom.label}`) });
-  return list;
 }
 
 interface ClosedRoute {
@@ -714,50 +709,31 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     invalidate();
   }
 
-  const profileId = uid('route-profile');
-  const profileSelect = h('select.input', { id: profileId });
-  const fillProfiles = () => {
-    clear(profileSelect);
-    for (const o of profileOptions(prefs)) profileSelect.append(h('option', { value: o.value, selected: o.value === prefs.profile }, o.label));
-  };
-  profileSelect.addEventListener('change', () => {
-    prefs = { ...prefs, profile: profileSelect.value };
-    savePolarPrefs(prefs);
-    polarPanel.refresh();
-    invalidate();
+  const myBoat = boatButton({
+    announce: ctx.announce,
+    onChange: (next) => {
+      prefs = next;
+      showEfficiency();
+      polarPanel.refresh();
+      invalidate();
+    }
   });
-  const importId = uid('route-import');
-  const importError = h('p.state--error.small.route__import-error', { role: 'alert', hidden: true });
-  const importInput = h('input', { id: importId, type: 'file', accept: '.pol,.csv,.tsv,.txt,text/plain,text/csv', class: 'route__file' });
-  importInput.addEventListener('change', async () => {
-    const file = importInput.files?.[0];
-    importInput.value = '';
-    if (!file) return;
-    const fail = (msg: string) => {
-      importError.textContent = msg;
-      importError.hidden = false;
-    };
-    if (file.size > 200_000) return fail(L('Fichier trop volumineux pour une polaire (200 Ko au plus).', 'File too large for a polar (200 KB at most).'));
-    const parsed = parsePolar(await file.text(), file.name.replace(/\.[^.]+$/, ''));
-    if (!parsed.ok) return fail(L(`Polaire refusée. ${parsed.error}`, `Polar refused. ${parsed.error}`));
-    importError.hidden = true;
-    // A new file replaces the imported polar and the edits made to the previous one
-    const { custom: _old, ...edits } = prefs.edits;
-    prefs = { ...prefs, profile: 'custom', custom: parsed.polar, edits };
-    savePolarPrefs(prefs);
-    fillProfiles();
-    polarPanel.refresh();
-    ctx.announce(L(`Polaire « ${parsed.polar.label} » importée.`, `Polar “${parsed.polar.label}” imported.`));
-    invalidate();
-  });
+  myBoat.root.dataset.testid = 'my-boat';
+
   const effId = uid('route-eff');
   const effOut = h('output', { for: effId, class: 'route__eff-value' }, L(`${Math.round(prefs.efficiency * 100)} %`, `${Math.round(prefs.efficiency * 100)}%`));
   const effInput = h('input', { id: effId, type: 'range', min: String(MIN_EFFICIENCY * 100), max: String(MAX_EFFICIENCY * 100), step: '1', value: String(Math.round(prefs.efficiency * 100)) });
+  const showEfficiency = () => {
+    const pct = Math.round(prefs.efficiency * 100);
+    effOut.textContent = L(`${pct} %`, `${pct}%`);
+    effInput.value = String(pct);
+  };
   guardSlider(effInput);
   effInput.addEventListener('input', () => {
     prefs = { ...prefs, efficiency: clampEfficiency(Number(effInput.value) / 100) };
-    effOut.textContent = L(`${Math.round(prefs.efficiency * 100)} %`, `${Math.round(prefs.efficiency * 100)}%`);
     savePolarPrefs(prefs);
+    showEfficiency();
+    myBoat.refresh();
   });
   effInput.addEventListener('change', () => invalidate());
   const stepId = uid('route-step');
@@ -767,7 +743,6 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     savePolarPrefs(prefs);
     invalidate();
   });
-  fillProfiles();
   const polarPanel = createPolarPanel({
     getPrefs: () => prefs,
     units,
@@ -780,11 +755,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const polarOptions = h(
     'div.route__polar',
     null,
-    h('div.field', null, h('label', { for: importId }, L('Importer une polaire (.pol, .csv, .txt)', 'Import a polar (.pol, .csv, .txt)')), importInput, importError),
     h('label.field', { for: effId }, L('Rendement global ', 'Overall efficiency '), effOut, effInput, h('span.muted.small', null, L('Part de la vitesse de la polaire que le bateau atteint vraiment (60 à 110 %). Plus haut : arrivée annoncée plus tôt, donc moins prudent.', 'Share of the polar speed that the boat really reaches (60 to 110%). Higher: an earlier arrival is announced, so less cautious.'))),
     polarPanel.root
   );
-  const boatField = h('label.field', { for: profileId }, L('Votre bateau', 'Your boat'), profileSelect, h('span.muted.small', null, L('Les durées en dépendent. Profils génériques : prenez le plus proche du vôtre, ou importez sa polaire.', 'Durations depend on it. Generic profiles: take the closest to yours, or import its polar.')));
   const stepField = h('label.field', { for: stepId }, L('Intervalle des isochrones', 'Interval between isochrones'), stepSelect);
   const calcField = h('div.field', null, h('span', { id: calcLabelId }, L('Calcul de la vitesse', 'Speed calculation')), calcGroup);
 
@@ -845,7 +818,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     h('label.field', { for: depId }, L('Départ', 'Departure'), depInput),
     h('div.field', null, h('span', { id: `${depId}-mode` }, L('Mode de déplacement', 'Means of travel')), modeGroup),
     calcField,
-    boatField,
+    myBoat.root,
     polarOptions,
     stepField,
     speedField,
@@ -863,7 +836,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const boat = mode.id === 'boat';
     calcField.hidden = !boat;
     polarOptions.hidden = !polarMode();
-    boatField.hidden = !polarMode();
+    myBoat.root.hidden = !polarMode();
     stepField.hidden = !isoMode();
     speedField.hidden = polarMode();
     plannerBox.hidden = !polarMode();
@@ -971,7 +944,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const summary = summarize(legs, departure, prefs.marginPct);
     const base = profilePolar(prefs);
     const multiDay = new Date(departure).toDateString() !== new Date(summary.etaMs).toDateString();
-    const input = { units: units(), calc, profileLabel: base.label, imported: prefs.profile === 'custom', edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: prefs.stepMin, fetchedAt: source.fetchedAt, stale: source.stale, current, coast };
+    const input = { units: units(), calc, profileLabel: base.label, imported: polarOrigin(prefs) === 'imported', modelBoats: base.boats, edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: prefs.stepMin, fetchedAt: source.fetchedAt, stale: source.stale, current, coast };
     const node = renderPlan({
       legs,
       summary,
@@ -1088,7 +1061,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         results.append(
           h('div.state.state--error', { role: 'alert' }, res.error.message),
           ...(res.legs.length ? [h('h3.route__heading', null, L('Tronçons calculés avant l’arrêt', 'Legs calculated before it stopped')), planNode(legsFromTimeStep(points, res.legs, names), 'polar', source, coast, undefined, way)] : []),
-          cautionNode(prefs.profile === 'custom', route.status)
+          cautionNode(polarOrigin(prefs), route.status)
         );
         ctx.announce(res.error.message);
         return;
@@ -1190,7 +1163,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       // Judged only now: the limits may have changed while the dangers were read
       const verdict = judgeDepartures(evals, limits());
       const node = departuresNode(verdict, waves !== null, period, track);
-      results.append(node, cautionNode(prefs.profile === 'custom', route.status, false, true));
+      results.append(node, cautionNode(polarOrigin(prefs), route.status, false, true));
       shownSweep = { evals, node, wavesKnown: waves !== null, period, track };
       results.scrollIntoView?.({ block: 'nearest' });
       ctx.announce(L(`Comparaison des départs terminée. ${departureLead(verdict, limits(), units(), period, track)}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`, `Comparison of departures finished. ${departureLead(verdict, limits(), units(), period, track)}${source.stale ? ` Offline forecast of ${staleFmt.format(source.fetchedAt)}.` : ''}`));
@@ -1237,7 +1210,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       lines,
       mix: L(`Allures : ${summary.shares.map((s) => `${s.pct} % ${POINT_OF_SAIL_LABEL[s.pos]}`).join(', ')}.`, `Points of sail: ${summary.shares.map((s) => `${s.pct}% ${POINT_OF_SAIL_LABEL[s.pos]}`).join(', ')}.`),
       maxWind: res.legs.reduce<RenderExtra['maxWind']>((m, l) => (m && m.kn >= l.maxTws.kn ? m : l.maxTws), null),
-      nodes: [...(overLimits ? [h('div.state.state--error.route__over', { role: 'alert', 'data-testid': 'route-over-limits' }, overLimits, ' ', limitsButton())] : []), cautionNode(prefs.profile === 'custom', coast, false, seaJudged), plan, returnButton(res.etaMs)],
+      nodes: [...(overLimits ? [h('div.state.state--error.route__over', { role: 'alert', 'data-testid': 'route-over-limits' }, overLimits, ' ', limitsButton())] : []), cautionNode(polarOrigin(prefs), coast, false, seaJudged), plan, returnButton(res.etaMs)],
       etaAtKm: (km) => timeAtDistance(res.track, km)
     };
   }
@@ -1250,7 +1223,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const start = wp.points[0];
     const end = wp.points[wp.points.length - 1];
     const directKm = pathLength([start, end]);
-    const refuse = (msg: string, coast: CoastStatus = 'unchecked') => results.append(h('div.state.state--error', { role: 'alert' }, msg), cautionNode(prefs.profile === 'custom', coast));
+    const refuse = (msg: string, coast: CoastStatus = 'unchecked') => results.append(h('div.state.state--error', { role: 'alert' }, msg), cautionNode(polarOrigin(prefs), coast));
     const limit = routingLimitMessage(directKm, departure, Date.now());
     if (limit) return refuse(limit);
     const ctrl = new AbortController();
@@ -1343,7 +1316,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       clear(results);
       staleNote(wind);
       if (!result.ok) {
-        results.append(h('div.state.state--error', { role: 'alert' }, result.error.message), cautionNode(prefs.profile === 'custom', coast));
+        results.append(h('div.state.state--error', { role: 'alert' }, result.error.message), cautionNode(polarOrigin(prefs), coast));
         ctx.announce(result.error.message);
         return;
       }
@@ -1381,7 +1354,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     refreshExport();
     results.append(
       h('h3.route__heading', null, L('Routage optimisé', 'Optimised routing')),
-      cautionNode(prefs.profile === 'custom', coast.status, current !== null),
+      cautionNode(polarOrigin(prefs), coast.status, current !== null),
       planNode(legs, 'isochrone', source, coast, current, { nodes: res.path, wind: (p, t) => field.at(p, t) }),
       returnButton(res.etaMs),
       notesList(parts.slice(1)),

@@ -18,8 +18,15 @@ export interface Polar {
   tws: number[];
   /** Boat speed, knots: speeds[twaIndex][twsIndex]. */
   speeds: number[][];
+  /** For a boat chosen by its model: length, metres, and the number of certified boats behind the median. */
+  loa?: number;
+  boats?: number;
 }
 
+/** Ids of the boats chosen by model begin so. */
+export const MODEL_PREFIX = 'orc:';
+/** Where a polar comes from: what may be said of it depends on that. */
+export type PolarOrigin = 'generic' | 'model' | 'imported';
 
 /** TWA folded to 0-180: a wind from port reads like a wind from starboard. */
 function foldAngle(twa: number): number {
@@ -46,6 +53,7 @@ function rowSpeed(polar: Polar, row: number[], tws: number): number {
 }
 
 const RUNNING_FROM = 120;
+const DEEP_STEP = 5;
 
 /**
  * Share of the last speed of the table kept deeper downwind than its last angle. Many files stop at
@@ -237,7 +245,7 @@ function splitCells(line: string): string[] {
 }
 
 type Line = { n: number; raw: string };
-type Pair = { twa: number; kn: number };
+export type Pair = { twa: number; kn: number };
 
 /**
  * The polar files of racing software: one row a wind speed, then pairs of angle and boat speed, each
@@ -270,14 +278,24 @@ function parsePairs(lines: Line[], label: string): ParseResult | null {
     if (!curve.length) return fail(L(`Ligne ${n} : aucune vitesse positive.`, `Line ${n}: no speed above zero.`));
     curves.push(curve);
   }
-  const twa = [...new Set(curves.flatMap((c) => c.map((p) => p.twa)))].sort((a, b) => a - b);
-  return { ok: true, polar: { id: 'custom', label, twa, tws, speeds: twa.map((a) => curves.map((c) => speedAt(c, a))) } };
+  return { ok: true, polar: { id: 'custom', label, tws, ...gridOf(curves) } };
 }
 
-/** Along one wind's curve: nothing before its first angle, its last speed after the last one. */
+/** One table for winds that each have their own angles (in ascending order). */
+export function gridOf(curves: Pair[][]): Pick<Polar, 'twa' | 'speeds'> {
+  const angles = new Set(curves.flatMap((c) => c.map((p) => p.twa)));
+  // Past the last angle of a wind its speed follows a curve, which a straight line would overrun
+  const ends = curves.map((c) => c[c.length - 1].twa);
+  const from = Math.min(...ends);
+  if (from >= RUNNING_FROM) for (let a = from + DEEP_STEP; a < Math.max(...ends); a += DEEP_STEP) angles.add(a);
+  const twa = [...angles].sort((a, b) => a - b);
+  return { twa, speeds: twa.map((a) => curves.map((c) => speedAt(c, a))) };
+}
+
+/** Along one wind's curve: nothing before its first angle; past the last one, as deep as a table goes. */
 function speedAt(curve: Pair[], twa: number): number {
   const i = curve.findIndex((p) => p.twa >= twa);
-  if (i < 0) return curve[curve.length - 1].kn;
+  if (i < 0) return curve[curve.length - 1].kn * beyondLast(curve[curve.length - 1].twa, twa);
   const b = curve[i];
   if (b.twa === twa) return b.kn;
   if (i === 0) return 0;
@@ -347,13 +365,15 @@ export type CalcMode = 'fixed' | 'polar' | 'isochrone';
 
 export interface PolarPrefs extends ProSettings {
   calc: CalcMode;
-  /** A built-in id, or 'custom' for the imported file. */
+  /** A built-in id, the id of one of `boats`, or 'custom' for the imported file. */
   profile: string;
   /** Global safety factor applied to the polar, 0.6 to 1.1. */
   efficiency: number;
   /** Isochrone interval, minutes (30 to 180). */
   stepMin: number;
   custom: Polar | null;
+  /** Boats chosen by model, latest first: kept whole, so that they need no network. */
+  boats: Polar[];
   /** The user's cell edits: the full speeds grid of a profile id (built-in or 'custom'). */
   edits: Record<string, number[][]>;
 }
@@ -392,7 +412,7 @@ export const DEFAULT_SAIL: SailSettings = { efficiency: DEFAULT_EFFICIENCY, effU
 export const POLAR_STORAGE_KEY = 'kornog.polar.v1';
 export const STEP_CHOICES_MIN = [30, 60, 120, 180];
 
-export const defaultPrefs = (): PolarPrefs => ({ calc: 'polar', profile: BUILTIN_POLARS[1].id, efficiency: DEFAULT_EFFICIENCY, stepMin: 60, custom: null, edits: {}, ...DEFAULT_PRO });
+export const defaultPrefs = (): PolarPrefs => ({ calc: 'polar', profile: BUILTIN_POLARS[1].id, efficiency: DEFAULT_EFFICIENCY, stepMin: 60, custom: null, boats: [], edits: {}, ...DEFAULT_PRO });
 
 interface KeyValueStorage {
   getItem(key: string): string | null;
@@ -429,13 +449,15 @@ export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultSto
     if (!raw) return base;
     const s = JSON.parse(raw) as Partial<PolarPrefs>;
     const custom = isPolar(s.custom) ? { ...s.custom, id: 'custom', label: String(s.custom.label ?? L('Polaire importée', 'Imported polar')) } : null;
-    const knownProfile = typeof s.profile === 'string' && (BUILTIN_POLARS.some((p) => p.id === s.profile) || (s.profile === 'custom' && custom));
+    const boats = (Array.isArray(s.boats) ? s.boats : []).filter((b) => isPolar(b) && typeof b.id === 'string' && b.id.startsWith(MODEL_PREFIX) && typeof b.label === 'string').slice(0, MAX_BOATS);
+    const known = (id: string) => (id === 'custom' ? custom : (BUILTIN_POLARS.find((p) => p.id === id) ?? boats.find((p) => p.id === id)));
+    const knownProfile = typeof s.profile === 'string' && !!known(s.profile);
     const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
     const opt = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
     const edits: Record<string, number[][]> = {};
     const rawEdits = (s.edits ?? {}) as Record<string, unknown>;
     for (const [id, grid] of Object.entries(rawEdits)) {
-      const ref = id === 'custom' ? custom : BUILTIN_POLARS.find((p) => p.id === id);
+      const ref = known(id);
       if (ref && sameShape(ref, grid)) edits[id] = (grid as number[][]).map((r) => r.slice());
     }
     return {
@@ -444,6 +466,7 @@ export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultSto
       efficiency: clampEfficiency(typeof s.efficiency === 'number' ? s.efficiency : base.efficiency),
       stepMin: STEP_CHOICES_MIN.includes(Number(s.stepMin)) ? Number(s.stepMin) : base.stepMin,
       custom,
+      boats,
       edits,
       effUpwind: num(s.effUpwind, MIN_EFFICIENCY, MAX_EFFICIENCY, base.effUpwind),
       effDownwind: num(s.effDownwind, MIN_EFFICIENCY, MAX_EFFICIENCY, base.effDownwind),
@@ -473,7 +496,27 @@ export function savePolarPrefs(prefs: PolarPrefs, storage: KeyValueStorage | und
 /** The chosen profile as shipped or imported, without the user's cell edits. */
 export function profilePolar(prefs: PolarPrefs): Polar {
   if (prefs.profile === 'custom' && prefs.custom) return prefs.custom;
-  return BUILTIN_POLARS.find((p) => p.id === prefs.profile) ?? BUILTIN_POLARS[1];
+  return BUILTIN_POLARS.find((p) => p.id === prefs.profile) ?? prefs.boats?.find((p) => p.id === prefs.profile) ?? BUILTIN_POLARS[1];
+}
+
+export function polarOrigin(prefs: PolarPrefs): PolarOrigin {
+  const { id } = profilePolar(prefs);
+  return id === 'custom' ? 'imported' : id.startsWith(MODEL_PREFIX) ? 'model' : 'generic';
+}
+
+/** The boats one may go back to without looking for them: chosen by model, then imported, then generic. */
+export function knownBoats(prefs: PolarPrefs): Polar[] {
+  return [...(prefs.boats ?? []), ...(prefs.custom ? [prefs.custom] : []), ...BUILTIN_POLARS];
+}
+
+const MAX_BOATS = 5;
+
+/** Prefs with this boat as « my boat ». One chosen by model goes on top of the last ones. */
+export function chooseBoat(prefs: PolarPrefs, polar: Polar): PolarPrefs {
+  if (!polar.id.startsWith(MODEL_PREFIX)) return { ...prefs, profile: polar.id };
+  const boats = [polar, ...(prefs.boats ?? []).filter((b) => b.id !== polar.id)].slice(0, MAX_BOATS);
+  const edits = Object.fromEntries(Object.entries(prefs.edits).filter(([id]) => !id.startsWith(MODEL_PREFIX) || boats.some((b) => b.id === id)));
+  return { ...prefs, profile: polar.id, boats, edits };
 }
 
 function sameShape(polar: Polar, grid: unknown): grid is number[][] {

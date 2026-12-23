@@ -1,7 +1,8 @@
 /** On the leg: speed against the target, angle, the way to the layline, and which tack pays. */
 import { L } from '../i18n';
 import { h } from '../ui/dom';
-import { BUILTIN_POLARS, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, resolvePolar, savePolarPrefs } from '../tools/polars';
+import { boatButton } from '../tools/boat-picker';
+import { loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, savePolarPrefs } from '../tools/polars';
 import { MARK_KINDS } from './course';
 import type { Snapshot } from './session';
 import { block, button, clockTime, deg3, distance, distanceText, duration, holdButton, note, num, readout, stepper, type Tone } from './ui-parts';
@@ -55,10 +56,10 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
 
   /* ---------- polar ---------- */
   const prefs = () => loadPolarPrefs();
-  const profile = h('select.race-select', {
-    'aria-label': L('Polaire du bateau', 'Polar of the boat'),
-    onchange: () => {
-      savePolarPrefs({ ...prefs(), profile: profile.value });
+  const boat = boatButton({
+    announce: ui.ctx.announce,
+    onChange: () => {
+      efficiency.refresh();
       onPolar();
     }
   });
@@ -67,6 +68,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
     get: () => prefs().efficiency * 100,
     set: (v) => {
       savePolarPrefs({ ...prefs(), efficiency: v / 100 });
+      boat.refresh();
       onPolar();
     },
     step: 1,
@@ -74,7 +76,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
     max: MAX_EFFICIENCY * 100,
     format: (v) => L(`${num(v)} %`, `${num(v)}%`)
   });
-  const polar = block(L('Polaire', 'Polar'), profile, efficiency.el, note(L('Les polaires fournies sont génériques. Importez celle de votre bateau dans l’outil Itinéraire pour des cibles justes.', 'The polars supplied are generic. For accurate targets, import your boat’s own in the Route tool.')));
+  const polar = block(L('Polaire', 'Polar'), boat.root, efficiency.el, note(L('Les vitesses ORC d’un modèle sont celles d’un bateau bien mené : réglez la cible sur ce que le vôtre atteint.', 'The ORC speeds of a model are those of a well-sailed boat: set the target to what yours reaches.')));
   const finish = holdButton(L('Arrivée', 'Finish'), () => session.finish());
 
   const el = h('div.race-view.race-view--leg', null, head, key, h('div.race-leg__say', null, need, shift, arrival, tacks), h('div.race-row', null, finish), polar);
@@ -152,13 +154,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
     },
     rebuild() {
       finish.hidden = session.phase !== 'racing';
-      const p = prefs();
-      const list = [...BUILTIN_POLARS.map((b) => ({ id: b.id, label: b.label })), ...(p.custom ? [{ id: 'custom', label: p.custom.label }] : [])];
-      const label = resolvePolar(p).label;
-      if (profile.dataset.for !== `${p.profile}${label}`) {
-        profile.dataset.for = `${p.profile}${label}`;
-        profile.replaceChildren(...list.map((o) => h('option', { value: o.id, selected: o.id === p.profile }, o.id === p.profile ? label : o.label)));
-      }
+      boat.refresh();
       efficiency.refresh();
     }
   };

@@ -84,7 +84,8 @@ test('polar plan: one strongest wind, the boat named, a small boat on offer', as
   await open(page);
   await lay(page, TRIP);
   await expect(page.locator('.tool__total')).toContainText('Croiseur 36 pieds');
-  await page.getByLabel('Votre bateau').selectOption({ label: 'Petit voilier de 6 m environ (générique)' });
+  await page.getByTestId('my-boat').click();
+  await page.locator('dialog.boats').getByRole('button', { name: /^Petit voilier de 6 m environ/ }).click();
   await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
   const plan = page.locator('.plan').first();
   await expect(plan.locator('.plan__stats')).toContainText('Petit voilier de 6 m');
