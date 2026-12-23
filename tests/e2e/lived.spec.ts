@@ -91,6 +91,9 @@ for (const [width, height, scheme, lang] of [[390, 844, 'light', ''], [320, 640,
     await lived.locator('.btn--primary').click();
     await expect(lived.locator('.lived__ask')).toBeVisible();
     await shot(page, `phone-${width}-${scheme}-question`);
+    // The answer that has the focus is in sight, above the crew
+    const answer = (await lived.locator('.lived__ask .btn--primary').boundingBox())!;
+    expect(answer.y + answer.height).toBeLessThanOrEqual((await page.locator('.boats__crew').boundingBox())!.y);
     await lived.locator('summary').click();
     await lived.locator('.lived__how .btn').scrollIntoViewIfNeeded();
     await shot(page, `phone-${width}-${scheme}-how`);

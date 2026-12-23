@@ -88,7 +88,10 @@ export function createLivedPanel(deps: LivedPanelDeps): { root: HTMLElement; ref
     if (next) deps.onChange(next);
     if (words) deps.announce(words);
     refresh();
-    (root.querySelector<HTMLElement>('.lived__actions .btn') ?? title).focus({ preventScroll: true });
+    const target = root.querySelector<HTMLElement>('.lived__actions .btn') ?? title;
+    target.focus({ preventScroll: true });
+    // The crew at the foot of the dialog would hide it on a small phone
+    target.scrollIntoView?.({ block: 'center' });
   }
 
   function readyLine(f: Ready, p: PolarPrefs): HTMLElement {
