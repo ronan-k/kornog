@@ -233,7 +233,7 @@ export class Cockpit {
   private tile(label: string, value: Node | string, caption?: Node | string | null, cls = ''): HTMLElement {
     // A figure and its unit stay on one line: « 1 013 » over « hPa » reads as two values
     const shown = typeof value === 'string' ? keepTogether(value) : value;
-    return h('div.cockpit__tile', { class: cls }, h('p.cockpit__label', null, label), h('p.cockpit__value', null, shown), caption ? h('p.cockpit__caption', null, caption) : null);
+    return h('div.cockpit__tile', { class: cls }, h('p.cockpit__label', null, label), h('p.cockpit__value', null, h('span.cockpit__fit', null, shown)), caption ? h('p.cockpit__caption', null, caption) : null);
   }
 
   private pending(label: string, failed: boolean, cls = ''): HTMLElement {

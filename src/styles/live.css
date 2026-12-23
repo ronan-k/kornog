@@ -367,6 +367,13 @@ html[data-cockpit='on'] body {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+/* A half-width tile shrinks its figure rather than parting « 1 029 hPa » inside the unit */
+.cockpit__row .cockpit__tile {
+  container-type: inline-size;
+}
+.cockpit__row .cockpit__fit {
+  font-size: min(1em, 15cqi);
+}
 .cockpit__hero .cockpit__value {
   font-size: var(--cockpit-size-hero);
   line-height: 1;
