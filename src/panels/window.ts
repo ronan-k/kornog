@@ -268,7 +268,11 @@ export function samplesFromResponses(forecast: HourlyResponse, marine: HourlyRes
   const out: HourSample[] = [];
   time.forEach((t, i) => {
     if (t + HOUR <= nowSec) return;
-    const day = val(f.is_day, i);
+    // A sample stands for the hour that follows it: daylight only if the hour also ends in the day,
+    // or « 11 h à 18 h » is offered with the sun set at 17:06 (persona re-test)
+    const begins = val(f.is_day, i);
+    const ends = i + 1 < time.length ? val(f.is_day, i + 1) : begins;
+    const day = begins === null ? null : begins > 0 && (ends === null || ends > 0) ? 1 : 0;
     const wave = waveAt.get(t);
     out.push({
       t,

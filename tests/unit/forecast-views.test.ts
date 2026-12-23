@@ -114,6 +114,8 @@ describe('today', () => {
     chosen = true;
     expect(text(el.querySelector('.today__my-limits'))).toMatch(/^Limites par défaut/);
     expect(text(el.querySelector('.today__limits'))).toBe('Choisir mon niveau');
+    // Never « vos limites » for limits a beginner never set (persona re-test)
+    expect(text(el.querySelector('.today__outing'))).toMatch(/^Dans les limites : /);
   });
 
   it('does not make a calm day sound dangerous', () => {
@@ -236,7 +238,10 @@ describe('today follows the timeline', () => {
     expect(facts).toMatch(/Pluie3/);
     // The hours ahead still start from the present, with the chosen one marked when it is among them
     expect(t.el.querySelectorAll('.ribbon__hour.is-picked')).toHaveLength(0);
-    expect(text(t.el.querySelector('.today__sentence'))).toMatch(/^D’ici minuit/);
+    // The sentence and the verdict speak of the day picked and name it, never today's under tomorrow's tile
+    expect(text(t.el.querySelector('.today__sentence'))).toMatch(/^Demain\. Vent/);
+    const outing = t.el.querySelector('.today__outing');
+    expect(text(outing)).toMatch(/^Demain, (dans|hors|trop)/);
   });
 
   it('marks the chosen hour on the ribbon when it is within the next 24 hours, and names a later day', () => {

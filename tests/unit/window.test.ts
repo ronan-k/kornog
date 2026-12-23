@@ -195,7 +195,8 @@ describe('samplesFromResponses', () => {
     const s = samplesFromResponses(forecast, marine, 0);
     expect(s).toEqual([
       { t: T0, wind: 5, gust: 8, wave: 1, rain: 0, day: true },
-      { t: T0 + H, wind: 6, gust: 9, wave: 1.5, rain: 0.4, day: true },
+      // Day at its start, night at the next hour: the hour ends in the dark, so it is not daylight
+      { t: T0 + H, wind: 6, gust: 9, wave: 1.5, rain: 0.4, day: false },
       { t: T0 + 2 * H, wind: null, gust: 9, wave: 1.2, rain: 0, day: false }
     ]);
   });

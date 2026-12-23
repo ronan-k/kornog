@@ -10,6 +10,7 @@ import { placeTides } from '../data/tides';
 import { beaufort, convert, formatNumber, formatValue, unitLabel, type UnitPrefs } from '../data/units';
 import { clear, h, token } from '../ui/dom';
 import { dayKey } from '../data/day';
+import { dayStart, nextDayStart } from './time-window';
 import { cellColours } from './cell-colour';
 import { formatDay } from './charts';
 import { currentIndex, daySentence, nextTides, seaState, summaryScope, sunEvents, WET_MM, whenLabel } from './day-summary';
@@ -117,22 +118,26 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
 
   el.append(h('div.today__now', null, windTile(ctx, s, i, d, tz, picked === null ? null : dayWord(picked, now, tz)), facts(s, i, d, prefs, at)));
 
-  // The day in one sentence
+  // The day in one sentence. Another day picked on the timeline: that day, named, from its midnight,
+  // never today's sentence under a tile of Saturday (persona re-test)
+  const focus = picked !== null && dayKey(picked, tz) !== dayKey(now, tz) ? dayStart(picked, tz) : null;
+  const from = focus ?? now;
   const scope = summaryScope(now, tz);
+  const label = focus !== null ? dayWord(focus, now, tz) : L(scope.label === 'Aujourd’hui' ? 'D’ici minuit' : scope.label, scope.label === 'Today' ? 'Until midnight' : scope.label);
   if (d.wind === 'ready')
     el.append(
       h(
         'p.today__sentence',
         null,
-        h('strong', null, L(`${scope.label === 'Aujourd’hui' ? 'D’ici minuit' : scope.label}. `, `${scope.label === 'Today' ? 'Until midnight' : scope.label}. `)),
-        glue(daySentence({ time: s.time, wind, gust: s.gust ?? none, dir: s.dir ?? none, rain: d.rest === 'pending' ? null : (s.rain ?? none) }, now, tz, {
+        h('strong', null, `${label}. `),
+        glue(daySentence({ time: s.time, wind, gust: s.gust ?? none, dir: s.dir ?? none, rain: d.rest === 'pending' ? null : (s.rain ?? none) }, from, tz, {
           speed: (v) => formatValue(v, 'speed', prefs),
           rain: (v) => formatValue(v, 'precipitation', prefs)
         }))
       )
     );
   if (present >= 0) el.append(ribbon(ctx, s, present, tz, picked === null ? -1 : i));
-  const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz) : null;
+  const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz, focus) : null;
   if (outing) el.append(outing);
   el.append(events(d, place, now, tz));
   const stream = d.sea ? streamSentence(place.lat, place.lon, now, tz, prefs) : null;
@@ -270,27 +275,35 @@ function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picke
 }
 
 /** When the sea and the wind fit the limits set in the Fenêtre tab, in the next day and a half. */
-function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineResponse, now: number, tz: string): HTMLElement | null {
+function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineResponse, now: number, tz: string, focus: number | null = null): HTMLElement | null {
   const settings = ctx.settings.get();
   const limits = settings.window;
   if (!limits) return null;
   const prefs = settings.units;
-  const samples = samplesFromResponses(forecast, sea, now).filter((x) => x.t < now + 36 * HOUR);
+  // `focus`: the midnight of another day picked on the timeline; that day only, and it says which
+  const from = focus ?? now;
+  const until = focus === null ? now + 36 * HOUR : nextDayStart(focus + HOUR, tz);
+  const samples = samplesFromResponses(forecast, sea, from).filter((x) => x.t < until);
   if (!samples.length) return null;
-  const found = findWindows(samples, limits).windows.filter((w) => w.start < now + 24 * HOUR).sort((a, b) => a.start - b.start);
+  const found = findWindows(samples, limits).windows.filter((w) => focus !== null || w.start < now + 24 * HOUR).sort((a, b) => a.start - b.start);
   let text: string;
-  let verdict = L('Dans vos limites : ', 'Within your limits: ');
+  // Limits the sailor never chose are not « yours »: a beginner read « dans vos limites » as a go
+  // (same length as before: the half-height sheet has no room for a longer line)
+  const mine = settings.windowChosen;
+  const day = focus === null ? '' : `${dayWord(focus, now, tz)}, `;
+  const cap = (x: string) => (day ? x.charAt(0).toLowerCase() + x.slice(1) : x);
+  let verdict = day + cap(mine ? L('Dans vos limites : ', 'Within your limits: ') : L('Dans les limites : ', 'Within the limits: '));
   if (found.length)
     text = found
       .slice(0, 2)
-      .map((w) => L(`${w.start <= now ? 'maintenant' : whenLabel(w.start, now, tz)} à ${whenLabel(w.end, now, tz)}`, `${w.start <= now ? 'now' : whenLabel(w.start, now, tz)} to ${whenLabel(w.end, now, tz)}`))
+      .map((w) => L(`${w.start <= now ? 'maintenant' : whenLabel(w.start, from, tz)} à ${whenLabel(w.end, from, tz)}`, `${w.start <= now ? 'now' : whenLabel(w.start, from, tz)} to ${whenLabel(w.end, from, tz)}`))
       .join(L(', puis ', ', then '));
   else {
     // At night nobody asks why: the reason is looked for in the hours that could have been sailed
     const usable = limits.daylightOnly ? samples.filter((x) => x.day) : samples;
     const { blockers } = findWindows(usable, limits);
     // Too little wind is a dull day, not a danger: said so only when nothing else is in the way
-    verdict = blockers[0]?.factor === 'windMin' && blockers.every((b) => b.factor === 'windMin' || b.factor === 'night') ? L('Trop calme pour vous : ', 'Too calm for you: ') : L('Hors de vos limites : ', 'Outside your limits: ');
+    verdict = day + cap(blockers[0]?.factor === 'windMin' && blockers.every((b) => b.factor === 'windMin' || b.factor === 'night') ? (mine ? L('Trop calme pour vous : ', 'Too calm for you: ') : L('Trop calme : ', 'Too calm: ')) : mine ? L('Hors de vos limites : ', 'Outside your limits: ') : L('Hors limites : ', 'Outside the limits: '));
     text = limitingFactorSummary(blockers, limits, usable.length, {
       speed: (v) => formatValue(v, 'speed', prefs),
       wave: (v) => formatValue(v, 'waveHeight', prefs),
