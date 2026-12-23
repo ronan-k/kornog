@@ -98,6 +98,8 @@
   position: fixed;
   inset: auto 0 0 0;
   z-index: var(--z-overlay);
+  /* Large text is asked of the sheet in letters per line, not in pixels */
+  container: tools / inline-size;
   display: none;
   flex-direction: column;
   align-items: stretch;
@@ -333,8 +335,7 @@
 
 :root[data-compact] .toolbar .btn--icon {
   white-space: normal;
-  overflow-wrap: anywhere;
-  hyphens: auto;
+  overflow-wrap: break-word;
 }
 /* A route is ready: one line across, under « Itinéraire » */
 :root[data-compact] .toolbar > [data-testid='nav-start'] {
@@ -382,6 +383,29 @@
     --sheet-peek: 40dvh;
     --sheet-half: 70dvh;
     --sheet-full: 94dvh;
+  }
+}
+/* Large text: fewer tiles to a row, so that no word is cut in the middle */
+@container tools (max-width: 17rem) {
+  :root[data-compact] .toolbar > .btn--icon,
+  :root[data-compact] .toolbar__more > .btn--icon:first-child {
+    grid-column: span 3;
+  }
+  :root[data-compact] .toolbar > [data-testid='nav-start'],
+  :root[data-compact] .toolbar__more > .btn--icon:not(:first-child) {
+    grid-column: 1 / -1;
+  }
+}
+/* 200 % on the narrowest phone: one tool to a line, its icon beside it */
+@container tools (max-width: 10rem) {
+  :root[data-compact] .toolbar > .btn--icon,
+  :root[data-compact] .toolbar__more > .btn--icon:first-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    min-height: var(--touch-target);
+    text-align: left;
   }
 }
 @media (min-width: 768px) {

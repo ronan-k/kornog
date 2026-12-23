@@ -111,6 +111,10 @@ html[data-race-night] body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--race-bg);
   pointer-events: auto;
+  /* A long warning on half a screen: what is between the bar and the tabs scrolls, both stay */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .race[data-map='half'] .race-panel {
   top: 42%;
@@ -160,9 +164,8 @@ html[data-race-night] body {
 }
 .race-body {
   flex: 1;
-  min-height: 0;
+  min-height: 6rem;
   overflow-y: auto;
-  overscroll-behavior: contain;
   padding: var(--space-3);
   outline: none;
 }
@@ -175,7 +178,12 @@ html[data-race-night] body {
 /* ---------- bars ---------- */
 .race-bar {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--race-bg);
   align-items: stretch;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
@@ -229,7 +237,12 @@ html[data-race-night] body {
 .race-tabs {
   display: flex;
   /* Large text: a second row rather than tabs off the screen */
+  flex: none;
   flex-wrap: wrap;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--race-bg);
   border-top: 2px solid var(--race-line);
 }
 .race-tab {

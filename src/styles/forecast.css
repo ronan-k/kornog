@@ -422,9 +422,6 @@
   border-radius: var(--radius-md);
   list-style: none;
 }
-.days-ahead__list > li + li {
-  border-left: 1px solid var(--color-border);
-}
 .days-ahead__day {
   display: flex;
   flex-direction: column;
@@ -441,6 +438,10 @@
   line-height: var(--line-height-tight);
   text-align: center;
   cursor: pointer;
+}
+/* The line between two days is part of the target */
+.days-ahead__list > li + li > .days-ahead__day {
+  border-left: 1px solid var(--color-border);
 }
 .days-ahead__day:hover {
   background: var(--color-surface-hover);
@@ -476,8 +477,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* Seven days on a 320 px phone: 44 px each */
-@container days-ahead (min-width: 16rem) and (max-width: 19.5rem) {
+/* Seven days on a 320 px phone: 44 px each (a rem is 15 px there, the 295 px of the list are 19.7) */
+@container days-ahead (min-width: 16rem) and (max-width: 21rem) {
   .days-ahead__list {
     margin-inline: calc(-1 * var(--space-2));
   }
@@ -487,7 +488,7 @@
   .days-ahead__list {
     grid-auto-flow: row;
   }
-  .days-ahead__list > li + li {
+  .days-ahead__list > li + li > .days-ahead__day {
     border-top: 1px solid var(--color-border);
     border-left: 0;
   }
@@ -830,11 +831,6 @@ button.day-strip__day[aria-pressed='true'] {
   padding: var(--space-1) 0;
   background: var(--color-surface-solid);
 }
-@container panel (max-width: 19rem) {
-  .zoombar {
-    flex-wrap: wrap;
-  }
-}
 .zoombar__steps {
   display: flex;
   gap: var(--space-1);
@@ -863,6 +859,17 @@ button.day-strip__day[aria-pressed='true'] {
 @media (hover: hover) and (pointer: fine) {
   .zoombar__hint {
     display: block;
+  }
+}
+/* Narrow panel: the buttons come first, the hint goes under them */
+@container panel (max-width: 24rem) {
+  .zoombar,
+  .zoombar__presets {
+    flex-wrap: wrap;
+  }
+  .zoombar__hint {
+    order: 1;
+    flex: 1 0 100%;
   }
 }
 .u-over.is-zoomable {
