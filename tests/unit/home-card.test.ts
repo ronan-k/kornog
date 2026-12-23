@@ -99,7 +99,7 @@ describe('home card', () => {
     expect(text(card.el.querySelector('.today__tile'))).toContain('Maintenant, 9 h');
     expect(text(card.el.querySelector('.today__tile'))).toContain('rafales 17');
     expect(text(card.el.querySelector('.today__sentence'))).toMatch(/^D’ici minuit\. Vent d’O/);
-    expect(text(card.el.querySelector('.today__outing'))).toMatch(/^Dans les limites : maintenant à 20 h/);
+    expect(text(card.el.querySelector('.today__outing'))).toMatch(/^Aujourd’hui, dans les limites : maintenant à 20 h/);
     expect(text(card.el.querySelector('.today__events'))).toMatch(/Pleine mer~\d/);
     // « In your limits » never reads as « safe »
     expect(text(card.el.querySelector('.today__caveat'))).toContain('bulletin marine officiel');

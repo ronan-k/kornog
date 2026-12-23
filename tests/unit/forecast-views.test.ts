@@ -90,7 +90,7 @@ describe('today', () => {
   it('answers « can I go out » from the limits, says what was not checked, and never that it is safe', () => {
     const el = show({});
     const caveat = text(el.querySelector('.today__caveat'));
-    expect(text(el.querySelector('.today__outing'))).toMatch(/^Dans vos limites : /);
+    expect(text(el.querySelector('.today__outing'))).toMatch(/^Aujourd’hui, dans vos limites : /);
     expect(caveat).toMatch(/courant.*brouillard.*orage.*équipage/);
     expect(text(el.querySelector('.today__my-limits'))).toContain('vent 8 à 20 nd, rafales 25 nd, mer 2,0 m');
     expect(el.querySelector('.today__caveat a')?.getAttribute('href')).toMatch(/meteofrance/);
@@ -99,13 +99,13 @@ describe('today', () => {
 
   it('says plainly when the day is out of the limits', () => {
     const el = show({ forecast: forecast({ wind_gusts_10m: time.map(() => 20) }) });
-    expect(text(el.querySelector('.today__outing'))).toMatch(/^Hors de vos limites : les rafales dépassent 25 nd/);
+    expect(text(el.querySelector('.today__outing'))).toMatch(/^Aujourd’hui, hors de vos limites : rafales au-dessus de 25 nd/);
     expect(el.querySelector('.today__outing')!.classList.contains('is-ok')).toBe(false);
   });
 
   it('gives the risky reason first when a calm day has strong gusts', () => {
     const mixed = { wind_speed_10m: time.map(() => 2), wind_gusts_10m: time.map((_, i) => (i % 4 === 0 ? 20 : 3)) };
-    expect(text(show({ forecast: forecast(mixed) }).querySelector('.today__outing'))).toMatch(/^Hors de vos limites : les rafales dépassent 25 nd/);
+    expect(text(show({ forecast: forecast(mixed) }).querySelector('.today__outing'))).toMatch(/^Aujourd’hui, hors de vos limites : rafales au-dessus de 25 nd/);
   });
 
   it('says the limits are only the default ones until the sailor sets them', () => {
@@ -115,12 +115,12 @@ describe('today', () => {
     expect(text(el.querySelector('.today__my-limits'))).toMatch(/^Limites par défaut/);
     expect(text(el.querySelector('.today__limits'))).toBe('Choisir mon niveau');
     // Never « vos limites » for limits a beginner never set (persona re-test)
-    expect(text(el.querySelector('.today__outing'))).toMatch(/^Dans les limites : /);
+    expect(text(el.querySelector('.today__outing'))).toMatch(/^Aujourd’hui, dans les limites : /);
   });
 
   it('does not make a calm day sound dangerous', () => {
     const calm = { wind_speed_10m: time.map(() => 2), wind_gusts_10m: time.map(() => 3) };
-    expect(text(show({ forecast: forecast(calm) }).querySelector('.today__outing'))).toMatch(/^Trop calme pour vous : le vent moyen reste sous 8 nd/);
+    expect(text(show({ forecast: forecast(calm) }).querySelector('.today__outing'))).toMatch(/^Aujourd’hui, trop calme pour vous : vent sous 8 nd/);
   });
 
   it('gives no wind when the copy in memory is too old', () => {

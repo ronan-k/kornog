@@ -10,19 +10,20 @@ import { placeTides } from '../data/tides';
 import { beaufort, convert, formatNumber, formatValue, unitLabel, type UnitPrefs } from '../data/units';
 import { clear, h, token } from '../ui/dom';
 import { dayKey } from '../data/day';
-import { dayStart, nextDayStart } from './time-window';
+import { dayStart } from './time-window';
 import { cellColours } from './cell-colour';
 import { formatDay } from './charts';
-import { currentIndex, daySentence, nextTides, seaState, summaryScope, sunEvents, WET_MM, whenLabel } from './day-summary';
-import { dayOutlooks, daySamples, noWindowKind, type DayOutlook } from './day-outlook';
+import { currentIndex, daySentence, nextTides, seaState, summaryScope, sunEvents, WET_MM } from './day-summary';
+import { dayOutlooks, daySamples, type DayOutlook } from './day-outlook';
 import { daysAhead } from './days-ahead';
 import type { MarineResponse } from './marine';
 import { cleanSeries, localHour, tableSeries, type TableResponse, type TableSeries } from './table-model';
 import { officialLink } from './official';
+import { outingWords } from './outing';
 import { fromCompass } from './sailing';
 import { approxClock, coefficientLabel, streamSentence } from './tide-view';
 import { segmentAt, withRun, WAVE_MODEL, type Sources } from './sources';
-import { classifyHour, findWindows, limitingFactorSummary, nogoKind, samplesFromResponses } from './window';
+import { samplesFromResponses } from './window';
 
 const HOUR = 3600;
 const RIBBON_H = 24;
@@ -315,51 +316,32 @@ function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picke
   );
 }
 
-/** When the sea and the wind fit the limits set in the « Quand sortir ? » tab, in the next day and a half. */
+/** Whether an outing fits the limits set in the « Quand sortir ? » tab, today or on the day it names. */
 function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineResponse, now: number, tz: string, focus: number | null = null, openLimits?: () => void): HTMLElement | null {
-  const settings = ctx.settings.get();
-  const limits = settings.window;
+  const { window: limits, windowChosen: mine, units: prefs } = ctx.settings.get();
   if (!limits) return null;
-  const prefs = settings.units;
   // `focus`: the midnight of another day picked on the timeline; that day only, and it says which
-  const from = focus ?? now;
-  const until = focus === null ? now + 36 * HOUR : nextDayStart(focus + HOUR, tz);
-  const samples = samplesFromResponses(forecast, sea, from).filter((x) => x.t < until);
-  if (!samples.length) return null;
-  const found = findWindows(samples, limits).windows.filter((w) => focus !== null || w.start < now + 24 * HOUR).sort((a, b) => a.start - b.start);
-  let text: string;
-  // Limits the sailor never chose are not « yours »: a beginner read « dans vos limites » as a go
-  // (same length as before: the half-height sheet has no room for a longer line)
-  const mine = settings.windowChosen;
-  const day = focus === null ? '' : `${dayWord(focus, now, tz)}, `;
-  const cap = (x: string) => (day ? x.charAt(0).toLowerCase() + x.slice(1) : x);
-  let verdict = day + cap(mine ? L('Dans vos limites : ', 'Within your limits: ') : L('Dans les limites : ', 'Within the limits: '));
-  if (found.length)
-    text = found
-      .slice(0, 2)
-      .map((w) => L(`${w.start <= now ? 'maintenant' : whenLabel(w.start, from, tz)} à ${whenLabel(w.end, from, tz)}`, `${w.start <= now ? 'now' : whenLabel(w.start, from, tz)} to ${whenLabel(w.end, from, tz)}`))
-      .join(L(', puis ', ', then '));
-  else {
-    // At night nobody asks why: the reason is looked for in the hours that could have been sailed
-    const usable = limits.daylightOnly ? samples.filter((x) => x.day) : samples;
-    const { blockers } = findWindows(usable, limits);
-    // Too little wind is a dull day, not a danger: the same reading as the word of the days
-    verdict = day + cap(noWindowKind(usable.map((x) => classifyHour(x, limits)).filter((v) => nogoKind(v.blockers) !== 'night')) === 'calm' ? (mine ? L('Trop calme pour vous : ', 'Too calm for you: ') : L('Trop calme : ', 'Too calm: ')) : mine ? L('Hors de vos limites : ', 'Outside your limits: ') : L('Hors limites : ', 'Outside the limits: '));
-    text = limitingFactorSummary(blockers, limits, usable.length, {
+  const words = outingWords(samplesFromResponses(forecast, sea, now), limits, {
+    now,
+    day: focus === null ? null : { start: focus, name: dayWord(focus, now, tz) },
+    tz,
+    mine,
+    format: {
       speed: (v) => formatValue(v, 'speed', prefs),
       wave: (v) => formatValue(v, 'waveHeight', prefs),
       rain: (v) => formatValue(v, 'precipitation', prefs, true)
-    });
-  }
+    }
+  });
+  if (!words) return null;
   const open = openLimits ?? (() => {
     const point = ctx.store.get().point;
     if (point) ctx.store.update({ point: { ...point, tab: 'window' } });
   });
   return h(
     'p.today__outing',
-    { class: found.length ? 'is-ok' : undefined },
-    h('span', null, h('strong', null, verdict), glue(text.replace(L(/^Aucun créneau : /, /^No window: /), ''))),
-    h('button.today__limits', { type: 'button', onclick: open, title: L('Voir et changer vos limites de vent, de mer et de pluie', 'See and change your wind, sea and rain limits') }, settings.windowChosen ? L('Mes limites', 'My limits') : L('Choisir mon niveau', 'Choose my level'))
+    { class: words.ok ? 'is-ok' : undefined },
+    h('span', null, h('strong', null, glue(words.verdict)), glue(words.text)),
+    h('button.today__limits', { type: 'button', onclick: open, title: L('Voir et changer vos limites de vent, de mer et de pluie', 'See and change your wind, sea and rain limits') }, mine ? L('Mes limites', 'My limits') : L('Choisir mon niveau', 'Choose my level'))
   );
 }
 
