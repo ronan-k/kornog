@@ -83,19 +83,60 @@ describe('« combien de chaîne ? »', () => {
     await flush();
     expect(text(q('answer'))).toMatch(/profondeur/i);
     boat();
-    type('depth', '4');
+    type('depth', '9');
     await flush();
     expect(text(q('answer'))).toMatch(/^Mouillez \d+ m de chaîne/);
     const why = [...q('why').querySelectorAll('dt, dd')].map(text).join(' ');
-    expect(why).toMatch(/Profondeur maintenant 4,0 m/);
+    expect(why).toMatch(/Profondeur maintenant 9,0 m/);
     expect(why).toMatch(/Montée jusqu’à .*\d\d:\d\d \+ \d,\d m/);
     expect(why).toMatch(/Davier \+ 1,2 m/);
     expect(why).toMatch(/× 5/);
     expect(text(q('stronger'))).toMatch(/F7.*\d+ m/);
-    expect(text(q('low'))).toMatch(/sous la quille|touche/);
-    // The terms shown make the answer: (4 + rise + 1.2) x 5
+    expect(text(q('low'))).toMatch(/sous la quille/);
+    // The terms shown make the answer: (9 + rise + 1.2) x 5
     const rise = Number(/\+ (\d,\d) m/.exec(why)![1].replace(',', '.'));
-    expect(text(q('answer'))).toContain(`Mouillez ${Math.ceil(5 * (5.2 + rise) - 1e-6)} m`);
+    expect(text(q('answer'))).toContain(`Mouillez ${Math.ceil(5 * (10.2 + rise) - 1e-6)} m`);
+  });
+
+  it('a boat that touches: that is the headline, with the hour and the depth to look for; the chain comes after, muted', async () => {
+    const { scope, q, type, flush, boat } = setup();
+    scope.open();
+    boat();
+    type('depth', '4');
+    await flush();
+    const card = scope.el.querySelector('.scope__card')!;
+    expect(text(card)).toMatch(/^Le bateau touche dès \d\d:\d\d/);
+    expect(text(q('aground'))).toMatch(/Au plus bas \((jeu\. |ven\. )?\d\d:\d\d\) : le fond découvre, pour 1,8 m de tirant\./);
+    // At Brest on that day the sea falls by more than 5 m: draught + fall + 50 cm
+    const depth = Number(/au moins (\d,\d) m/.exec(text(q('aground')))![1].replace(',', '.'));
+    expect(depth).toBeGreaterThan(6);
+    expect(text(q('answer'))).toMatch(/^Chaîne pour cette profondeur : \d+ m$/);
+    expect(q('low').hidden).toBe(true);
+    expect(q('watch').classList.contains('btn--primary')).toBe(false);
+    expect(text(q('watch'))).toBe('Mouiller quand même et surveiller');
+    // At that depth she floats: the chain is the headline again
+    type('depth', String(depth).replace('.', ','));
+    await flush();
+    expect(text(q('answer'))).toMatch(/^Mouillez \d+ m de chaîne/);
+    expect(q('aground').hidden).toBe(true);
+    expect(q('low').dataset.level).toBe('clear');
+    expect(q('watch').classList.contains('btn--primary')).toBe(true);
+  });
+
+  it('a margin too thin is told right under the length', async () => {
+    state = { ...state, fix: null };
+    const { scope, q, type, flush, boat } = setup(null);
+    scope.open();
+    boat();
+    type('rise', '1');
+    type('fall', '2');
+    type('depth', '4');
+    await flush();
+    expect(q('low').dataset.level).toBe('thin');
+    expect(scope.el.querySelector('.scope__card')!.contains(q('low'))).toBe(true);
+    type('depth', '3');
+    await flush();
+    expect(text(q('aground'))).toMatch(/^Le bateau touche à marée basse ?Au plus bas : 1,0 m d’eau pour 1,8 m de tirant\./);
   });
 
   it('near a port the sea level of the model is not even asked for', async () => {
@@ -129,7 +170,7 @@ describe('« combien de chaîne ? »', () => {
     scope.open();
     boat();
     type('aboard', '20');
-    type('depth', '4');
+    type('depth', '9');
     await flush();
     expect(text(q('answer'))).toMatch(/^Il faudrait \d+ m de chaîne/);
     expect(text(q('short'))).toMatch(/Vous avez 20 m : il manque \d+ m.*\d,\d pour 1/);
@@ -161,7 +202,7 @@ describe('« combien de chaîne ? »', () => {
     expect(text(q('answer'))).toMatch(/Mouillez 36 m/); // (4 + 2 + 1.2) x 5
     expect(text(q('low'))).toMatch(/inconnu/i);
     type('fall', '3');
-    expect(text(q('low'))).toMatch(/touche/); // 4 - 3 = 1 m for 1.8 m
+    expect(text(q('aground'))).toMatch(/touche/); // 4 - 3 = 1 m for 1.8 m
   });
 
   it('Mediterranean: negligible only once the model says so', async () => {

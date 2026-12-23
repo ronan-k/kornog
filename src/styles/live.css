@@ -755,6 +755,32 @@ html[data-cockpit='on'] body {
   line-height: var(--line-height-tight);
   text-wrap: balance;
 }
+.scope__aground {
+  /* Clear of the title, which stays over the scroll */
+  scroll-margin: calc(var(--touch-target) + var(--space-6));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+  padding: var(--space-3);
+  border-left: 4px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-soft);
+}
+.scope__touches {
+  font-size: var(--font-size-xl);
+  line-height: var(--line-height-tight);
+  text-wrap: balance;
+}
+.scope__seek {
+  font-weight: var(--font-weight-bold);
+}
+/* The length then comes second */
+.scope__card.is-aground :is(.scope__answer, .scope__stronger, .scope__why) {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-muted);
+}
 .scope__card.is-empty .scope__answer {
   font-size: var(--font-size-lg);
 }
@@ -783,13 +809,14 @@ html[data-cockpit='on'] body {
   font-weight: var(--font-weight-bold);
 }
 .scope__alert,
-.scope__low:is([data-level='thin'], [data-level='aground'], [data-level='unknown']) {
+.scope__low:is([data-level='thin'], [data-level='unknown']) {
   padding: var(--space-2) var(--space-3);
   border-left: 4px solid var(--color-danger);
   border-radius: var(--radius-sm);
   background: var(--color-danger-soft);
 }
-.scope__answer + .scope__alert,
+.scope__answer + :is(.scope__alert, .scope__low),
+.scope__low + .scope__alert,
 .scope__alert + .scope__alert {
   margin-top: var(--space-2);
 }
@@ -797,9 +824,6 @@ html[data-cockpit='on'] body {
 .scope__low:is([data-level='thin'], [data-level='unknown']) {
   border-left-color: var(--color-warning);
   background: var(--color-warning-soft);
-}
-.scope__low[data-level='aground'] {
-  font-weight: var(--font-weight-bold);
 }
 .scope__stronger {
   font-weight: var(--font-weight-medium);

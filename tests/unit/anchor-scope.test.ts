@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bottomDepth, checkInput, FORCE_7_MS, lineLength, planAnchor, realRatio, scopeRatio, stayEnd, stayTide, stayWind, swingRadius, tideOver, type Boat } from '../../src/tools/anchor-scope';
+import { bottomDepth, checkInput, FORCE_7_MS, leastReading, lineLength, planAnchor, realRatio, scopeRatio, stayEnd, stayTide, stayWind, swingRadius, tideOver, type Boat } from '../../src/tools/anchor-scope';
 
 // Every expected figure below is worked out by hand in the comment beside it.
 const KN = 1852 / 3600;
@@ -228,5 +228,26 @@ describe('the whole answer', () => {
     expect(planAnchor({ ...base, readingM: null })).toBeNull();
     expect(planAnchor({ ...base, boat: { ...boat, bowM: null } })).toBeNull();
     expect(planAnchor({ ...base, boat: { ...boat, lengthM: null } })).toBeNull();
+  });
+});
+
+describe('a boat that touches', () => {
+  // A tide of 6 h down: 3 m at 0 h, -3 m at 6 h, exact
+  const level = (t: number) => 3 * Math.cos((Math.PI * t) / (6 * 3600));
+  const span = (minutes: number, err: number) => tideOver(level, 0, 12 * 3600, minutes, err);
+  it('the first moment the water left is under the draught, errors against the boat', () => {
+    // 3 m may go: mid-tide, 3 h
+    expect(span(0, 0).touchAt(3)! / 3600).toBeCloseTo(3, 1);
+    // 10 min early and 0.3 m lower: sooner
+    expect(span(10, 0.3).touchAt(3)! / 3600).toBeLessThan(2.8);
+    expect(span(0, 0).touchAt(7)).toBeNull();
+    expect(span(0, 0).touchAt(-1)).toBe(0);
+  });
+  it('the smallest reading to look for: draught, fall, and 50 cm under the keel, as the sounder counts', () => {
+    const b = { ...boat, draughtM: 1.9 };
+    expect(leastReading(b, 4.2)).toBeCloseTo(6.6);
+    expect(leastReading({ ...b, sounder: 'keel' }, 4.2)).toBeCloseTo(4.7);
+    expect(leastReading({ ...b, sounder: 'sensor', sensorM: 0.4 }, 4.2)).toBeCloseTo(6.2);
+    expect(leastReading({ ...b, draughtM: null }, 4.2)).toBeNull();
   });
 });

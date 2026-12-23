@@ -15,7 +15,7 @@ import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { RADII_M, type AnchorLine } from './anchor';
 import { createNightBlock } from './anchor-night-view';
-import { checkInput, planAnchor, planRadius, realRatio, stayEnd, stayTide, stayWind, THIN_M, type AnchorPlan, type Boat, type FieldName, type Sounder, type Stay, type StayTide, type StayWind } from './anchor-scope';
+import { checkInput, leastReading, planAnchor, planRadius, realRatio, stayEnd, stayTide, stayWind, THIN_M, type AnchorPlan, type Boat, type FieldName, type Sounder, type Stay, type StayTide, type StayWind } from './anchor-scope';
 import { haversine } from './geo';
 import type { LivePosition } from './position';
 
@@ -87,6 +87,8 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
   let tide: StayTide | null = null;
   let radiusChosen: number | null = null;
   let outTouched = false;
+  /** « OK » was pressed: on a short screen the field is far below what it changes. */
+  let bringUp = false;
 
   /* ---------- Fields ---------- */
   const inputs = {} as Record<FieldName, HTMLInputElement>;
@@ -108,7 +110,10 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
       render();
     });
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') input.blur();
+      if (e.key !== 'Enter') return;
+      bringUp = true;
+      input.blur();
+      if (plan) render();
     });
     inputs[name] = input;
     errors[name] = err;
@@ -176,6 +181,11 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
   );
 
   /* ---------- Answer ---------- */
+  /** Said before any length: a boat that touches has no use for chain. */
+  const touches = h('strong.scope__touches');
+  const touchLow = h('p');
+  const touchSeek = h('p.scope__seek');
+  const aground = h('div.scope__aground', { hidden: true, 'data-testid': 'scope-aground' }, touches, touchLow, touchSeek);
   const answer = h('p.scope__answer', { 'data-testid': 'scope-answer' });
   const lack = h('p.scope__alert', { hidden: true, 'data-testid': 'scope-short' });
   const beyond = h('p.scope__alert', { hidden: true, 'data-testid': 'scope-beyond' });
@@ -183,7 +193,8 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
   const stronger = h('p.scope__stronger', { 'data-testid': 'scope-stronger' });
   const windLine = h('p.scope__alert.scope__alert--mild', { hidden: true, 'data-testid': 'scope-wind' });
   const retry = h('button.btn', { type: 'button', hidden: true, onclick: () => load() }, icon(ICONS.refresh), L('Relire la prévision', 'Read the forecast again'));
-  const card = h('section.scope__card', { 'aria-label': L('Longueur à mouiller', 'Length to veer') }, h('div', { role: 'status' }, answer, lack, beyond), why, stronger, windLine, retry);
+  const said = h('div', { role: 'status' }, aground, answer, lack, beyond);
+  const card = h('section.scope__card', { 'aria-label': L('Longueur à mouiller', 'Length to veer') }, said, why, stronger, windLine, retry);
 
   const low = h('p.scope__low', { 'data-testid': 'scope-low' });
   const tideLine = h('p.scope__note', { 'data-testid': 'scope-tide' });
@@ -386,13 +397,20 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     plan = waiting ? null : next;
     card.classList.toggle('is-empty', plan === null);
     why.hidden = result.hidden = plan === null;
-    if (plan) return draw(plan, b);
+    if (plan) {
+      draw(plan, b);
+      if (bringUp && !aground.hidden) aground.scrollIntoView?.({ block: 'nearest' });
+      bringUp = false;
+      return;
+    }
 
     const ready = missing(false);
     // With everything typed, what is left to wait for is the network
     const typed = value('depth') !== null && b.bowM !== null && b.lengthM !== null;
     say(answer, waiting ? L('Lecture du vent prévu…', 'Reading the forecast wind…') : tide === null && typed ? L('Lecture de la marée…', 'Reading the tide…') : tide?.kind === 'ask' && value('rise') === null ? missing(true) : ready);
     for (const n of [lack, beyond, stronger, windLine]) say(n, '');
+    aground.hidden = true;
+    card.classList.remove('is-aground');
     retry.hidden = true;
   }
 
@@ -400,7 +418,10 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     const units = ctx.settings.get().units;
     const gusts = formatValue(p.gustMs, 'speed', units);
     const what = b.line === 'chain' ? L('de chaîne', 'of chain') : L('de ligne', 'of line');
-    say(answer, p.shortM > 0 ? L(`Il faudrait ${p.advised.lengthM} m ${what}`, `You would need ${p.advised.lengthM} m ${what}`) : L(`Mouillez ${p.advised.lengthM} m ${what}`, `Veer ${p.advised.lengthM} m ${what}`));
+    const touching = p.low?.level === 'aground';
+    card.classList.toggle('is-aground', touching);
+    watch.classList.toggle('btn--primary', !touching);
+    say(answer, touching ? L(`Chaîne pour cette profondeur : ${p.advised.lengthM} m`, `Chain for this depth: ${p.advised.lengthM} m`) : p.shortM > 0 ? L(`Il faudrait ${p.advised.lengthM} m ${what}`, `You would need ${p.advised.lengthM} m ${what}`) : L(`Mouillez ${p.advised.lengthM} m ${what}`, `Veer ${p.advised.lengthM} m ${what}`));
     say(lack, p.shortM > 0 ? L(`Vous avez ${short1.format(p.outM)} m : il manque ${Math.ceil(p.shortM)} m. Tout filé, le rapport n’est que de ${short1.format(p.outRatio)} pour 1.`, `You have ${short1.format(p.outM)} m: ${Math.ceil(p.shortM)} m short. With all of it out, the ratio is only ${short1.format(p.outRatio)} to 1.`) : '');
     say(beyond, p.advised.beyond ? L(`Rafales de ${gusts}, au-delà de F9 : aucune longueur n’est reconnue comme suffisante. Cherchez un abri.`, `Gusts of ${gusts}, over F9: no length is recognised as enough. Find shelter.`) : '');
 
@@ -448,7 +469,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
       const sizes = [...new Set([r, chosen, ...RADII_M])].sort((x, y) => x - y);
       radiusSelect.replaceChildren(...sizes.map((x) => h('option', { value: String(x), selected: x === chosen }, x === r ? L(`${x} m (conseillé)`, `${x} m (advised)`) : `${x} m`)));
     }
-    watchText.textContent = live.anchored ? L('Mettre à jour la surveillance', 'Update the watch') : L('Mouiller ici et surveiller', 'Anchor here and watch');
+    watchText.textContent = live.anchored ? L('Mettre à jour la surveillance', 'Update the watch') : touching ? L('Mouiller quand même et surveiller', 'Anchor anyway and watch') : L('Mouiller ici et surveiller', 'Anchor here and watch');
     const fix = live.state.fix;
     const far = usePoint && point && fix && haversine(point, fix) > SAME_PLACE_KM;
     say(watchNote, live.anchored ? '' : !fix ? L('La surveillance attend la position GPS.', 'The watch is waiting for the GPS position.') : far ? L('Vous n’êtes pas à ce lieu : l’alarme se placerait sur votre position actuelle.', 'You are not at this place: the alarm would be set on your present position.') : L('Touchez quand l’ancre arrive au fond, téléphone à l’étrave.', 'Tap when the anchor reaches the bottom, phone at the bow.'));
@@ -457,10 +478,25 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
   function drawLow(p: AnchorPlan, b: Boat) {
     const at = tide?.kind === 'port' ? ` (${clock(tide.lowAt)})` : '';
     low.dataset.level = p.low?.level ?? 'unknown';
+    // A margin too thin is read with the length, not after the form
+    if (p.low?.level === 'thin') lack.before(low);
+    else if (low.parentElement !== result) result.prepend(low);
+    aground.hidden = p.low?.level !== 'aground';
     if (!p.low) return say(low, L('Plus basse mer inconnue : vérifiez que le bateau ne touchera pas.', 'Lowest water unknown: check that the boat will not touch.'));
     const water = m1(Math.max(0, p.low.depthM));
     if (p.low.keelM === null) return say(low, L(`Au plus bas${at} : ${water} d’eau. Marge sous la quille inconnue sans le tirant d’eau.`, `At the lowest${at}: ${water} of water. Margin under the keel unknown without the draught.`));
-    if (p.low.level === 'aground') return say(low, L(`Le bateau touche : au plus bas${at}, ${water} d’eau pour ${m1(b.draughtM!)} de tirant.`, `The boat touches: at the lowest${at}, ${water} of water for a draught of ${m1(b.draughtM!)}.`));
+    if (p.low.level === 'aground') {
+      const t = tide?.kind === 'port' ? (tide.touchAt(p.depthM - b.draughtM!) ?? tide.lowAt) : null;
+      const soon = t !== null && t * 1000 <= Date.now() + 5 * 60_000;
+      say(touches, t === null ? L('Le bateau touche à marée basse', 'The boat touches at low water') : soon ? L('Le bateau peut toucher dès maintenant', 'The boat may touch from now on') : L(`Le bateau touche dès ${clock(t)}`, `The boat touches from ${clock(t)}`));
+      const draught = m1(b.draughtM!);
+      const left = p.low.depthM < 0.05 ? L(`le fond découvre, pour ${draught} de tirant.`, `the bottom dries, for a draught of ${draught}.`) : L(`${water} d’eau pour ${draught} de tirant.`, `${water} of water for a draught of ${draught}.`);
+      const tied = (s: string) => s.replace(/(\d) m\b/g, '$1\u00a0m');
+      say(touchLow, tied(L(`Au plus bas${at} : ${left}`, `At the lowest${at}: ${left}`)));
+      const seek = m1(up10(leastReading(b, p.depthM - p.low.depthM)!));
+      say(touchSeek, tied(L(`Ici, cherchez au moins ${seek} au sondeur maintenant : il restera ${m1(THIN_M)} sous la quille.`, `Here, look for at least ${seek} on the sounder now: ${m1(THIN_M)} will be left under the keel.`)));
+      return say(low, '');
+    }
     say(low, L(`Au plus bas${at} : ${water} d’eau, ${m1(p.low.keelM)} sous la quille.${p.low.level === 'thin' ? ` Moins de ${m1(THIN_M)} : un peu de houle suffit pour toucher.` : ''}`, `At the lowest${at}: ${water} of water, ${m1(p.low.keelM)} under the keel.${p.low.level === 'thin' ? ` Under ${m1(THIN_M)}: a little swell is enough to touch.` : ''}`));
   }
 

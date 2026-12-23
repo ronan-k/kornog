@@ -114,6 +114,8 @@ export interface TideSpan {
   marginM: number;
   highAt: number;
   lowAt: number;
+  /** First moment the sea may have lost this much, errors included; null when it does not. */
+  touchAt: (fallM: number) => number | null;
 }
 
 const STEP = 300;
@@ -135,7 +137,13 @@ export function tideOver(level: (t: number) => number, from: number, to: number,
   const stay = extremes(from, to);
   const wide = extremes(from - e, to + e);
   const riseM = wide.hi.h - now.lo.h + heightErrorM;
-  return { riseM, fallM: now.hi.h - wide.lo.h + heightErrorM, marginM: riseM - (stay.hi.h - level(from)), highAt: stay.hi.t, lowAt: stay.lo.t };
+  const touchAt = (fallM: number) => {
+    for (let t = from; ; t = Math.min(t + STEP, to)) {
+      if (now.hi.h - Math.min(level(t - e), level(t), level(t + e)) + heightErrorM > fallM) return t;
+      if (t >= to) return null;
+    }
+  };
+  return { riseM, fallM: now.hi.h - wide.lo.h + heightErrorM, marginM: riseM - (stay.hi.h - level(from)), highAt: stay.hi.t, lowAt: stay.lo.t, touchAt };
 }
 
 export type StayTide =
@@ -248,6 +256,12 @@ export interface PlanInput {
 /** Below this under the keel, the errors of the tide and a small swell are enough to touch. */
 export const THIN_M = 0.5;
 
+/** Smallest reading of the sounder now for a boat that must float with a margin at the lowest water. */
+export function leastReading(b: Pick<Boat, 'sounder' | 'draughtM' | 'sensorM'>, fallM: number): number | null {
+  const offset = bottomDepth(0, b);
+  return b.draughtM === null || offset === null ? null : b.draughtM + fallM + THIN_M - offset;
+}
+
 export interface AnchorPlan {
   depthM: number;
   riseM: number;
@@ -284,7 +298,7 @@ export function planAnchor(i: PlanInput): AnchorPlan | null {
   if (i.fallM !== null) {
     const least = depthM - i.fallM;
     const keelM = boat.draughtM === null ? null : least - boat.draughtM;
-    low = { depthM: least, keelM, level: keelM === null ? 'unknown' : keelM < 1e-6 ? 'aground' : keelM < THIN_M ? 'thin' : 'clear' };
+    low = { depthM: least, keelM, level: keelM === null ? 'unknown' : keelM < 1e-6 ? 'aground' : keelM < THIN_M - 1e-6 ? 'thin' : 'clear' };
   }
   return {
     depthM,

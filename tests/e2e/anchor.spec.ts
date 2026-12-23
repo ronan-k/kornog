@@ -130,7 +130,7 @@ test.describe('how much chain, on a phone', () => {
     await openTool(page);
     // Enough for any tide the test may fall on
     await fillBoat(page, '200');
-    await page.getByTestId('scope-depth').fill('6');
+    await page.getByTestId('scope-depth').fill('12');
     await expect(page.getByTestId('scope-answer')).toHaveText(/^Mouillez \d+ m de chaîne$/);
     // Second visit: the boat is folded, everything to the button is on the screen
     await page.keyboard.press('Escape');
@@ -144,10 +144,36 @@ test.describe('how much chain, on a phone', () => {
     const radius = await page.getByTestId('scope-radius').inputValue();
     await page.getByTestId('scope-watch').click();
     await expect(page.getByTestId('scope')).toBeHidden();
-    await expect(page.getByTestId('anchor-line')).toContainText(`${chain} m filés, 6 m d’eau à`);
+    await expect(page.getByTestId('anchor-line')).toContainText(`${chain} m filés, 12 m d’eau à`);
     await expect(page.getByTestId('anchor-status')).toContainText(`cercle de ${radius} m`);
     await expect(page.locator('.anchor-mark')).toBeVisible();
   });
+
+  for (const [width, height] of [[390, 844], [844, 390], [320, 640]])
+    test(`a boat that will touch reads it first, at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await mockWeather(page, 17);
+      await page.goto('./?c=48.39,-4.49,15');
+      await openTool(page);
+      await fillBoat(page);
+      // 20 cm over the draught: less than the error of the tide alone
+      await page.getByTestId('scope-depth').fill('2');
+      // « OK » on the keyboard of the phone: the warning comes into sight
+      await page.keyboard.press('Enter');
+      const warning = page.getByTestId('scope-aground');
+      await expect(warning).toContainText(/Le bateau (peut toucher dès maintenant|touche dès (\S+ )?\d\d:\d\d)/);
+      await expect(warning).toContainText(/cherchez au moins \d+,\d\sm au sondeur maintenant/);
+      const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
+      expect(await top('scope-aground')).toBeLessThan(await top('scope-answer'));
+      // The title of the dialog stays over what scrolls
+      await expect.poll(() => warning.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + 20, r.y + 8)) && r.bottom <= innerHeight; })).toBe(true);
+      const size = (id: string) => page.getByTestId(id).evaluate((e) => parseFloat(getComputedStyle(e.querySelector('strong') ?? e).fontSize));
+      expect(await size('scope-aground')).toBeGreaterThan(await size('scope-answer'));
+      expect(await page.getByTestId('scope').evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/aground-${width}.png` });
+      const axe = await new AxeBuilder({ page }).include('.scope').analyze();
+      expect(axe.violations.map((v) => v.id)).toEqual([]);
+    });
 
   test('chain too short says so, and nothing overflows at 320 px', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
