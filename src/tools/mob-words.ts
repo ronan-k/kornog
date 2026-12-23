@@ -18,7 +18,7 @@
  *   https://www.service-public.gouv.fr/particuliers/actualites/A18361
  */
 import type { BoatId } from './boat-id';
-import { degMin, minutesText, type MobState } from './mob';
+import { degMin, minutesText, type MarkedFix, type MobState } from './mob';
 
 export type CallLang = 'fr' | 'en';
 
@@ -34,6 +34,8 @@ const WORDS = {
     noSign: 'Indicatif ou MMSI [à dire s’il existe]',
     at: (t: string) => `Position à ${t}, heure locale : `,
     last: (t: string) => `Dernière position connue, à ${t}, heure locale : `,
+    after: (t: string, gap: string) => `Position du bateau à ${t}, heure locale, ${gap} après la chute : `,
+    units: [['seconde', 'secondes'], ['minute', 'minutes'], ['heure', 'heures']],
     noPosition: 'Position : [lue sur le GPS du bord, ou distance et direction d’un point connu]',
     degrees: 'degrés',
     sides: ['Nord', 'Sud', 'Est', 'Ouest'],
@@ -53,6 +55,8 @@ const WORDS = {
     noSign: 'Call sign or MMSI [if there is one]',
     at: (t: string) => `Position at ${t} local time: `,
     last: (t: string) => `Last known position, at ${t} local time: `,
+    after: (t: string, gap: string) => `Position of the boat at ${t} local time, ${gap} after the fall: `,
+    units: [['second', 'seconds'], ['minute', 'minutes'], ['hour', 'hours']],
     noPosition: 'Position: [from the boat’s GPS, or distance and direction from a known point]',
     degrees: 'degrees',
     sides: ['North', 'South', 'East', 'West'],
@@ -75,7 +79,17 @@ export function distressCall(lang: CallLang, boat: BoatId, m: MobState, tz?: str
   };
   const clock = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz });
   const [north, south, east, west] = w.sides;
-  const position = m.fix ? `${(m.stale ? w.last : w.at)(clock.format(m.fix.t))}${angle(m.fix.lat, north, south)}, ${angle(m.fix.lon, east, west)}` : w.noPosition;
+  /** « 12 minutes », in full: it is read aloud. */
+  const spoken = (ms: number) => {
+    const [n, unit] = ms < 60_000 ? [ms / 1000, 0] : ms < 3_570_000 ? [ms / 60_000, 1] : [ms / 3_600_000, 2];
+    const whole = Math.round(n);
+    return `${whole} ${w.units[unit][whole === 1 ? 0 : 1]}`;
+  };
+  const when = (f: MarkedFix) => {
+    const t = clock.format(f.t);
+    return !m.stale ? w.at(t) : f.t > m.atMs ? w.after(t, spoken(f.t - m.atMs)) : w.last(t);
+  };
+  const position = m.fix ? `${when(m.fix)}${angle(m.fix.lat, north, south)}, ${angle(m.fix.lon, east, west)}` : w.noPosition;
   const signs = [boat.callsign && `${w.sign} ${spelled(boat.callsign)}`, boat.mmsi && `MMSI ${[...boat.mmsi].join(' ')}`].filter(Boolean);
   return [
     'MAYDAY, MAYDAY, MAYDAY',

@@ -4,7 +4,7 @@
  * « Terminer » ends it. The call comes first on the screen, before any figure.
  */
 import '../styles/mob.css';
-import { L, LANG } from '../i18n';
+import { L, LANG, LOCALE } from '../i18n';
 import * as maplibregl from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { KN_PER_MS } from '../data/units';
@@ -13,7 +13,7 @@ import { createHoldButton } from '../ui/hold-button';
 import { ICONS } from '../ui/icons';
 import { createBoatFields, loadBoat } from './boat-id';
 import { putMark } from './log-marks';
-import { ageText, COARSE_M, distanceText, fallErrorM, formatDm, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix, type MobState } from './mob';
+import { ageText, COARSE_M, distanceText, fallErrorM, formatDm, lateBy, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix, type MobState } from './mob';
 import { distressCall, type CallLang } from './mob-words';
 import type { Fix, LivePosition, LiveState } from './position';
 
@@ -21,6 +21,7 @@ const MOB_ICON = '<circle cx="12" cy="7" r="3"/><path d="M12 10v4M12 12l-5-3M12 
 const ARROW = '<path d="M12 2l7 19-7-5-7 5z" fill="currentColor"/>';
 const TITLE = L('Homme à la mer', 'Man overboard');
 
+const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
 const degrees = (deg: number) => `${String(Math.round(deg) % 360).padStart(3, '0')}°`;
 const metres = (m: number) => `± ${Math.max(1, Math.round(m))} m`;
 
@@ -38,7 +39,12 @@ export function markText(m: MobState): string {
   const radius = fallErrorM(m);
   const error = `± ${distanceText(Math.max(1, radius))}`;
   const gap = ageText(Math.abs(m.atMs - m.fix.t));
-  const where = !m.stale ? L(`Position au moment de l’appui, ${error}.`, `Position when the button was pressed, ${error}.`) : m.fix.t <= m.atMs ? L(`Dernière position connue, ${gap} avant l’appui, ${error}.`, `Last known position, ${gap} before the press, ${error}.`) : L(`Première position reçue, ${gap} après l’appui, ${error}.`, `First position received, ${gap} after the press, ${error}.`);
+  // Where the boat was by then: no figure of error would make it the place of the fall
+  if (lateBy(m.atMs, m.fix.t)) {
+    const at = clock.format(m.fix.t);
+    return L(`Position du bateau à ${at}, ${gap} après l’appui : pas le lieu de la chute.`, `Position of the boat at ${at}, ${gap} after the press: not the place of the fall.`);
+  }
+  const where = !m.stale ? L(`Position au moment de l’appui, ${error}.`, `Position when the button was pressed, ${error}.`) : m.fix.t <= m.atMs ? L(`Dernière position connue, ${gap} avant l’appui, ${error}.`, `Last known position, ${gap} before the press, ${error}.`) : L(`Position du bateau ${gap} après l’appui, ${error}.`, `Position of the boat ${gap} after the press, ${error}.`);
   return `${where}${radius > COARSE_M ? L(' Peu précise : cherchez autour.', ' Not accurate: search around it.') : ''}`;
 }
 
@@ -125,7 +131,7 @@ export class MobControl {
   private keep(endedAt: number | null = null): void {
     const m = this.state!;
     this.kept = saveMob(endedAt === null ? m : null);
-    putMark({ kind: 'mob', atMs: m.atMs, endedAt, lat: m.fix?.lat ?? null, lon: m.fix?.lon ?? null, stale: m.stale });
+    putMark({ kind: 'mob', atMs: m.atMs, endedAt, lat: m.fix?.lat ?? null, lon: m.fix?.lon ?? null, stale: m.stale, fixMs: m.fix?.t ?? null });
   }
 
   private end(): void {
@@ -238,6 +244,7 @@ export class MobControl {
     text('lat', dm ? dm.lat : L('Aucune position GPS connue', 'No GPS position known'));
     text('lon', dm ? dm.lon : '');
     text('mark', markText(m));
+    text('drift', !m.stale && fallErrorM(m) <= COARSE_M ? L('La marque est le lieu de la chute : la personne dérive avec le courant et le vent.', 'The mark is the place of the fall: the person drifts with the stream and the wind.') : L('La personne dérive avec le courant et le vent.', 'The person drifts with the stream and the wind.'));
     r.after.hidden = !m.after;
     if (m.after) {
       const gap = ageText(Math.abs(m.after.t - m.atMs));
@@ -251,6 +258,7 @@ export class MobControl {
 
   private sideLine(m: MobState, w: ReturnType<typeof mobReadout>): string {
     if (!m.fix) return L('Aucune place marquée pour l’instant', 'No place marked yet');
+    if (w.unplaced) return L('Lieu de la chute inconnu : pas de direction', 'Place of the fall unknown: no direction');
     if (w.silent && w.fixAgeMs !== null) return L('GPS muet : direction et distance inconnues', 'GPS silent: direction and distance unknown');
     if (w.coarse) return L('Position trop imprécise pour une direction', 'Position not accurate enough for a direction');
     if (w.near && fallErrorM(m) > COARSE_M) return L('Vous êtes à la marque : la chute a pu avoir lieu plus loin', 'You are at the mark: the fall may have been farther away');
@@ -323,7 +331,7 @@ export class MobControl {
           h('p.mob__note', null, L('Relâchez le bouton du micro et écoutez. Répétez jusqu’à ce qu’on réponde.', 'Release the microphone button and listen. Repeat until someone answers.'))
         ),
         h('section.mob__phones', { 'aria-label': L('Par téléphone', 'By phone') }, h('p.mob__note', null, L('Sans VHF seulement : le téléphone n’alerte pas les bateaux autour.', 'Only without a VHF: the phone does not alert the boats around.')), tel('196', L('secours en mer, France', 'sea rescue, France')), tel('112', L('ailleurs en Europe', 'elsewhere in Europe'))),
-        h('p.mob__note', null, L('La marque est le lieu de la chute : la personne dérive avec le courant et le vent.', 'The mark is the place of the fall: the person drifts with the stream and the wind.')),
+        el('drift', 'p', 'mob__note', 'mob-drift'),
         createBoatFields(() => this.render())
       ),
       h('footer.mob__foot', null, button('map', this.ctx.map ? L('Carte', 'Map') : L('Réduire', 'Minimise'), () => this.showMap(), this.ctx.map ? ICONS.map : ICONS.chevron), button('night', L('Nuit', 'Night'), () => this.setNight(this.dialog.dataset.night !== 'true'), ICONS.moon), hold)

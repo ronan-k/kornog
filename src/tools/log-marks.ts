@@ -1,7 +1,7 @@
 /** Events kept with the logbook (a man overboard: where, when, until when), and their GPX waypoints. */
 import { L, LOCALE } from '../i18n';
 import { safeStorage, type KeyValueStorage } from '../state/storage';
-import { formatDm, sinceText } from './mob';
+import { ageText, formatDm, lateBy, sinceText } from './mob';
 
 export const MARKS_KEY = 'kornog.logbook.marks.v1';
 const MAX_MARKS = 50;
@@ -15,6 +15,8 @@ export interface LogMark {
   lon: number | null;
   /** The position was not read at that moment. */
   stale: boolean;
+  /** When the position was read, ms. */
+  fixMs?: number | null;
 }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -23,7 +25,7 @@ export function readMarks(storage: KeyValueStorage | undefined = safeStorage()):
   try {
     const v: unknown = JSON.parse(storage?.getItem(MARKS_KEY) || '[]');
     if (!Array.isArray(v)) return [];
-    return (v as LogMark[]).filter((m) => m && num(m.atMs)).map((m) => ({ kind: 'mob', atMs: m.atMs, endedAt: num(m.endedAt) ? m.endedAt : null, lat: num(m.lat) ? m.lat : null, lon: num(m.lon) ? m.lon : null, stale: m.stale === true }));
+    return (v as LogMark[]).filter((m) => m && num(m.atMs)).map((m) => ({ kind: 'mob', atMs: m.atMs, endedAt: num(m.endedAt) ? m.endedAt : null, lat: num(m.lat) ? m.lat : null, lon: num(m.lon) ? m.lon : null, stale: m.stale === true, fixMs: num(m.fixMs) ? m.fixMs : null }));
   } catch {
     return [];
   }
@@ -46,10 +48,16 @@ export const clearMarks = (storage: KeyValueStorage | undefined = safeStorage())
 
 const when = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+/** « position du bateau 12 min après », when it was read long after the fall. */
+const boatAfter = (m: LogMark) => {
+  const late = lateBy(m.atMs, m.fixMs);
+  return late ? L(`position du bateau ${ageText(late)} après`, `position of the boat ${ageText(late)} later`) : '';
+};
+
 /** « 23 déc., 15:00 : homme à la mer, 48° 21,60′ N 004° 36,00′ O, terminé après 12:40 » */
 export function markLine(m: LogMark): string {
   const p = m.lat !== null && m.lon !== null ? formatDm(m.lat, m.lon) : null;
-  const where = p ? `${m.stale ? L('position approchée ', 'approximate position ') : ''}${p.lat} ${p.lon}` : L('position inconnue', 'position unknown');
+  const where = p ? `${boatAfter(m) ? `${boatAfter(m)} ` : m.stale ? L('position approchée ', 'approximate position ') : ''}${p.lat} ${p.lon}` : L('position inconnue', 'position unknown');
   const end = m.endedAt === null ? L('en cours', 'under way') : L(`terminé après ${sinceText(m.endedAt - m.atMs)}`, `ended after ${sinceText(m.endedAt - m.atMs)}`);
   return L(`${when.format(m.atMs)} : homme à la mer, ${where}, ${end}`, `${when.format(m.atMs)}: man overboard, ${where}, ${end}`);
 }
@@ -58,6 +66,6 @@ export function markLine(m: LogMark): string {
 export function markWaypoints(marks: LogMark[]): string {
   return marks
     .filter((m) => m.lat !== null && m.lon !== null)
-    .map((m) => `\n  <wpt lat="${m.lat!.toFixed(6)}" lon="${m.lon!.toFixed(6)}"><time>${new Date(m.atMs).toISOString()}</time><name>${L('Homme à la mer', 'Man overboard')}</name></wpt>`)
+    .map((m) => `\n  <wpt lat="${m.lat!.toFixed(6)}" lon="${m.lon!.toFixed(6)}"><time>${new Date(m.atMs).toISOString()}</time><name>${L('Homme à la mer', 'Man overboard')}${boatAfter(m) ? `${L(' : ', ': ')}${boatAfter(m)}` : ''}</name></wpt>`)
     .join('');
 }

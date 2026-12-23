@@ -132,6 +132,14 @@ describe('the way back', () => {
     // The error of the mark counts as much as that of the boat
     expect(mobReadout(markMob(T0, fix(SPOT, T0, 2000)), { fix: fix(SPOT, T0 + 1000), motion: sailing(90) }, T0 + 1000)).toMatchObject({ coarse: true, near: false });
   });
+  it('gives no way back to a position read long after the fall', () => {
+    const late = withFix(markMob(T0, null), fix(SPOT, T0 + 720_000));
+    const now = T0 + 730_000;
+    for (const km of [0, 0.5]) expect(mobReadout(late, { fix: fix(destination(SPOT, 0, km), now), motion: sailing(90) }, now), `${km}`).toMatchObject({ unplaced: true, near: false, bearing: null, distM: null, relative: null });
+    const soon = withFix(markMob(T0, null), fix(SPOT, T0 + 9000));
+    expect(mobReadout(soon, { fix: fix(boat, now), motion: sailing(90) }, now)).toMatchObject({ unplaced: false });
+    expect(mobReadout(soon, { fix: fix(boat, now), motion: sailing(90) }, now).bearing).toBeCloseTo(180, 0);
+  });
   it('says nothing about a way back without a marked place', () => {
     const r = mobReadout(markMob(T0, null), { fix: null, motion: null }, T0 + 5000);
     expect(r).toMatchObject({ bearing: null, distM: null, near: false, fixAgeMs: null });
@@ -204,6 +212,15 @@ describe('the distress call', () => {
     expect(l).toContain('Indicatif ou MMSI [à dire s’il existe]');
     expect(l).toContain('Position : [lue sur le GPS du bord, ou distance et direction d’un point connu]');
     expect(l).toContain('[nombre] personnes au total, dont une à la mer');
+  });
+  it('says that a position read after the fall is that of the boat, and how long after', () => {
+    const late = withFix(markMob(T0, null), fix(SPOT, T0 + 720_000));
+    expect(distressCall('fr', boat, late, 'Europe/Paris')[5]).toBe('Position du bateau à 00:11, heure locale, 12 minutes après la chute : 48 degrés 21,60 minutes Nord, 4 degrés 36,00 minutes Ouest');
+    expect(distressCall('en', boat, late, 'Europe/Paris')[5]).toMatch(/^Position of the boat at 00:11 local time, 12 minutes after the fall: 48 degrees/);
+    const soon = withFix(markMob(T0, null), fix(SPOT, T0 + 9000));
+    expect(distressCall('fr', boat, soon, 'Europe/Paris')[5]).toMatch(/^Position du bateau à 23:59, heure locale, 9 secondes après la chute : /);
+    const hours = withFix(markMob(T0, null), fix(SPOT, T0 + 2 * 3_600_000));
+    expect(distressCall('fr', boat, hours, 'Europe/Paris')[5]).toContain(', 2 heures après la chute : ');
   });
   it('says that an old position is only the last known one', () => {
     const l = distressCall('fr', boat, markMob(T0, fix(SPOT, T0 - 240_000)), 'Europe/Paris');

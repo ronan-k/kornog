@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { destination } from '../../src/tools/geo';
-import { readMarks } from '../../src/tools/log-marks';
+import { markLine, readMarks } from '../../src/tools/log-marks';
 import { toGpx } from '../../src/tools/logbook';
 import { MOB_KEY } from '../../src/tools/mob';
 import { MobControl } from '../../src/tools/mob-ui';
@@ -196,5 +196,31 @@ describe('with someone overboard', () => {
     s.fix(SPOT);
     expect($('mob-position').textContent).toContain('48° 21,60′ N');
     expect($('mob-mark').textContent).toContain('après l’appui');
+  });
+  it('a first position long after the fall is not called the place of the fall', () => {
+    const s = setup();
+    press(s.button);
+    vi.advanceTimersByTime(1100);
+    expect($('mob-drift').textContent).toBe('La personne dérive avec le courant et le vent.');
+    vi.advanceTimersByTime(720_000 - 1100);
+    s.fix(SPOT);
+    expect($('mob-mark').textContent).toMatch(/^Position du bateau à \d\d:\d\d, 12\u00a0min après l’appui : pas le lieu de la chute\.$/);
+    expect($('mob-side').textContent).toBe('Lieu de la chute inconnu : pas de direction');
+    expect($('mob-distance').textContent).toBe('—');
+    expect($('mob').textContent).not.toContain('La marque est le lieu de la chute');
+    expect(markLine(readMarks()[0])).toContain('position du bateau 12\u00a0min après ');
+    expect(toGpx([], 'x', readMarks())).toContain('<name>Homme à la mer : position du bateau 12\u00a0min après</name>');
+  });
+  it('the note on the drift speaks of the place of the fall only when the mark is there', () => {
+    start();
+    expect($('mob-drift').textContent).toBe('La marque est le lieu de la chute : la personne dérive avec le courant et le vent.');
+    localStorage.clear();
+    document.body.replaceChildren();
+    const old = setup();
+    old.fix(SPOT);
+    vi.advanceTimersByTime(60_000);
+    press(old.button);
+    vi.advanceTimersByTime(1100);
+    expect($('mob-drift').textContent).toBe('La personne dérive avec le courant et le vent.');
   });
 });

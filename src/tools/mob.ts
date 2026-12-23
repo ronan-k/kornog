@@ -70,6 +70,9 @@ const marked = (atMs: number, fix: MarkedFix | null): MobState => ({ atMs, fix, 
 /** The error of the place marked, as the place of the press. */
 export const fallErrorM = (m: MobState): number => (m.fix ? errorAt(m.atMs, m.fix) : Infinity);
 
+/** A position read this long after the press is where the boat had gone, not where the person fell. */
+export const lateBy = (pressMs: number, fixMs: number | null | undefined): number => (fixMs != null && fixMs - pressMs > STEADY_MS ? fixMs - pressMs : 0);
+
 /** `speed`: over the ground, m/s, for a GPS that does not give it with the position. */
 export const markMob = (pressMs: number, held: Fix | null, speed = held?.speed ?? null): MobState => marked(pressMs, held && place(held, speed));
 
@@ -95,6 +98,8 @@ export interface MobReadout {
   near: boolean;
   /** The error of a coarse position could turn the arrow by more than 30 degrees: no direction, no distance. */
   coarse: boolean;
+  /** The mark was read too long after the fall to be a way back to the person. */
+  unplaced: boolean;
   fixAgeMs: number | null;
   /** The last position is no longer the present one: nothing above is known. */
   silent: boolean;
@@ -106,8 +111,8 @@ export function mobReadout(m: MobState, live: { fix: Fix | null; motion: Motion 
   const age = live.fix ? Math.max(0, nowMs - live.fix.t) : null;
   const knots = live.motion?.sogKt ?? null;
   const silent = age === null || age > freshFor(knots === null ? null : knots / KN_PER_MS);
-  const out: MobReadout = { bearing: null, distM: null, relative: null, near: false, coarse: false, fixAgeMs: age, silent, last: null };
-  if (!m.fix || !live.fix || age === null || age > LOST_MS) return out;
+  const out: MobReadout = { bearing: null, distM: null, relative: null, near: false, coarse: false, unplaced: m.fix !== null && lateBy(m.atMs, m.fix.t) > 0, fixAgeMs: age, silent, last: null };
+  if (!m.fix || out.unplaced || !live.fix || age === null || age > LOST_MS) return out;
   const distM = haversine(live.fix, m.fix) * 1000;
   const errorM = Math.max(live.fix.accuracy, m.fix.accuracy);
   if (errorM > COARSE_M && distM < 2 * errorM) return { ...out, coarse: !silent };
