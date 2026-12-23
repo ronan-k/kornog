@@ -110,3 +110,22 @@ test('without the map files either, the refusal alone is said', async ({ page })
   await expect(page.locator('.point-panel').getByText('Open-Meteo limite temporairement les requêtes')).toBeVisible();
   await expect(page.locator('.point-panel .map-wind')).toHaveCount(0);
 });
+
+for (const width of [390, 1400]) {
+  test(`the card of the home port shows the wind of the map too, then the forecast when it is back: ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });
+    const service = await refuse(page);
+    await mapFiles(page);
+    await page.addInitScript(() => localStorage.setItem('kornog.home.v1', JSON.stringify({ name: 'Quiberon', lat: 47.58, lon: -3.02 })));
+    await page.goto('./?couche=chart&c=47.5,-3,8');
+    const wind = page.locator('.home .map-wind');
+    await expect(wind.locator('td .observed__speed')).toHaveCount(18);
+    // The wind of now is in sight without a gesture
+    await expect(wind.locator('td .observed__speed').first()).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.home .today__tile')).toBeHidden();
+    service.refusing = false;
+    await wind.getByRole('button', { name: 'Réessayer' }).click();
+    await expect(page.locator('.home .today__tile')).toContainText('nd');
+    await expect(wind).toHaveCount(0);
+  });
+}

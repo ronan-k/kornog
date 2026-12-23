@@ -6,7 +6,7 @@ import { L, LOCALE } from '../i18n';
 import { dayKey, type DayZone } from '../data/day';
 import type uPlot from 'uplot';
 import type { AppContext } from '../app';
-import { API, buildUrl, estimateCost, NetworkError, RateLimitedError, type Result } from '../data/point-client';
+import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { beaufort, compass, convert, formatValue, GROUPING, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import { clear, debounced, h, token } from '../ui/dom';
@@ -47,7 +47,7 @@ import { windRange } from './days-ahead';
 import { fromCompass } from './sailing';
 import { changeMemory, createChangeLine, seenSnapshot } from './change-line';
 import { createToday } from './today';
-import { createMapWind, windOfMap, type MapWindView } from './map-wind-view';
+import { createMapWind, noAnswer, outdated, windOfMap, type MapWindView } from './map-wind-view';
 import { createObserved } from './observed';
 import { fillObservedLine } from './observed-line';
 
@@ -671,18 +671,6 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
       charts.destroy();
     }
   };
-}
-
-/** A copy kept on the device whose last hour is over. */
-function outdated(r: Result<ForecastResponse>): boolean {
-  const time = r.data.hourly?.time;
-  return r.stale && !!time?.length && Number(time[time.length - 1]) * 1000 < Date.now();
-}
-
-/** Why the client answered with a copy. */
-function noAnswer(ctx: AppContext): Error {
-  const wait = ctx.client.budget?.refusedFor() ?? 0;
-  return wait > 0 ? new RateLimitedError(wait, false, ctx.client.budget.renewal) : new NetworkError('');
 }
 
 interface DrawState {

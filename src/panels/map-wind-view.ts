@@ -8,7 +8,7 @@ import '../styles/map-wind.css';
 import type { AppContext } from '../app';
 import { dayKey } from '../data/day';
 import type { MapWind, MapWindRow } from '../data/map-wind';
-import { RateLimitedError, UpstreamError } from '../data/point-client';
+import { NetworkError, RateLimitedError, UpstreamError } from '../data/point-client';
 import { compass, formatValue } from '../data/units';
 import { clear, h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
@@ -48,6 +48,18 @@ export function windOfMap(ctx: AppContext, place: { lat: number; lon: number }):
     const reader = new PointReader((url, init) => fetch(url, init), signal, omBlockCache());
     return readMapWind({ runs: ctx.runs, read: (...asked) => reader.read(...asked) }, place, ctx.store.get().models?.atmosphere, onChange, signal);
   };
+}
+
+/** A copy kept on the device whose last hour is over. */
+export function outdated(r: { stale: boolean; data: { hourly?: { time?: ArrayLike<number | string> } } }): boolean {
+  const time = r.data.hourly?.time;
+  return r.stale && !!time?.length && Number(time[time.length - 1]) * 1000 < Date.now();
+}
+
+/** Why the client answered with a copy. */
+export function noAnswer(ctx: AppContext): Error {
+  const wait = ctx.client.budget?.refusedFor() ?? 0;
+  return wait > 0 ? new RateLimitedError(wait, false, ctx.client.budget.renewal) : new NetworkError('');
 }
 
 /** The service is out of reach, so the zone of the place is unknown: the hours are those of the device. */

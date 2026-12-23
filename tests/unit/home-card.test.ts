@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSnapshots, saveSnapshot } from '../../src/data/forecast-changes';
-import { API, NetworkError } from '../../src/data/point-client';
+import { API, NetworkError, RateLimitedError } from '../../src/data/point-client';
 import { changeMemory } from '../../src/panels/change-line';
 import { HomeCard } from '../../src/panels/home-card';
 import { HomePort } from '../../src/state/home';
@@ -76,7 +76,7 @@ beforeEach(() => {
   settings.update({ units: { ...settings.get().units, speed: 'kt' } });
   openPlace.mockReset();
   const ctx = { store, settings, client: { get, peek }, notices: { rateLimited: vi.fn() }, announce: vi.fn() };
-  card = new HomeCard(ctx as never, { home, favourites: favs, openPlace });
+  card = new HomeCard(ctx as never, { home, favourites: favs, openPlace, windOfMap: () => async () => null });
   document.body.replaceChildren(card.el);
 });
 afterEach(() => {
@@ -221,6 +221,68 @@ describe('home card', () => {
     [...card.el.querySelectorAll('button')].find((b) => text(b) === 'Réessayer')!.click();
     await settle();
     expect(text(card.el.querySelector('.today__tile'))).toContain('rafales 17');
+  });
+
+  describe('while the forecast is refused', () => {
+    const refused = () => Promise.reject(new RateLimitedError(6500, false, (NOW + 6500) * 1000));
+    const row = { time: NOW * 1000, run: T0 * 1000, state: 'read' as const, speed: 6, gust: 9, direction: 270 };
+    const withMap = (rows: unknown[] | null) => {
+      const read = vi.fn(async (onChange: (w: never) => void) => {
+        const wind = rows && { model: { name: 'AROME', provider: 'Météo-France' }, gusts: true, rows };
+        if (wind) onChange(wind as never);
+        return wind as never;
+      });
+      card = new HomeCard({ store, settings, client: { get, peek }, notices: { rateLimited: vi.fn() }, announce: vi.fn() } as never, { home, favourites: favs, openPlace, windOfMap: () => read });
+      document.body.replaceChildren(card.el);
+      return read;
+    };
+
+    it('gives the wind read from the map, not an error alone, and the forecast once it is back', async () => {
+      const read = withMap([row]);
+      get.mockImplementation(refused);
+      card.open();
+      await settle();
+      expect(text(card.el.querySelector('.map-wind'))).toMatch(/Vent lu sur la carte.*12.*17/);
+      expect(card.el.querySelector('.error-state')).toBeNull();
+      expect(card.el.querySelector<HTMLElement>('.home__answer')!.hidden).toBe(true);
+
+      // An hour later it is still refused: the same wind stays, nothing is read twice
+      card.open();
+      await settle();
+      expect(card.el.querySelectorAll('.map-wind')).toHaveLength(1);
+      expect(read).toHaveBeenCalledTimes(1);
+
+      get.mockImplementation(live);
+      card.el.querySelector<HTMLButtonElement>('.map-wind button')!.click();
+      await settle();
+      await settle();
+      expect(card.el.querySelector('.map-wind')).toBeNull();
+      expect(card.el.querySelector<HTMLElement>('.home__answer')!.hidden).toBe(false);
+      expect(text(card.el.querySelector('.today__tile'))).toContain('nd');
+    });
+
+    it('says the refusal when the map has no wind there either', async () => {
+      withMap(null);
+      get.mockImplementation(refused);
+      card.open();
+      await settle();
+      await settle();
+      expect(card.el.querySelector('.map-wind')).toBeNull();
+      expect(text(card.el.querySelector('.home__problem'))).toContain('Open-Meteo');
+    });
+
+    it('does the same for a copy whose hours are all past', async () => {
+      withMap([row]);
+      get.mockImplementation(async (url: string) => {
+        const r = await live(url);
+        const old = (d: { hourly: { time: number[] } }) => ({ ...d, hourly: { ...d.hourly, time: d.hourly.time.map((t) => t - 30 * 24 * HOUR) } });
+        return { ...r, stale: true, data: old(r.data as never) };
+      });
+      card.open();
+      await settle();
+      expect(card.el.querySelector('.map-wind')).not.toBeNull();
+      expect(card.el.querySelector<HTMLElement>('.home__answer')!.hidden).toBe(true);
+    });
   });
 
   it('judges nothing when the sea could not be loaded, and says so', async () => {

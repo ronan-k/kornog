@@ -17,6 +17,7 @@ import { createChangeLine, changeMemory, seenSnapshot, type ChangeLine } from '.
 import { errorState, formatFetchedAt, skeleton } from './charts';
 import { defaultChoice, halfDays, rankSpots, rateHalfDay, type Choice, type Half, type Kind, type Rating } from './half-day';
 import { fillObservedLine } from './observed-line';
+import { createMapWind, noAnswer, outdated, windOfMap, type MapWindView, type ReadWind } from './map-wind-view';
 import { sillLine } from './sill-view';
 import { fetchSources } from './sources';
 import { createToday, type TodayView } from './today';
@@ -34,6 +35,8 @@ export interface HomeCardOptions {
   onToggle?: (open: boolean) => void;
   /** Closed with its own button: not shown again by itself during this visit. */
   onDismiss?: () => void;
+  /** The wind of the map at a place, for when its forecast is refused. */
+  windOfMap?: (place: Spot) => ReadWind;
 }
 
 const KIND_ICON: Record<Kind, keyof typeof ICONS> = { good: 'check', part: 'check', calm: 'minus', other: 'alert', danger: 'alert', unknown: 'info' };
@@ -55,6 +58,8 @@ export class HomeCard {
   private choice: Choice | null = null;
   private refreshing = false;
   private seaFailed = false;
+  /** The wind of the map in place of a forecast that did not come; false once it had nothing here. */
+  private mapWind: MapWindView | false | null = null;
   private seq = 0;
   private loadedAt = 0;
   private drawnHour = 0;
@@ -123,6 +128,7 @@ export class HomeCard {
   close(): void {
     clearInterval(this.timer);
     this.seq++;
+    this.dropMapWind();
     if (this.el.hidden) return;
     this.el.hidden = true;
     this.o.onToggle?.(false);
@@ -161,6 +167,7 @@ export class HomeCard {
       // The port may have changed: nothing of the old one stays under the new name
       this.data = null;
       this.places = places;
+      this.dropMapWind();
       this.changes = createChangeLine(this.ctx, home);
       this.today = createToday(this.ctx, home, { compact: true, changes: this.changes.el, sill: (zone) => sillLine(this.ctx, home, zone), openLimits: () => this.openHome('window'), onDay: (d) => this.openHome('forecast', new Date(d.at * 1000).toISOString()) });
       this.answer.replaceChildren(this.today.el);
@@ -169,12 +176,13 @@ export class HomeCard {
     this.title.replaceChildren(icon(ICONS.home), h('span', null, home.name));
     this.seaFailed = false;
     this.refreshing = true;
-    clear(this.problem);
+    // The wind of the map stays on screen while the forecast is asked again
+    if (!this.mapWind) clear(this.problem);
     this.changes!.begin(this.zone());
-    this.draw();
+    this.draw(!!this.mapWind);
     const copy = this.data ? null : await peekSpots(this.ctx.client, places);
     if (mine !== this.seq) return;
-    if (copy) {
+    if (copy && !outdated({ ...copy.weather, data: copy.weather.data[0] })) {
       this.data = copy;
       this.draw();
     }
@@ -186,6 +194,9 @@ export class HomeCard {
     try {
       const w = await weather;
       if (mine !== this.seq) return;
+      // A copy whose hours are all past says less than the wind of the map
+      if (outdated({ ...w, data: w.data[0] })) throw noAnswer(this.ctx);
+      this.dropMapWind();
       this.data = { weather: w, sea: this.data?.sea ?? null };
       this.draw();
       const { s, failed } = await seaDone;
@@ -199,9 +210,43 @@ export class HomeCard {
       if (mine !== this.seq) return;
       this.refreshing = false;
       this.changes!.settle(null, this.zone());
-      this.problem.replaceChildren(errorState(this.ctx, e, () => void this.load()));
+      if (this.data && outdated({ ...this.data.weather, data: this.data.weather.data[0] })) this.data = null;
+      this.sayProblem(e);
       this.draw(true);
     }
+  }
+
+  /** No forecast: the wind read from the map takes its place, or the error alone when a copy is shown or the map has none. */
+  private sayProblem(e: unknown) {
+    const failed = () => this.problem.replaceChildren(errorState(this.ctx, e, () => void this.load()));
+    if (this.data || this.mapWind === false) return failed();
+    if (!this.mapWind) {
+      const spot = this.places[0];
+      const view = createMapWind(this.ctx, {
+        ask: async () => {
+          // Quietly, so that the wind stays on screen while the answer is still no
+          const w = await fetchSpots(this.ctx.client, this.places).weather;
+          if (outdated({ ...w, data: w.data[0] })) throw noAnswer(this.ctx);
+          if (this.mapWind === view) void this.load();
+        },
+        nothing: () => {
+          if (this.mapWind !== view) return;
+          view.destroy();
+          this.mapWind = false;
+          failed();
+        },
+        read: (this.o.windOfMap ?? ((place) => windOfMap(this.ctx, place)))(spot)
+      });
+      this.mapWind = view;
+      this.problem.replaceChildren(view.el);
+    }
+    this.mapWind.say(e);
+  }
+
+  private dropMapWind() {
+    if (this.mapWind) this.mapWind.destroy();
+    this.mapWind = null;
+    clear(this.problem);
   }
 
   private zone(): string {
