@@ -40,6 +40,15 @@ describe('the line of the limits', () => {
     expect(line(say(9.2, gusty(14)))).toBe('Aujourd’hui, dans les limites : maintenant à 14 h, puis rafales de plus de 25 nd.');
   });
 
+  it('never hides behind the rain, or behind a lull, the gale that comes later in the day', () => {
+    const front: Change = (h) => (h === 12 ? { rain: 3 } : h >= 13 && h < 24 ? { gust: kt(30) } : {});
+    expect(line(say(10.2, front))).toBe('Aujourd’hui, dans les limites jusqu’à 12 h, puis pluie de plus de 1 mm/h, et rafales de plus de 25 nd dès 13 h.');
+    const lull: Change = (h) => (h === 14 ? { wind: kt(5), gust: kt(7) } : h >= 15 && h < 24 ? { gust: kt(30) } : {});
+    expect(line(say(9.2, lull))).toBe('Aujourd’hui, dans les limites : maintenant à 14 h, puis rafales de plus de 25 nd dès 15 h.');
+    // After dark, who sails by day is back
+    expect(line(say(10.2, gusty(20, 24)))).toBe('Aujourd’hui, dans les limites : maintenant à 17 h.');
+  });
+
   it('says from when the day goes bad while the present, by night, is fine', () => {
     expect(line(say(6.2, gusty(9)))).toBe('Aujourd’hui, hors limites dès 9 h : rafales de plus de 25 nd.');
     expect(line(say(6.2, gusty(0)))).toBe('Aujourd’hui, hors limites : rafales de plus de 25 nd.');

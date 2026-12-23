@@ -52,17 +52,18 @@ function restOfToday(ahead: HourSample[], limits: WindowLimits, o: OutingOptions
   const label = (t: number) => (t >= end ? L('demain 24 h', 'tomorrow 24:00') : t <= now ? L('maintenant', 'now') : whenLabel(t, now, tz));
 
   const windows = findWindows(hours.map((v) => v.sample), limits).windows.filter((w) => w.start < midnight).sort((a, b) => a.start - b.start);
-  if (windows.length) return fits(name, windows, hours, limits, o, label);
+  if (windows.length) return fits(name, windows, hours, midnight, limits, o, label);
 
   const present = usable[0]?.t <= now && usable[0].status !== 'nogo' ? usable[0] : null;
   const until = present ? runEnd(hours, present.t) : 0;
   if (Math.max(until, (usable[usable.length - 1]?.t ?? 0) + HOUR) - now < HOUR) return null;
   if (present) {
     const next = hours.find((v) => v.t === until);
+    const gale = next && nogoKind(next.blockers) !== 'danger' ? galeAfter(hours, until, midnight, limits, o, label) : '';
     return {
       ok: false,
       verdict: L(`${name}, dans ${o.mine ? 'vos' : 'les'} limites jusqu’à ${label(until)}`, `${name}, within ${o.mine ? 'your' : 'the'} limits until ${label(until)}`),
-      text: next ? L(`, puis ${reason([next], limits, o.format)}.`, `, then ${reason([next], limits, o.format)}.`) : '.'
+      text: next ? `${L(', puis ', ', then ')}${reason([next], limits, o.format)}${gale && L(', et ', ', and ')}${gale}.` : '.'
     };
   }
   // By night the present is not judged, but a wind that fits now must not read as refused
@@ -79,19 +80,27 @@ function dayWords(ahead: HourSample[], limits: WindowLimits, o: OutingOptions, s
   if (!hours.length) return null;
   const windows = findWindows(hours.map((v) => v.sample), limits).windows.sort((a, b) => a.start - b.start);
   const label = (t: number) => (t >= end ? L('24 h', '24:00') : t <= start ? L('0 h', '00:00') : whenLabel(t, start, o.tz));
-  if (windows.length) return fits(name, windows, hours, limits, o, label);
+  if (windows.length) return fits(name, windows, hours, end, limits, o, label);
   const usable = hours.filter((v) => sailable(v, limits));
   if (!usable.length) return { ok: false, verdict: L(`${name}, `, `${name}, `), text: L('nuit toute la journée.', 'dark all day.') };
   return refused(name, usable, limits, o, '');
 }
 
-function fits(name: string, windows: { start: number; end: number }[], hours: Judged[], limits: WindowLimits, o: OutingOptions, label: (t: number) => string): OutingWords {
+function fits(name: string, windows: { start: number; end: number }[], hours: Judged[], dayEnd: number, limits: WindowLimits, o: OutingOptions, label: (t: number) => string): OutingWords {
   const told = windows.slice(0, 2);
   const text = told.map((w) => L(`${label(w.start)} à ${label(w.end)}`, `${label(w.start)} to ${label(w.end)}`)).join(L(', puis ', ', then '));
-  // Good hours never hide the gale that ends them
-  const after = hours.find((v) => v.t === told[told.length - 1].end);
-  const gale = after && nogoKind(after.blockers) === 'danger' ? L(`, puis ${reason([after], limits, o.format)}`, `, then ${reason([after], limits, o.format)}`) : '';
+  // Good hours never hide the gale that comes after them
+  const last = told[told.length - 1].end;
+  const next = hours.find((v) => v.t === last);
+  const after = next && nogoKind(next.blockers) === 'danger' ? reason([next], limits, o.format) : galeAfter(hours, last, dayEnd, limits, o, label);
+  const gale = after && `${L(', puis ', ', then ')}${after}`;
   return { ok: true, verdict: `${name}, ${o.mine ? L('dans vos limites : ', 'within your limits: ') : L('dans les limites : ', 'within the limits: ')}`, text: `${text}${gale}.` };
+}
+
+/** « rafales de plus de 25 nd dès 15 h »: the first hour too strong that could be sailed in the day, after `t`. Empty without one. */
+function galeAfter(hours: Judged[], t: number, dayEnd: number, limits: WindowLimits, o: OutingOptions, label: (t: number) => string): string {
+  const gale = hours.find((v) => v.t > t && v.t < dayEnd && sailable(v, limits) && nogoKind(v.blockers) === 'danger');
+  return gale ? L(`${reason([gale], limits, o.format)} dès ${label(gale.t)}`, `${reason([gale], limits, o.format)} from ${label(gale.t)}`) : '';
 }
 
 /** `since`: « dès 13 h », when the hours before are fine. */
