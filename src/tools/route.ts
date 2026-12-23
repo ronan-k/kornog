@@ -407,6 +407,7 @@ let closedRoute: ClosedRoute | null = null;
 let reopening = false;
 export const CLOSED_NOTICE = 'route-closed';
 const NOT_SAVED = 'route-not-saved';
+const DROPPED = 'route-dropped';
 
 /** A navigation gives its route back: the plan opens again as it was. */
 export function reopenTrip(t: RouteTrip): boolean {
@@ -801,11 +802,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     // « Ma position » is where the sailor is today: the route kept needs the place
     const points = await Promise.all(placed().map(async (p) => (p.here ? { lat: p.lat, lon: p.lon, name: (await nameOfPoint(p, ctx.map, mine())) ?? undefined } : p)));
     if (stopped) return;
-    const { route: r, kept } = saved.add(points);
+    const { route: r, kept, dropped } = saved.add(points);
     syncSaved();
     if (kept) {
       ctx.notices.dismiss(NOT_SAVED);
       ctx.announce(L(`Route enregistrée sur cet appareil : ${r.name}.`, `Route saved on this device: ${r.name}.`));
+      if (dropped) ctx.notices.show({ id: DROPPED, kind: 'info', timeout: 15_000, text: L(`« Mes routes » est pleine : la plus ancienne, ${dropped}, a été supprimée.`, `“My routes” is full: the oldest, ${dropped}, was deleted.`) });
     } else ctx.notices.show({ id: NOT_SAVED, kind: 'warning', text: L('La route n’a pas pu être enregistrée : stockage plein ou bloqué. Elle reste dans « Mes routes » jusqu’à la fermeture de la page ; partagez son lien pour la garder.', 'The route could not be saved: storage full or blocked. It stays in “My routes” until the page is closed; share its link to keep it.') });
   }
   function syncSaved() {

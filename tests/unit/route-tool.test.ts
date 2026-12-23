@@ -709,6 +709,14 @@ describe('departure, arrival, go', () => {
     again.close();
   });
 
+  it('the route that a hundred others push out is named', async () => {
+    localStorage.setItem('kornog.routes.v1', JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ id: `r${i}`, name: `Route ${i}`, points: [{ lat: 10 + i / 10, lon: 1 }, { lat: 10 + i / 10, lon: 2 }] }))));
+    const t = open(named);
+    t.press('Enregistrer');
+    await until(() => /Route 99.*supprimée/.test(document.querySelector('.notice--info')?.textContent ?? ''));
+    t.close();
+  });
+
   it('a route the browser refuses to keep is not said to be saved', async () => {
     const t = open(named);
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

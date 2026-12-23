@@ -7,7 +7,7 @@ import type { AppContext } from '../app';
 import { flyTo } from '../map/map';
 import { clear, h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
-import { safeStorage } from '../state/storage';
+import { onOtherTab, safeStorage } from '../state/storage';
 import { formatLatLon } from './geo';
 
 export interface Favourite {
@@ -40,10 +40,20 @@ export class Favourites {
   private items: Favourite[] = [];
   private listeners = new Set<(items: readonly Favourite[]) => void>();
 
+  /** The last write was refused: the list in memory is ahead of the stored one. */
+  private unsaved = false;
+  private stopHearing = () => {};
+
   constructor(private storage: KeyValueStorage | undefined = safeStorage()) {
+    this.refresh();
+  }
+
+  /** Another tab may have written: every change starts from what is stored now, as each write replaces the whole list. */
+  private refresh(): void {
+    if (this.unsaved) return;
     try {
-      const raw = storage?.getItem(KEY);
-      if (raw) this.items = parseList(JSON.parse(raw));
+      const raw = this.storage?.getItem(KEY);
+      this.items = raw ? parseList(JSON.parse(raw)) : [];
     } catch {
       this.items = [];
     }
@@ -63,6 +73,7 @@ export class Favourites {
 
   /** Add a place; returns the existing favourite when the place is already saved. */
   add(name: string, lat: number, lon: number): Favourite {
+    this.refresh();
     const existing = this.find(lat, lon);
     if (existing) return existing;
     const fav: Favourite = { id: newId(), name: name.trim() || formatLatLon(lat, lon), lat, lon, addedAt: new Date().toISOString() };
@@ -72,6 +83,7 @@ export class Favourites {
   }
 
   remove(id: string): void {
+    this.refresh();
     const next = this.items.filter((f) => f.id !== id);
     if (next.length === this.items.length) return;
     this.items = next;
@@ -96,6 +108,7 @@ export class Favourites {
     const list = Array.isArray(data) ? data : (data as { favourites?: unknown } | null)?.favourites;
     if (!Array.isArray(list)) throw new Error(L('Ce fichier ne contient pas de liste de favoris Kornog.', 'This file does not contain a list of Kornog favourites.'));
     const incoming = parseList(list, true);
+    this.refresh();
     let added = 0;
     const next = [...this.items];
     for (const f of incoming) {
@@ -111,17 +124,32 @@ export class Favourites {
   }
 
   subscribe(listener: (items: readonly Favourite[]) => void): () => void {
+    if (!this.listeners.size) {
+      this.stopHearing = onOtherTab(KEY, () => {
+        this.refresh();
+        this.notify();
+      });
+    }
     this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    return () => {
+      this.listeners.delete(listener);
+      if (!this.listeners.size) this.stopHearing();
+    };
+  }
+
+  private notify() {
+    for (const l of this.listeners) l(this.items);
   }
 
   private commit() {
     try {
       this.storage?.setItem(KEY, JSON.stringify(this.items));
+      // Without storage too, the list lasts for this visit
+      this.unsaved = !this.storage;
     } catch {
-      // private mode or full storage: keep the list in memory for this visit
+      this.unsaved = true;
     }
-    for (const l of this.listeners) l(this.items);
+    this.notify();
   }
 }
 

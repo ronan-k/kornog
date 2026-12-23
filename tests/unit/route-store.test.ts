@@ -52,6 +52,35 @@ describe('routes kept on the device', () => {
     expect(new SavedRoutes().add([A, B]).kept).toBe(false);
     vi.unstubAllGlobals();
   });
+  it('two tabs do not erase each other’s routes, and show them', () => {
+    const [one, two] = [new SavedRoutes(localStorage), new SavedRoutes(localStorage)];
+    const shown = vi.fn();
+    const off = two.subscribe(shown);
+    const a = one.add([A, B], 'A').route;
+    window.dispatchEvent(new StorageEvent('storage', { key: 'kornog.routes.v1' }));
+    expect(shown).toHaveBeenCalledOnce();
+    expect(two.list().map((r) => r.name)).toEqual(['A']);
+    const b = one.add([B, A], 'B').route;
+    two.rename(a.id, 'A2');
+    expect(two.list().map((r) => r.name)).toEqual(['B', 'A2']);
+    const undo = one.remove(a.id);
+    two.remove(b.id);
+    undo();
+    expect(new SavedRoutes(localStorage).list().map((r) => r.name)).toEqual(['A2']);
+    // Saved elsewhere meanwhile: the same route is not saved twice
+    expect(two.add([A, B]).route.id).toBe(a.id);
+    off();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'kornog.routes.v1' }));
+    expect(shown).toHaveBeenCalledTimes(3);
+    localStorage.clear();
+  });
+  it('names the oldest route when a new one takes its place', () => {
+    const routes = new SavedRoutes(store());
+    const at = (i: number) => [{ lat: 40 + i / 10, lon: 1 }, { lat: 40 + i / 10, lon: 2 }];
+    for (let i = 0; i < 100; i++) expect(routes.add(at(i), `r${i}`).dropped).toBeNull();
+    expect(routes.add(at(100), 'r100').dropped).toBe('r0');
+    expect(routes.list()).toHaveLength(100);
+  });
   it('drops what cannot be read', () => {
     const s = store();
     s.setItem('kornog.routes.v1', JSON.stringify([{ id: 'x', name: 'n', points: [A] }, { id: 'y', name: 'ok', points: [A, B] }, null]));

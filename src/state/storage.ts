@@ -9,6 +9,16 @@ export function safeStorage(): KeyValueStorage | undefined {
   }
 }
 
+/** Calls back when another tab has written this key (or emptied the storage). Returns what stops it. */
+export function onOtherTab(key: string, changed: () => void): () => void {
+  const heard = (event: Event) => {
+    const k = (event as StorageEvent).key;
+    if (k === key || k === null) changed();
+  };
+  globalThis.addEventListener?.('storage', heard);
+  return () => globalThis.removeEventListener?.('storage', heard);
+}
+
 /** Parse stored JSON, keeping only a non-null, non-array object. */
 export function parseStoredObject(raw: string | null | undefined): Record<string, unknown> {
   if (!raw) return {};
