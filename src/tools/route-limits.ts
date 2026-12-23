@@ -5,7 +5,7 @@
 import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { convert, unitLabel, type UnitKind } from '../data/units';
-import type { WindowLimits } from '../panels/window';
+import { DEFAULT_WINDOW_LIMITS, type WindowLimits } from '../panels/window';
 import { limitToBase } from '../panels/window-tab';
 import { h, uid } from '../ui/dom';
 import { limitsText } from './departure-view';
@@ -20,15 +20,17 @@ const FIELDS: { key: Key; label: string; kind: UnitKind; step: string }[] = [
 ];
 
 export interface LimitFields {
-  root: HTMLDetailsElement;
+  root: HTMLElement;
   /** Show the settings again: they may have changed elsewhere, or the units have. */
   sync: () => void;
-  /** Unfold the fields and put the focus on the first. */
+  /** Back to the default limits, nobody's choice. */
+  reset: () => void;
+  /** Open the fold they are in and put the focus on the first. */
   open: () => void;
 }
 
 export function createLimitFields(ctx: Pick<AppContext, 'settings'>): LimitFields {
-  const summary = h('summary');
+  const summary = h('p.route__limits-now');
   const save = (patch: Partial<WindowLimits>) => {
     ctx.settings.update({ window: { ...ctx.settings.get().window, ...patch } });
     sync();
@@ -58,8 +60,8 @@ export function createLimitFields(ctx: Pick<AppContext, 'settings'>): LimitField
   }
 
   const root = h(
-    'details.route__limits',
-    null,
+    'section.route__limits',
+    { 'aria-label': L('Limites de sortie', 'Limits for going out') },
     summary,
     h('div.route__limit-grid', null, ...fields.map((f) => f.el)),
     h('label.route__daylight', null, day, h('span', null, L('De jour uniquement', 'Daylight only'))),
@@ -69,8 +71,12 @@ export function createLimitFields(ctx: Pick<AppContext, 'settings'>): LimitField
   return {
     root,
     sync,
+    reset: () => {
+      ctx.settings.update({ window: { ...DEFAULT_WINDOW_LIMITS } });
+      ctx.settings.update({ windowChosen: false });
+    },
     open: () => {
-      root.open = true;
+      root.closest('details')?.setAttribute('open', '');
       root.scrollIntoView?.({ block: 'center' });
       fields[0].input.focus({ preventScroll: true });
     }

@@ -535,13 +535,6 @@
 }
 
 /* ---------------------------------------------------------------- pro settings and polar view */
-.polar {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-2) var(--space-3);
-}
-.polar > summary,
-.polar__pro > summary,
 .plan__assumptions > summary {
   min-height: var(--touch-target);
   display: flex;
@@ -725,9 +718,6 @@
 .polar__cell[aria-invalid] {
   border-bottom-color: var(--color-danger);
   background: var(--color-danger-soft);
-}
-.polar__pro {
-  width: 100%;
 }
 .polar__settings {
   display: flex;
@@ -1069,9 +1059,12 @@
   flex: 1 1 14rem;
   margin: 0;
 }
-.route__limits > summary {
-  padding: var(--space-3) 0;
-  cursor: pointer;
+.route__limits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.route__limits-now {
   color: var(--color-text);
   font-weight: var(--font-weight-medium);
 }

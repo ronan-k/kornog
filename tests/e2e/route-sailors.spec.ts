@@ -106,7 +106,8 @@ test('optimised route: gusts filled, turns not numbered as the user’s points, 
   await open(page, undefined, 'bft');
   await lay(page, TRIP);
   // The default limits, 20 and 25 knots, are forces 5 and 6
-  await page.getByText(/^Limites par défaut/).click();
+  await page.getByTestId('route-advanced').locator('summary').click();
+  await expect(page.getByTestId('route-advanced')).toContainText('Limites par défaut');
   await expect(page.getByLabel('Vent moyen max (Bft)')).toHaveValue('5');
   await expect(page.getByLabel('Rafales max (Bft)')).toHaveValue('6');
   await page.locator('[data-choice="fast"]').click();

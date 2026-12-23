@@ -72,7 +72,6 @@ test('the polar panel shows the diagram, the editable table and the pro settings
   await openTool(page, 'Itinéraire');
   await clickMap(page, POINTS.slice(0, 2));
   await openAdvanced(page);
-  await page.getByText('Polaire et réglages avancés').click();
   await expect(page.locator('.polar__svg')).toBeVisible();
   await page.getByRole('radio', { name: 'Tableau' }).click();
   const cell = page.getByLabel(/Vitesse à 90° du vent, 12 nœuds de vent/);
@@ -82,7 +81,6 @@ test('the polar panel shows the diagram, the editable table and the pro settings
   await page.getByRole('button', { name: 'Rétablir la polaire du profil' }).click();
   await expect(page.getByLabel(/Vitesse à 90° du vent, 12 nœuds de vent/)).not.toHaveClass(/polar__cell--edited/);
   // The settings persist under their key
-  await page.getByText('Réglages avancés (rendement').click();
   const field = page.getByLabel(/Temps perdu par virement/);
   await field.fill('75');
   await field.press('Enter');

@@ -63,3 +63,6 @@
   background: transparent;
   color: inherit;
 }
+.advanced select {
+  min-height: var(--touch-target);
+}

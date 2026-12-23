@@ -83,6 +83,9 @@ const OWN_KEY = 'kornog.window-own.v1';
 const LIMIT_KEYS = Object.keys(DEFAULT_WINDOW_LIMITS) as (keyof WindowLimits)[];
 const sameLimits = (a: WindowLimits, b: WindowLimits) => LIMIT_KEYS.every((k) => (typeof a[k] === 'number' ? Math.abs((a[k] as number) - (b[k] as number)) < 0.005 : a[k] === b[k]));
 
+/** One of the choices offered ready-made. */
+export const readyMade = (l: WindowLimits): boolean => sameLimits(l, CAUTIOUS_LIMITS) || sameLimits(l, DEFAULT_WINDOW_LIMITS);
+
 function storedOwn(): WindowLimits | null {
   const v = parseStoredObject(safeStorage()?.getItem(OWN_KEY));
   return LIMIT_KEYS.every((k) => typeof v[k] === typeof DEFAULT_WINDOW_LIMITS[k]) ? (v as unknown as WindowLimits) : null;
@@ -232,10 +235,9 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
 
   const limits = () => ctx.settings.get().window;
   let own = storedOwn();
-  const isProfile = (l: WindowLimits) => sameLimits(l, CAUTIOUS_LIMITS) || sameLimits(l, DEFAULT_WINDOW_LIMITS);
   const keepOwn = () => {
     const l = limits();
-    if (isProfile(l)) return;
+    if (readyMade(l)) return;
     own = { ...l };
     try {
       safeStorage()?.setItem(OWN_KEY, JSON.stringify(own));
@@ -274,7 +276,7 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     profiles.forEach((p, i) => {
       const x = p.get();
       chips[i].hidden = !x;
-      chips[i].setAttribute('aria-pressed', String(!!x && sameLimits(l, x) && (i < 2 || !isProfile(l))));
+      chips[i].setAttribute('aria-pressed', String(!!x && sameLimits(l, x) && (i < 2 || !readyMade(l))));
     });
   };
 
@@ -341,7 +343,7 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     {
       testid: 'window-advanced',
       // A ready-made choice is made in sight
-      changed: () => (isProfile(limits()) ? 0 : differing(limits(), DEFAULT_WINDOW_LIMITS, LIMIT_KEYS)),
+      changed: () => (readyMade(limits()) ? 0 : differing(limits(), DEFAULT_WINDOW_LIMITS, LIMIT_KEYS)),
       reset: () => {
         keepOwn();
         ctx.settings.update({ window: { ...DEFAULT_WINDOW_LIMITS } });

@@ -205,7 +205,7 @@ export interface PolarPanelDeps {
 }
 
 export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; refresh: () => void } {
-  const root = h('details.polar', null);
+  const root = h('section.polar', { 'aria-label': L('Polaire', 'Polar') });
   let view: 'diagram' | 'table' = 'diagram';
   let selTws: number | null = null;
 
@@ -373,8 +373,8 @@ export function createPolarPanel(deps: PolarPanelDeps): { root: HTMLElement; ref
     clear(root);
     syncEdited();
     root.append(
-      h('summary', null, L('Polaire et réglages avancés', 'Polar and advanced settings')),
-      h('div.polar__body', null, viewGroup, status, diagramHost, tableHost, resetBtn, h('details.polar__pro', null, h('summary', null, L('Réglages avancés (rendement, ris, manœuvres, moteur, marge)', 'Advanced settings (efficiency, reef, manoeuvres, engine, margin)')), settingsHost))
+      h('h4.polar__group', null, L('Polaire', 'Polar')),
+      h('div.polar__body', null, viewGroup, status, diagramHost, tableHost, resetBtn, settingsHost)
     );
     renderDiagram();
     renderTable();

@@ -45,8 +45,8 @@ export function advancedFold({ testid, changed = () => 0, reset }: AdvancedOptio
     if (count.textContent !== said) count.textContent = said;
     back.hidden = !n || !reset;
   }
-  // After the handlers of the fields themselves
-  for (const kind of ['change', 'click'] as const) root.addEventListener(kind, sync);
+  // After the handlers of the fields themselves; the arrows of a radio group send no click
+  for (const kind of ['change', 'click', 'keyup'] as const) root.addEventListener(kind, sync);
   root.addEventListener('toggle', sync);
   sync();
   return {

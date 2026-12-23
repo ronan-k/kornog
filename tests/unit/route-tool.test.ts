@@ -1005,3 +1005,51 @@ describe('a route opened from a day already chosen', () => {
     t.close();
   });
 });
+
+describe('the settings of the route', () => {
+  const plain = (e: Element | null) => (e?.textContent ?? '').replace(/\s/g, ' ');
+  const fold = (t: ReturnType<typeof open>) => t.host.querySelector<HTMLDetailsElement>('[data-testid="route-advanced"]')!;
+  const title = (t: ReturnType<typeof open>) => plain(fold(t).querySelector('summary'));
+  it('are all in one closed fold, the last thing of the panel; the places, the boat and the hour stay in sight', async () => {
+    const t = open();
+    await until(() => planOf(t.host));
+    expect(t.host.querySelectorAll('details.advanced')).toHaveLength(1);
+    expect(fold(t).open).toBe(false);
+    expect(fold(t).querySelector('details')).toBeNull();
+    expect(fold(t).parentElement!.lastElementChild).toBe(fold(t));
+    expect(title(t)).toBe('Réglages avancés');
+    for (const words of ['Vent moyen max', 'Rendement global', 'Temps perdu par virement', 'Distance à la côte', 'Intervalle des isochrones']) {
+      const label = [...t.host.querySelectorAll('label')].find((l) => plain(l).trim().startsWith(words))!;
+      expect(label.closest('details'), words).toBe(fold(t));
+    }
+    expect(t.host.querySelector('[data-testid="my-boat"]')!.closest('details')).toBeNull();
+    t.close();
+  });
+  it('changed, are counted on the fold; the defaults come back, the boat stays', async () => {
+    localStorage.setItem('kornog.polar.v1', JSON.stringify({ chosen: true, profile: 'croiseur-30', tackLossS: 90, stepMin: 30, efficiency: 0.93 }));
+    const t = open();
+    await until(() => planOf(t.host));
+    expect(title(t)).toBe('Réglages avancés · 3 modifiés');
+    const clearance = [...fold(t).querySelectorAll('select')].find((s) => s.options[0].text.startsWith('0,1 NM'))!;
+    clearance.value = '1';
+    clearance.dispatchEvent(new Event('change', { bubbles: true }));
+    t.settings.update({ window: { ...t.settings.get().window, gustMax: 8 } });
+    expect(title(t)).toBe('Réglages avancés · 5 modifiés');
+    const { profile } = JSON.parse(localStorage.getItem('kornog.polar.v1')!) as { profile: string };
+    fold(t).querySelector<HTMLButtonElement>('.advanced__reset')!.click();
+    expect(title(t)).toBe('Réglages avancés');
+    expect(JSON.parse(localStorage.getItem('kornog.polar.v1')!)).toMatchObject({ profile, tackLossS: 60, stepMin: 60, efficiency: 0.85 });
+    expect(clearance.value).toBe('0.25');
+    expect(t.settings.get().windowChosen).toBe(false);
+    t.close();
+  });
+  it('the means of travel and a fixed speed are counted, and put back', () => {
+    const t = open();
+    [...fold(t).querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => plain(b) === 'Vitesse fixe')!.click();
+    expect(title(t)).toBe('Réglages avancés · 1 modifié');
+    fold(t).querySelector<HTMLButtonElement>('.advanced__reset')!.click();
+    expect([...fold(t).querySelectorAll('[role="radio"]')].find((b) => plain(b) === 'Polaires')!.getAttribute('aria-checked')).toBe('true');
+    expect(title(t)).toBe('Réglages avancés');
+    t.close();
+  });
+});

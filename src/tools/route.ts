@@ -15,6 +15,7 @@ import type uPlotType from 'uplot';
 import type { AppContext } from '../app';
 import { API, buildUrl, CEILINGS, estimateCost, RateLimitedError, type PointClient } from '../data/point-client';
 import { compass, convert, formatValue, KN_PER_MS, unitLabel } from '../data/units';
+import { advancedFold } from '../ui/advanced';
 import { clear, h, icon, token, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } from '../panels/sailing';
@@ -27,10 +28,11 @@ import { loadSession, navHours, type NavPlan, type RouteTrip } from './nav-sessi
 import { sunEvents } from '../panels/day-summary';
 import { arrivalLocal, dayHm as dayTimeFmt, hm as timeFmt, inputValue, readInput, recallZone, rememberZone, routeZone, sameDay, setRouteZone, stamp as staleFmt, zoneSentence } from './route-time';
 import { windText } from './route-wind';
+import { defaultRoutePrefs, routeChanges } from './route-advanced';
 import { createLimitFields } from './route-limits';
 import { guardSlider } from './route-slider';
 import { renderPlan, type PlanWarning } from './plan-view';
-import { CLEARANCES_NM, clearanceParts, COAST_CAUTION, coastParts, coastSentences, followedRoute, loadClearance, loadGoRound, optimisedNames, saveClearance, saveGoRound, type CoastStatus, type FollowedRoute } from './route-coast';
+import { DEFAULT_CLEARANCE_NM, CLEARANCES_NM, clearanceParts, COAST_CAUTION, coastParts, coastSentences, followedRoute, loadClearance, loadGoRound, optimisedNames, saveClearance, saveGoRound, type CoastStatus, type FollowedRoute } from './route-coast';
 import { hazardSentences, readRouteHazards, type HazardReport } from './route-hazards';
 import { createPolarPanel } from './polar-view';
 import { holdRouteStart, rememberRouteStart, takeHandedDeparture, takeHandoff, takeStartFirst } from './waypoint-ops';
@@ -1341,19 +1343,35 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   const setup = h('div.route__setup', null, myBoat.root, h('div.route__when', null, whenGroup.root, plannerBtn), depField, arrive.root);
   for (const el of [fields.root, setup]) el.addEventListener('pointerdown', () => (touchedAt = performance.now()));
-  const advanced = h(
-    'details.route__fold',
-    { 'data-testid': 'route-advanced' },
-    h('summary', null, L('Réglages avancés', 'Advanced settings')),
+  const advanced = advancedFold(
+    {
+      testid: 'route-advanced',
+      changed: () => routeChanges({ boat: mode.id === 'boat', prefs, goRound, clearance, limits: ctx.settings.get().window }),
+      reset: () => {
+        prefs = defaultRoutePrefs(prefs);
+        savePolarPrefs(prefs);
+        saveGoRound((goRound = roundInput.checked = true));
+        saveClearance((clearance = DEFAULT_CLEARANCE_NM));
+        clearanceSelect.value = String(clearance);
+        stepSelect.value = String(prefs.stepMin);
+        calcGroup.sync();
+        showEfficiency();
+        myBoat.refresh();
+        polarPanel.refresh();
+        limitFields.reset();
+        selectMode(MODES.find((m) => m.id === 'boat')!, false);
+      }
+    },
     h(
       'div.route__form',
       null,
       h('div.field', null, h('span', { id: `${depId}-mode` }, L('Mode de déplacement', 'Means of travel')), modeGroup),
       calcField,
       speedField,
+      limitFields.root,
+      roundField,
       polarOptions,
       stepField,
-      roundField,
       capNote
     )
   );
@@ -2579,6 +2597,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   let others = besideLimits();
   const unsubscribeSettings = ctx.settings.subscribe(() => {
     limitFields.sync();
+    advanced.sync();
     // The limits do not change what was computed, only how it is judged
     if (besideLimits() === others) return when === 'before' && polarMode() ? departureChanged() : judgeAgain();
     others = besideLimits();
@@ -2592,7 +2611,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   clear(host);
   showKnots();
   // A navigation cut short: its route comes before another is asked for
-  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, zoneNote, sender.root, choices.root, passBox, actions, optionHost, sweepBox, coastBox, ...(ready ? [ready.root] : []), limitFields.root, savedList.root, advanced, more);
+  panel.body.append(routeLine, ...(loadSession(Date.now()) ? [lastBtn, fields.root, totalLine] : [fields.root, totalLine, lastBtn]), setup, zoneNote, sender.root, choices.root, passBox, actions, optionHost, sweepBox, coastBox, ...(ready ? [ready.root] : []), savedList.root, more, advanced.root);
   host.append(panel.root);
   host.scrollTop = 0;
   syncControls();

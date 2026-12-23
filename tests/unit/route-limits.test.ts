@@ -26,11 +26,11 @@ describe('limits in the route panel', () => {
     expect(field('Vent moyen max').value).toBe('20');
     expect(field('Rafales max').value).toBe('25');
     expect(field('Vagues max').value).toBe('2');
-    expect(f.root.querySelector('summary')!.textContent).toMatch(/^Limites par défaut/);
+    expect(f.root.querySelector('.route__limits-now')!.textContent).toMatch(/^Limites par défaut/);
     type('Rafales max', '17');
     expect(settings.get().window.gustMax * KN_PER_MS).toBeCloseTo(17, 6);
     f.sync();
-    expect(f.root.querySelector('summary')!.textContent!.replace(/\s/g, ' ')).toBe('Vos limites : vent moyen 8 à 20 nd, rafales 17 nd, vagues 2,0 m, de jour uniquement');
+    expect(f.root.querySelector('.route__limits-now')!.textContent!.replace(/\s/g, ' ')).toBe('Vos limites : vent moyen 8 à 20 nd, rafales 17 nd, vagues 2,0 m, de jour uniquement');
   });
   it('switch the daylight rule', () => {
     const { f, field, settings } = make();
@@ -48,11 +48,13 @@ describe('limits in the route panel', () => {
   });
   it('open on demand with the first field ready', () => {
     const { f, field } = make();
-    document.body.append(f.root);
+    const fold = document.createElement('details');
+    fold.append(f.root);
+    document.body.append(fold);
     const focus = vi.spyOn(field('Vent moyen min'), 'focus');
     f.open();
-    expect(f.root.open).toBe(true);
+    expect(fold.open).toBe(true);
     expect(focus).toHaveBeenCalled();
-    f.root.remove();
+    fold.remove();
   });
 });
