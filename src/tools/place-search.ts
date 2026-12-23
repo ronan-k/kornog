@@ -51,6 +51,7 @@ interface GeoResult {
   name: string;
   latitude: number;
   longitude: number;
+  elevation?: number;
   country?: string;
   admin1?: string;
   population?: number;

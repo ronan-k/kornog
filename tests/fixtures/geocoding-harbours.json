@@ -1,0 +1,355 @@
+{
+"Camaret": [
+  {"name": "Camaret-sur-Mer", "latitude": 48.27497, "longitude": -4.59615, "elevation": 4.0, "population": 2612, "admin1": "Bretagne", "country": "France"},
+  {"name": "Camaret-sur-Aigues", "latitude": 44.16375, "longitude": 4.8731, "elevation": 72.0, "population": 3788, "admin1": "Région Provence-Alpes-Côte d'Azur", "country": "France"}
+],
+"Saint-Nazaire": [
+  {"name": "Saint-Nazaire", "latitude": 47.27506, "longitude": -2.2179, "elevation": 12.0, "population": 67054, "admin1": "Pays de la Loire", "country": "France"},
+  {"name": "Saint-Nazaire", "latitude": 42.66743, "longitude": 2.99134, "elevation": 11.0, "population": 2611, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Nazaire", "latitude": 44.19833, "longitude": 4.62413, "elevation": 101.0, "population": 1222, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Nazaire", "latitude": 48.58944, "longitude": -71.55247, "elevation": 148.0, "admin1": "Québec", "country": "Canada"},
+  {"name": "Saint-Nazaire-les-Eymes", "latitude": 45.24921, "longitude": 5.85254, "elevation": 284.0, "population": 2531, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "Saint-Nazaire-d'Aude", "latitude": 43.24451, "longitude": 2.89441, "elevation": 28.0, "population": 1849, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Nazaire-sur-Charente", "latitude": 45.93686, "longitude": -1.0519, "elevation": 15.0, "population": 907, "admin1": "Nouvelle-Aquitaine", "country": "France"},
+  {"name": "Saint-Nazaire-de-Pézan", "latitude": 43.6439, "longitude": 4.1197, "elevation": 5.0, "population": 604, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Nazaire-en-Royans", "latitude": 45.06031, "longitude": 5.24966, "elevation": 170.0, "population": 538, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "Saint-Nazaire-de-Ladarez", "latitude": 43.50949, "longitude": 3.07526, "elevation": 188.0, "population": 353, "admin1": "Occitanie", "country": "France"}
+],
+"Royan": [
+  {"name": "Royan", "latitude": 45.62811, "longitude": -1.03153, "elevation": 7.0, "population": 19017, "admin1": "Nouvelle-Aquitaine", "country": "France"},
+  {"name": "Rōyān", "latitude": 34.47753, "longitude": 68.72983, "elevation": 2460.0, "admin1": "Province de Maidan Wardak", "country": "Afghanistan"},
+  {"name": "Royan", "latitude": 19.66667, "longitude": -72.26667, "elevation": 19.0, "admin1": "Nord", "country": "Haïti"},
+  {"name": "Royan", "latitude": 8.69411, "longitude": -12.59836, "elevation": 72.0, "admin1": "Province du Nord", "country": "Sierra Leone"},
+  {"name": "Royanka", "latitude": 8.47907, "longitude": -12.29783, "elevation": 94.0, "admin1": "Province du Nord", "country": "Sierra Leone"},
+  {"name": "Royania", "latitude": 23.21663, "longitude": 74.41533, "elevation": 267.0, "admin1": "Rajasthan", "country": "Inde"},
+  {"name": "Royania", "latitude": 23.35871, "longitude": 73.86619, "elevation": 138.0, "admin1": "Gujarat", "country": "Inde"},
+  {"name": "Royania", "latitude": 23.4799, "longitude": 73.62834, "elevation": 225.0, "admin1": "Gujarat", "country": "Inde"},
+  {"name": "Rōyanchah", "latitude": 36.04437, "longitude": 67.71918, "elevation": 2229.0, "admin1": "Samangân", "country": "Afghanistan"},
+  {"name": "Royanne", "latitude": 45.05633, "longitude": 5.07608, "elevation": 172.0, "admin1": "Auvergne-Rhône-Alpes", "country": "France"}
+],
+"Perros": [
+  {"name": "Perros", "latitude": 42.84266, "longitude": -8.67043, "elevation": 65.0, "admin1": "Galice", "country": "Espagne"},
+  {"name": "Perros", "latitude": 48.7, "longitude": -3.83333, "elevation": 43.0, "admin1": "Bretagne", "country": "France"},
+  {"name": "Perros", "latitude": 48.60516, "longitude": -4.551, "elevation": 7.0, "admin1": "Bretagne", "country": "France"},
+  {"name": "Perros", "latitude": 48.46442, "longitude": -4.76142, "elevation": 22.0, "admin1": "Bretagne", "country": "France"},
+  {"name": "Perros", "latitude": 48.266, "longitude": -4.53903, "elevation": 34.0, "admin1": "Bretagne", "country": "France"},
+  {"name": "Perros", "latitude": 42.77067, "longitude": -7.35624, "elevation": 485.0, "admin1": "Galice", "country": "Espagne"},
+  {"name": "Perros", "latitude": 48.00839, "longitude": -4.50318, "elevation": 53.0, "admin1": "Bretagne", "country": "France"},
+  {"name": "Los Perros", "latitude": 26.85, "longitude": -105.83333, "elevation": 2076.0, "admin1": "Chihuahua", "country": "Mexique"},
+  {"name": "Perros-Guirec", "latitude": 48.81411, "longitude": -3.4437, "elevation": 44.0, "population": 8062, "admin1": "Bretagne", "country": "France"},
+  {"name": "Perros Duros", "latitude": 23.68222, "longitude": -100.99083, "elevation": 1803.0, "population": 7, "admin1": "San Luis Potosí", "country": "Mexique"}
+],
+"Le Palais": [
+  {"name": "Le Palais", "latitude": 47.3463, "longitude": -3.15583, "elevation": 16.0, "population": 2645, "admin1": "Bretagne", "country": "France"},
+  {"name": "Le Palais", "latitude": 44.91922, "longitude": 5.56002, "elevation": 1558.0, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "Le Palais-sur-Vienne", "latitude": 45.8639, "longitude": 1.32313, "elevation": 257.0, "population": 5944, "admin1": "Nouvelle-Aquitaine", "country": "France"},
+  {"name": "Le Palais", "latitude": 45.01656, "longitude": -0.19306, "elevation": 7.0, "admin1": "Nouvelle-Aquitaine", "country": "France"}
+],
+"Port-Louis": [
+  {"name": "Port-Louis", "latitude": -20.16194, "longitude": 57.49889, "elevation": 3.0, "population": 155226, "admin1": "Port Louis District", "country": "Maurice"},
+  {"name": "Port-Louis", "latitude": 16.41749, "longitude": -61.53045, "elevation": 6.0, "population": 5515, "admin1": "Guadeloupe"},
+  {"name": "Port-Louis", "latitude": 47.70638, "longitude": -3.35334, "elevation": 17.0, "population": 3020, "admin1": "Bretagne", "country": "France"},
+  {"name": "Scarborough", "latitude": 11.18229, "longitude": -60.73525, "elevation": 9.0, "population": 17000, "admin1": "Tobago", "country": "Trinité-et-Tobago"},
+  {"name": "Port Louis", "latitude": 15.91317, "longitude": -61.28775, "elevation": 129.0, "admin1": "Guadeloupe"},
+  {"name": "Port Louisa", "latitude": 41.2392, "longitude": -91.13126, "elevation": 168.0, "admin1": "Iowa", "country": "États-Unis"},
+  {"name": "Port Louis South", "latitude": -51.6, "longitude": -58.15, "elevation": 96.0},
+  {"name": "Port Louis Settlement", "latitude": -51.52367, "longitude": -58.10896, "elevation": 20.0},
+  {"name": "Port Louisa National Wildlife Refuge - Louisa Division", "latitude": 41.21574, "longitude": -91.10949, "elevation": 164.0, "admin1": "Iowa", "country": "États-Unis"},
+  {"name": "Port Louisa National Wildlife Refuge - Kiethsburg Division", "latitude": 41.1167, "longitude": -90.95431, "elevation": 164.0, "admin1": "Illinois", "country": "États-Unis"}
+],
+"Saint-Pierre": [
+  {"name": "Saint-Pierre", "latitude": 46.77914, "longitude": -56.1773, "elevation": 30.0, "population": 6200, "admin1": "Commune de Saint-Pierre"},
+  {"name": "Saint-Pierre", "latitude": -21.3393, "longitude": 55.47811, "elevation": 36.0, "population": 84077, "admin1": "Réunion"},
+  {"name": "Saint-Pierre", "latitude": 14.74309, "longitude": -61.17541, "elevation": 19.0, "population": 4125, "admin1": "Martinique"},
+  {"name": "Saint-Pierre", "latitude": 45.71153, "longitude": 7.22683, "elevation": 676.0, "population": 2830, "admin1": "Vallée d'Aoste", "country": "Italie"},
+  {"name": "Saint-Pierre", "latitude": 48.38469, "longitude": 7.4727, "elevation": 178.0, "population": 567, "admin1": "Grand Est", "country": "France"},
+  {"name": "Saint-Pierre", "latitude": 46.56728, "longitude": 5.91774, "elevation": 890.0, "population": 332, "admin1": "Bourgogne-Franche-Comté", "country": "France"},
+  {"name": "Saint-Pierre", "latitude": 48.94695, "longitude": 4.2452, "elevation": 86.0, "population": 245, "admin1": "Grand Est", "country": "France"},
+  {"name": "Saint-Pierre", "latitude": 43.63222, "longitude": 1.65083, "elevation": 184.0, "population": 234, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Pierre", "latitude": 45.38847, "longitude": 2.38824, "elevation": 594.0, "population": 162, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "Saint-Pierre", "latitude": 43.91246, "longitude": 6.92423, "elevation": 745.0, "population": 75, "admin1": "Région Provence-Alpes-Côte d'Azur", "country": "France"}
+],
+"Saint-Denis": [
+  {"name": "Saint-Denis", "latitude": -20.88231, "longitude": 55.4504, "elevation": 44.0, "population": 154765, "admin1": "Réunion"},
+  {"name": "Saint-Denis", "latitude": 48.93564, "longitude": 2.35387, "elevation": 34.0, "population": 96128, "admin1": "Île-de-France", "country": "France"},
+  {"name": "Saint-Denis", "latitude": 50.53567, "longitude": 4.78278, "elevation": 186.0, "population": 1354, "admin1": "Wallonie", "country": "Belgique"},
+  {"name": "Saint-Denis", "latitude": 43.3599, "longitude": 2.22015, "elevation": 529.0, "population": 418, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Denis", "latitude": 45.9658, "longitude": 3.33546, "elevation": 334.0, "population": 221, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "Saint-Denis", "latitude": 44.23317, "longitude": 4.25138, "elevation": 127.0, "population": 201, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Denis", "latitude": 45.75256, "longitude": 7.55531, "elevation": 820.0, "population": 94, "admin1": "Vallée d'Aoste", "country": "Italie"},
+  {"name": "Saint-Denis", "latitude": 50.4905, "longitude": 4.02048, "elevation": 58.0, "population": 1601, "admin1": "Wallonie", "country": "Belgique"},
+  {"name": "Saint-Denis-en-Val", "latitude": 47.87321, "longitude": 1.96601, "elevation": 94.0, "population": 7632, "admin1": "Centre-Val de Loire", "country": "France"},
+  {"name": "Saint-Denis-lès-Bourg", "latitude": 46.20217, "longitude": 5.18924, "elevation": 235.0, "population": 4917, "admin1": "Auvergne-Rhône-Alpes", "country": "France"}
+],
+"Bandol": [
+  {"name": "Bandol", "latitude": 43.14247, "longitude": 5.74718, "population": 8546, "admin1": "Région Provence-Alpes-Côte d'Azur", "country": "France"},
+  {"name": "Bandol", "latitude": 35.3196, "longitude": 46.2598, "elevation": 1583.0, "admin1": "Kurdistan", "country": "Iran"},
+  {"name": "Bānḏōl", "latitude": 35.16062, "longitude": 70.13555, "elevation": 2342.0, "admin1": "Nourestân", "country": "Afghanistan"},
+  {"name": "Bandol", "latitude": 44.22608, "longitude": 17.72284, "elevation": 635.0, "admin1": "Fédération de Bosnie-et-Herzégovine", "country": "Bosnie-Herzégovine"},
+  {"name": "Bandol", "latitude": 30.68269, "longitude": 77.1661, "elevation": 1072.0, "admin1": "Himachal Pradesh", "country": "Inde"},
+  {"name": "Bandol", "latitude": 23.05698, "longitude": 79.55235, "elevation": 377.0, "admin1": "Madhya Pradesh", "country": "Inde"},
+  {"name": "Bandol", "latitude": 22.23969, "longitude": 79.54039, "elevation": 584.0, "admin1": "Madhya Pradesh", "country": "Inde"},
+  {"name": "Bandol", "latitude": 25.03344, "longitude": 86.03194, "elevation": 55.0, "admin1": "Bihar", "country": "Inde"},
+  {"name": "Bandolai", "latitude": 35.73138, "longitude": 71.56664, "elevation": 5103.0, "admin1": "Khyber Pakhtunkhwa", "country": "Pakistan"},
+  {"name": "Bandoli", "latitude": 8.59226, "longitude": -2.70806, "elevation": 270.0, "population": 5073, "admin1": "District du Zanzan", "country": "Côte d’Ivoire"}
+],
+"Cassis": [
+  {"name": "Cassis", "latitude": 43.21571, "longitude": 5.53855, "elevation": 17.0, "population": 8361, "admin1": "Région Provence-Alpes-Côte d'Azur", "country": "France"},
+  {"name": "Cassis", "latitude": 18.60882, "longitude": -72.0733, "elevation": 26.0, "admin1": "Ouest", "country": "Haïti"},
+  {"name": "Cassis", "latitude": -20.16499, "longitude": 57.48669, "elevation": 18.0, "admin1": "Port Louis District", "country": "Maurice"},
+  {"name": "Cassisse", "latitude": -13.08333, "longitude": 15.45, "elevation": 1739.0, "admin1": "Huambo", "country": "Angola"},
+  {"name": "Cassissa", "latitude": -11.43104, "longitude": 16.94312, "elevation": 1493.0, "admin1": "Bie", "country": "Angola"},
+  {"name": "Cassissa", "latitude": -13.61396, "longitude": 14.7864, "elevation": 1629.0, "admin1": "Benguela", "country": "Angola"}
+],
+"Hyères": [
+  {"name": "Hyères", "latitude": 43.12038, "longitude": 6.12857, "elevation": 41.0, "population": 50487, "admin1": "Région Provence-Alpes-Côte d'Azur", "country": "France"},
+  {"name": "Îles d'Hyères", "latitude": 43.00118, "longitude": 6.3773, "elevation": 91.0, "admin1": "Région Provence-Alpes-Côte d'Azur", "country": "France"}
+],
+"Étel": [
+  {"name": "Étel", "latitude": 47.65773, "longitude": -3.20098, "elevation": 17.0, "population": 2068, "admin1": "Bretagne", "country": "France"},
+  {"name": "Eteli", "latitude": 4.02238, "longitude": 23.65523, "elevation": 540.0, "admin1": "Bas-Uele", "country": "République Démocratique du Congo"},
+  {"name": "Eteli", "latitude": 4.40035, "longitude": 24.12057, "elevation": 566.0, "admin1": "Bas-Uele", "country": "République Démocratique du Congo"},
+  {"name": "Ételfay", "latitude": 49.66187, "longitude": 2.61954, "elevation": 106.0, "population": 396, "admin1": "Hauts-de-France", "country": "France"},
+  {"name": "Etelta", "latitude": 42.44959, "longitude": 45.42489, "elevation": 2114.0, "admin1": "Kakhétie", "country": "Géorgie"},
+  {"name": "Etelhem", "latitude": 57.33844, "longitude": 18.49862, "elevation": 43.0, "admin1": "Comté de Gotland", "country": "Suède"},
+  {"name": "Etelsen", "latitude": 52.99791, "longitude": 9.12143, "elevation": 19.0, "admin1": "Basse-Saxe", "country": "Allemagne"},
+  {"name": "Etelka", "latitude": 46.9, "longitude": 18.43333, "elevation": 122.0, "admin1": "Fejér", "country": "Hongrie"},
+  {"name": "Etelämaa", "latitude": 61.78333, "longitude": 21.66667, "elevation": 27.0, "admin1": "Satakunta", "country": "Finlande"},
+  {"name": "Etelä-Ii", "latitude": 65.26667, "longitude": 25.36667, "elevation": 19.0, "admin1": "Ostrobotnie du Nord", "country": "Finlande"}
+],
+"Loctudy": [
+  {"name": "Loctudy", "latitude": 47.83216, "longitude": -4.16837, "elevation": 10.0, "population": 3867, "admin1": "Bretagne", "country": "France"},
+  {"name": "Loctudy", "latitude": 47.35099, "longitude": -3.17188, "elevation": 38.0, "admin1": "Bretagne", "country": "France"}
+],
+"La Trinité": [
+  {"name": "Trinité", "latitude": 10.46114, "longitude": -61.25702, "elevation": 62.0, "population": 1267145, "country": "Trinité-et-Tobago"},
+  {"name": "La Trinité", "latitude": 14.73807, "longitude": -60.96319, "elevation": 6.0, "population": 15040, "admin1": "Martinique"},
+  {"name": "La Trinité", "latitude": 43.7405, "longitude": 7.314, "elevation": 75.0, "population": 10128, "admin1": "Région Provence-Alpes-Côte d'Azur", "country": "France"},
+  {"name": "La Trinité", "latitude": 48.79142, "longitude": -1.23559, "elevation": 189.0, "population": 315, "admin1": "Normandie", "country": "France"},
+  {"name": "La Trinité", "latitude": 45.49871, "longitude": 6.14795, "elevation": 324.0, "population": 240, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "La Trinité", "latitude": 48.9879, "longitude": 1.2356, "elevation": 120.0, "admin1": "Normandie", "country": "France"},
+  {"name": "La Trinité-sur-Mer", "latitude": 47.58586, "longitude": -3.0305, "elevation": 23.0, "population": 1641, "admin1": "Bretagne", "country": "France"},
+  {"name": "La Trinité-du-Mont", "latitude": 49.54286, "longitude": 0.55307, "elevation": 131.0, "population": 656, "admin1": "Normandie", "country": "France"},
+  {"name": "La Trinité-Surzur", "latitude": 47.60468, "longitude": -2.59441, "elevation": 32.0, "population": 606, "admin1": "Bretagne", "country": "France"},
+  {"name": "La Trinité-de-Thouberville", "latitude": 49.36251, "longitude": 0.87732, "elevation": 136.0, "population": 401, "admin1": "Normandie", "country": "France"}
+],
+"Granville": [
+  {"name": "Granville", "latitude": 48.83792, "longitude": -1.59714, "elevation": 12.0, "population": 14289, "admin1": "Normandie", "country": "France"},
+  {"name": "Granville", "latitude": 40.06812, "longitude": -82.5196, "elevation": 293.0, "population": 5747, "admin1": "Ohio", "country": "États-Unis"},
+  {"name": "Granville", "latitude": 39.64591, "longitude": -79.98729, "elevation": 248.0, "population": 2554, "admin1": "Virginie-Occidentale", "country": "États-Unis"},
+  {"name": "Granville", "latitude": 43.40785, "longitude": -73.25955, "elevation": 125.0, "population": 2467, "admin1": "New York", "country": "États-Unis"},
+  {"name": "Granville", "latitude": 42.06676, "longitude": -72.86149, "elevation": 211.0, "population": 1548, "admin1": "Massachusetts", "country": "États-Unis"},
+  {"name": "Granville", "latitude": 41.26115, "longitude": -89.22759, "elevation": 210.0, "population": 1318, "admin1": "Illinois", "country": "États-Unis"},
+  {"name": "Granville", "latitude": 40.55369, "longitude": -77.62555, "elevation": 152.0, "population": 440, "admin1": "Pennsylvanie", "country": "États-Unis"},
+  {"name": "Granville", "latitude": 42.98554, "longitude": -95.87363, "elevation": 442.0, "population": 317, "admin1": "Iowa", "country": "États-Unis"},
+  {"name": "Granville", "latitude": 43.98479, "longitude": -72.84622, "elevation": 305.0, "population": 302, "admin1": "Vermont", "country": "États-Unis"},
+  {"name": "Granville", "latitude": 48.26779, "longitude": -100.84264, "elevation": 461.0, "population": 269, "admin1": "Dakota du Nord", "country": "États-Unis"}
+],
+"Marennes": [
+  {"name": "Marennes", "latitude": 45.82268, "longitude": -1.10514, "elevation": 12.0, "population": 5027, "admin1": "Nouvelle-Aquitaine", "country": "France"},
+  {"name": "Marennes", "latitude": 45.62089, "longitude": 4.91236, "elevation": 200.0, "population": 1564, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "Marennes", "latitude": 45.823, "longitude": -1.079, "elevation": 6.0, "admin1": "Nouvelle-Aquitaine", "country": "France"}
+],
+"Portsmouth": [
+  {"name": "Portsmouth", "latitude": 50.79899, "longitude": -1.09125, "elevation": 6.0, "population": 208100, "admin1": "Angleterre", "country": "Royaume-Uni"},
+  {"name": "Portsmouth", "latitude": 36.83543, "longitude": -76.29827, "elevation": 3.0, "population": 96201, "admin1": "Virginie", "country": "États-Unis"},
+  {"name": "Portsmouth", "latitude": 38.73174, "longitude": -82.99767, "elevation": 162.0, "population": 20409, "admin1": "Ohio", "country": "États-Unis"},
+  {"name": "Portsmouth", "latitude": 15.58288, "longitude": -61.45592, "elevation": 1.0, "population": 3633, "admin1": "Saint-John", "country": "Dominique"},
+  {"name": "Portsmouth", "latitude": 43.07704, "longitude": -70.75766, "elevation": 6.0, "population": 21530, "admin1": "New Hampshire", "country": "États-Unis"},
+  {"name": "Portsmouth", "latitude": 41.60232, "longitude": -71.25033, "elevation": 43.0, "population": 17756, "admin1": "Rhode Island", "country": "États-Unis"},
+  {"name": "Portsmouth", "latitude": 41.65027, "longitude": -95.51861, "elevation": 373.0, "population": 190, "admin1": "Iowa", "country": "États-Unis"},
+  {"name": "Portsmouth", "latitude": 53.73333, "longitude": -2.15, "elevation": 241.0, "admin1": "Angleterre", "country": "Royaume-Uni"},
+  {"name": "Portsmouth", "latitude": 37.53148, "longitude": -83.31518, "elevation": 228.0, "admin1": "Kentucky", "country": "États-Unis"},
+  {"name": "Portsmouth", "latitude": 35.06961, "longitude": -76.06379, "admin1": "Caroline du Nord", "country": "États-Unis"}
+],
+"Falmouth": [
+  {"name": "Falmouth", "latitude": 38.67674, "longitude": -84.33021, "elevation": 168.0, "population": 2127, "admin1": "Kentucky", "country": "États-Unis"},
+  {"name": "Falmouth", "latitude": 18.49358, "longitude": -77.65587, "elevation": 5.0, "population": 7779, "admin1": "paroisse de Trelawny", "country": "Jamaïque"},
+  {"name": "Falmouth", "latitude": 17.02741, "longitude": -61.78136, "elevation": 25.0, "population": 619, "admin1": "Saint-Paul", "country": "Antigua-et-Barbuda"},
+  {"name": "Falmouth", "latitude": 50.15441, "longitude": -5.07113, "elevation": 34.0, "population": 31988, "admin1": "Angleterre", "country": "Royaume-Uni"},
+  {"name": "Falmouth", "latitude": 41.5515, "longitude": -70.61475, "elevation": 2.0, "population": 3799, "admin1": "Massachusetts", "country": "États-Unis"},
+  {"name": "Falmouth", "latitude": 43.72953, "longitude": -70.24199, "elevation": 26.0, "population": 1855, "admin1": "Maine", "country": "États-Unis"},
+  {"name": "Falmouth", "latitude": 39.70088, "longitude": -85.30108, "elevation": 319.0, "admin1": "Indiana", "country": "États-Unis"},
+  {"name": "Falmouth", "latitude": 44.24335, "longitude": -85.08698, "elevation": 361.0, "admin1": "Michigan", "country": "États-Unis"},
+  {"name": "Falmouth", "latitude": 38.32402, "longitude": -77.46832, "elevation": 17.0, "population": 4274, "admin1": "Virginie", "country": "États-Unis"},
+  {"name": "Falmouth", "latitude": 40.12954, "longitude": -76.71386, "elevation": 109.0, "population": 420, "admin1": "Pennsylvanie", "country": "États-Unis"}
+],
+"Plymouth": [
+  {"name": "Plymouth", "latitude": 50.37153, "longitude": -4.14305, "elevation": 14.0, "population": 260203, "admin1": "Angleterre", "country": "Royaume-Uni"},
+  {"name": "Plymouth", "latitude": 41.34366, "longitude": -86.30973, "elevation": 243.0, "population": 10035, "admin1": "Indiana", "country": "États-Unis"},
+  {"name": "Plymouth", "latitude": 35.86683, "longitude": -76.74856, "elevation": 4.0, "population": 3658, "admin1": "Caroline du Nord", "country": "États-Unis"},
+  {"name": "Plymouth", "latitude": 16.70555, "longitude": -62.21292, "elevation": 77.0, "admin1": "Parish of Saint Anthony"},
+  {"name": "Plymouth", "latitude": 45.01052, "longitude": -93.45551, "elevation": 296.0, "population": 75907, "admin1": "Minnesota", "country": "États-Unis"},
+  {"name": "Plymouth", "latitude": 41.67204, "longitude": -73.05289, "elevation": 214.0, "population": 12284, "admin1": "Connecticut", "country": "États-Unis"},
+  {"name": "Plymouth", "latitude": 42.37143, "longitude": -83.47021, "elevation": 221.0, "population": 8905, "admin1": "Michigan", "country": "États-Unis"},
+  {"name": "Plymouth", "latitude": 43.74861, "longitude": -87.97704, "elevation": 257.0, "population": 8505, "admin1": "Wisconsin", "country": "États-Unis"},
+  {"name": "Plymouth", "latitude": 41.95844, "longitude": -70.66726, "elevation": 23.0, "population": 7494, "admin1": "Massachusetts", "country": "États-Unis"},
+  {"name": "Plymouth", "latitude": 41.24036, "longitude": -75.94464, "elevation": 160.0, "population": 5832, "admin1": "Pennsylvanie", "country": "États-Unis"}
+],
+"Dartmouth": [
+  {"name": "Dartmouth", "latitude": 44.67134, "longitude": -63.57719, "elevation": 35.0, "population": 101343, "admin1": "Nouvelle-Écosse", "country": "Canada"},
+  {"name": "Dartmouth", "latitude": 50.3522, "longitude": -3.5794, "elevation": 6.0, "population": 5610, "admin1": "Angleterre", "country": "Royaume-Uni"},
+  {"name": "Dartmouth", "latitude": -36.54624, "longitude": 147.5116, "elevation": 603.0, "population": 92, "admin1": "Victoria", "country": "Australie"},
+  {"name": "Jefferson", "latitude": 44.41895, "longitude": -71.47453, "elevation": 425.0, "population": 1071, "admin1": "New Hampshire", "country": "États-Unis"},
+  {"name": "Dartmouth", "latitude": -23.51667, "longitude": 144.7, "elevation": 239.0, "admin1": "Queensland", "country": "Australie"},
+  {"name": "Dartmouth", "latitude": 7.36279, "longitude": -58.49993, "elevation": 1.0, "admin1": "Pomeroon-Supenaam", "country": "Guyana"},
+  {"name": "Dartmouth", "latitude": 15.51792, "longitude": -88.77525, "elevation": 42.0, "admin1": "Izabal", "country": "Guatemala"},
+  {"name": "Dartmouth", "latitude": 38.36335, "longitude": -98.64591, "elevation": 553.0, "admin1": "Kansas", "country": "États-Unis"},
+  {"name": "Dartmouth Peak", "latitude": -80.2, "longitude": 157.68333, "elevation": 3320.0},
+  {"name": "Dartmouth Woods", "latitude": 39.83345, "longitude": -75.51076, "elevation": 124.0, "admin1": "Delaware", "country": "États-Unis"}
+],
+"Santander": [
+  {"name": "Santander", "latitude": 43.46589, "longitude": -3.80493, "elevation": 1.0, "population": 173635, "admin1": "Cantabrie", "country": "Espagne"},
+  {"name": "Puerto Santander", "latitude": 8.36361, "longitude": -72.4063, "elevation": 50.0, "population": 16275, "admin1": "Norte de Santander", "country": "Colombie"},
+  {"name": "Santander", "latitude": 19.8958, "longitude": -96.50931, "elevation": 14.0, "population": 374, "admin1": "Veracruz", "country": "Mexique"},
+  {"name": "Santander", "latitude": -4.70466, "longitude": -76.51836, "elevation": 144.0, "population": 37, "admin1": "Loreto", "country": "Pérou"},
+  {"name": "Santander", "latitude": 28.66444, "longitude": -111.38583, "elevation": 51.0, "population": 32, "admin1": "Sonora", "country": "Mexique"},
+  {"name": "Santander", "latitude": 14.79972, "longitude": -92.35361, "elevation": 39.0, "population": 11, "admin1": "Chiapas", "country": "Mexique"},
+  {"name": "Santander", "latitude": 17.50667, "longitude": -91.70806, "elevation": 57.0, "population": 8, "admin1": "Chiapas", "country": "Mexique"},
+  {"name": "Santander", "latitude": 21.86472, "longitude": -98.47667, "elevation": 49.0, "population": 5, "admin1": "Veracruz", "country": "Mexique"},
+  {"name": "Santander", "latitude": 12.40694, "longitude": 124.51222, "elevation": 40.0, "admin1": "Visayas orientales", "country": "Philippines"},
+  {"name": "Santander", "latitude": 11.7856, "longitude": 121.8655, "elevation": 9.0, "admin1": "Visayas occidentales", "country": "Philippines"}
+],
+"Vigo": [
+  {"name": "Vigo", "latitude": 42.23282, "longitude": -8.72264, "elevation": 86.0, "population": 293642, "admin1": "Galice", "country": "Espagne"},
+  {"name": "Vigo", "latitude": 43.5639, "longitude": -6.62824, "elevation": 49.0, "admin1": "Asturies", "country": "Espagne"},
+  {"name": "Vigo", "latitude": 13.82666, "longitude": 120.17922, "elevation": 11.0, "population": 2482, "admin1": "Mimaropa", "country": "Philippines"},
+  {"name": "Vigo", "latitude": 45.97841, "longitude": 10.98041, "elevation": 600.0, "population": 813, "admin1": "Trentin-Haut-Adige", "country": "Italie"},
+  {"name": "Vigo", "latitude": 45.54411, "longitude": 11.41551, "elevation": 141.0, "population": 150, "admin1": "Vénétie", "country": "Italie"},
+  {"name": "Vigo", "latitude": 45.54925, "longitude": 10.9869, "elevation": 479.0, "population": 136, "admin1": "Vénétie", "country": "Italie"},
+  {"name": "Vigo", "latitude": 44.50972, "longitude": 8.86238, "elevation": 211.0, "population": 53, "admin1": "Ligurie", "country": "Italie"},
+  {"name": "Vigo", "latitude": 46.64711, "longitude": 11.86243, "elevation": 1588.0, "population": 42, "admin1": "Trentin-Haut-Adige", "country": "Italie"},
+  {"name": "Vigo", "latitude": 44.69802, "longitude": 9.08607, "elevation": 584.0, "population": 32, "admin1": "Piémont", "country": "Italie"},
+  {"name": "Vigo", "latitude": 45.46772, "longitude": 11.07716, "elevation": 197.0, "population": 23, "admin1": "Vénétie", "country": "Italie"}
+],
+"Denia": [
+  {"name": "Denia", "latitude": 38.84078, "longitude": 0.10574, "elevation": 18.0, "population": 41733, "admin1": "Communauté Valencienne", "country": "Espagne"},
+  {"name": "Dénia", "latitude": 14.22219, "longitude": 4.49151, "elevation": 283.0, "admin1": "Tahoua", "country": "Niger"},
+  {"name": "Dénéa", "latitude": 13.68506, "longitude": -2.81908, "elevation": 279.0, "admin1": "région Nord", "country": "Burkina Faso"},
+  {"name": "Denīān", "latitude": 28.51284, "longitude": 53.7677, "elevation": 1396.0, "admin1": "Fars", "country": "Iran"},
+  {"name": "Denian", "latitude": 25.9259, "longitude": 108.17, "elevation": 697.0, "admin1": "Province de Guizhou", "country": "Chine"},
+  {"name": "Denial Bay", "latitude": -32.10063, "longitude": 133.5768, "elevation": 10.0, "population": 132, "admin1": "Australie-Méridionale", "country": "Australie"},
+  {"name": "Deniangcun", "latitude": 30.16536, "longitude": 98.04931, "elevation": 4007.0, "admin1": "Tibet", "country": "Chine"},
+  {"name": "Déniabougou", "latitude": 13.69746, "longitude": -5.65186, "elevation": 285.0, "admin1": "Ségou", "country": "Mali"},
+  {"name": "Denia Park", "latitude": 33.18929, "longitude": -97.14335, "elevation": 203.0, "admin1": "Texas", "country": "États-Unis"},
+  {"name": "Deniau, Islote", "latitude": -65.45, "longitude": -64.68333, "elevation": -9999.0}
+],
+"Cartagena": [
+  {"name": "Carthagène", "latitude": 10.39817, "longitude": -75.49328, "elevation": 20.0, "population": 914552, "admin1": "Departamento de Bolívar", "country": "Colombie"},
+  {"name": "Carthagène", "latitude": 37.60197, "longitude": -0.98397, "elevation": 1.0, "population": 213943, "admin1": "Région de Murcie", "country": "Espagne"},
+  {"name": "Carthagène", "latitude": -33.55384, "longitude": -71.60761, "elevation": 82.0, "population": 17978, "admin1": "Valparaiso", "country": "Chili"},
+  {"name": "Cartagena", "latitude": 9.8203, "longitude": 122.4004, "elevation": 7.0, "population": 3396, "admin1": "Visayas occidentales", "country": "Philippines"},
+  {"name": "Cartagena", "latitude": -6.59324, "longitude": -80.02493, "elevation": 9.0, "population": 259, "admin1": "Lambayeque", "country": "Pérou"},
+  {"name": "Cartagena", "latitude": 24.8405, "longitude": -105.01526, "elevation": 1986.0, "population": 150, "admin1": "Durango", "country": "Mexique"},
+  {"name": "Cartagena", "latitude": 21.97409, "longitude": -103.34914, "elevation": 1606.0, "population": 47, "admin1": "Jalisco", "country": "Mexique"},
+  {"name": "Cartagena", "latitude": 25.13392, "longitude": -100.14912, "elevation": 1087.0, "population": 9, "admin1": "Nuevo León", "country": "Mexique"},
+  {"name": "Cartagena", "latitude": 8.5832, "longitude": 123.7319, "elevation": 28.0, "admin1": "Mindanao du Nord", "country": "Philippines"},
+  {"name": "Cartagena", "latitude": 17.9, "longitude": -95.41667, "elevation": 134.0, "admin1": "Veracruz", "country": "Mexique"}
+],
+"Saint-Gilles": [
+  {"name": "Saint-Gilles", "latitude": 50.82763, "longitude": 4.34389, "elevation": 59.0, "population": 50221, "admin1": "Bruxelles-Capitale", "country": "Belgique"},
+  {"name": "Saint-Gilles", "latitude": 43.67656, "longitude": 4.43024, "elevation": 12.0, "population": 13231, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Gilles", "latitude": 48.1534, "longitude": -1.82618, "elevation": 50.0, "population": 3797, "admin1": "Bretagne", "country": "France"},
+  {"name": "Saint-Gilles", "latitude": 49.10464, "longitude": -1.1769, "elevation": 100.0, "population": 812, "admin1": "Normandie", "country": "France"},
+  {"name": "Saint-Gilles", "latitude": 46.87786, "longitude": 4.66357, "elevation": 231.0, "population": 297, "admin1": "Bourgogne-Franche-Comté", "country": "France"},
+  {"name": "Saint-Gilles", "latitude": 49.28036, "longitude": 3.67679, "elevation": 87.0, "population": 167, "admin1": "Grand Est", "country": "France"},
+  {"name": "Saint-Gilles", "latitude": 46.47924, "longitude": 1.4582, "elevation": 237.0, "population": 147, "admin1": "Centre-Val de Loire", "country": "France"},
+  {"name": "Saint-Gilles-Croix-de-Vie", "latitude": 46.69967, "longitude": -1.9465, "elevation": 1.0, "population": 7280, "admin1": "Pays de la Loire", "country": "France"},
+  {"name": "Saint-Gilles-de-la-Neuville", "latitude": 49.57494, "longitude": 0.37543, "elevation": 107.0, "population": 577, "admin1": "Normandie", "country": "France"},
+  {"name": "Saint-Gilles-du-Mené", "latitude": 48.24784, "longitude": -2.54742, "elevation": 236.0, "population": 495, "admin1": "Bretagne", "country": "France"}
+],
+"Villefranche": [
+  {"name": "Villefranche", "latitude": 45.74064, "longitude": 7.41598, "elevation": 545.0, "population": 593, "admin1": "Vallée d'Aoste", "country": "Italie"},
+  {"name": "Villefranche", "latitude": 47.93333, "longitude": 3.13333, "elevation": 148.0, "population": 533, "admin1": "Bourgogne-Franche-Comté", "country": "France"},
+  {"name": "Villefranche", "latitude": 43.42401, "longitude": 0.72709, "elevation": 219.0, "population": 143, "admin1": "Occitanie", "country": "France"},
+  {"name": "Villefranche-sur-Saône", "latitude": 45.98967, "longitude": 4.71961, "elevation": 188.0, "population": 32994, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "Villefranche-de-Rouergue", "latitude": 44.35166, "longitude": 2.03702, "elevation": 290.0, "population": 14030, "admin1": "Occitanie", "country": "France"},
+  {"name": "Villefranche-sur-Mer", "latitude": 43.70392, "longitude": 7.31088, "elevation": 37.0, "population": 7105, "admin1": "Région Provence-Alpes-Côte d'Azur", "country": "France"},
+  {"name": "Villefranche-de-Lauragais", "latitude": 43.4004, "longitude": 1.71697, "elevation": 182.0, "population": 3701, "admin1": "Occitanie", "country": "France"},
+  {"name": "Villefranche-d'Allier", "latitude": 46.39652, "longitude": 2.85717, "elevation": 280.0, "population": 1319, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "Villefranche-d'Albigeois", "latitude": 43.89635, "longitude": 2.33022, "elevation": 421.0, "population": 1098, "admin1": "Occitanie", "country": "France"},
+  {"name": "Villefranche-de-Lonchat", "latitude": 44.94852, "longitude": 0.05645, "elevation": 96.0, "population": 923, "admin1": "Nouvelle-Aquitaine", "country": "France"}
+],
+"Saint-Valery": [
+  {"name": "Saint-Valery", "latitude": 49.72619, "longitude": 1.73523, "elevation": 174.0, "population": 40, "admin1": "Hauts-de-France", "country": "France"},
+  {"name": "Saint-Valery-en-Caux", "latitude": 49.86667, "longitude": 0.73333, "elevation": 68.0, "population": 5017, "admin1": "Normandie", "country": "France"},
+  {"name": "Saint-Valery-sur-Somme", "latitude": 50.18333, "longitude": 1.63333, "elevation": 33.0, "population": 2754, "admin1": "Hauts-de-France", "country": "France"},
+  {"name": "Saint-Valéry - Vittefleur", "latitude": 49.83333, "longitude": 0.65, "elevation": 83.0, "admin1": "Normandie", "country": "France"}
+],
+"Saint-Vaast": [
+  {"name": "Saint-Vaast", "latitude": 50.45426, "longitude": 4.16041, "elevation": 53.0, "population": 6351, "admin1": "Wallonie", "country": "Belgique"},
+  {"name": "Saint-Vaast-la-Hougue", "latitude": 49.58613, "longitude": -1.26443, "elevation": -9999.0, "population": 2144, "admin1": "Normandie", "country": "France"},
+  {"name": "Saint-Vaast-lès-Mello", "latitude": 49.26774, "longitude": 2.39112, "elevation": 68.0, "population": 859, "admin1": "Hauts-de-France", "country": "France"},
+  {"name": "Saint-Vaast-d'Équiqueville", "latitude": 49.81667, "longitude": 1.26667, "elevation": 41.0, "population": 577, "admin1": "Normandie", "country": "France"},
+  {"name": "Saint-Vaast-de-Longmont", "latitude": 49.30324, "longitude": 2.73724, "elevation": 52.0, "population": 566, "admin1": "Hauts-de-France", "country": "France"},
+  {"name": "Saint-Vaast-Dieppedalle", "latitude": 49.75284, "longitude": 0.72646, "elevation": 99.0, "population": 334, "admin1": "Normandie", "country": "France"},
+  {"name": "Saint-Vaast-du-Val", "latitude": 49.68916, "longitude": 1.01048, "elevation": 133.0, "population": 309, "admin1": "Normandie", "country": "France"},
+  {"name": "Saint-Vaast-sur-Seulles", "latitude": 49.14236, "longitude": -0.63206, "elevation": 73.0, "population": 132, "admin1": "Normandie", "country": "France"},
+  {"name": "Saint-Vaast-en-Auge", "latitude": 49.29082, "longitude": 0.00349, "elevation": 133.0, "population": 85, "admin1": "Normandie", "country": "France"},
+  {"name": "Saint-Vaast-en-Chaussée", "latitude": 49.96667, "longitude": 2.2, "elevation": 40.0, "population": 575, "admin1": "Hauts-de-France", "country": "France"}
+],
+"Saint-Laurent": [
+  {"name": "Saint-Laurent", "latitude": 49.76449, "longitude": 4.77193, "elevation": 252.0, "population": 1179, "admin1": "Grand Est", "country": "France"},
+  {"name": "Saint-Laurent", "latitude": 46.04571, "longitude": 6.35826, "elevation": 656.0, "population": 665, "admin1": "Auvergne-Rhône-Alpes", "country": "France"},
+  {"name": "Saint-Laurent", "latitude": 46.16503, "longitude": 1.96328, "elevation": 383.0, "population": 547, "admin1": "Nouvelle-Aquitaine", "country": "France"},
+  {"name": "Saint-Laurent", "latitude": 47.22543, "longitude": 2.202, "elevation": 122.0, "population": 358, "admin1": "Centre-Val de Loire", "country": "France"},
+  {"name": "Saint-Laurent", "latitude": 43.3255, "longitude": 0.79874, "elevation": 227.0, "population": 176, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Laurent", "latitude": 44.77301, "longitude": 3.1334, "elevation": 1076.0, "population": 41, "admin1": "Occitanie", "country": "France"},
+  {"name": "Saint-Laurent", "latitude": 45.50008, "longitude": -73.66585, "elevation": 41.0, "population": 98828, "admin1": "Québec", "country": "Canada"},
+  {"name": "Saint-Laurent", "latitude": 48.61972, "longitude": -3.23381, "elevation": 114.0, "admin1": "Bretagne", "country": "France"},
+  {"name": "Saint-Laurent", "latitude": 44.24669, "longitude": 0.39995, "elevation": 38.0, "admin1": "Nouvelle-Aquitaine", "country": "France"},
+  {"name": "Saint-Laurent-du-Var", "latitude": 43.67323, "longitude": 7.19, "elevation": 32.0, "population": 29516, "admin1": "Région Provence-Alpes-Côte d'Azur", "country": "France"}
+],
+"Brest": [
+  {"name": "Brest", "latitude": 52.10894, "longitude": 23.71749, "elevation": 144.0, "population": 347138, "admin1": "Brest", "country": "Biélorussie"},
+  {"name": "Brest", "latitude": 48.39029, "longitude": -4.48628, "elevation": 49.0, "population": 144899, "admin1": "Bretagne", "country": "France"},
+  {"name": "Brest", "latitude": 53.45018, "longitude": 9.38401, "elevation": 30.0, "population": 827, "admin1": "Basse-Saxe", "country": "Allemagne"},
+  {"name": "Brest", "latitude": 43.6427, "longitude": 24.59162, "elevation": 34.0, "admin1": "Pleven", "country": "Bulgarie"},
+  {"name": "Brest", "latitude": 42.46233, "longitude": 22.60447, "elevation": 911.0, "admin1": "Kyustendil", "country": "Bulgarie"},
+  {"name": "Brest", "latitude": 44.50472, "longitude": 17.55556, "elevation": 870.0, "admin1": "République serbe de Bosnie", "country": "Bosnie-Herzégovine"},
+  {"name": "Břest", "latitude": 49.35107, "longitude": 17.44072, "elevation": 201.0, "population": 954, "admin1": "Zlín", "country": "Tchéquie"},
+  {"name": "Brest", "latitude": 41.72469, "longitude": 21.15722, "elevation": 977.0, "population": 325, "admin1": "Makedonski Brod", "country": "Macédoine du Nord"},
+  {"name": "Brest", "latitude": 45.97028, "longitude": 14.49667, "elevation": 294.0, "population": 311, "admin1": "Ig", "country": "Slovénie"},
+  {"name": "Brest", "latitude": 45.3325, "longitude": 14.155, "elevation": 577.0, "population": 47, "admin1": "Istrie", "country": "Croatie"}
+],
+"La Rochelle": [
+  {"name": "La Rochelle", "latitude": 46.16308, "longitude": -1.15222, "elevation": 13.0, "population": 76810, "admin1": "Nouvelle-Aquitaine", "country": "France"},
+  {"name": "La Rochelle", "latitude": 47.74803, "longitude": 5.73296, "elevation": 327.0, "population": 47, "admin1": "Bourgogne-Franche-Comté", "country": "France"},
+  {"name": "La Rochelle-Normande", "latitude": 48.7647, "longitude": -1.43464, "elevation": 105.0, "population": 253, "admin1": "Normandie", "country": "France"},
+  {"name": "La Rochelle", "latitude": -29.99035, "longitude": 26.70745, "elevation": 1491.0, "admin1": "État libre", "country": "Afrique du Sud"},
+  {"name": "La Rochelle", "latitude": 48.02208, "longitude": 2.30491, "elevation": 135.0, "admin1": "Centre-Val de Loire", "country": "France"},
+  {"name": "La Rochelle", "latitude": 47.2675, "longitude": -1.38631, "elevation": 8.0, "admin1": "Pays de la Loire", "country": "France"},
+  {"name": "La Rochelle", "latitude": 19.00487, "longitude": -72.71304, "elevation": 183.0, "admin1": "Artibonite", "country": "Haïti"},
+  {"name": "La Rochelle", "latitude": 49.49944, "longitude": -2.50889, "elevation": 13.0, "admin1": "Le Valle"},
+  {"name": "La Rochelle", "latitude": 46.61986, "longitude": 6.40122, "elevation": 715.0, "admin1": "Canton de Vaud", "country": "Suisse"},
+  {"name": "La Rochelle", "latitude": 47.17806, "longitude": 0.22646, "elevation": 73.0, "admin1": "Centre-Val de Loire", "country": "France"}
+],
+"Gijón": [
+  {"name": "Gijón", "latitude": 43.53573, "longitude": -5.66152, "elevation": 22.0, "population": 271780, "admin1": "Asturies", "country": "Espagne"},
+  {"name": "Gijongo", "latitude": 14.14205, "longitude": 7.54402, "elevation": 419.0, "admin1": "Maradi", "country": "Niger"}
+],
+"Newport": [
+  {"name": "Newport", "latitude": 51.58774, "longitude": -2.99835, "elevation": 16.0, "population": 161506, "admin1": "Pays de Galles", "country": "Royaume-Uni"},
+  {"name": "Newport News", "latitude": 36.98038, "longitude": -76.42975, "elevation": 6.0, "population": 186247, "admin1": "Virginie", "country": "États-Unis"},
+  {"name": "Newport", "latitude": 39.09145, "longitude": -84.49578, "elevation": 156.0, "population": 15354, "admin1": "Kentucky", "country": "États-Unis"},
+  {"name": "Newport", "latitude": 44.63678, "longitude": -124.05345, "elevation": 42.0, "population": 10268, "admin1": "Oregon", "country": "États-Unis"},
+  {"name": "Newport", "latitude": 35.6048, "longitude": -91.2818, "elevation": 68.0, "population": 7767, "admin1": "Arkansas", "country": "États-Unis"},
+  {"name": "Newport", "latitude": 35.96704, "longitude": -83.18766, "elevation": 321.0, "population": 6834, "admin1": "Tennessee", "country": "États-Unis"},
+  {"name": "Newport", "latitude": 43.36535, "longitude": -72.17342, "elevation": 250.0, "population": 4769, "admin1": "New Hampshire", "country": "États-Unis"},
+  {"name": "Newport", "latitude": 44.93644, "longitude": -72.2051, "elevation": 208.0, "population": 4442, "admin1": "Vermont", "country": "États-Unis"},
+  {"name": "Newport", "latitude": 48.17963, "longitude": -117.04326, "elevation": 653.0, "population": 2137, "admin1": "Washington", "country": "États-Unis"},
+  {"name": "Newport", "latitude": 39.8842, "longitude": -87.40863, "elevation": 161.0, "population": 489, "admin1": "Indiana", "country": "États-Unis"}
+],
+"Poole": [
+  {"name": "Poole", "latitude": 50.71429, "longitude": -1.98458, "elevation": 6.0, "population": 151500, "admin1": "Angleterre", "country": "Royaume-Uni"},
+  {"name": "Poole", "latitude": 37.64032, "longitude": -87.64418, "elevation": 150.0, "admin1": "Kentucky", "country": "États-Unis"},
+  {"name": "Poole", "latitude": 40.97973, "longitude": -98.96981, "elevation": 628.0, "population": 19, "admin1": "Nebraska", "country": "États-Unis"},
+  {"name": "Pooler", "latitude": 32.11548, "longitude": -81.24706, "elevation": 6.0, "population": 23133, "admin1": "Géorgie", "country": "États-Unis"},
+  {"name": "Poole", "latitude": 58.27083, "longitude": 26.32694, "elevation": 83.0, "admin1": "Comté de Tartu", "country": "Estonie"},
+  {"name": "Poole", "latitude": 10.4511, "longitude": -61.12355, "elevation": 25.0, "admin1": "Rio Claro-Mayaro", "country": "Trinité-et-Tobago"},
+  {"name": "Poole", "latitude": 10.29968, "longitude": -61.22885, "elevation": 67.0, "admin1": "Rio Claro-Mayaro", "country": "Trinité-et-Tobago"},
+  {"name": "Poole", "latitude": 32.28655, "longitude": -93.49212, "elevation": 45.0, "admin1": "Louisiane", "country": "États-Unis"},
+  {"name": "Poole", "latitude": 39.64122, "longitude": -76.25579, "elevation": 126.0, "admin1": "Maryland", "country": "États-Unis"},
+  {"name": "Poole", "latitude": 35.60895, "longitude": -97.2267, "elevation": 308.0, "admin1": "Oklahoma", "country": "États-Unis"}
+]
+}

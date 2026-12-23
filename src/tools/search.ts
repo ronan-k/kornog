@@ -7,7 +7,7 @@ import { LANG } from '../i18n';
 import type { AppContext } from '../app';
 import { API, buildUrl } from '../data/point-client';
 import { NARROWS } from '../data/stream-atlas';
-import { formatValue } from '../data/units';
+import { TIDE_PORTS } from '../data/tide-ports';
 import { flyTo } from '../map/map';
 import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
@@ -48,13 +48,30 @@ export function parseCoordinates(text: string): { lat: number; lon: number } | n
   return { lat, lon };
 }
 
+/** Known water: the tide ports and the narrows the app already carries. */
+const KNOWN_KM = 30;
+const byKnownWater = (p: LatLon) => [...TIDE_PORTS, ...NARROWS].some((w) => haversine(p, w) < KNOWN_KM);
+const SEA_NAME = /-(?:sur|en|lès)-mer\b|plage|^port\b/i;
+
 /**
- * Geocoding results by size and nearness together: a port of 76,000 people comes before a hamlet
- * of the same name that happens to be closer to the middle of the map, while « Brest » still finds
- * the Breton port rather than the larger city in Belarus. Ties keep the API's order.
+ * How likely a place is by the sea, from 0 to 2.6, from what the answer and the app already hold: its
+ * height (nil above 75 m), its name, and a tide port or a narrows close by, which only counts low down.
+ * An unknown height counts half-way; -9999 is how the service writes a point in the water.
  */
-export function rankGeocoding<T extends { latitude: number; longitude: number; population?: number }>(results: readonly T[], centre: LatLon): T[] {
-  const score = (r: T) => Math.log10((r.population ?? 0) + 10) - 2.5 * Math.log10(haversine(centre, { lat: r.latitude, lon: r.longitude }) + 20);
+function seaside(r: { name?: string; latitude: number; longitude: number; elevation?: number }): number {
+  const e = r.elevation;
+  const low = e === undefined ? 0.5 : Math.min(1, Math.max(0, (75 - e) / 60));
+  const coast = SEA_NAME.test(r.name ?? '') ? Math.max(low, 0.9) : low;
+  return 2 * coast + (coast > 0.1 && byKnownWater({ lat: r.latitude, lon: r.longitude }) ? 0.6 : 0);
+}
+
+/**
+ * Geocoding results by size, nearness and the sea together: a port of 76,000 people comes before a
+ * hamlet of the same name that happens to be closer to the middle of the map, Camaret-sur-Mer before
+ * Camaret-sur-Aigues, while an inland place stays first when the map is on it. Ties keep the API's order.
+ */
+export function rankGeocoding<T extends { name?: string; latitude: number; longitude: number; population?: number; elevation?: number }>(results: readonly T[], centre: LatLon): T[] {
+  const score = (r: T) => Math.log10((r.population ?? 0) + 10) - 2.5 * Math.log10(haversine(centre, { lat: r.latitude, lon: r.longitude }) + 20) + seaside(r);
   return results
     .map((r, i) => ({ r, i, s: score(r) }))
     .sort((a, b) => b.s - a.s || a.i - b.i)
@@ -233,7 +250,6 @@ export function createSearch(ctx: AppContext, options: SearchOptions = {}): HTML
           break;
         }
       }
-      const units = ctx.settings.get().units;
       // Without a map, rank as if it showed France
       const c = ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
       places = passages.concat((c ? rankGeocoding(found, { lat: c.lat, lon: c.lng }) : found).map((r) => ({
@@ -241,7 +257,7 @@ export function createSearch(ctx: AppContext, options: SearchOptions = {}): HTML
         lat: r.latitude,
         lon: r.longitude,
         region: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? ''].filter(Boolean).join(', ') || undefined,
-        detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? '', typeof r.elevation === 'number' && r.elevation > -500 ? L(`altitude ${formatValue(r.elevation, 'length', units)}`, `altitude ${formatValue(r.elevation, 'length', units)}`) : ''].filter(Boolean).join(', ')
+        detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? ''].filter(Boolean).join(', ')
       })));
       render(!places.length ? L('Aucun lieu trouvé.', 'No place found.') : other && !passages.length ? L(`Rien pour « ${text.trim()} ». Lieux proches :`, `Nothing for “${text.trim()}”. Similar places:`) : undefined);
     } catch (e) {
