@@ -259,7 +259,7 @@ export class MobControl {
   private sideLine(m: MobState, w: ReturnType<typeof mobReadout>): string {
     if (!m.fix) return L('Aucune place marquée pour l’instant', 'No place marked yet');
     if (w.unplaced) return L('Lieu de la chute inconnu : pas de direction', 'Place of the fall unknown: no direction');
-    if (w.silent && w.fixAgeMs !== null) return L('GPS muet : direction et distance inconnues', 'GPS silent: direction and distance unknown');
+    if (w.silent && w.fixAgeMs !== null) return L('Direction et distance inconnues', 'Direction and distance unknown');
     if (w.coarse) return L('Position trop imprécise pour une direction', 'Position not accurate enough for a direction');
     if (w.near && fallErrorM(m) > COARSE_M) return L('Vous êtes à la marque : la chute a pu avoir lieu plus loin', 'You are at the mark: the fall may have been farther away');
     if (w.near) return L('Tout près, dans l’erreur du GPS : cherchez des yeux', 'Very close, within the GPS error: look around you');

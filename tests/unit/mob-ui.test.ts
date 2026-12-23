@@ -123,7 +123,7 @@ describe('with someone overboard', () => {
     const s = start();
     vi.advanceTimersByTime(30_000);
     expect($('mob-distance').textContent).toBe('—');
-    expect($('mob-side').textContent).toBe('GPS muet : direction et distance inconnues');
+    expect($('mob-side').textContent).toBe('Direction et distance inconnues');
     expect($('mob-fix').textContent).toMatch(/^GPS muet depuis/);
     expect($('mob-fix').textContent).not.toContain('marque au');
     expect($('mob-position').textContent).toContain('48° 21,60′ N');

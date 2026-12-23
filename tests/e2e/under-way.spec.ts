@@ -114,7 +114,7 @@ for (const [width, height] of [[390, 844], [320, 640]] as const) {
     });
     await gpsOn(page);
     await hold(page, 'mob-button', 1300);
-    await expect(page.getByTestId('mob-side')).toHaveText('GPS muet : direction et distance inconnues', { timeout: 20_000 });
+    await expect(page.getByTestId('mob-side')).toHaveText('Direction et distance inconnues', { timeout: 20_000 });
     await expect(page.getByTestId('mob-distance')).toHaveText('—');
     await expect(page.getByTestId('mob-position')).toContainText('48° 18,00′ N');
     expect(await page.getByTestId('mob').evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
