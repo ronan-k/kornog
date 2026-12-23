@@ -244,8 +244,9 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     null,
     doubt ? h('p.arrival-doubt', { 'data-testid': 'route-arrival-doubt' }, icon(ICONS.alert), h('span', null, doubt.text)) : null,
     ...(input.access ?? []),
-    input.verdict ?? null,
+    // The hours of a pass come before the weather: they are asked for, whatever the waves
     input.gates ?? null,
+    input.verdict ?? null,
     input.warnings?.length ? h('ul.plan__warnings', { 'aria-label': L('À savoir avant de partir', 'What to know before you leave') }, ...input.warnings.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null,
     stats,
     lightNode(legs, s, doubt),

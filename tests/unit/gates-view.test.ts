@@ -36,7 +36,7 @@ describe('one line per pass', () => {
   });
   it('no sure window: says so, never that the pass is free', () => {
     expect(say(raz({ window: null, none: 'strong' }))).toContain('Aucune heure sûre à ces marées : courant trop fort.');
-    expect(say(raz({ window: null, none: 'far' }))).toContain('Passage trop loin du départ pour garantir une heure');
+    expect(say(raz({ window: null, none: 'far' }))).toMatch(/Bonnes heures de marée : .*Votre heure de passage n’est connue qu’à \d+ min près/);
   });
   it('a stream not known in figures is said so', () => {
     const golfe = TIDE_GATES.find((g) => g.id === 'golfe-du-morbihan')!;
@@ -68,12 +68,6 @@ describe('the block', () => {
     const v = renderGates({ gates: [raz()], passages: [met()], onLeave: vi.fn() })!;
     v.offer(judged(at(8, 15), ['wind']), at(10, 0));
     expect(flat(v.root.textContent)).toContain('mais hors de vos limites : vent.');
-  });
-  it('none found: said, without a button', () => {
-    const v = renderGates({ gates: [raz()], passages: [met()], onLeave: vi.fn() })!;
-    v.offer(null, at(10, 0));
-    expect(flat(v.root.textContent)).toContain('Aucun départ proche');
-    expect(v.root.querySelector('button')).toBeNull();
   });
   it('at the right hour asks for nothing, but still names the limits of the figures and the sources', () => {
     const v = renderGates({ gates: [raz({ state: 'good', atMs: at(12, 5) })], passages: [met({ against: false, stream: { kn: 1, way: 'with', turnMs: null } })], onLeave: vi.fn() })!;

@@ -373,6 +373,17 @@ describe('a stream against the boat in the Raz de Sein', () => {
     document.querySelector('.shore')!.remove();
     t.close();
   });
+  it('the next right hours come first, before the weather that is over the limits', async () => {
+    waves = 4;
+    const t = await leaving(POINTS, '2026-12-24T10:00Z');
+    await until(() => t.host.querySelector('.gates__hours li'));
+    const gates = t.host.querySelector('.gates')!;
+    const refused = t.host.querySelector('[data-testid="route-over-limits"]')!;
+    expect(gates.compareDocumentPosition(refused) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(t.text('.gates__hours')).toMatch(/de \d\d:\d\d à \d\d:\d\d.*Partir .*hors de vos limites : .*vagues/);
+    t.close();
+    waves = 0.5;
+  });
 });
 
 describe('« Arriver avant »', () => {

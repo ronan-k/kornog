@@ -68,6 +68,7 @@ import { openBoard, type BoardInput } from './board-view';
 import { loadBoat } from './boat-id';
 import { openShore } from './shore-view';
 import { gateCrossings, gateMissed, gatesOn } from './routing/gates';
+import { passHours, steadySail } from './routing/pass-hours';
 import { fittingDeparture, latestDeparture, MIN_MARGIN_PCT, type Sail } from './routing/timing';
 import { departureLead, limitsText, planLimitsText, renderDepartures, trackNote } from './departure-view';
 import { keepInSight, type Sight } from '../map/keep-in-sight';
@@ -1468,13 +1469,21 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return { sail: (t) => evaluateDeparture(input, t, gustAt, samples.map((sm) => sm.distKm), waves?.at) };
   }
 
+  /** The passage at the fixed speed. */
+  const steadyNodes = (points: LatLon[]): RouteNode[] => {
+    let km = 0;
+    return points.map((p, i) => ({ lat: p.lat, lon: p.lon, tMs: departure + ((km += i ? haversine(points[i - 1], p) : 0) / speed) * HOUR }));
+  };
+
   /** The passes with a rule on this plan, and in a moment the departure that meets them. */
-  function gatesNode(o: RouteOption, nodes: RouteNode[], sail?: Sail): HTMLElement | null {
-    const view = renderGates({ gates: gateCrossings(nodes, { notBeforeMs: Date.now() }), passages: o.met?.passages ?? [], units: units(), startMs: departure, onLeave: leaveAt });
+  function gatesNode(o: RouteOption, nodes: RouteNode[], sail?: Sail, passages = o.met?.passages ?? []): HTMLElement | null {
+    const view = renderGates({ gates: gateCrossings(nodes, { notBeforeMs: Date.now() }), passages, units: units(), startMs: departure, onLeave: leaveAt });
+    const [mine, planned] = [turn, departure];
+    const isCancelled = () => stopped || mine !== turn;
+    if (view) void passHours(gateCrossings(nodes), planned, limits(), { sail, notBeforeMs: Date.now(), isCancelled }).then((list) => list.length && view.hours(list));
     if (view?.wanted && sail) {
-      const [mine, planned] = [turn, departure];
-      void fittingDeparture(sail, planned, limits(), { notBeforeMs: Date.now(), isCancelled: () => stopped || mine !== turn }).then((found) => {
-        if (!stopped && mine === turn && found?.departureMs !== planned) ctx.announce(view.offer(found, planned));
+      void fittingDeparture(sail, planned, limits(), { notBeforeMs: Date.now(), isCancelled }).then((found) => {
+        if (!isCancelled() && found && found.departureMs !== planned) ctx.announce(view.offer(found, planned));
       });
     }
     return view?.root ?? null;
@@ -1702,6 +1711,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const source = { fetchedAt: hourly.fetchedAt, stale: hourly.stale };
       if (!res.ok) {
         results.append(
+          // Not sailed as far as the pass: its hours are still told
+          ...(gateCrossings(way.nodes).length ? [] : [gatesNode(o, steadyNodes(points))]).filter((x) => x !== null),
           h('div.state.state--error', { role: 'alert' }, res.error.message),
           ...(res.legs.length ? [h('h3.route__heading', null, L('Tronçons calculés avant l’arrêt', 'Legs calculated before it stopped')), planNode(o, legsFromTimeStep(points, res.legs, names), 'polar', source, coast, undefined, way)] : []),
           cautionNode(polarOrigin(prefs), route.status)
@@ -2184,7 +2195,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       fold.addEventListener('toggle', () => void draw(), { once: true });
       results.append(fold);
     } else {
-      results.append(...(portsAt(departure, o.doubt ? null : last.etaMs)?.nodes() ?? []), summary, returnButton(last.etaMs, o.doubt), ...weather.slice(1));
+      results.append(...(portsAt(departure, o.doubt ? null : last.etaMs)?.nodes() ?? []), ...[boat ? gatesNode(o, steadyNodes(route.points), steadySail(steadyNodes(route.points)), met) : null].filter((x) => x !== null), summary, returnButton(last.etaMs, o.doubt), ...weather.slice(1));
       void draw();
     }
 

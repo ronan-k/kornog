@@ -11,6 +11,7 @@ import { BREACH_WORDS } from './departure-view';
 import { windText } from './route-wind';
 import type { JudgedOk } from './routing/departures';
 import { NEAR_SLACK_KN, tideErrorMin, type GateCrossing } from './routing/gates';
+import { errorText, NO_SURE_HOUR, passHoursText, turnsText, windowWords, type PassHours } from './routing/pass-hours';
 import { ROUGH_STREAM_KN, ROUGH_WIND_KN, streamWords, type PassageCrossing } from './routing/passages';
 import '../styles/route-gates.css';
 
@@ -27,7 +28,7 @@ export const passageOf = (c: GateCrossing, passages: readonly PassageCrossing[])
   passages.filter((x) => x.name === c.gate.name).sort((a, b) => Math.abs((a.fromMs + a.toMs) / 2 - c.atMs) - Math.abs((b.fromMs + b.toMs) / 2 - c.atMs))[0];
 
 /** « Raz de Sein : vous y passez à 14:20, courant contre vous (3,1 nd). Passez entre 11:40 et 12:30. » */
-export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units: UnitPrefs = DEFAULT_UNITS, startMs = c.atMs): string {
+export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units: UnitPrefs = DEFAULT_UNITS, startMs = c.atMs, listed = false): string {
   const name = c.gate.name;
   const time = (sameDay(c.atMs, startMs) ? hm : dayHm).format(c.atMs);
   // The stream holds the boat before it gets there: the hour is only the one planned
@@ -55,10 +56,31 @@ export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units:
   }[c.state];
   const what = w
     ? L(`Passez entre ${from} et ${to}.`, `Pass between ${from} and ${to}.`)
-    : c.none === 'strong'
-      ? L('Aucune heure sûre à ces marées : courant trop fort.', 'No sure time at these tides: stream too strong.')
-      : L('Passage trop loin du départ pour garantir une heure : prévoyez une étape avant, ou refaites le calcul en approchant.', 'The pass is too far from the departure to give a sure time: plan a stop before it, or calculate again as you get closer.');
-  return L(`${name} : ${you} à ${time}, ${why}. ${what}`, `${name}: ${you} at ${time}, ${why}. ${what}`) + (wind && L(' Vent prévu contre le courant : mer dure.', ' Forecast wind against the stream: rough sea.'));
+    : listed
+      ? ''
+      : c.none === 'strong'
+        ? NO_SURE_HOUR
+        : passHoursText(c, startMs);
+  const then = what && ` ${what}`;
+  return L(`${name} : ${you} à ${time}, ${why}.${then}`, `${name}: ${you} at ${time}, ${why}.${then}`) + (wind && L(' Vent prévu contre le courant : mer dure.', ' Forecast wind against the stream: rough sea.'));
+}
+
+/** The next hours of a pass, folded when the one planned is right. */
+function hoursNode(p: PassHours, open: boolean, onLeave: (ms: number) => void): HTMLElement {
+  const title = L(`${p.gate.name}, prochaines bonnes heures`, `${p.gate.name}, next right times`);
+  const said = (r: JudgedOk) => (over(r) ? L(`hors de vos limites : ${over(r)}`, `outside your limits: ${over(r)}`) : r.breaches.length ? L('météo pas toute connue', 'weather not all known') : '');
+  const row = ({ window: w, leave }: PassHours['hours'][number]) => {
+    const when = leave && dayHm.format(leave.departureMs);
+    return h(
+      'li',
+      null,
+      h('strong', null, windowWords(w)),
+      leave ? h('button.btn', { type: 'button', onclick: () => onLeave(leave.departureMs) }, L(`Partir ${when}`, `Leave ${when}`)) : h('span', null, L('départ à calculer en approchant', 'departure to be worked out closer to the day')),
+      leave && said(leave) ? h('span', null, said(leave)) : null
+    );
+  };
+  const body = p.hours.length ? [h('ul', null, ...p.hours.map(row)), h('p.gates__note', null, errorText(p.errorMin))] : [h('p', null, `${NO_SURE_HOUR} ${turnsText(p.turns)}`.trim())];
+  return open ? h('section', null, h('h4', null, title), ...body) : h('details', null, h('summary', null, title), ...body);
 }
 
 export interface GatesInput {
@@ -75,6 +97,8 @@ export interface GatesView {
   wanted: boolean;
   /** Shows the departure found, or that there is none, and returns it in words; `planned`: the departure of the plan. */
   offer: (found: JudgedOk | null, planned: number) => string;
+  /** The next hours of each pass, each with its departure: given whatever the weather. */
+  hours: (list: PassHours[]) => void;
 }
 
 /** Null when the route goes through no pass with a rule: nothing is added to the plan. */
@@ -85,9 +109,10 @@ export function renderGates(input: GatesInput): GatesView | null {
   const items = gates.map((c) => {
     const p = passageOf(c, passages);
     const fine = c.state === 'good' && !rough(p);
-    return { fine, node: h('li.gates__item', { class: fine ? undefined : 'gates__item--change' }, icon(fine ? ICONS.check : ICONS.alert), h('span', null, gateText(c, p, units, input.startMs))) };
+    return { fine, node: h('li.gates__item', { class: fine ? undefined : 'gates__item--change' }, icon(fine ? ICONS.check : ICONS.alert), h('span', null, gateText(c, p, units, input.startMs, true))) };
   });
   const answer = h('div.gates__answer', { hidden: true });
+  const next = h('div.gates__hours', { hidden: true, 'data-testid': 'route-gates-hours' });
   const error = Math.max(...gates.map((c) => tideErrorMin(c.gate)));
   const sources = [...new Map(gates.flatMap((c) => c.gate.sources).map((s) => [s.url, s])).values()];
   const root = h(
@@ -95,6 +120,7 @@ export function renderGates(input: GatesInput): GatesView | null {
     { role: 'group', 'aria-label': L('Passages à courant', 'Tidal passages'), 'data-testid': 'route-gates' },
     h('ul.gates__list', null, ...items.map((x) => x.node)),
     answer,
+    next,
     h('p.gates__note', null, L('Marée prédite : vérifiez dans les documents officiels.', 'Predicted tide: check the official documents.')),
     h(
       'details.gates__more',
@@ -109,11 +135,9 @@ export function renderGates(input: GatesInput): GatesView | null {
     root,
     wanted: items.some((x) => !x.fine),
     offer: (found, planned) => {
-      answer.hidden = false;
-      if (!found) {
-        answer.replaceChildren(h('p', null, L('Aucun départ proche ne passe à la bonne heure.', 'No departure close to yours passes at the right time.')));
-        return answer.textContent!;
-      }
+      // The hours of the pass are listed under it: nothing to add
+      answer.hidden = !found;
+      if (!found) return '';
       const when = (sameDay(found.departureMs, planned) ? hm : dayHm).format(found.departureMs);
       const unknown = found.breaches.every((b) => b.endsWith('Unknown'));
       answer.replaceChildren(
@@ -121,6 +145,10 @@ export function renderGates(input: GatesInput): GatesView | null {
         ...(found.breaches.length ? [h('p', null, unknown ? L('À la bonne heure, mais la météo de ce départ n’est pas toute connue.', 'At the right time, but the weather of that departure is not all known.') : L(`À la bonne heure, mais hors de vos limites : ${over(found)}.`, `At the right time, but outside your limits: ${over(found)}.`))] : [])
       );
       return L(`${gates[0].gate.name}, bonne heure proposée : ${[...answer.children].map((x) => x.textContent).join('. ')}`, `${gates[0].gate.name}, right time offered: ${[...answer.children].map((x) => x.textContent).join('. ')}`);
+    },
+    hours: (list) => {
+      next.hidden = !list.length;
+      next.replaceChildren(...list.map((p) => hoursNode(p, items.some((x) => !x.fine), onLeave)));
     }
   };
 }

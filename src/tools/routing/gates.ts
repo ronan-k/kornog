@@ -95,6 +95,12 @@ function turnRanges(g: TideGate, way: 0 | 1, tMs: number): TideWindow[] {
     });
 }
 
+/** When the stream turns this way between two times, first to last source. */
+export function turnsAround(g: TideGate, way: 0 | 1, fromMs: number, toMs: number): TideWindow[] {
+  const all = [fromMs, (fromMs + toMs) / 2, toMs].flatMap((t) => turnRanges(g, way, t)).filter((w) => w.toMs > fromMs && w.fromMs < toMs);
+  return [...new Map(all.map((w) => [Math.round((w.fromMs + w.toMs) / 2 / HOUR), w])).values()].sort((a, b) => a.fromMs - b.fromMs);
+}
+
 const windows = new Map<string, TideWindow[]>();
 /** While the stream surely sets this way, tide error off both ends; those that open within a day. */
 function fairWithin(g: TideGate, way: 0 | 1, slot: number): TideWindow[] {
