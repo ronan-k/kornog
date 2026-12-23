@@ -194,7 +194,10 @@ async function boot() {
     toolSheet.toggleAttribute('data-open', toolHost.childElementCount > 0);
     if (toolHost.childElementCount === 0 && !ctx.activeTool) {
       stopTool = null;
-      document.querySelectorAll('.toolbar [data-tool][aria-pressed="true"]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      const pressed = document.querySelectorAll<HTMLElement>('.toolbar [data-tool][aria-pressed="true"]');
+      pressed.forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      // « Terminer » went away with its panel: the keyboard goes back to the button of the tool
+      if (pressed[0] && (!document.activeElement || document.activeElement === document.body)) focusToolButton(pressed[0]);
     }
   }).observe(toolHost, { childList: true });
 
@@ -223,6 +226,8 @@ async function boot() {
   const offlineButton = () =>
     h('button.btn.btn--icon.surface', { type: 'button', 'aria-label': L('Zones hors ligne', 'Offline areas'), title: L('Zones hors ligne', 'Offline areas'), onclick: openOffline }, icon(ICONS.offline));
 
+  /** The toolbar button of a tool, or « Outils » where the toolbar is folded away (phones). */
+  const focusToolButton = (b: HTMLElement) => (b.offsetParent ? b : document.querySelector<HTMLElement>('.tools-btn'))?.focus({ preventScroll: true });
   const toolButton = (name: 'measure' | 'route', label: string, ic: keyof typeof ICONS, start: (ctx: AppContext, host: HTMLElement) => () => void) => {
     const b = h('button.btn.btn--icon.surface', {
       type: 'button',
@@ -239,10 +244,15 @@ async function boot() {
         const stop = start(ctx, toolHost);
         toolSheetSnap.setSnap('peek');
         stopTool = () => {
+          // Closed from inside its panel (Escape): the focus must not fall on the page
+          const inTool = toolSheet.contains(document.activeElement);
           stop();
           b.setAttribute('aria-pressed', 'false');
+          if (inTool) focusToolButton(b);
         };
         b.setAttribute('aria-pressed', 'true');
+        // The panel is far from its button in the tab order: start reading it from its title
+        toolHost.querySelector<HTMLElement>('.tool__title')?.focus({ preventScroll: true });
       }
     }, icon(ICONS[ic]));
     return b;
@@ -743,6 +753,7 @@ async function boot() {
       if (ctx.activeTool) stopTool?.();
       else if (!favPopover.hidden) {
         favPopover.hidden = true;
+        favButton.setAttribute('aria-expanded', 'false');
         favButton.focus();
       } else if (store.get().point && !typing && !t.closest('.point-panel')) {
         // Escape from the map closes the forecast too (from inside the panel it closes itself)

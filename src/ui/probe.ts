@@ -102,6 +102,18 @@ export function attachProbe(ctx: AppContext, controller: WeatherController, host
       hide();
     }
   });
+  // Keyboard: Enter on the map stands for a tap at its centre (a forecast, or a point of the open tool)
+  map.getCanvas().addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target !== map.getCanvas()) return;
+    e.preventDefault();
+    if (ctx.activeTool) {
+      document.querySelector<HTMLElement>('.tool-host [data-tool-add]')?.click();
+      return;
+    }
+    const c = map.getCenter().wrap();
+    ctx.store.update({ point: { lat: c.lat, lon: c.lng, tab: ctx.store.get().point?.tab ?? 'forecast' } });
+    setTimeout(() => document.querySelector<HTMLElement>('.point-panel__title')?.focus(), 0);
+  });
   map.on('click', (e) => {
     if (ctx.activeTool) return;
     const { lat, lng } = e.lngLat.wrap();

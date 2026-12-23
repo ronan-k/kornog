@@ -18,7 +18,7 @@ import { clear, h, icon, token, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle, type PointOfSail } from '../panels/sailing';
 import { formatDistance, formatNauticalMiles, KM_PER_MILE, KM_PER_NM, pathLength, samplePolyline, type LatLon, type PathSample } from './geo';
-import { claimTool, convertTo, imperial, toolPanel, waypointList, Waypoints } from './measure';
+import { claimTool, convertTo, imperial, keepToolFocus, toolPanel, waypointList, Waypoints } from './measure';
 import { requestNavigation, setNavRoute } from './nav';
 import { markTurns, type NavPoint } from './nav-math';
 import { windText } from './route-wind';
@@ -906,13 +906,15 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   }
 
   function renderList() {
-    const mi = imperial(ctx);
-    clear(listHost);
-    let cum = 0;
-    const dists = wp.points.map((p, i) => (i === 0 ? 0 : (cum += pathLength([wp.points[i - 1], p]))));
-    listHost.append(waypointList(ctx, wp, (i) => (i === 0 ? [h('span.tool__segment', null, startFirst && wp.points.length === 1 ? L('Arrivée', 'Destination') : L('Départ', 'Start'))] : [h('span.tool__segment', null, L(`à ${dstr(dists[i], mi)}`, `at ${dstr(dists[i], mi)}`))])));
-    renderSummaryLine();
-    refreshExport();
+    keepToolFocus(listHost, () => {
+      const mi = imperial(ctx);
+      clear(listHost);
+      let cum = 0;
+      const dists = wp.points.map((p, i) => (i === 0 ? 0 : (cum += pathLength([wp.points[i - 1], p]))));
+      listHost.append(waypointList(ctx, wp, (i) => (i === 0 ? [h('span.tool__segment', null, startFirst && wp.points.length === 1 ? L('Arrivée', 'Destination') : L('Départ', 'Start'))] : [h('span.tool__segment', null, L(`à ${dstr(dists[i], mi)}`, `at ${dstr(dists[i], mi)}`))])));
+      renderSummaryLine();
+      refreshExport();
+    });
   }
 
   function invalidate() {

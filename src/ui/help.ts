@@ -72,7 +72,8 @@ export function createHelpDialog(openAbout: () => void): HTMLDialogElement {
         [b(L('Agrandir ou réduire un panneau : ', 'Make a panel larger or smaller: ')), L('glissez ou touchez la barre en haut du panneau.', 'drag or tap the bar at the top of the panel.')],
         [b(L('Changer ce que montre la carte : ', 'Change what the map shows: ')), L('bouton Couches sur téléphone, colonne de gauche sur ordinateur.', 'Layers button on a phone, left-hand column on a computer.')],
         [b(L('Garder un lieu : ', 'Keep a place: ')), L('touchez l’étoile de sa prévision. Il est ensuite dans les favoris.', 'tap the star of its forecast. It is then in your favourites.')],
-        [b(L('Revenir en arrière : ', 'Go back: ')), L('le bouton Retour ferme ce qui est ouvert, sans quitter Kornog.', 'the Back button closes what is open, without leaving Kornog.')]
+        [b(L('Revenir en arrière : ', 'Go back: ')), L('le bouton Retour ferme ce qui est ouvert, sans quitter Kornog.', 'the Back button closes what is open, without leaving Kornog.')],
+        [b(L('Au clavier : ', 'With a keyboard: ')), L('Tab passe d’une commande à la suivante et « / » va à la recherche. Sur la carte, les flèches la déplacent, + et − zooment, Entrée ouvre la prévision de son centre ou, avec un outil ouvert, y pose un point. Échap ferme ce qui est ouvert.', 'Tab goes from one control to the next and “/” goes to the search. On the map, the arrow keys move it, + and − zoom, Enter opens the forecast of its centre or, with a tool open, places a point there. Escape closes what is open.')]
       )
     ),
     section(

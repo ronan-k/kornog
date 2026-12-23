@@ -167,8 +167,12 @@ export class LayerDrawer {
     this.drawer.hidden = !open;
     this.mobileButton.setAttribute('aria-expanded', String(open));
     for (const [c, b] of this.railButtons) b.setAttribute('aria-expanded', String(open && c === this.category));
-    if (open) (this.list.querySelector('[aria-checked="true"]') as HTMLElement | null)?.focus();
+    if (open) this.focusList();
     else if (restoreFocus) (this.railButtons.get(this.category)!.offsetParent ? this.railButtons.get(this.category) : this.mobileButton)?.focus();
+  }
+
+  private focusList(): void {
+    (this.list.querySelector<HTMLElement>('[aria-checked="true"]') ?? this.list.querySelector<HTMLElement>('[tabindex="0"]'))?.focus();
   }
 
   showCategory(c: Category, fromRail = false): void {
@@ -211,7 +215,10 @@ export class LayerDrawer {
         l.description ? h('span.layer-item__desc', null, l.description) : null
       );
     });
+    // The list is rebuilt under the keyboard when the layer changes: the focus stays in it
+    const hadFocus = this.list.contains(document.activeElement);
     this.list.replaceChildren(...items);
+    if (hadFocus) this.focusList();
     this.list.onkeydown = (e: KeyboardEvent) => {
       if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
       e.preventDefault();

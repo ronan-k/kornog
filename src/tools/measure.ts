@@ -201,8 +201,22 @@ export function imperial(ctx: AppContext): boolean {
 export function toolPanel(title: string, hint: string, onDone: () => void): { root: HTMLElement; body: HTMLElement; actions: HTMLElement } {
   const body = h('div.tool__body');
   const actions = h('div.tool__actions', null, h('button.btn', { type: 'button', onclick: onDone }, icon(ICONS.check), L('Terminer', 'Done')));
-  const root = h('section.tool.surface', { 'aria-label': title }, h('header.tool__head', null, h('h2.tool__title', null, title), h('p.tool__hint.muted.small', null, hint)), body, actions);
+  const root = h('section.tool.surface', { 'aria-label': title }, h('header.tool__head', null, h('h2.tool__title', { tabindex: '-1' }, title), h('p.tool__hint.muted.small', null, hint)), body, actions);
   return { root, body, actions };
+}
+
+/**
+ * Rebuild a waypoint list without dropping the keyboard: the control that had the focus inside
+ * `host` (recognised by its `data-tool-…` attribute) gets it back, else « Ajouter ».
+ */
+export function keepToolFocus(host: HTMLElement, rebuild: () => void): void {
+  const active = document.activeElement as HTMLElement | null;
+  const key = active && host.contains(active) ? Object.entries(active.dataset).find(([k]) => k.startsWith('tool')) : undefined;
+  rebuild();
+  if (!key) return;
+  const attr = `data-${key[0].replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+  const again = host.querySelector<HTMLElement>(`[${attr}="${key[1]}"]:not([disabled])`) ?? host.querySelector<HTMLElement>('[data-tool-add]');
+  again?.focus({ preventScroll: true });
 }
 
 /** Focus a control of the rebuilt list by its data attribute and index, else the add button. */
@@ -335,22 +349,23 @@ export function startMeasure(ctx: AppContext, host: HTMLElement, initial?: LatLo
   const panel = toolPanel(L('Mesurer une distance', 'Measure a distance'), L('Touchez la carte pour poser des points, faites-les glisser pour les déplacer.', 'Tap the map to place points, drag them to move them.'), stop);
   const total = h('p.tool__total', { 'aria-live': 'polite' });
 
-  const render = () => {
-    const mi = imperial(ctx);
-    clear(panel.body);
-    const list = waypointList(ctx, wp, (i) => {
-      if (i === 0) return [];
-      const a = wp.points[i - 1];
-      const b = wp.points[i];
-      const brg = bearing(a, b);
-      return [h('span.tool__segment', null, L(`${formatDistance(haversine(a, b), mi)} depuis le point ${i}, cap ${degFmt.format(brg)}° (${compass(brg)})`, `${formatDistance(haversine(a, b), mi)} from point ${i}, course ${degFmt.format(brg)}° (${compass(brg)})`))];
+  const render = () =>
+    keepToolFocus(panel.body, () => {
+      const mi = imperial(ctx);
+      clear(panel.body);
+      const list = waypointList(ctx, wp, (i) => {
+        if (i === 0) return [];
+        const a = wp.points[i - 1];
+        const b = wp.points[i];
+        const brg = bearing(a, b);
+        return [h('span.tool__segment', null, L(`${formatDistance(haversine(a, b), mi)} depuis le point ${i}, cap ${degFmt.format(brg)}° (${compass(brg)})`, `${formatDistance(haversine(a, b), mi)} from point ${i}, course ${degFmt.format(brg)}° (${compass(brg)})`))];
+      });
+      let sum = 0;
+      for (let i = 1; i < wp.points.length; i++) sum += haversine(wp.points[i - 1], wp.points[i]);
+      total.textContent = wp.points.length < 2 ? L('Posez au moins deux points.', 'Place at least two points.') : L(`Distance totale : ${formatDistance(sum, mi)}`, `Total distance: ${formatDistance(sum, mi)}`);
+      const convert = h('button.btn', { type: 'button', disabled: wp.points.length < 2, onclick: () => convertTo('route', wp.points) }, icon(ICONS.route), L('Transformer en itinéraire', 'Turn into a route'));
+      panel.body.append(total, list, h('div.tool__convert', null, convert, h('p.muted.small', null, L('Ouvre la météo sur un itinéraire avec ces mêmes points, dans le même ordre.', 'Opens the weather along a route with these same points, in the same order.'))));
     });
-    let sum = 0;
-    for (let i = 1; i < wp.points.length; i++) sum += haversine(wp.points[i - 1], wp.points[i]);
-    total.textContent = wp.points.length < 2 ? L('Posez au moins deux points.', 'Place at least two points.') : L(`Distance totale : ${formatDistance(sum, mi)}`, `Total distance: ${formatDistance(sum, mi)}`);
-    const convert = h('button.btn', { type: 'button', disabled: wp.points.length < 2, onclick: () => convertTo('route', wp.points) }, icon(ICONS.route), L('Transformer en itinéraire', 'Turn into a route'));
-    panel.body.append(total, list, h('div.tool__convert', null, convert, h('p.muted.small', null, L('Ouvre la météo sur un itinéraire avec ces mêmes points, dans le même ordre.', 'Opens the weather along a route with these same points, in the same order.'))));
-  };
 
   wp = new Waypoints(ctx.map, 'measure', render);
   const handed = initial ?? takeHandoff('measure');

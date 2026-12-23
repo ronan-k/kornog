@@ -204,6 +204,10 @@
   flex-direction: column;
   gap: var(--space-1);
 }
+/* Focused by the app when the tool opens, so the keyboard starts in the panel */
+.tool__title:focus {
+  outline: none;
+}
 .tool__title {
   margin: 0;
   font-size: var(--font-size-lg);
