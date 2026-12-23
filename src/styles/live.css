@@ -817,6 +817,12 @@ html[data-cockpit='on'] body {
 .scope__field {
   min-width: 0;
 }
+/* A small phone: a list needs the whole width for its choice to read whole */
+@media (max-width: 379px) {
+  .scope__grid > .scope__field:has(.select) {
+    grid-column: 1 / -1;
+  }
+}
 .scope__field .select,
 .scope__input {
   width: 100%;

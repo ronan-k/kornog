@@ -159,6 +159,26 @@ test.describe('how much chain, on a phone', () => {
     await expect(page.getByTestId('scope-short')).toContainText('il manque');
     expect(await page.getByTestId('scope').evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
   });
+
+  test('at 320 px every choice of the lists reads whole', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await mockWeather(page, 21);
+    await page.goto('./?c=48.39,-4.49,15');
+    await openTool(page);
+    for (const id of ['scope-sounder', 'scope-line']) {
+      // The longest choice, its two paddings and the arrow of the system
+      const short = await page.getByTestId(id).evaluate((s: HTMLSelectElement) => {
+        const style = getComputedStyle(s);
+        const pen = document.createElement('canvas').getContext('2d')!;
+        pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const text = Math.max(...[...s.options].map((o) => pen.measureText(o.text).width));
+        return text + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 20 - s.clientWidth;
+      });
+      expect(short, id).toBeLessThanOrEqual(0);
+    }
+    await page.getByTestId('scope-sounder').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'test-results/scope-320.png' });
+  });
 });
 
 test.describe('how much chain in the Mediterranean', () => {
