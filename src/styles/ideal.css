@@ -1,0 +1,159 @@
+/* « Régate idéale » in the logbook, and its marks on the map. Only tokens, never raw colours. */
+.ideal,
+.ideal__form,
+.ideal__result,
+.ideal__more[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ideal {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  scroll-margin-top: var(--space-2);
+}
+.ideal__result:empty,
+.ideal__form:empty,
+.ideal__state:empty {
+  display: none;
+}
+.ideal :is(p, h3, h4) {
+  margin: 0;
+}
+.ideal h3 {
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+}
+.ideal h4 {
+  font-size: var(--font-size-md);
+}
+.ideal .btn {
+  max-width: 100%;
+  min-height: var(--touch-target);
+  white-space: normal;
+}
+.ideal__times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: var(--space-3);
+}
+.ideal :is(.input, .select) {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--touch-target);
+  /* 16 px: iOS zooms the page when a smaller field takes the focus */
+  font-size: 1rem;
+}
+.ideal__marks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ideal__marks legend {
+  padding: 0 0 var(--space-1);
+  font-weight: var(--font-weight-bold);
+}
+.ideal__marks ol,
+.ideal__losses {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ideal__marks li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+.ideal__add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2);
+}
+.ideal__add label {
+  grid-column: 1 / -1;
+  font-size: var(--font-size-sm);
+}
+.ideal__doubt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+.ideal__warn {
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-soft);
+  font-size: var(--font-size-sm);
+}
+.ideal__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--font-size-sm);
+}
+.ideal__line {
+  display: inline-block;
+  width: var(--space-5);
+  margin-right: var(--space-2);
+  vertical-align: middle;
+  border-top: 3px solid var(--color-text);
+}
+.ideal__line--best {
+  border-top: 4px dashed var(--color-accent);
+}
+.ideal__loss {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.ideal__loss:hover {
+  background: var(--color-accent-soft);
+}
+.ideal__loss[aria-pressed='true'] {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+.ideal__more summary {
+  min-height: var(--touch-target);
+  line-height: var(--touch-target);
+  cursor: pointer;
+}
+.ideal__more ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--font-size-sm);
+}
+.ideal-mark {
+  display: grid;
+  place-items: center;
+  min-width: var(--space-5);
+  height: var(--space-5);
+  border: 2px solid var(--color-text);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-solid);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  pointer-events: none;
+}

@@ -247,7 +247,8 @@ function findingsOf(legs: Leg[], weaker: Leg[] | null): Finding[] {
   legs.forEach(({ gap, minutes }, k) => {
     const low = weaker?.[k];
     for (const cause of ['route', 'speed', 'turns'] as const) {
-      let ms = gap.parts[cause];
+      // What one cause lost and another made up on the same leg is an error of the wind, not a loss
+      let ms = Math.min(gap.parts[cause], gap.actualMs - gap.idealMs);
       if (ms < MIN_FINDING_MS) continue;
       const base = { leg: gap.leg, cause, way: gap.way };
       if (cause !== 'speed') {

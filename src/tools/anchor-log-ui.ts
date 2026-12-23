@@ -369,12 +369,41 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     ctx.announce(L('Trace effacée.', 'Track deleted.'));
     refresh();
   } }, icon(ICONS.trash), L('Effacer', 'Delete'));
+  /* « Régate idéale », loaded at its first use */
+  const idealBox = h('div', { hidden: true });
+  let ideal: { destroy(): void } | null = null;
+  const closeIdeal = () => {
+    ideal?.destroy();
+    ideal = null;
+    idealBox.replaceChildren();
+    idealBox.hidden = true;
+  };
+  const compare = h('button.btn.live__btn', { type: 'button', 'aria-expanded': 'false', 'data-testid': 'log-ideal', onclick: async () => {
+    if (!idealBox.hidden) {
+      closeIdeal();
+      return refresh();
+    }
+    idealBox.hidden = false;
+    refresh();
+    try {
+      const { createIdealPanel } = await import('./ideal/ui');
+      // Closed again meanwhile
+      if (idealBox.hidden || ideal) return;
+      const panel = createIdealPanel({ client: ctx.client, map, settings: ctx.settings, announce: ctx.announce, loading: ctx.loading, points: log.points.slice(), release: () => live.setFollowing(false) });
+      ideal = panel;
+      idealBox.replaceChildren(panel.root);
+      panel.root.scrollIntoView?.({ block: 'start' });
+    } catch {
+      idealBox.replaceChildren(h('p.anchor__status', { role: 'alert' }, L('Régate idéale non chargée : il faut une connexion.', 'Ideal race not loaded: it needs a connection.')));
+    }
+  } }, L('Régate idéale', 'Ideal race'));
   const logSection = h(
     'details.live__more',
     { open: log.recording },
     h('summary', null, L('Journal de bord', 'Logbook')),
     logStatus,
-    h('div.live__actions', null, record, exportLink, wipe),
+    h('div.live__actions', null, record, compare, exportLink, wipe),
+    idealBox,
     h('p.live__sub', null, L('La trace reste sur cet appareil (un point par minute ou tous les 15 m) ; l’export GPX s’ouvre dans les traceurs et les autres apps de navigation.', 'The track stays on this device (one point a minute or every 15 m); the GPX export opens in chartplotters and other navigation apps.'))
   );
 
@@ -456,6 +485,9 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     record.textContent = log.recording ? L('Arrêter l’enregistrement', 'Stop recording') : log.points.length ? L('Reprendre l’enregistrement', 'Resume recording') : L('Enregistrer la trace', 'Record the track');
     record.disabled = !log.recording && !live.state.fix;
     const gpsOn = live.state.status === 'active' || live.state.status === 'locating';
+    if (!idealBox.hidden && (log.recording || !log.points.length)) closeIdeal();
+    compare.hidden = log.recording || log.points.length < 2;
+    compare.setAttribute('aria-expanded', String(!idealBox.hidden));
     exportLink.hidden = wipe.hidden = log.points.length === 0;
     const since = log.points.length ? L(` depuis ${timeFmt.format(log.points[0].t)}`, ` since ${timeFmt.format(log.points[0].t)}`) : '';
     logStatus.textContent = log.points.length
