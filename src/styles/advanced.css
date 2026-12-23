@@ -55,6 +55,11 @@
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
 }
+/* In the colours of the menu: the cockpit and the race have their own */
 .advanced__reset {
   align-self: flex-start;
+  min-height: var(--touch-target);
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
 }

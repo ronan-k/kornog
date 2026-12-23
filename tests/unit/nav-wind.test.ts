@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { KN_PER_MS } from '../../src/data/units';
 import { DEFAULT_NAV, loadNavSettings, NAV_STORAGE_KEY, saveNavSettings } from '../../src/tools/nav-settings';
-import { keepOuting, OUTING_MS, startOuting, windAt, windOver, windRule, windRuleText } from '../../src/tools/nav-wind';
+import { keepOuting, OUTING_MS, startOuting, windAt, windAlertText, windOver, windRule, windRuleText } from '../../src/tools/nav-wind';
 
 const T0 = Date.UTC(2026, 11, 23, 9);
 const mine = { window: { windMax: 18 / KN_PER_MS, gustMax: 24 / KN_PER_MS }, windowChosen: true };
@@ -53,6 +53,13 @@ describe('the wind limits of the navigation', () => {
     expect(windOver({ twsKn: 15, gustKn: 22 }, limits)).toBeNull();
     expect(windOver({ twsKn: 15, gustKn: null }, limits)).toBeNull();
     expect(windOver(null, limits)).toBeNull();
+  });
+
+  it('crossed, are told in one short line: what, when, against which limit', () => {
+    const limits = { windKn: 20, gustKn: 25 };
+    expect(plain(windAlertText({ twsKn: 15, gustKn: 27 }, limits, '23:00'))).toBe('Rafales de 27 nd prévues vers 23:00, limite 25 nd.');
+    expect(plain(windAlertText({ twsKn: 22, gustKn: 24 }, limits, '23:00'))).toBe('Vent de 22 nd prévu vers 23:00, limite 20 nd.');
+    expect(plain(windAlertText({ twsKn: 22, gustKn: 30 }, limits, '23:00'))).toBe('Vent de 22 nd, rafales 30 nd prévus vers 23:00, limites 20 et 25 nd.');
   });
 
   it('are told in words', () => {

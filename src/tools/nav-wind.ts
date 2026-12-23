@@ -64,13 +64,13 @@ export const windFromLimits = (r: WindRule): string =>
     kept: L('C’est le seuil que vous aviez choisi ici. Il reste tant que vous ne prenez pas « Mes limites ».', 'This is the threshold you had chosen here. It stays until you switch to “My limits”.')
   })[r.from];
 
-/** « Rafales prévues de 27 nd, au-dessus de la limite de 25 nd. » */
-export function windAlertText(wind: { twsKn: number; gustKn: number | null }, r: WindLimits): string {
+/** « Rafales de 27 nd prévues vers 23:00, limite 25 nd. » */
+export function windAlertText(wind: { twsKn: number; gustKn: number | null }, r: WindLimits, at: string): string {
   const over = windOver(wind, r);
   const gust = kn(wind.gustKn ?? 0);
-  if (over?.wind && over.gust) return L(`Vent prévu de ${kn(wind.twsKn)} et rafales de ${gust}, au-dessus des limites de ${kn(r.windKn)} et ${kn(r.gustKn)}.`, `Forecast wind ${kn(wind.twsKn)} and gusts ${gust}, above the limits of ${kn(r.windKn)} and ${kn(r.gustKn)}.`);
-  if (over?.gust) return L(`Rafales prévues de ${gust}, au-dessus de la limite de ${kn(r.gustKn)}.`, `Forecast gusts ${gust}, above the limit of ${kn(r.gustKn)}.`);
-  return L(`Vent prévu de ${kn(wind.twsKn)}, au-dessus de la limite de ${kn(r.windKn)}.`, `Forecast wind ${kn(wind.twsKn)}, above the limit of ${kn(r.windKn)}.`);
+  if (over?.wind && over.gust) return L(`Vent de ${kn(wind.twsKn)}, rafales ${gust} prévus vers ${at}, limites ${int.format(r.windKn)} et ${kn(r.gustKn)}.`, `Wind ${kn(wind.twsKn)}, gusts ${gust} forecast around ${at}, limits ${int.format(r.windKn)} and ${kn(r.gustKn)}.`);
+  if (over?.gust) return L(`Rafales de ${gust} prévues vers ${at}, limite ${kn(r.gustKn)}.`, `Gusts of ${gust} forecast around ${at}, limit ${kn(r.gustKn)}.`);
+  return L(`Vent de ${kn(wind.twsKn)} prévu vers ${at}, limite ${kn(r.windKn)}.`, `Wind of ${kn(wind.twsKn)} forecast around ${at}, limit ${kn(r.windKn)}.`);
 }
 
 /* ---------------------------------------------------------------- the wind of the hour */

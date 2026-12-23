@@ -15,6 +15,7 @@ import { showChartForNavigation } from '../map/chart-view';
 import { type ForecastResponse } from '../panels/meteogram';
 import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle } from '../panels/sailing';
 import { beaufortName, quantisePlace } from '../ui/cockpit-data';
+import { advancedFold, differing, type AdvancedFold } from '../ui/advanced';
 import { clear, h, icon, token } from '../ui/dom';
 import { createHoldButton } from '../ui/hold-button';
 import { ICONS } from '../ui/icons';
@@ -24,7 +25,7 @@ import { arrival, arrivalSource, arrivalWords, Progress } from './nav-eta';
 import { clockText } from './nav-events';
 import { advanceLegs, bearingDeg, crossTrack, distanceNm, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint, startLeg } from './nav-math';
 import { clearSession, saveSession, type NavPlan, type NavSession } from './nav-session';
-import { activeAlerts, loadNavSettings, saveNavSettings, type AlertKind, type NavSettings } from './nav-settings';
+import { activeAlerts, DEFAULT_NAV, loadNavSettings, saveNavSettings, type AlertKind, type NavSettings } from './nav-settings';
 import { keepOuting, startOuting, windAlertText, windAt, windRule, type OwnWind, type WindNow, type WindRule, type WindSeries } from './nav-wind';
 import { createWindAlert } from './nav-wind-ui';
 import { formatCog, formatSog, type LivePosition, type LiveState } from './position';
@@ -119,6 +120,7 @@ export class Navigator {
   private windNote = '';
   /** What the reduced panel adds to the hour of the wind when it is not fresh. */
   private windAge = '';
+  private advanced!: AdvancedFold;
   private windAlert = createWindAlert(() => ({ on: this.settings.windAlert, rule: this.rule() }), {
     on: (on) => this.changeWind({ windAlert: on }),
     own: (own) => this.changeWind({ ownWind: own })
@@ -586,11 +588,14 @@ export class Navigator {
         const twa = trueWindAngle(cog, w.dirFrom);
         parts.push(`TWA ${int.format(twa)}° (${POINT_OF_SAIL_LABEL[pointOfSail(twa)]})`);
       }
+      // Off, its silence would read as « under the limits »
+      if (!this.settings.windAlert) parts.push(L('alerte vent coupée', 'wind alert off'));
       text('wind', L(`Vent prévu ici à ${clockText(w.atMs, w.atMs, this.tz)} : ${parts.join(' · ')}`, `Forecast wind here at ${clockText(w.atMs, w.atMs, this.tz)}: ${parts.join(' · ')}`));
     } else text('wind', this.windNote || L('Vent prévu : en attente de la position…', 'Forecast wind: waiting for the position…'));
     text('windNote', wind ? this.windNote : '');
     const rule = this.rule();
     this.windAlert.update();
+    this.advanced.sync();
     // Alerts: a new condition signals once, a standing one stays displayed
     const now = new Set(activeAlerts({ xteNm: this.finished ? 0 : (c?.xte ?? 0), fixAgeMs: fixAge, wind: wind }, this.settings, rule));
     const fresh = [...now].filter((k) => !this.alerts.has(k));
@@ -600,13 +605,14 @@ export class Navigator {
     if (this.event && Date.now() - this.eventAt > EVENT_MS) this.event = '';
     if (now.has('gps')) msgs.push(L(`Position GPS perdue depuis ${int.format(Math.floor(fixAge / 10_000) * 10)} s.`, `GPS position lost for ${int.format(Math.floor(fixAge / 10_000) * 10)} s.`));
     if (now.has('xte') && c) msgs.push(L(`Écart de route de ${nm2.format(Math.abs(c.xte))} NM, au-delà de ${nm2.format(this.settings.xteNm)} NM.`, `Cross-track error ${nm2.format(Math.abs(c.xte))} NM, over ${nm2.format(this.settings.xteNm)} NM.`));
-    if (now.has('wind') && wind) msgs.push(windAlertText(wind, rule));
+    if (now.has('wind') && wind) msgs.push(windAlertText(wind, rule, clockText(wind.atMs, wind.atMs, this.tz)));
     if (this.event) msgs.push(this.event);
     const key = msgs.join('|');
     if (r.alerts.dataset.key !== key) {
       r.alerts.dataset.key = key;
       clear(r.alerts);
-      for (const m of msgs) r.alerts.append(h('p.nav-hud__alert', null, icon(ICONS.alert), m));
+      for (const m of msgs) r.alerts.append(h('p.nav-hud__alert', null, icon(ICONS.alert), h('span', null, m)));
+      if (now.has('wind')) r.alerts.append(h('button.nav-hud__btn', { type: 'button', onclick: () => this.openWindAlert() }, L('Régler l’alerte', 'Set the alert')));
     }
     this.el.dataset.alert = String(msgs.length > 0);
   }
@@ -670,6 +676,12 @@ export class Navigator {
     saveNavSettings(s);
   }
 
+  /** From the message to its setting. */
+  private openWindAlert(): void {
+    if (this.collapsed) this.setCollapsed(false);
+    this.advanced.open(this.windAlert.toggle);
+  }
+
   private build(): HTMLElement {
     const r = this.r;
     const tile = (label: string, k: string, testid: string, hero = false) => {
@@ -705,6 +717,7 @@ export class Navigator {
     r.wpTile = h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Prochain point', 'Next waypoint')), r.etaWp, r.toWp);
     r.etaEnd = h('span.nav-hud__value', { 'data-testid': 'nav-eta-end' }, '—');
 
+    const shown: (() => void)[] = [];
     const num = (label: string, key: 'xteNm' | 'arrivalNm', min: number, max: number, step: number, unit: string) => {
       const input = h('input.input', { type: 'number', inputmode: 'decimal', min: String(min), max: String(max), step: String(step), value: String(this.settings[key]) });
       input.addEventListener('change', () => {
@@ -713,6 +726,7 @@ export class Navigator {
         else input.value = String(this.settings[key]);
         this.render();
       });
+      shown.push(() => (input.value = String(this.settings[key])));
       return h('label.nav-hud__field', null, input, `${label} (${unit})`);
     };
     const check = (label: string, key: 'vibrate' | 'sound' | 'wakeLock', after?: () => void) => {
@@ -721,6 +735,7 @@ export class Navigator {
         this.setting(key, input.checked);
         after?.();
       });
+      shown.push(() => (input.checked = this.settings[key]));
       return h('label.nav-hud__check', null, input, label);
     };
     const headingLabel = h('span', null, this.settings.headingUp ? L('Cap en haut', 'Course up') : L('Nord en haut', 'North up'));
@@ -739,10 +754,18 @@ export class Navigator {
     const followBtn = h('button.nav-hud__btn', { type: 'button', 'aria-pressed': 'true', onclick: () => this.live.setFollowing(!this.live.state.following) }, icon(ICONS.locate), L('Suivre', 'Follow'));
     this.live.subscribe((s) => followBtn.setAttribute('aria-pressed', String(s.following)));
 
-    const settings = h(
-      'details.nav-hud__settings',
-      { 'data-testid': 'nav-settings' },
-      h('summary', null, L('Réglages et alertes', 'Settings and alerts')),
+    this.advanced = advancedFold(
+      {
+        testid: 'nav-settings',
+        changed: () => differing(this.settings, DEFAULT_NAV, ['windAlert', 'ownWind', 'xteNm', 'arrivalNm', 'vibrate', 'sound', 'wakeLock']),
+        reset: () => {
+          this.store({ ...DEFAULT_NAV, headingUp: this.settings.headingUp, night: this.settings.night });
+          for (const show of shown) show();
+          void this.live.setWakeLock(this.settings.wakeLock);
+          this.changeWind({});
+        }
+      },
+      this.windAlert.el,
       h('div.nav-hud__fields', null,
         num(L('Alerte écart de route', 'Cross-track error alert'), 'xteNm', 0.01, 10, 0.05, 'NM'),
         num(L('Rayon d’arrivée', 'Arrival radius'), 'arrivalNm', 0.01, 1, 0.01, 'NM'),
@@ -772,14 +795,13 @@ export class Navigator {
       h('div.nav-hud__hero', null, tile(L('Vent prévu', 'Forecast wind'), 'tws', 'nav-tws', true), tile(L('Rafales prévues', 'Forecast gusts'), 'gust', 'nav-gust', true)),
       r.wind,
       r.windNote,
-      this.windAlert.el,
       this.nextEvent.el,
       this.live.turnBack?.view('nav-turn-back'),
       h('div.nav-hud__xte', null, h('span.nav-hud__label', null, L('Écart de route', 'Cross-track error')), r.xte, h('div.nav-hud__xte-row', null, h('span', null, L('Bâbord', 'Port')), r.bar, h('span', null, L('Tribord', 'Starboard')))),
       h('div.nav-hud__row', null, headingBtn, followBtn, nightBtn),
-      settings,
       h('p.nav-hud__note', null, NAV_SCREEN_NOTE),
-      h('p.nav-hud__disclaimer', { 'data-testid': 'nav-disclaimer' }, NAV_DISCLAIMER)
+      h('p.nav-hud__disclaimer', { 'data-testid': 'nav-disclaimer' }, NAV_DISCLAIMER),
+      this.advanced.root
     );
     return h('section.nav-hud', { role: 'region', 'aria-label': 'Navigation', 'data-testid': 'nav-hud', 'data-night': 'false' }, h('header.nav-hud__head', null, h('div.nav-hud__top', null, h('div.nav-hud__where', null, r.wp, r.turn)), h('div.nav-hud__row', null, stopBtn, r.prev, r.nextBtn, r.collapse)), body);
   }

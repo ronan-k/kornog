@@ -91,7 +91,7 @@
   cursor: default;
 }
 .nav-hud__btn:focus-visible,
-.nav-hud__settings summary:focus-visible {
+.nav-hud .advanced > summary:focus-visible {
   outline: 4px solid var(--cockpit-focus);
   outline-offset: 2px;
 }
@@ -274,11 +274,8 @@
   width: var(--space-5);
   height: var(--space-5);
 }
-.nav-hud__settings summary {
-  cursor: pointer;
+.nav-hud .advanced > summary {
   min-height: min(var(--cockpit-touch), var(--touch-vital));
-  display: flex;
-  align-items: center;
   font-weight: var(--font-weight-bold);
 }
 .nav-hud__fields {
@@ -309,10 +306,6 @@
   border: 2px solid var(--cockpit-line);
   border-radius: var(--radius-md);
   background: var(--cockpit-tile);
-}
-.nav-hud__wind-alert summary {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
 }
 .nav-hud__wind-alert .switch {
   min-height: var(--touch-vital);
@@ -451,7 +444,7 @@
     grid-template-columns: 1fr 1fr;
     align-items: start;
   }
-  .nav-hud:not(.is-collapsed) :is(.nav-hud__alerts, .nav-hud__wind, .nav-hud__note, .nav-hud__wind-alert, .nav-hud__settings) {
+  .nav-hud:not(.is-collapsed) :is(.nav-hud__alerts, .nav-hud__wind, .nav-hud__note, .advanced) {
     grid-column: 1 / -1;
   }
 }

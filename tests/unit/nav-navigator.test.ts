@@ -481,8 +481,17 @@ describe('Navigator and its wind alert', () => {
   const alerts = (nav: Navigator) => said(nav, '[data-testid="nav-alerts"]');
   const SWITCH = '[data-testid="nav-wind-alert"] input[role="switch"]';
 
-  it('says that it is on, at which limits, and where they come from', async () => {
+  const fold = (nav: Navigator) => q<HTMLDetailsElement>(nav, '[data-testid="nav-settings"]');
+
+  it('is on without a word: its switch, its limits and where they come from are with the other settings, folded at the end', async () => {
     const { nav } = await blowing(12, 16);
+    expect(nav.el.querySelectorAll('details.advanced')).toHaveLength(1);
+    expect(fold(nav).open).toBe(false);
+    expect(fold(nav).querySelector('details')).toBeNull();
+    expect(q(nav, '.nav-hud__body').lastElementChild).toBe(fold(nav));
+    expect(q(nav, '[data-testid="nav-wind-alert"]').closest('details')).toBe(fold(nav));
+    expect(said(nav, '[data-testid="nav-settings"] > summary')).toBe('Réglages avancés');
+    for (const input of nav.el.querySelectorAll('.nav-hud__body input')) if (!input.closest('.turn-back')) expect(input.closest('details')).toBe(fold(nav));
     // 10 and 13 m/s, not chosen
     expect(said(nav, '[data-testid="nav-wind-alert"] label')).toBe('Alerte vent : active à 19 nd, rafales 25 nd');
     expect(said(nav, '[data-testid="nav-wind-from"]')).toContain('limites par défaut');
@@ -492,18 +501,42 @@ describe('Navigator and its wind alert', () => {
 
   it('warns with the limit that is crossed, and stops when switched off', async () => {
     const { nav } = await blowing(15, 27);
-    expect(alerts(nav)).toBe('Rafales prévues de 27 nd, au-dessus de la limite de 25 nd.');
+    expect(alerts(nav)).toBe('Rafales de 27 nd prévues vers 10:00, limite 25 nd.Régler l’alerte');
     const box = q<HTMLInputElement>(nav, SWITCH);
     box.checked = false;
     box.dispatchEvent(new Event('change'));
     expect(alerts(nav)).toBe('');
     expect(said(nav, '[data-testid="nav-wind-alert"] label')).toBe('Alerte vent : coupée');
+    // Off, the silence would read as « no wind »
+    expect(said(nav, '[data-testid="nav-wind"]')).toContain('alerte vent coupée');
+  });
+
+  it('leads from the message to its setting, from the reduced panel too', async () => {
+    const { nav } = await blowing(15, 27);
+    document.body.append(nav.el);
+    if (!nav.el.classList.contains('is-collapsed')) nav.toggleLarge();
+    q<HTMLButtonElement>(nav, '[data-testid="nav-alerts"] button').click();
+    expect(nav.el.classList.contains('is-collapsed')).toBe(false);
+    expect(fold(nav).open).toBe(true);
+    expect(document.activeElement).toBe(q(nav, SWITCH));
+    nav.el.remove();
+  });
+
+  it('counts on the closed fold what is not by default, and puts it back', async () => {
+    localStorage.setItem('kornog.nav.v1', JSON.stringify({ xteNm: 0.5, sound: false, windAlert: false, night: true }));
+    const { nav } = await blowing(15, 27);
+    expect(said(nav, '[data-testid="nav-settings"] > summary')).toBe('Réglages avancés · 3 modifiés');
+    q<HTMLButtonElement>(nav, '.advanced__reset').click();
+    expect(said(nav, '[data-testid="nav-settings"] > summary')).toBe('Réglages avancés');
+    expect(JSON.parse(localStorage.getItem('kornog.nav.v1')!)).toMatchObject({ xteNm: 0.2, sound: true, windAlert: true, night: true });
+    expect(fold(nav).querySelector<HTMLInputElement>('.nav-hud__field input[step="0.05"]')!.value).toBe('0.2');
+    expect(alerts(nav)).toContain('27 nd');
   });
 
   it('keeps the threshold chosen before, and calls it that, not limits of the day', async () => {
     localStorage.setItem('kornog.nav.v1', JSON.stringify({ windKn: 28 }));
     const { nav } = await blowing(15, 29);
-    expect(alerts(nav)).toBe('Rafales prévues de 29 nd, au-dessus de la limite de 28 nd.');
+    expect(alerts(nav)).toContain('Rafales de 29 nd prévues vers 10:00, limite 28 nd.');
     const row = said(nav, '[data-testid="nav-wind-alert"]');
     expect(row).toContain('Le seuil choisi ici');
     expect(row).not.toContain('cette sortie');
@@ -520,7 +553,7 @@ describe('Navigator and its wind alert', () => {
     expect([wind.value, gust.value]).toEqual(['19', '25']);
     gust.value = '18';
     gust.dispatchEvent(new Event('change'));
-    expect(alerts(nav)).toBe('Rafales prévues de 21 nd, au-dessus de la limite de 18 nd.');
+    expect(alerts(nav)).toContain('Rafales de 21 nd prévues vers 10:00, limite 18 nd.');
     expect(said(nav, '[data-testid="nav-wind-from"]')).toContain('cette sortie');
     expect(said(nav, '[data-testid="nav-next-event"]')).toContain('votre limite de 18 nd');
     // A figure that is not one changes nothing

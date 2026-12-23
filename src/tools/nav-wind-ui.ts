@@ -10,7 +10,7 @@ export interface WindAlertState {
   rule: WindRule;
 }
 
-export function createWindAlert(read: () => WindAlertState, change: { on: (on: boolean) => void; own: (own: OwnWind | null) => void }): { el: HTMLElement; update: () => void } {
+export function createWindAlert(read: () => WindAlertState, change: { on: (on: boolean) => void; own: (own: OwnWind | null) => void }): { el: HTMLElement; toggle: HTMLInputElement; update: () => void } {
   const toggle = h('input', { type: 'checkbox', role: 'switch' });
   const label = h('span');
   const from = h('p.nav-hud__note', { 'data-testid': 'nav-wind-from' });
@@ -52,7 +52,8 @@ export function createWindAlert(read: () => WindAlertState, change: { on: (on: b
     { 'data-testid': 'nav-wind-alert' },
     h('label.switch', null, toggle, h('span.switch__track', { 'aria-hidden': 'true' }), label),
     from,
-    h('details.nav-hud__settings', null, h('summary', null, L('Changer les limites', 'Change the limits')), h('div.nav-hud__fields', { role: 'radiogroup', 'aria-label': L('Limites de l’alerte vent', 'Limits of the wind alert') }, mine.el, apart.el), fields)
+    h('div.nav-hud__fields', { role: 'radiogroup', 'aria-label': L('Limites de l’alerte vent', 'Limits of the wind alert') }, mine.el, apart.el),
+    fields
   );
 
   const put = (input: HTMLInputElement, v: number) => {
@@ -77,5 +78,5 @@ export function createWindAlert(read: () => WindAlertState, change: { on: (on: b
       put(gust.input, rule.gustKn);
     }
   };
-  return { el, update };
+  return { el, toggle, update };
 }

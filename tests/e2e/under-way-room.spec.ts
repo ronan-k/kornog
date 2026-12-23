@@ -121,27 +121,34 @@ for (const [width, height] of [[390, 844], [320, 568], [844, 390]] as const)
   });
 
 for (const [width, height, large] of [[390, 844, false], [320, 568, false], [390, 844, true]] as const)
-  test(`the wind alert at ${width}x${height}${large ? ', text 200 %' : ''}: a switch that says its limits, and others for this outing`, async ({ page }) => {
+  test(`the wind alert at ${width}x${height}${large ? ', text 200 %' : ''}: silent in the panel, set in the one fold, and one line leads to it`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await sail(page);
     if (large) await largeText(page);
     await page.keyboard.press('c');
     const row = page.getByTestId('nav-wind-alert');
     const sw = row.getByRole('switch');
+    await expect(row).toBeHidden();
+    await expect(page.getByTestId('nav-alerts')).toBeEmpty();
+    const fold = page.getByTestId('nav-settings');
+    await fold.locator('summary').click();
     await expect(sw).toBeChecked();
     await expect(row).toContainText(/Alerte vent\s: active à 20\snd, rafales 25\snd/);
-    // In the upper half of what the panel scrolls through
-    if (!large) expect(await hud(page).evaluate((e) => (e.querySelector('[data-testid="nav-wind-alert"]')!.getBoundingClientRect().top + e.scrollTop) / e.scrollHeight)).toBeLessThan(0.5);
     await row.scrollIntoViewIfNeeded();
     // The words beside their control
     const gap = await row.locator('.switch').evaluate((l) => l.lastElementChild!.getBoundingClientRect().left - l.querySelector('.switch__track')!.getBoundingClientRect().right);
     expect(gap).toBeGreaterThan(0);
     expect(gap).toBeLessThan(32);
-    await row.locator('summary').click();
     await row.getByLabel('D’autres pour cette sortie').check();
     await row.getByLabel('Rafales (nd)').fill('15');
     await row.getByLabel('Rafales (nd)').press('Tab');
-    await expect(page.getByTestId('nav-alerts')).toContainText(/Rafales prévues de 16\snd, au-dessus de la limite de 15\snd/);
+    await expect(page.getByTestId('nav-alerts')).toContainText(/Rafales de 16\snd prévues vers \d\d:00, limite 15\snd/);
+    // Closed, the fold says that something was changed; the message leads back to the setting
+    await fold.locator('summary').click();
+    await expect(fold.locator('summary')).toContainText(/1\smodifié/);
+    await page.keyboard.press('c');
+    await page.getByTestId('nav-alerts').getByRole('button', { name: 'Régler l’alerte' }).click();
+    await expect(sw).toBeFocused();
     await expect(row).toContainText('cette sortie seulement');
     await row.scrollIntoViewIfNeeded();
     await shot(page, `wind-alert-${width}x${height}${large ? '-200' : ''}`);
