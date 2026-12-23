@@ -2,6 +2,8 @@
 
 # Kornog
 
+[English version](README.en.md)
+
 Carte météo animée pour la voile, libre et gratuite : **https://ronan-k.github.io/kornog/**
 
 *Kornog*, c'est le vent d'ouest en breton : celui qui amène la météo sur la Bretagne. Kornog fonctionne entièrement dans le navigateur, sur téléphone et sur ordinateur, sans compte, sans publicité et sans serveur à nous.
