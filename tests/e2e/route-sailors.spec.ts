@@ -90,7 +90,7 @@ test('polar plan: one strongest wind, the boat named, a small boat on offer', as
   await page.getByTestId('my-boat').click();
   await page.locator('dialog.boats').getByRole('button', { name: /^Petit voilier de 6 m environ/ }).click();
   const plan = page.locator('.plan').first();
-  await expect(plan.locator('.plan__stats')).toContainText('Petit voilier de 6 m');
+  await expect(plan.locator('.plan__legs .plan__stats')).toContainText('Petit voilier de 6 m');
   const tile = (await plan.locator('.plan__stat', { hasText: 'Vent / rafales max' }).locator('dd').textContent())!;
   const [wind, gust] = tile.match(/\d+/g)!;
   await expect(page.locator('.route__notes')).toContainText(new RegExp(`Vent le plus fort ${wind}\\snd.*rafales jusqu’à ${gust}\\snd`));
