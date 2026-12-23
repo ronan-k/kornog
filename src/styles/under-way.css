@@ -158,6 +158,9 @@
   background: var(--cockpit-fg);
   color: var(--cockpit-bg);
 }
+.turn-back__assumed {
+  margin: 0;
+}
 .turn-back__error {
   margin: 0;
   font-weight: var(--font-weight-bold);
@@ -192,6 +195,28 @@
 .cockpit__source span:empty,
 .cockpit__source [hidden] {
   display: none;
+}
+/* What could not be loaded, once for all the tiles */
+.cockpit__missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--cockpit-gust);
+  border-radius: var(--radius-md);
+}
+.cockpit__missing[hidden] {
+  display: none;
+}
+.cockpit__missing p {
+  flex: 1 1 12rem;
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+}
+.cockpit__missing [aria-disabled='true'] {
+  opacity: 0.6;
 }
 /* Another place or another hour: framed, so that it is not taken for here and now */
 .cockpit__source[data-mine='false'] {

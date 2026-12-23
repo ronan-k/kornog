@@ -71,6 +71,9 @@ export class Cockpit {
   private sourceDetail = h('span');
   private gpsBtn: HTMLButtonElement;
   private source: HTMLElement;
+  private missing: HTMLElement;
+  private missingText = h('p', { role: 'status' });
+  private retryBtn: HTMLButtonElement;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private nightBtn: HTMLButtonElement;
   private closeBtn: HTMLButtonElement;
@@ -88,6 +91,8 @@ export class Cockpit {
     // Outside the body, which is drawn again and again: a button there would lose the focus
     this.gpsBtn = h('button.cockpit__btn', { type: 'button', 'data-testid': 'cockpit-gps', onclick: () => this.live.start() }, icon(ICONS.locate), L('Ma position', 'My position'));
     this.source = h('div.cockpit__source', { 'data-testid': 'cockpit-source' }, h('p', null, this.sourceTitle, this.sourceDetail), this.gpsBtn);
+    this.retryBtn = h('button.cockpit__btn', { type: 'button', onclick: () => this.retry() }, icon(ICONS.refresh), L('Réessayer', 'Try again'));
+    this.missing = h('div.cockpit__missing', { hidden: true, 'data-testid': 'cockpit-missing' }, this.missingText, this.retryBtn);
     this.el = h(
       'section.cockpit',
       { hidden: true, role: 'region', 'aria-label': L('Vue cockpit', 'Cockpit view'), 'data-testid': 'cockpit', 'data-night': String(this.night) },
@@ -95,6 +100,7 @@ export class Cockpit {
       this.nextEvent.el,
       this.turnBack,
       this.source,
+      this.missing,
       this.body
     );
     this.button = h(
@@ -277,8 +283,31 @@ export class Cockpit {
   }
 
   private retry(): void {
+    if (this.retryBtn.getAttribute('aria-disabled') === 'true') return;
+    this.missingText.textContent = L('Chargement de la prévision…', 'Loading the forecast…');
     this.placeKey = '';
     this.refreshPlace();
+  }
+
+  /** One sentence and one retry for all that is missing; the tiles below stay on « — ». */
+  private showMissing(): void {
+    const { wind, rest, sea } = this;
+    const failed = [wind.error, sea.error, rest.error];
+    const loading = [wind, rest, sea].some((p) => !p.error && !p.result);
+    if (failed.some(Boolean)) {
+      const names = [L('vent', 'wind'), L('mer', 'sea'), L('pression', 'pressure')].filter((_, i) => failed[i]);
+      const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} ${L('et', 'and')} ${names.at(-1)}` : names[0];
+      const unknown = `inconnu${wind.error ? '' : 'e'}${names.length > 1 ? 's' : ''}`;
+      const said = L(`Prévision non chargée\u00a0: ${list} ${unknown}.`, `Forecast not loaded: ${list} unknown.`);
+      if (this.missingText.textContent !== said) this.missingText.textContent = said;
+      this.missing.hidden = false;
+    } else if (!loading && !this.missing.hidden) {
+      const focused = document.activeElement === this.retryBtn;
+      this.missing.hidden = true;
+      if (focused) this.closeBtn.focus();
+    }
+    // Pressed again while it loads, it would only ask twice
+    this.retryBtn.setAttribute('aria-disabled', String(loading));
   }
 
   /** A readout tile: small label, big value, small caption. */
@@ -292,10 +321,10 @@ export class Cockpit {
     if (failed) {
       return h(
         'div.cockpit__tile.cockpit__tile--error',
-        { class: cls, role: 'alert' },
+        { class: cls },
         h('p.cockpit__label', null, label),
-        h('p.cockpit__value', null, '—'),
-        h('button.cockpit__btn', { type: 'button', onclick: () => this.retry() }, icon(ICONS.refresh), L('Réessayer', 'Try again'))
+        h('p.cockpit__value', null, h('span', { 'aria-hidden': 'true' }, '—')),
+        h('span.sr-only', null, L('inconnu', 'unknown'))
       );
     }
     return h('div.cockpit__tile.cockpit__tile--pending', { class: cls, 'aria-busy': 'true' }, h('p.cockpit__label', null, label), h('p.cockpit__value', null, h('span.skeleton.cockpit__skeleton', { role: 'status', 'aria-label': L(`Chargement : ${label}`, `Loading: ${label}`) })));
@@ -303,6 +332,7 @@ export class Cockpit {
 
   render(): void {
     if (!this.open) return;
+    this.showMissing();
     const prefs = this.ctx.settings.get().units;
     const merged = mergeForecast(this.wind.result?.data ?? null, this.rest.result?.data ?? null);
     const nodes: Node[] = [];
@@ -408,7 +438,7 @@ export class Cockpit {
           )
         )
       );
-    } else {
+    } else if (!windFailed) {
       nodes.push(h('div.cockpit__strip.cockpit__strip--pending', { 'aria-busy': 'true' }, h('span.skeleton.cockpit__skeleton')));
     }
 

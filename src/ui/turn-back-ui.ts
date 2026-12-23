@@ -22,6 +22,7 @@ import { crossings, crossingText, trackNodes } from '../tools/routing/passages';
 import { before, lineBack, nextWallTime, turnBack, type TurnBackResult } from '../tools/turn-back';
 import { createLineForecast, createWayHome, reachKm, turnBackWords, type TurnBackGoal, type WayHome, type Words } from '../tools/turn-back-plan';
 import { quantisePlace } from './cockpit-data';
+import { advancedFold } from './advanced';
 import { h, icon } from './dom';
 import { ICONS } from './icons';
 import { tieMarks } from './next-event';
@@ -42,6 +43,7 @@ const TICK_MS = 15_000;
 /** The return may end this long after the deadline: the forecast is asked up to there. */
 const AFTER_MS = 12 * 3_600_000;
 const MARGINS = [0, 15, 30, 45, 60, 90, 120];
+const MARGIN_MIN = 30;
 /** Speeds kept to even out the waves, one a position. */
 const SPEEDS = 60;
 
@@ -87,7 +89,7 @@ function readGoal(): TurnBackGoal | null {
   if (!isPlace(v.home) || typeof v.deadlineMs !== 'number' || typeof v.tz !== 'string') return null;
   // The goal of a past outing
   if (Date.now() > v.deadlineMs + AFTER_MS) return null;
-  return { home: v.home, kind: v.kind === 'sunset' ? 'sunset' : 'time', deadlineMs: v.deadlineMs, marginMin: MARGINS.includes(v.marginMin!) ? v.marginMin! : 30, tz: v.tz };
+  return { home: v.home, kind: v.kind === 'sunset' ? 'sunset' : 'time', deadlineMs: v.deadlineMs, marginMin: MARGINS.includes(v.marginMin!) ? v.marginMin! : MARGIN_MIN, tz: v.tz };
 }
 
 function store(key: string, value: unknown): void {
@@ -359,22 +361,42 @@ export class TurnBackControl {
       sunset.input.checked = g?.kind !== 'time';
       time.input.checked = g?.kind === 'time';
       if (g?.kind === 'time') clock.value = new Intl.DateTimeFormat('en-GB', { timeZone: g.tz, hour: '2-digit', minute: '2-digit' }).format(g.deadlineMs);
-      margin.value = String(g?.marginMin ?? 30);
+      margin.value = String(g?.marginMin ?? MARGIN_MIN);
       go.textContent = g ? L('Recalculer', 'Compute again') : L('Calculer', 'Compute');
       stop.hidden = !g;
       error.hidden = true;
+      say();
+      advanced.sync();
     };
+    // The answer depends on them: said, since their controls are folded
+    const assumed = h('p.turn-back__assumed');
+    const say = () => {
+      const home = choices[Number(where.value)]?.name ?? L('lieu inconnu', 'unknown place');
+      const m = Number(margin.value);
+      assumed.textContent = tieMarks(L(`Retour à : ${home}, ${m ? `avec ${m}\u00a0min de marge` : 'sans marge'}.`, `Back to: ${home}, ${m ? `with ${m}\u00a0min to spare` : 'no margin'}.`));
+    };
+    const advanced = advancedFold(
+      { testid: `${testid}-advanced`, changed: () => Number(where.selectedIndex > 0) + Number(margin.value !== String(MARGIN_MIN)), reset: () => {
+        where.selectedIndex = 0;
+        margin.value = String(MARGIN_MIN);
+        say();
+      } },
+      h('label.turn-back__field', null, L('Où', 'Where'), where),
+      h('label.turn-back__field', null, L('Marge de sécurité', 'Safety margin'), margin)
+    );
+    where.addEventListener('change', say);
+    margin.addEventListener('change', say);
     const go = h('button.nav-hud__btn.turn-back__go', { type: 'submit', 'data-testid': `${testid}-start` });
     const stop = h('button.nav-hud__btn', { type: 'button', hidden: true, 'data-testid': `${testid}-stop`, onclick: () => this.clear() }, L('Retirer', 'Remove'));
     const form = h(
       'form.turn-back__form',
       { hidden: true },
       h('fieldset.turn-back__when', null, h('legend', null, L('Être rentré avant', 'Be back before')), sunset.el, h('span.turn-back__time', null, time.el, clock)),
-      h('label.turn-back__field', null, L('Où', 'Where'), where),
-      h('label.turn-back__field', null, L('Marge de sécurité', 'Safety margin'), margin),
+      assumed,
       error,
       h('div.turn-back__row', null, go, stop),
-      notes
+      notes,
+      advanced.root
     );
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -382,6 +404,7 @@ export class TurnBackControl {
       if (!home) {
         error.textContent = L('Aucun lieu de retour : attendez la position GPS ou choisissez un favori.', 'No place to come back to: wait for the GPS position or choose a favourite.');
         error.hidden = false;
+        advanced.open(where);
         return;
       }
       void this.set(home, time.input.checked ? 'time' : 'sunset', clock.value, Number(margin.value)).then((wrong) => {

@@ -116,6 +116,31 @@ describe('the turn-back control', () => {
     view.querySelector<HTMLButtonElement>('[data-testid="turn-start"]')!.click();
   };
 
+  it('asks only for the hour; the place and the margin are said, and folded at the end', async () => {
+    const { view, emit } = setup();
+    emit(at(0));
+    emit(at(6));
+    choose(view, '18:00');
+    await settle();
+    const f = view.querySelector<HTMLDetailsElement>('details.advanced')!;
+    const title = () => plain(f.querySelector('summary')!.textContent);
+    expect(f.open).toBe(false);
+    expect(view.querySelector('form')!.lastElementChild).toBe(f);
+    for (const s of view.querySelectorAll('select')) expect(s.closest('details')).toBe(f);
+    expect(title()).toBe('Réglages avancés');
+    const said = () => plain(view.querySelector('.turn-back__assumed')!.textContent);
+    expect(said()).toMatch(/^Retour à : Départ \(GPS de \d\d:\d\d\), avec 30 min de marge\.$/);
+    const margin = view.querySelectorAll('select')[1];
+    margin.value = '60';
+    margin.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(title()).toBe('Réglages avancés · 1 modifié');
+    expect(said()).toContain('60 min de marge');
+    f.querySelector<HTMLButtonElement>('.advanced__reset')!.click();
+    expect(margin.value).toBe('30');
+    expect(said()).toContain('30 min de marge');
+    view.querySelector<HTMLButtonElement>('[data-testid="turn-stop"]')!.click();
+  });
+
   it('computes from the GPS, and keeps its goal over a reload', async () => {
     const { view, emit } = setup();
     emit(at(0));

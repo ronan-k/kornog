@@ -77,4 +77,54 @@ describe('the cockpit on the GPS', () => {
     expect(plain(cockpit.el.textContent)).toContain('Ma dernière position, il y a 5 min');
     cockpit.setOpen(false);
   });
+
+  it('without a forecast, says once what is missing and offers one retry; the tiles stay unknown, never calm', async () => {
+    const time = Array.from({ length: 72 }, (_, i) => Math.floor(NOW / H) * 3600 + (i - 12) * 3600);
+    const net = { wind: false, others: false };
+    const get = vi.fn(async (url: string) => {
+      const wind = url.includes('wind_gusts_10m');
+      if (!(wind ? net.wind : net.others)) throw new Error('offline');
+      const v = time.map(() => 10);
+      return { data: { timezone: 'Europe/Paris', utc_offset_seconds: 3600, hourly: { time, wind_speed_10m: v, wind_gusts_10m: v, wind_direction_10m: v, pressure_msl: v.map(() => 1013), wave_height: v.map(() => 1), swell_wave_height: v.map(() => 1) } }, fetchedAt: NOW, stale: false };
+    });
+    const live = { state: { status: 'off', fix: null, motion: null, error: null }, start: vi.fn(), subscribe: vi.fn(() => () => {}) };
+    const store = { get: () => ({ time: null, lat: 45, lon: -2, point: null }), on: () => () => {} };
+    const ctx = { client: { get }, store, announce: vi.fn(), loading: { begin: vi.fn(), end: vi.fn(), fail: vi.fn() }, settings: { get: () => ({ units: DEFAULT_UNITS, window: { windMax: 12, gustMax: 15 }, windowChosen: false }) } };
+    const cockpit = new Cockpit(ctx as never, live as never, []);
+    document.body.replaceChildren(cockpit.el);
+    cockpit.setOpen(true);
+    await vi.advanceTimersByTimeAsync(20);
+    const missing = cockpit.el.querySelector<HTMLElement>('[data-testid="cockpit-missing"]')!;
+    const again = () => [...cockpit.el.querySelectorAll('button')].filter((b) => b.textContent === 'Réessayer' && !b.closest('[hidden]'));
+    expect(missing.hidden).toBe(false);
+    expect(plain(missing.querySelector('p')!.textContent)).toBe('Prévision non chargée : vent, mer et pression inconnus.');
+    expect(again()).toHaveLength(1);
+    const tiles = [...cockpit.el.querySelectorAll('.cockpit__tile--error')];
+    expect(tiles).toHaveLength(6);
+    for (const t of tiles) {
+      expect(t.querySelector('.cockpit__value')!.textContent).toBe('—');
+      expect(t.querySelector('button')).toBeNull();
+      expect(t.getAttribute('role')).toBeNull();
+      expect(t.querySelector('.sr-only')!.textContent).toContain('inconnu');
+    }
+    // Nothing is loading any more: no grey bar that says otherwise
+    expect(cockpit.el.querySelector('[aria-busy="true"]')).toBeNull();
+
+    net.wind = true;
+    again()[0].focus();
+    again()[0].click();
+    // The answer comes where the finger was: the button does not go while it loads
+    expect(missing.hidden).toBe(false);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(plain(missing.querySelector('p')!.textContent)).toBe('Prévision non chargée : mer et pression inconnues.');
+    expect(cockpit.el.querySelectorAll('.cockpit__tile--error')).toHaveLength(2);
+    expect(cockpit.el.querySelector('.cockpit__cells')).not.toBeNull();
+    net.others = true;
+    again()[0].focus();
+    again()[0].click();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(missing.hidden).toBe(true);
+    expect(cockpit.el.contains(document.activeElement)).toBe(true);
+    cockpit.setOpen(false);
+  });
 });
