@@ -19,6 +19,17 @@ async function vividShare(page: Page): Promise<number> {
   }, shot.toString('base64'));
 }
 
+test('a storage that never answers does not keep the app from opening', async ({ page }) => {
+  await page.addInitScript(() => {
+    const none = { bytes: 0, done: 0, total: 0 };
+    localStorage.setItem('kornog.offline.v1', JSON.stringify({ regions: [{ id: 'r1', name: 'Rade de Brest', bbox: [-4.6, 48.2, -4.3, 48.4], createdAt: 1, savedAt: 1, windowHours: 24, layers: [], sources: [], places: [], progress: { basemap: none, weather: none, points: none }, missing: [], complete: true, erased: false, persisted: false }] }));
+    const never = () => new Promise<never>(() => {});
+    Object.assign(CacheStorage.prototype, { has: never, open: never, match: never, keys: never });
+  });
+  await page.goto('./');
+  await expect(page.getByRole('slider', { name: 'Heure de la prévision' })).toBeVisible({ timeout: 15_000 });
+});
+
 test('the weather comes back after the phone took the graphics context away', async ({ page }) => {
   await page.goto('/');
   await expect.poll(() => vividShare(page), { timeout: 30_000 }).toBeGreaterThan(0.3);

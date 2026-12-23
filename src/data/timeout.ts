@@ -20,3 +20,15 @@ export function withTimeout(signal: AbortSignal | undefined, ms: number): AbortS
   signal?.addEventListener('abort', onCallerAbort, { once: true });
   return ctl.signal;
 }
+
+/** Resolves when `work` ends, well or badly, and after `ms` at the latest. */
+export function settledWithin(work: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const end = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    work.then(end, end);
+  });
+}

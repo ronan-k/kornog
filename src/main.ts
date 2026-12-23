@@ -23,6 +23,7 @@ import { EarlyWeather, type EarlyStart } from './data/early';
 import { PointClient } from './data/point-client';
 import { RunResolver, storedRunsProvider } from './data/runs';
 import { nearName } from './data/near-name';
+import { settledWithin } from './data/timeout';
 import { WEATHER_ANCHOR, loadBasemap, openBasemap, setBasemapRegionProvider, setPoleFade } from './map/basemap';
 import { firstWeather } from './layers/first-weather';
 import { basemapView, offerChartAtSea } from './map/chart-view';
@@ -80,6 +81,8 @@ const COMPACT_QUERY = '(max-width: 767px), (pointer: coarse) and (max-height: 50
 
 /** How long the connection state must hold before the basemap follows it: a weak signal flaps. */
 const BASEMAP_HOLD_MS = 5000;
+/** Longest wait for the browser to say which saved regions it still holds. */
+const RECONCILE_WAIT_MS = 2000;
 
 /** The Cache API, or undefined where it is missing or refused (insecure context, private mode). */
 function cacheStorage(): CacheStorage | undefined {
@@ -172,7 +175,8 @@ async function boot() {
   const cacheApi = cacheStorage();
   const regions = new RegionStore();
   setPinnedFileStore(regions);
-  if (cacheApi) await regions.reconcile(cacheApi);
+  // A storage slow to answer must not keep the app from opening: the list is put right when it does
+  if (cacheApi) await settledWithin(regions.reconcile(cacheApi), RECONCILE_WAIT_MS);
   const connectivity = new Connectivity(navigator, window);
   const network = reportingFetch(connectivity, early.fetcher);
   const runs = new RunResolver(network, storedRunsProvider(regions));

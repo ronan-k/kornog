@@ -1,7 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { withTimeout } from '../../src/data/timeout';
+import { settledWithin, withTimeout } from '../../src/data/timeout';
 
 afterEach(() => vi.useRealTimers());
+
+describe('settledWithin', () => {
+  it('goes on when the work ends, well or badly, or when it takes too long', async () => {
+    vi.useFakeTimers();
+    await settledWithin(Promise.resolve(), 2000);
+    await settledWithin(Promise.reject(new Error('no storage')), 2000);
+    expect(vi.getTimerCount()).toBe(0);
+    const done = vi.fn();
+    void settledWithin(new Promise(() => {}), 2000).then(done);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toHaveBeenCalled();
+  });
+});
 
 describe('withTimeout', () => {
   it('aborts after the delay without a caller signal', () => {
