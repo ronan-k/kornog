@@ -612,6 +612,20 @@ describe('efficiency slider', () => {
     expect(t.host.textContent).toContain('moins prudent');
     t.close();
   });
+  it('once moved, the plan is made again like after any other setting', async () => {
+    const t = open();
+    await until(() => planOf(t.host));
+    const eta = () => t.host.querySelectorAll('.plan__stat--lead dd')[1]?.textContent;
+    const before = eta();
+    const slider = t.host.querySelector<HTMLInputElement>('input[id^="route-eff"]')!;
+    slider.value = '60';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(planOf(t.host)).toBeNull();
+    await until(() => planOf(t.host));
+    expect(eta()).not.toBe(before);
+    t.close();
+  });
 });
 
 describe('departure, arrival, go', () => {

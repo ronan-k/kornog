@@ -1144,7 +1144,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     showEfficiency();
     myBoat.refresh();
   });
-  effInput.addEventListener('change', () => invalidate());
+  effInput.addEventListener('change', () => redo());
   const stepId = uid('route-step');
   const stepSelect = h('select.input', { id: stepId }, ...STEP_CHOICES_MIN.map((m) => h('option', { value: String(m), selected: m === prefs.stepMin }, m < 60 ? `${m} min` : `${m / 60} h`)));
   stepSelect.addEventListener('change', () => {
