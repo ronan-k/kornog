@@ -87,3 +87,13 @@ test('man overboard from the cockpit, with the keyboard, in red', async ({ page 
   await expect(page.getByTestId('mob')).toBeVisible();
   await expect(page.getByTestId('mob')).toHaveAttribute('data-night', 'true');
 });
+
+test('the cockpit tells the next event, with the forecast it comes from', async ({ page }) => {
+  await gpsOn(page);
+  await page.keyboard.press('c');
+  const next = page.getByTestId('cockpit-next-event');
+  await expect(next).toContainText(/(Rafales|rafales) prévues à 30/);
+  await expect(next).toContainText('Selon');
+  await next.getByRole('button').click();
+  await expect(next.getByRole('list')).toContainText('Les 12 prochaines heures');
+});

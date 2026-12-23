@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_UNITS } from '../../src/data/units';
 import { destination, KM_PER_NM } from '../../src/tools/geo';
 import { Navigator } from '../../src/tools/nav';
 import type { LiveState } from '../../src/tools/position';
@@ -29,7 +30,7 @@ function setup() {
       return () => listeners.delete(l);
     })
   };
-  const ctx = { map: null, announce: vi.fn(), settings: { reducedMotion: () => true }, client: { get: vi.fn(() => new Promise(() => {})) } };
+  const ctx = { map: null, announce: vi.fn(), settings: { reducedMotion: () => true, get: () => ({ window: { windMax: 10, gustMax: 13 }, windowChosen: false, units: DEFAULT_UNITS }) }, client: { get: vi.fn(() => new Promise(() => {})) } };
   const nav = new Navigator(ctx as never, live as never);
   const fix = (p: { lat: number; lon: number }) => {
     live.state = { ...live.state, status: 'active', fix: { lat: p.lat, lon: p.lon, accuracy: 5, t: Date.now() } as never };

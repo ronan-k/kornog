@@ -16,10 +16,14 @@ import { formatCog, formatSog, type LivePosition, type LiveState } from '../tool
 import { h, icon } from './dom';
 import { ICONS } from './icons';
 import { fetchSources, type Sources } from '../panels/sources';
+import { routeAhead } from '../tools/nav';
+import { NextEvent } from './next-event';
 import { beaufortName, indexAt, modelText, pressureTrend, quantisePlace, trendText, windStrip } from './cockpit-data';
 
 const NIGHT_KEY = 'kornog.cockpit.night';
 const REFRESH_MS = 10 * 60_000;
+/** The clock of what is told « now ». */
+const TICK_MS = 10_000;
 
 type Phase = 'wind' | 'rest' | 'sea';
 interface PhaseState<T> {
@@ -58,6 +62,8 @@ export class Cockpit {
   private sources: Sources | null | undefined;
   private seq: Record<Phase, number> = { wind: 0, rest: 0, sea: 0 };
   private body: HTMLElement;
+  private nextEvent: NextEvent;
+  private ticker: ReturnType<typeof setInterval> | undefined;
   private nightBtn: HTMLButtonElement;
   private closeBtn: HTMLButtonElement;
   private refresher: ReturnType<typeof setInterval> | undefined;
@@ -69,10 +75,12 @@ export class Cockpit {
     this.closeBtn = h('button.cockpit__btn', { type: 'button', onclick: () => this.setOpen(false) }, icon(ICONS.close), h('span', null, L('Quitter', 'Exit')));
     this.nightBtn = h('button.cockpit__btn', { type: 'button', 'aria-pressed': String(this.night), onclick: () => this.setNight(!this.night) }, icon(ICONS.moon), h('span', null, L('Mode nuit', 'Night mode')));
     this.body = h('div.cockpit__body');
+    this.nextEvent = new NextEvent(ctx, live, routeAhead, 'cockpit-next-event');
     this.el = h(
       'section.cockpit',
       { hidden: true, role: 'region', 'aria-label': L('Vue cockpit', 'Cockpit view'), 'data-testid': 'cockpit', 'data-night': String(this.night) },
       h('header.cockpit__bar', null, h('h2.cockpit__title', null, 'Cockpit'), h('div.cockpit__actions', null, live.mob?.button(), this.nightBtn, this.closeBtn)),
+      this.nextEvent.el,
       this.body
     );
     this.button = h(
@@ -132,6 +140,7 @@ export class Cockpit {
       this.unsubs.push(
         this.live.subscribe((s) => {
           this.liveState = s;
+          this.showNextEvent();
           this.refreshPlace();
           this.render();
         }),
@@ -147,11 +156,14 @@ export class Cockpit {
       this.placeKey = '';
       this.refreshPlace();
       this.render();
+      this.showNextEvent(true);
+      this.ticker = setInterval(() => this.showNextEvent(), TICK_MS);
       this.closeBtn.focus();
       this.ctx.announce(L('Vue cockpit ouverte. Touche C ou Échap pour la quitter.', 'Cockpit view open. Press C or Esc to leave it.'));
     } else {
       for (const u of this.unsubs.splice(0)) u();
       clearInterval(this.refresher);
+      clearInterval(this.ticker);
       const target = this.opener && this.opener.isConnected ? this.opener : this.button;
       this.opener = null;
       target.focus({ preventScroll: true });
@@ -166,6 +178,12 @@ export class Cockpit {
     if (fix) return { ...quantisePlace(fix.lat, fix.lon), label: L('Ma position (GPS)', 'My position (GPS)') };
     if (s.point) return { lat: s.point.lat, lon: s.point.lon, label: s.point.name ?? L('Point sélectionné', 'Selected point') };
     return { ...quantisePlace(s.lat, s.lon), label: L('Centre de la carte', 'Centre of the map') };
+  }
+
+  /** It is about the boat: without the GPS there is nothing to tell. */
+  private showNextEvent(force = false): void {
+    this.nextEvent.el.hidden = this.liveState.status === 'off';
+    if (!this.nextEvent.el.hidden) this.nextEvent.update(force);
   }
 
   private refreshPlace(): void {

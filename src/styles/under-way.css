@@ -1,0 +1,94 @@
+/*
+ * Lines used under way in the navigation and the cockpit: what comes next, when to turn back.
+ * Colours and sizes come from tokens.css; both screens and their red mode share the cockpit tokens.
+ */
+.next-event {
+  border: 2px solid var(--cockpit-line);
+  border-radius: var(--radius-md);
+  background: var(--cockpit-tile);
+  color: var(--cockpit-fg);
+}
+.next-event[data-tone='watch'] {
+  border-color: var(--cockpit-gust);
+}
+.next-event[data-tone='watch'] .next-event__line {
+  color: var(--cockpit-gust);
+}
+.next-event[hidden] {
+  display: none;
+}
+/* Something unknown or old: never the look of a calm answer */
+.next-event[data-tone='unknown'] {
+  border-style: dashed;
+}
+.next-event__btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--touch-vital);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.next-event__btn:focus-visible {
+  outline: 4px solid var(--cockpit-focus);
+  outline-offset: 2px;
+}
+.next-event__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.next-event__line {
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+}
+.next-event__detail,
+.next-event__list span {
+  font-size: var(--font-size-md);
+  color: var(--cockpit-muted);
+}
+.next-event__detail:empty {
+  display: none;
+}
+.next-event__btn .icon {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+}
+.next-event__btn[aria-expanded='true'] .icon {
+  rotate: 180deg;
+}
+.next-event__list {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-3);
+  list-style: none;
+}
+.next-event__list[hidden] {
+  display: none;
+}
+.next-event__list li {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--cockpit-line);
+}
+
+/* Lying phone: the buttons stand at the top right, the line beside them */
+@media (orientation: landscape) and (max-height: 500px) {
+  .cockpit > .next-event {
+    margin-right: 21rem;
+  }
+  .cockpit > .next-event:not([hidden]) + .cockpit__body > .cockpit__meta {
+    max-width: none;
+    min-height: 0;
+  }
+}

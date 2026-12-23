@@ -16,6 +16,7 @@ import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle } from '../panels/saili
 import { beaufortName, indexAt, quantisePlace } from '../ui/cockpit-data';
 import { clear, h, icon, token } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import { NextEvent, type RouteAhead } from '../ui/next-event';
 import { createBoatFields } from './boat-id';
 import { densify, type LatLon } from './geo';
 import { advanceLegs, bearingDeg, crossTrack, distanceNm, etaMs, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint, startLeg } from './nav-math';
@@ -56,6 +57,10 @@ export function setNavRoute(points: NavPoint[], begin?: () => void): void {
 }
 export function lastNavRoute(): NavPoint[] {
   return lastRoute;
+}
+/** What remains of the route under way, for the cockpit: null when no navigation runs. */
+export function routeAhead(): RouteAhead | null {
+  return navigator_?.ahead() ?? null;
 }
 /** Start navigating the given route. False when there is no navigator or fewer than two points. */
 export function requestNavigation(points: NavPoint[]): boolean {
@@ -111,12 +116,14 @@ export class Navigator {
   private onStyle = () => this.addLayers();
   private r: Record<string, HTMLElement> = {};
   private collapsed = false;
+  private nextEvent: NextEvent;
   private ids = { legs: 'nav-legs', wps: 'nav-wps', line: 'nav-boat-line' };
 
   /** Gives back the weather layer shown before the navigation opened the chart. */
   private restoreLayer: (() => void) | null = null;
 
   constructor(private ctx: AppContext, private live: LivePosition) {
+    this.nextEvent = new NextEvent(ctx, live, () => this.ahead(), 'nav-next-event');
     this.el = this.build();
     this.el.hidden = true;
     live.covers.add(this.el);
@@ -396,8 +403,18 @@ export class Navigator {
     };
   }
 
+  /** The waypoints left, and when the next is reached at the present speed. */
+  ahead(): RouteAhead | null {
+    if (!this.active || this.finished) return null;
+    const w = waypointAhead(this.points, this.next);
+    const fresh = this.state?.fix != null && Date.now() - this.lastFixAt <= SILENT_MS;
+    const etaMs = fresh ? this.compute()?.etaWp ?? null : null;
+    return { points: this.points.slice(this.next), waypoint: etaMs === null ? null : { number: w.number, total: w.total, etaMs } };
+  }
+
   private render(): void {
     if (!this.active) return;
+    this.nextEvent.update();
     const r = this.r;
     const last = this.points.length - 1;
     const fixAge = Date.now() - this.lastFixAt;
@@ -605,6 +622,7 @@ export class Navigator {
       null,
       r.alerts,
       h('div.nav-hud__hero', null, tile(L('Relèvement', 'Bearing'), 'bearing', 'nav-bearing', true), tile(L('Distance', 'Distance'), 'dist', 'nav-dist', true)),
+      this.nextEvent.el,
       h('div.nav-hud__xte', null, h('span.nav-hud__label', null, L('Écart de route', 'Cross-track error')), r.xte, h('div.nav-hud__xte-row', null, h('span', null, L('Bâbord', 'Port')), r.bar, h('span', null, L('Tribord', 'Starboard')))),
       h('div.nav-hud__grid', null,
         h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée point', 'ETA waypoint')), r.etaWp, r.toWp),
