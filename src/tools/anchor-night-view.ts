@@ -5,7 +5,8 @@
 import { L, LOCALE } from '../i18n';
 import { compass, formatValue, type UnitPrefs } from '../data/units';
 import { readWater } from '../map/water-tiles';
-import { h } from '../ui/dom';
+import { h, icon } from '../ui/dom';
+import { ICONS } from '../ui/icons';
 import { loadCoast, MIN_DIRECTION_MS, nightSwell, nightWind, nightWindow, OPEN_M, shelter, type Coast, type NightWind, type Shelter, type Swell, type SwellSeries, type WindSeries } from './anchor-night';
 import { haversine, type LatLon } from './geo';
 import type { ReadTile } from './routing/land-tiles';
@@ -131,8 +132,11 @@ export function nightText(f: NightFacts): NightText {
   const caveat = shored
     ? L('Côte approximative. Inconnus : fond, tenue, houle qui contourne une pointe, rafales locales. La prévision peut se tromper.', 'Approximate coastline. Not known: depth, holding, swell wrapping round a headland, local gusts. The forecast can be wrong.')
     : L('Inconnus : fond, tenue, rafales locales. La prévision peut se tromper.', 'Not known: depth, holding, local gusts. The forecast can be wrong.');
-  return { period, lines, caveat };
+  return { period, lines: lines.map(unbroken), caveat };
 }
+
+/** A figure stays with its unit, and French keeps the colon with its word. */
+const unbroken = (line: string) => line.replace(/(\d) (h|nd|kn|M|NM|m|ft|s)(?![\p{L}])/gu, '$1\u00a0$2').replace(/ :/g, '\u00a0:');
 
 /* ------------------------------------------------------------------ the block */
 
@@ -156,7 +160,14 @@ export function createNightBlock(redraw: () => void, readTile: ReadTile = liveTi
   const period = h('p.scope__note');
   const lines = h('div.scope__night-lines');
   const caveat = h('p.scope__note');
-  const el = h('section.scope__night', { hidden: true, 'data-testid': 'scope-night' }, h('h3', null, L('Cette nuit au mouillage', 'Tonight at anchor')), period, lines, caveat);
+  const title = h('h3', { tabindex: '-1' }, L('Cette nuit au mouillage', 'Tonight at anchor'));
+  const el = h('section.scope__night', { hidden: true, 'data-testid': 'scope-night' }, title, period, lines, caveat);
+  /** The block sits under the form: this line, under the answer, says it is there. */
+  const gist = h('span');
+  const jump = h('button.btn.btn--quiet.scope__night-jump', { type: 'button', hidden: true, 'data-testid': 'scope-night-jump', onclick: () => {
+    el.scrollIntoView?.({ block: 'start' });
+    title.focus({ preventScroll: true });
+  } }, gist, icon(ICONS.chevron));
 
   let coast: { at: LatLon; dirs: string; value: 'pending' | Coast } | null = null;
 
@@ -179,7 +190,7 @@ export function createNightBlock(redraw: () => void, readTile: ReadTile = liveTi
   };
 
   function update(i: NightInput): void {
-    el.hidden = !i.at;
+    el.hidden = jump.hidden = !i.at;
     if (!i.at) return;
     const now = Math.floor(Date.now() / 1000);
     const win = nightWindow(now, i.at.lat, i.at.lon, i.zone);
@@ -200,6 +211,8 @@ export function createNightBlock(redraw: () => void, readTile: ReadTile = liveTi
       swell: nightSwell(i.swell, win.from, win.to),
       savedAt: i.savedAt
     });
+    const gust = wind?.gust ? formatValue(wind.gust.ms, 'speed', i.units) : null;
+    say(gist, unbroken(gust ? L(`Cette nuit : rafales ${gust}`, `Tonight: gusts ${gust}`) : L('Cette nuit au mouillage', 'Tonight at anchor')));
     say(period, t.period);
     say(caveat, t.caveat);
     if (lines.textContent !== t.lines.join('')) lines.replaceChildren(...t.lines.map((l) => h('p', null, l)));
@@ -208,5 +221,5 @@ export function createNightBlock(redraw: () => void, readTile: ReadTile = liveTi
   const reopen = () => {
     if (typeof coast?.value === 'object' && coast.value.state === 'unreadable') coast = null;
   };
-  return { el, update, reopen };
+  return { el, jump, update, reopen };
 }

@@ -912,6 +912,10 @@ html[data-cockpit='on'] body {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
+.scope__night-jump {
+  justify-content: space-between;
+  min-height: var(--touch-target);
+}
 .scope__night h3 {
   margin: 0;
   font-size: var(--font-size-md);

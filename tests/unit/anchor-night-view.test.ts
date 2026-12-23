@@ -89,6 +89,9 @@ describe('« cette nuit au mouillage »', () => {
     expect(read(facts({ wind: null, swell: null })).lines).toEqual(['La prévision ne donne pas le vent de cette nuit ici.']);
     expect(read(facts({ savedAt: at('2026-12-23T08:00:00+01:00') })).period).toBe('De 17 h 20 à demain 9 h · prévision enregistrée à 8 h, pas à jour');
   });
+  it('a figure never parts from its unit', () => {
+    expect(nightText(facts()).lines.join(' ')).not.toMatch(/\d (h|nd|M|m|s)\b| :/);
+  });
   it('by night: from now until this morning', () => {
     const now = at('2026-12-24T02:00:00+01:00');
     expect(read(facts({ now, from: now })).period).toBe('De maintenant à 9 h');

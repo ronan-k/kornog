@@ -217,6 +217,19 @@ describe('« combien de chaîne ? »', () => {
     expect(requests.filter((u) => u.includes('api.open-meteo.com/v1/forecast'))).toHaveLength(1);
   });
 
+  it('a line under the answer leads to the night, with its gusts', async () => {
+    const { scope, flush } = setup();
+    scope.open();
+    await flush();
+    const jump = scope.el.querySelector<HTMLButtonElement>('[data-testid="scope-night-jump"]')!;
+    expect(text(jump)).toBe('Cette nuit : rafales 21 nd');
+    const night = scope.el.querySelector<HTMLElement>('[data-testid="scope-night"]')!;
+    night.scrollIntoView = vi.fn();
+    jump.click();
+    expect(night.scrollIntoView).toHaveBeenCalled();
+    expect(document.activeElement).toBe(night.querySelector('h3'));
+  });
+
   it('without a position or a chosen place, no night', async () => {
     state = { ...state, fix: null };
     const { scope, flush } = setup(null);

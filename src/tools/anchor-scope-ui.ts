@@ -235,7 +235,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     onAlarmOnly();
   } }, L('Alarme seule, sans calcul', 'Alarm only, no calculation'));
 
-  const el = dialogShell(L('Combien de chaîne ?', 'How much chain?'), card, h('div.scope__grid', null, depthField, sounderField, sensorField), stays.row, places.row, hand, boatBox, result, night.el, how, alarmOnly);
+  const el = dialogShell(L('Combien de chaîne ?', 'How much chain?'), card, night.jump, h('div.scope__grid', null, depthField, sounderField, sensorField), stays.row, places.row, hand, boatBox, result, night.el, how, alarmOnly);
   el.classList.add('scope');
   el.dataset.testid = 'scope';
 
