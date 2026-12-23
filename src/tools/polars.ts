@@ -373,6 +373,8 @@ export interface PolarPrefs extends ProSettings {
   /** Isochrone interval, minutes (30 to 180). */
   stepMin: number;
   custom: Polar | null;
+  /** The sailor chose this boat; without it the profile is only the default one (see `boatChosen`). */
+  chosen?: boolean;
   /** Boats chosen by model, latest first: kept whole, so that they need no network. */
   boats: Polar[];
   /** The user's cell edits: the full speeds grid of a profile id (built-in or 'custom'). */
@@ -488,6 +490,7 @@ export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultSto
       motorKn: num(s.motorKn, 1, 30, base.motorKn),
       minAlongKn: num(s.minAlongKn, 0.05, 2, base.minAlongKn),
       marginPct: num(s.marginPct, 0, 50, base.marginPct),
+      ...(s.chosen === true && knownProfile ? { chosen: true } : {}),
       ...(lived ? { lived } : {})
     };
     // Unreadable, or measured on another boat: never left at the whole polar it was standing on
@@ -524,14 +527,17 @@ export function knownBoats(prefs: PolarPrefs): Polar[] {
 
 const MAX_BOATS = 5;
 
+/** Whether the sailor chose the boat the times are for: a default nobody chose must not be named to others. */
+export const boatChosen = (p: PolarPrefs): boolean => !!p.chosen || p.profile !== BUILTIN_POLARS[1].id || !!p.edits[p.profile] || !!p.lived;
+
 /** Prefs with this boat as « my boat ». One chosen by model goes on top of the last ones. */
 export function chooseBoat(from: PolarPrefs, polar: Polar): PolarPrefs {
   // What was measured on one boat says nothing of another
   const prefs = polar.id === from.profile ? from : withoutLived(from);
-  if (!polar.id.startsWith(MODEL_PREFIX)) return { ...prefs, profile: polar.id };
+  if (!polar.id.startsWith(MODEL_PREFIX)) return { ...prefs, profile: polar.id, chosen: true };
   const boats = [polar, ...(prefs.boats ?? []).filter((b) => b.id !== polar.id)].slice(0, MAX_BOATS);
   const edits = Object.fromEntries(Object.entries(prefs.edits).filter(([id]) => !id.startsWith(MODEL_PREFIX) || boats.some((b) => b.id === id)));
-  return { ...prefs, profile: polar.id, boats, edits };
+  return { ...prefs, profile: polar.id, chosen: true, boats, edits };
 }
 
 function sameShape(polar: Polar, grid: unknown): grid is number[][] {

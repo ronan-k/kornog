@@ -44,7 +44,7 @@ import { HomePort } from '../state/home';
 import { encodeState } from '../state/url';
 import { SNAP_FRACTIONS, type Snap } from '../ui/sheet';
 import { boatButton } from './boat-picker';
-import { clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, polarOrigin, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, withMargin, type CalcMode, type Polar, type PolarOrigin } from './polars';
+import { boatChosen, clampEfficiency, isEdited, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, polarOrigin, profilePolar, resolvePolar, sailSettings, savePolarPrefs, STEP_CHOICES_MIN, withMargin, type CalcMode, type Polar, type PolarOrigin } from './polars';
 import { RoutingOverlay } from './routing/overlay';
 import { assumptions, attachField, attachGusts, buildCsv, buildGpx, legsFromIsochrone, legsFromTimeStep, parseGpx, summarize, type PlanLeg } from './routing/plan';
 import { findTileSource, maskBox, WIDEST } from './routing/land-tiles';
@@ -66,6 +66,7 @@ import { createArriveBefore, latestText, suggestedArrival } from './arrive-befor
 import { gateText, passageOf, renderGates } from './gates-view';
 import { openBoard, type BoardInput } from './board-view';
 import { loadBoat } from './boat-id';
+import type { ShoreLeg } from './board-data';
 import { openShore } from './shore-view';
 import { gateCrossings, gateMissed, gatesOn } from './routing/gates';
 import { passHours, steadySail } from './routing/pass-hours';
@@ -815,7 +816,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const link = routeLink();
     // Opened hours later, « now » would be another passage: the departure is always written
     const url = link && !points.some((p) => p.here) ? routeUrl({ ...link, departure: new Date(board.departureMs).toISOString() }) : null;
-    openShore({ model: board.boatModel, from, to: pointLabel(points[points.length - 1]), stops: id === 'fast' ? 0 : points.length - 2, departureMs: board.departureMs, etaMs: board.etaMs, doubt: board.doubt, points: plan.points, url }, shareBtn);
+    openShore({ model: board.boatKnown ? board.boatModel : null, outward: outwardOf(points, board.departureMs), from, to: pointLabel(points[points.length - 1]), stops: id === 'fast' ? 0 : points.length - 2, departureMs: board.departureMs, etaMs: board.etaMs, doubt: board.doubt, points: plan.points, url }, shareBtn);
   }
   const routeUrl = (route: RouteLink | null) => `${location.origin}${location.pathname}?${encodeState({ ...ctx.store.get(), route })}`;
   async function shareRoute() {
@@ -1587,7 +1588,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       assumptions: assumptions(input),
       distUnit: 'NM',
       units: units(),
-      boat: base.label,
+      boat: boatChosen(prefs) ? base.label : L(`profil par défaut : ${base.label}`, `default profile: ${base.label}`),
       multiDay,
       doubt,
       access: ports?.nodes(),
@@ -1620,6 +1621,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     }
     o.board = {
       boatModel: base.label,
+      boatKnown: boatChosen(prefs),
       legs,
       ...summary,
       doubt,
@@ -1637,6 +1639,11 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return node;
   }
 
+  /** The way out, kept while its way back is prepared: both are told ashore. */
+  let outward: (ShoreLeg & { back: string }) | null = null;
+  const places = (list: readonly LatLon[]) => list.map((p) => `${p.lat},${p.lon}`).join(';');
+  const outwardOf = (points: readonly LatLon[], leaveMs: number): ShoreLeg | null => (outward && outward.back === places(points) && outward.departureMs < leaveMs && outward.etaMs > Date.now() ? outward : null);
+
   /** The same route the other way, leaving at the first whole hour after this arrival (margin included). */
   function returnButton(etaMs: number, doubt: ArrivalDoubt | null = null): HTMLElement {
     let leave = (Math.floor(withMargin(departure, etaMs, prefs.marginPct) / HOUR) + 1) * HOUR;
@@ -1647,8 +1654,11 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       'div.route__return',
       null,
       h('button.btn', { type: 'button', onclick: () => {
+        const points = placed();
+        const link = points.some((p) => p.here) ? null : routeLink();
+        outward = { departureMs: departure, etaMs, doubt, url: link && routeUrl({ ...link, departure: new Date(departure).toISOString() }), back: places(points.slice().reverse()) };
         setDeparture(leave);
-        wp.replace(placed().reverse());
+        wp.replace(points.reverse());
         ctx.announce(L(`Route inversée, départ ${dayTimeFmt.format(leave)}. Calcul du retour.`, `Route reversed, departure ${dayTimeFmt.format(leave)}. Calculating the return.`));
       } }, L('Préparer le retour', 'Prepare the return')),
       h('span.muted.small', null, doubt ? L('Même route en sens inverse. L’arrivée n’étant pas fiable, choisissez vous-même l’heure du départ.', 'Same route the other way. As the arrival is not reliable, choose the time of departure yourself.') : L(`Même route en sens inverse, départ ${dayTimeFmt.format(leave)}, à changer selon votre escale.`, `Same route the other way, departure ${dayTimeFmt.format(leave)}, to change to suit your stopover.`))

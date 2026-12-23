@@ -8,7 +8,7 @@ import { dialogShell } from '../ui/dialogs';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import type { ArrivalDoubt } from './arrival';
-import { shoreText, zoneNote } from './board-data';
+import { shoreText, zoneNote, type ShoreLeg } from './board-data';
 import { loadBoat, saveBoat } from './boat-id';
 import { frenchWaters } from './french-waters';
 import type { LatLon } from './geo';
@@ -18,7 +18,10 @@ const WHO_KEY = 'kornog.crew.v1';
 const ALARM_MS = 3 * 3_600_000;
 
 export interface ShoreContext {
-  model: string;
+  /** Null while no boat was chosen: a default is not named. */
+  model: string | null;
+  /** The way out, when this passage is the way back prepared from it. */
+  outward?: ShoreLeg | null;
   from: string;
   to: string;
   stops: number;
@@ -110,6 +113,7 @@ export function openShore(ctx: ShoreContext, back: HTMLElement | null): void {
     h('p.shore__note', null, L('Kornog n’envoie rien et ne garde aucun contact : c’est vous qui envoyez ce texte. Prévenez aussi à l’arrivée.', 'Kornog sends nothing and keeps no contact: you send this text yourself. Tell them when you arrive, too.')),
     h('label.field', null, L('Qui est à bord (facultatif)', 'Who is on board (optional)'), who),
     h('label.field', null, L('Nom du bateau (facultatif)', 'Name of the boat (optional)'), name),
+    ctx.model ? null : h('p.shore__note', null, L('Vous n’avez pas choisi de bateau : aucun modèle n’est écrit. Donnez son nom, ou choisissez-le dans l’itinéraire.', 'You have not chosen a boat: no model is written. Give its name, or choose it in the route.')),
     h('label.field', null, L('Sans nouvelles, donner l’alerte à', 'With no news, raise the alarm at'), alarm),
     error,
     text,

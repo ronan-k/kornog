@@ -62,7 +62,7 @@ describe('the text for someone ashore', () => {
   const base = { who: 'Ronan et Léa', boat: 'Gwalarn', model: 'First 31.7', from: 'Brest', to: 'Camaret', stops: 0, departureMs: at(14), etaMs: at(17, 20), alarmMs: at(20, 20), waters: 'all' as const, url: 'https://kornog.test/?r=1', zone: null };
   it('says who, where, when, and what to do', () => {
     expect(flat(shoreText(base))).toBe(
-      ['Sortie en mer', 'À bord : Ronan et Léa', 'Bateau : Gwalarn (First 31.7)', 'Trajet : Brest → Camaret', 'Départ : jeudi 17 décembre à 14:00', 'Arrivée prévue : jeudi 17 décembre vers 17:20', 'Si pas de nouvelles jeudi 17 décembre à 20:20, appelle le CROSS au 196.', 'La route : https://kornog.test/?r=1'].join('\n')
+      ['Sortie en mer', 'À bord : Ronan et Léa', 'Bateau : Gwalarn (First 31.7)', 'Trajet : Brest → Camaret', 'Départ : jeudi 17 décembre à 14:00', 'Arrivée prévue : jeudi 17 décembre vers 17:20', 'Si pas de nouvelles jeudi 17 décembre à 20:20, appelle le CROSS au 196.', 'Ce message ne couvre que ce trajet : un retour éventuel n’est pas compris.', 'La route : https://kornog.test/?r=1'].join('\n')
     );
   });
   it('leaves out what is not known', () => {
@@ -78,7 +78,7 @@ describe('the text for someone ashore', () => {
     expect(flat(shoreText({ ...base, waters: 'part' }))).toContain('appelle le CROSS au 196 (eaux françaises) ou les secours en mer du pays.');
   });
   it('one line per item, whatever is typed', () => {
-    expect(shoreText({ ...base, who: 'Ronan\nBateau : autre' }).split('\n')).toHaveLength(8);
+    expect(shoreText({ ...base, who: 'Ronan\nBateau : autre' }).split('\n')).toHaveLength(9);
   });
 });
 

@@ -43,7 +43,7 @@ function forecast(url: string) {
   return Array.from({ length: n }, () => one);
 }
 
-function open(points = [A, B]) {
+function open(points: { lat: number; lon: number; name?: string }[] = [A, B]) {
   const settings = new SettingsStore({ getItem: () => null, setItem: () => undefined });
   settings.update({ units: { ...settings.get().units, speed: 'kt' } });
   const notices = new Notices();
@@ -449,6 +449,32 @@ describe('return trip', () => {
     expect(dep()).toBeGreaterThan(before + H);
     expect(dep() % H).toBe(0);
     await until(() => planOf(t.host) && planOf(t.host) !== first);
+    t.close();
+  });
+});
+
+describe('the text ashore', () => {
+  const told = async (t: ReturnType<typeof open>) => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    t.press('Prévenir quelqu’un à terre');
+    await until(() => document.querySelector('.shore'));
+    const text = document.querySelector('.shore__text')!.textContent!;
+    document.querySelector('.shore')!.remove();
+    return text;
+  };
+  it('names no boat nobody chose, covers one leg, then both once the return is prepared', async () => {
+    const t = open([{ ...A, name: 'La Trinité' }, { ...B, name: 'Houat' }]);
+    await until(() => planOf(t.host));
+    const out = await told(t);
+    expect(out).not.toMatch(/Bateau|Croiseur/);
+    expect(out).toContain('ne couvre que ce trajet');
+    const first = planOf(t.host);
+    t.press('Préparer le retour');
+    await until(() => planOf(t.host) && planOf(t.host) !== first);
+    const back = await told(t);
+    expect(back).toMatch(/Aller : La Trinité → Houat\nDépart : .*\nArrivée prévue : .*\nRetour : Houat → La Trinité\nDépart : .*\nArrivée prévue : /);
+    expect(back.match(/Si pas de nouvelles/g)).toHaveLength(1);
+    expect(back).not.toContain('ne couvre que');
     t.close();
   });
 });

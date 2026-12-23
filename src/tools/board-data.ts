@@ -124,12 +124,20 @@ export function zoneNote(ms: number, w: Waters, zone = Intl.DateTimeFormat().res
   return `UTC${min < 0 ? '−' : '+'}${Math.floor(Math.abs(min) / 60)}${rest ? `:${String(rest).padStart(2, '0')}` : ''}`;
 }
 
+/** One passage of the outing. */
+export interface ShoreLeg {
+  departureMs: number;
+  etaMs: number;
+  doubt: ArrivalDoubt | null;
+  url: string | null;
+}
+
 export interface ShoreInput {
   who: string;
   /** Its name, as typed; may be empty. */
   boat: string;
-  /** Its model, or the profile the times are for. */
-  model: string;
+  /** Its model; null while the sailor has not chosen one. */
+  model: string | null;
   from: string;
   to: string;
   stops: number;
@@ -137,6 +145,8 @@ export interface ShoreInput {
   etaMs: number;
   /** Set when a contrary stream takes the hour of arrival away: it is then not written. */
   doubt?: ArrivalDoubt | null;
+  /** The way out, when this passage is the way back prepared from it. */
+  outward?: ShoreLeg | null;
   alarmMs: number;
   waters: Waters;
   /** Link to the route; null when it cannot be given. */
@@ -146,10 +156,19 @@ export interface ShoreInput {
 
 const line = (s: string) => s.replace(/\s+/g, ' ').trim();
 
+const hours = ({ departureMs, etaMs, doubt }: Pick<ShoreInput, 'departureMs' | 'etaMs' | 'doubt'>): string[] => [
+  L(`Départ : ${dayLong.format(departureMs)} à ${hm.format(departureMs)}`, `Departure: ${dayLong.format(departureMs)} at ${hm.format(departureMs)}`),
+  doubt
+    ? L(`Arrivée : ${doubt.blocked ? 'pas d’heure' : 'heure non fiable'}, courant contraire ${doubt.where}`, `Arrival: ${doubt.blocked ? 'no time' : 'time not reliable'}, foul stream ${doubt.where}`)
+    : L(`Arrivée prévue : ${dayLong.format(etaMs)} vers ${hm.format(etaMs)}`, `Expected arrival: ${dayLong.format(etaMs)} around ${hm.format(etaMs)}`)
+];
+
 /** The text the sailor sends: one fact per line, readable in any messaging app. */
 export function shoreText(i: ShoreInput): string {
   const who = line(i.who);
-  const boat = line(i.boat);
+  const boat = [line(i.boat), i.model].filter(Boolean);
+  const { outward } = i;
+  const [from, to] = [line(i.from), line(i.to)];
   const stops = i.stops ? L(` (${i.stops} étape${i.stops > 1 ? 's' : ''})`, ` (${i.stops} stop${i.stops > 1 ? 's' : ''})`) : '';
   const alarm = L(`Si pas de nouvelles ${dayLong.format(i.alarmMs)} à ${hm.format(i.alarmMs)}`, `If you have no news by ${hm.format(i.alarmMs)} on ${dayLong.format(i.alarmMs)}`);
   const call = {
@@ -158,15 +177,17 @@ export function shoreText(i: ShoreInput): string {
     none: L('préviens les secours en mer du pays (en mer : VHF 16).', 'alert the sea rescue service of the country (at sea: VHF 16).')
   }[i.waters];
   return [
-    L('Sortie en mer', 'Passage at sea'),
+    outward ? L('Sortie en mer, aller et retour', 'Passage at sea, there and back') : L('Sortie en mer', 'Passage at sea'),
     who && L(`À bord : ${who}`, `On board: ${who}`),
-    L(`Bateau : ${boat ? `${boat} (${i.model})` : i.model}`, `Boat: ${boat ? `${boat} (${i.model})` : i.model}`),
-    L(`Trajet : ${line(i.from)} → ${line(i.to)}${stops}`, `Route: ${line(i.from)} → ${line(i.to)}${stops}`),
-    L(`Départ : ${dayLong.format(i.departureMs)} à ${hm.format(i.departureMs)}`, `Departure: ${dayLong.format(i.departureMs)} at ${hm.format(i.departureMs)}`),
-    i.doubt ? L(`Arrivée : ${i.doubt.blocked ? 'pas d’heure' : 'heure non fiable'}, courant contraire ${i.doubt.where}`, `Arrival: ${i.doubt.blocked ? 'no time' : 'time not reliable'}, foul stream ${i.doubt.where}`) : L(`Arrivée prévue : ${dayLong.format(i.etaMs)} vers ${hm.format(i.etaMs)}`, `Expected arrival: ${dayLong.format(i.etaMs)} around ${hm.format(i.etaMs)}`),
+    boat.length && L(`Bateau : ${boat.length > 1 ? `${boat[0]} (${boat[1]})` : boat[0]}`, `Boat: ${boat.length > 1 ? `${boat[0]} (${boat[1]})` : boat[0]}`),
+    ...(outward ? [L(`Aller : ${to} → ${from}${stops}`, `Way out: ${to} → ${from}${stops}`), ...hours(outward)] : []),
+    outward ? L(`Retour : ${from} → ${to}${stops}`, `Way back: ${from} → ${to}${stops}`) : L(`Trajet : ${from} → ${to}${stops}`, `Route: ${from} → ${to}${stops}`),
+    ...hours(i),
     i.zone && L(`Heures données en ${i.zone}`, `Times are in ${i.zone}`),
     `${alarm}, ${call}`,
-    i.url && L(`La route : ${i.url}`, `The route: ${i.url}`)
+    !outward && L('Ce message ne couvre que ce trajet : un retour éventuel n’est pas compris.', 'This message covers this passage only: a way back, if any, is not included.'),
+    outward?.url && L(`La route aller : ${outward.url}`, `The route out: ${outward.url}`),
+    i.url && (outward ? L(`La route retour : ${i.url}`, `The route back: ${i.url}`) : L(`La route : ${i.url}`, `The route: ${i.url}`))
   ]
     .filter(Boolean)
     .join('\n');

@@ -41,6 +41,11 @@ describe('the page taken aboard', () => {
     expect(t).toContain('Goulet : vous y passez à 14:20.');
     expect(t).toContain('Danger : roche.');
   });
+  it('a boat nobody chose is not on the first line, the profile of the times is said at the foot', () => {
+    const el = renderBoard(input({ boatKnown: false, boatName: '', boatModel: 'Croiseur 36 pieds' }));
+    expect(flat(el.querySelector('header')!.textContent)).not.toMatch(/Croiseur| · $/);
+    expect(flat(el.textContent)).toContain('Durées calculées pour un profil par défaut (Croiseur 36 pieds) : aucun bateau n’a été choisi.');
+  });
   it('gives the tides of both ends, and says when to renew the forecast', () => {
     const el = renderBoard(input());
     expect(flat(el.querySelector('.board__tides')?.textContent)).toMatch(/Départ, marée de Brest.*PM \d\d:\d\d.*BM \d\d:\d\d.*Arrivée, marée de/);

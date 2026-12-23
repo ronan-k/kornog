@@ -23,8 +23,10 @@ export interface BoardInput {
   to: string;
   /** Its name as kept on this device; may be empty. */
   boatName: string;
-  /** Its model, or the profile the times are for. */
+  /** The profile the times are for. */
   boatModel: string;
+  /** False while that profile is only the default one: it is then not given as the boat. */
+  boatKnown?: boolean;
   legs: PlanLeg[];
   /** The name of a point of the table (« 2 »), when it has one. */
   nameOf: (label: string) => string | undefined;
@@ -122,7 +124,8 @@ export function renderBoard(input: BoardInput): HTMLElement {
   const fact = (label: string, value: string, sub?: string) => h('div', null, h('dt', null, label), h('dd', null, value, sub ? h('span', null, sub) : null));
   const arrival = sameDay(departureMs, etaMs) ? hm : dayHm;
   const why = end.why === 'before' ? L('donc avant votre départ', 'so before you leave') : end.why === 'past' ? L('heure déjà dépassée : recalculez la route', 'that time has passed: calculate the route again') : null;
-  const { doubt } = input;
+  const { doubt, boatKnown = true } = input;
+  const boat = !boatKnown ? input.boatName : input.boatName ? `${input.boatName} (${input.boatModel})` : input.boatModel;
   const wrong = input.gates.filter((g) => g.danger).map((g) => g.text);
   const passes = input.gates.filter((g) => !g.danger);
   // What makes this passage unwise is read before its hours
@@ -130,7 +133,7 @@ export function renderBoard(input: BoardInput): HTMLElement {
   return h(
     'article.board',
     null,
-    h('header', null, h('h2', null, `${input.from} → ${input.to}`), h('p', null, `${dateLong.format(departureMs)} · ${input.boatName ? `${input.boatName} (${input.boatModel})` : input.boatModel}`)),
+    h('header', null, h('h2', null, `${input.from} → ${input.to}`), h('p', null, `${dateLong.format(departureMs)}${boat ? ` · ${boat}` : ''}`)),
     top.length ? h('section.board__passes.board__first', null, h('h3', null, L('Passages à courant', 'Tidal passages')), h('ul', null, ...top.map((t) => h('li.board__danger', null, t)))) : null,
     h(
       'dl.board__facts',
@@ -148,6 +151,7 @@ export function renderBoard(input: BoardInput): HTMLElement {
     passes.length ? h('section.board__passes', null, h('h3', null, L('Passages à courant', 'Tidal passages')), h('ul', null, ...passes.map((g) => h('li', null, g.text)))) : null,
     tidesNode(input),
     input.warnings.length ? h('section.board__warnings', null, h('h3', null, L('À savoir', 'To know')), h('ul', null, ...input.warnings.map((w) => h('li', { class: w.danger ? 'board__danger' : undefined }, w.text)))) : null,
+    boatKnown ? null : h('p.board__model', null, L(`Durées calculées pour un profil par défaut (${input.boatModel}) : aucun bateau n’a été choisi.`, `Durations calculated for a default profile (${input.boatModel}): no boat was chosen.`)),
     h(
       'p.board__model',
       null,
