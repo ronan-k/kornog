@@ -49,6 +49,21 @@ describe('isochroneRoute with land', () => {
     if (r.ok) expect(pathClear(grid, water(grid), r.path)).toBe(true);
   });
 
+  it('counts the time of every change of tack it reports in a passage, beating included', () => {
+    // North up a passage 200 m wide, then east, close to the wind
+    const bend = (p: LatLon) => !box(47.1, -3.8026, 47.2, -3.8)(p) && !box(47.1982, -3.8026, 47.2, -3.6)(p);
+    const [start, end] = [{ lat: 47.12, lon: -3.8013 }, { lat: 47.1991, lon: -3.65 }];
+    const eta = (loss: number) => {
+      const { r } = sail(bend, { start, end, wind: uniform(12, 80), settings: { tackLossS: loss, gybeLossS: loss } });
+      if (!r.ok) throw new Error(r.error.message);
+      return r;
+    };
+    const [free, dear] = [eta(0), eta(120)];
+    expect(dear.path.some((p) => p.mode === 'tack')).toBe(true);
+    expect(dear.lostS).toBeGreaterThan(0);
+    expect((dear.etaMs - free.etaMs) / 1000).toBeCloseTo(dear.lostS, -1);
+  });
+
   it('gets out of crooked creeks one to three cells wide, where every line grazes the banks', () => {
     // A small generator, so that the creeks are the same at every run
     let seed = 7;

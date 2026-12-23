@@ -163,7 +163,8 @@ describe('final approach with a cross current', () => {
     const via = r.path[r.path.length - 2];
     const last = r.path[r.path.length - 1];
     // Re-sail the second board through the water from the via point, then let the current carry it
-    const dur = last.tMs - via.tMs;
+    // The tack at the via point comes first, and costs its time
+    const dur = last.tMs - via.tMs - r.lostS * 1000;
     const p = driftDestination(destination(via, last.heading!, (last.boatKn! * KM_PER_NM * dur) / H), { kn: 1.5, to: 90 }, dur);
     expect(haversine(p, end)).toBeLessThan(0.15);
   });

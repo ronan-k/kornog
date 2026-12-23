@@ -11,6 +11,10 @@
  * follows the shortest way by water, bend after bend. Near the coast the step is halved, down to a
  * quarter. The mask is the basemap's coastline only: no depths, rocks, buoys, traffic lanes, tides.
  *
+ * Wind and current are read at the middle of each sub-step, so that a wind that falls or a stream that
+ * turns is counted as it does; the last miles are sailed in shorter sub-steps still, and when they do
+ * not fit in the step after all the search goes on.
+ *
  * The surface current, when given, is added to the boat's motion through the water at every
  * sub-step (positions are over the ground). Not modelled: the coast when no mask is given, waves,
  * the wind felt over moving water; a tack or gybe costs the time set in the pro settings (a minute
@@ -18,16 +22,24 @@
  */
 import { L } from '../../i18n';
 import { trueWindAngle } from '../../panels/sailing';
-import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
-import { adjustPolar, bestVmg, DEFAULT_SAIL, directSpeed, sailSpeed, type Polar, type SailSettings } from '../polars';
+import { bearing, deg, destination, haversine, KM_PER_NM, rad, type LatLon } from '../geo';
+import { adjustPolar, bestVmg, DEFAULT_SAIL, directSpeed, MAX_EFFICIENCY, sailSpeed, type LegSpeed, type Polar, type SailSettings } from '../polars';
 import { dayHm } from '../route-time';
 import { driftDestination, groundAlongKn, type CurrentAt, type CurrentFn } from './current';
 import { between, cellCentre, cellIndex, cellKm, distanceField, downhillOnce, fieldAt, nextInSight, segmentClear, STRAIGHT_KM, type LandGrid } from './land-grid';
-import type { WindFn } from './wind';
+import type { WindAt, WindFn } from './wind';
 
 const HOUR = 3_600_000;
 const HALF_HOUR = HOUR / 2;
 const MIN_SPEED_KN = 0.05;
+/** A wind that changes by more than this share of itself from one sub-step to the next is read twice as often. */
+const WIND_JUMP = 0.16;
+/** The last miles are sailed in sub-steps no longer than this. */
+const APPROACH_MS = 10 * 60_000;
+/** Speed assumed to place the middle of a first sub-step, before any is known. */
+const USUAL_KN = 5;
+/** No stream on open water is expected to gain more than this within one step, knots. */
+const STREAM_GAIN_KN = 4;
 const SECTOR_DEG = 2;
 /** Near the coast the step is halved at most this many times. */
 const MAX_HALVINGS = 2;
@@ -151,6 +163,8 @@ interface Env {
   current: CurrentFn;
   polar: Polar;
   sail: SailSettings;
+  /** Faster than the boat ever sails, knots. */
+  topKn: number;
   clear: Clear;
   /** Nothing but water in a straight line to the destination. */
   seesEnd: (p: LatLon) => boolean;
@@ -174,6 +188,21 @@ interface Expansion {
 const norm180 = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
 const norm360 = (d: number) => ((d % 360) + 360) % 360;
 const sideOf = (twd: number, heading: number): 1 | -1 => (norm180(twd - heading) >= 0 ? 1 : -1);
+
+/** Two segments that meet on different tacks: a tack close to the wind, a gybe away from it. */
+const turnBetween = (a: { side: number; twa: number }, b: { side: number; twa: number }): 'tack' | 'gybe' | null => (a.side === b.side ? null : (a.twa + b.twa) / 2 < 90 ? 'tack' : 'gybe');
+
+/** Time lost to change tack at a node before a segment on this side at this angle; none at the start. */
+function turnMs(sail: SailSettings, node: Node, side: 1 | -1, twa: number): number {
+  const turn = node.parent && turnBetween(node, { side, twa });
+  return turn ? (turn === 'tack' ? sail.tackLossS : sail.gybeLossS) * 1000 : 0;
+}
+
+/** How far apart two winds are, speed and direction together, knots. */
+const windGapKn = (a: WindAt, b: WindAt): number => Math.sqrt(Math.max(0, a.twsKn ** 2 + b.twsKn ** 2 - 2 * a.twsKn * b.twsKn * Math.cos(rad(a.twd - b.twd))));
+
+/** Where the boat will be half a sub-step after `p`, going on as it did since `from`: only to read the wind there. */
+const halfAhead = (from: LatLon, p: LatLon): LatLon => (Math.abs(p.lon - from.lon) > 180 ? p : { lat: p.lat + (p.lat - from.lat) / 2, lon: p.lon + (p.lon - from.lon) / 2 });
 
 export function isochroneRoute(input: IsochroneInput): IsochroneResult {
   const { start, end, departureMs, efficiency, wind, land } = input;
@@ -226,15 +255,15 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
     if (s.next === undefined) s.next = nextInSight(land.grid, land.passable, field, p, down);
     return s.next;
   };
-  const env: Env = { end, wind, current, polar, sail, clear, seesEnd: (p) => sight(p).end, next, hop, partway };
+  const topKn = Math.max(sail.motorKn, Math.max(...polar.speeds.map((row) => Math.max(...row))) * MAX_EFFICIENCY ** 2);
+  const env: Env = { end, wind, current, polar, sail, topKn, clear, seesEnd: (p) => sight(p).end, next, hop, partway };
   let front: Ranked[] = [{ ...start, tMs: departureMs, parent: null, heading: rhumb, twa: 0, twsKn: 0, boatKn: 0, side: 1, remaining: totalKm }];
 
   /** Every point the front can reach in `dtMs`, the best one per sector. */
   const expand = (dtMs: number): Expansion => {
     const dtH = dtMs / HOUR;
     // Wind is read again every half hour or so along the step, not once at its start
-    const subSteps = Math.min(4, Math.max(1, Math.ceil(dtMs / HALF_HOUR)));
-    const subMs = dtMs / subSteps;
+    const usualSteps = Math.min(4, Math.max(1, Math.ceil(dtMs / HALF_HOUR)));
     const out: Expansion = { best: new Map(), arrival: null, gap: false, cramped: false };
     const lead = Math.min(...front.map((n) => n.remaining));
     const arrive = (n: Node | null) => {
@@ -250,50 +279,56 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
       if (!held || remaining < held.remaining) out.best.set(key, { ...n, remaining });
     };
     for (const node of front) {
-      const w = wind(node, node.tMs);
+      const inSight = env.seesEnd(node);
+      const remainKm = haversine(node, end);
+      // The destination may be reachable within this step, tacking or gybing if need be (exact arrival time)
+      if (inSight) arrive(approach(env, node, remainKm, dtMs));
+      const [w0, w1] = [wind(node, node.tMs), wind(node, node.tMs + dtMs)];
+      const subSteps = w0 && w1 && windGapKn(w0, w1) > WIND_JUMP * Math.max(w0.twsKn, w1.twsKn) * usualSteps ? 2 * usualSteps : usualSteps;
+      const subMs = dtMs / subSteps;
+      const w = wind(node, node.tMs + subMs / 2);
       if (!w) {
         out.gap = true;
         continue;
       }
-      const c0 = current(node, node.tMs);
-      const inSight = env.seesEnd(node);
+      const c0 = current(node, node.tMs + subMs / 2);
       const aim = inSight ? end : env.next(node);
       if (!aim) continue;
       const course = bearing(node, aim);
-      const remainKm = haversine(node, end);
-      // The destination may be reachable within this step, tacking or gybing if need be (exact arrival time)
-      if (inSight) arrive(approach(env, node, w.twd, w.twsKn, remainKm, dtMs, c0));
       let blocked = false;
       for (const hd of headingFan(course, w.twd, polar, w.twsKn, headingStep, land ? 180 : 90)) {
         const twa = trueWindAngle(hd, w.twd);
         const firstSpeed = directSpeed(polar, twa, w.twsKn, sail);
         const first = firstSpeed.kn;
         if (first < MIN_SPEED_KN) continue;
-        if (inSight && hd === course && groundAlongKn(first, hd, c0) * KM_PER_NM * dtH >= remainKm) continue;
         // Sail the step in short sub-steps, reading the wind again where the boat has got to
         let p: LatLon = node;
+        let from: LatLon = node;
         let sumKn = 0;
         let ok = true;
         const side = sideOf(w.twd, hd);
         // Changing tack costs a minute: without it the search zig-zags for nothing
-        const lost = node.parent && side !== node.side ? (twa < 90 ? sail.tackLossS : sail.gybeLossS) * 1000 : 0;
+        const lost = turnMs(sail, node, side, twa);
         for (let k = 0; k < subSteps && ok; k++) {
-          const tk = node.tMs + k * subMs;
-          const wk = k === 0 ? w : wind(p, tk);
+          const tk = node.tMs + (k + 0.5) * subMs;
+          const at = k === 0 ? node : halfAhead(from, p);
+          const wk = k === 0 ? w : wind(at, tk);
           if (!wk) {
             ok = false;
             out.gap = true;
             break;
           }
-          const kn = directSpeed(polar, trueWindAngle(hd, wk.twd), wk.twsKn, sail).kn;
+          const kn = k === 0 ? first : directSpeed(polar, trueWindAngle(hd, wk.twd), wk.twsKn, sail).kn;
           sumKn += kn;
-          const ck = k === 0 ? c0 : current(p, tk);
-          const from = p;
+          const ck = k === 0 ? c0 : current(at, tk);
+          from = p;
           p = destination(p, hd, (kn * KM_PER_NM * Math.max(0, k === 0 ? subMs - lost : subMs)) / HOUR);
           // The water carries the boat for the whole sub-step, manoeuvre included
           p = driftDestination(p, ck, subMs);
           ok = clear(from, p);
         }
+        // Past the destination, on the very line to it: the approach has that arrival
+        if (inSight && hd === course && haversine(node, p) >= remainKm) continue;
         // The segment is drawn straight from the node: that line must be clear too
         if (ok && land && subSteps > 1) ok = clear(node, p);
         if (!ok) {
@@ -386,6 +421,9 @@ function headingFan(course: number, windFrom: number, polar: Polar, twsKn: numbe
   return out;
 }
 
+/** Time to sail a distance at a speed, ms. */
+const sailMs = (km: number, kn: number) => (km / (kn * KM_PER_NM)) * HOUR;
+
 /**
  * One step along the shortest way by water, turning where it turns. Close to the wind or dead
  * downwind the speed is the one made good by tacking or gybing along it, as on a fixed route; the
@@ -401,20 +439,21 @@ function followStep(env: Env, from: Node, dtMs: number): { last: Node | null; ar
     const inSight = !closeUp && env.seesEnd(node);
     const aim = inSight ? env.end : closeUp ? env.hop(node) : env.next(node);
     if (!aim) return stuck;
-    const w = env.wind(node, node.tMs);
-    if (!w) return { ...stuck, gap: true };
-    const cur = env.current(node, node.tMs);
     const km = haversine(node, aim);
+    // The wind is read again at least every half hour, at the middle of the time it serves
+    const roomMs = Math.min(until - node.tMs, HALF_HOUR);
+    const midMs = node.tMs + Math.min(roomMs, sailMs(km, node.sogKn || USUAL_KN)) / 2;
+    const w = env.wind(node, midMs);
+    if (!w) return { ...stuck, gap: true };
+    const cur = env.current(node, midMs);
     const heading = bearing(node, aim);
     const twa = trueWindAngle(heading, w.twd);
     const ls = sailSpeed(polar, twa, w.twsKn, sail);
     const sog = groundAlongKn(ls.alongKn, heading, cur);
     if (sog < MIN_SPEED_KN) return stuck;
     const side = sideOf(w.twd, heading);
-    const lostMs = node.parent && side !== node.side && ls.mode === 'direct' ? (twa < 90 ? sail.tackLossS : sail.gybeLossS) * 1000 : 0;
-    // The wind is read again at least every half hour
-    const roomMs = Math.min(until - node.tMs, HALF_HOUR);
-    const needMs = lostMs + (km / (sog * KM_PER_NM)) * HOUR;
+    const lostMs = turnMs(sail, node, side, twa);
+    const needMs = lostMs + sailMs(km, sog);
     const whole = needMs <= roomMs;
     const usedMs = Math.max(1, whole ? needMs : roomMs);
     const to = whole ? aim : env.partway(node, aim, (sog * KM_PER_NM * Math.max(0, usedMs - lostMs)) / HOUR / km);
@@ -434,64 +473,153 @@ function followStep(env: Env, from: Node, dtMs: number): { last: Node | null; ar
 
 const sinDeg = (d: number) => Math.sin((d * Math.PI) / 180);
 
-/**
- * Arrival at `end` within one step. Head to wind or dead downwind the leg is sailed as two
- * boards on the best-VMG headings (see legSpeed); that intermediate point is returned so the drawn
- * route shows the tack. When a board would touch land, the other order is tried, then more and
- * shorter boards (each extra manoeuvre costing its time); null when none is clear.
- */
-function approach(env: Env, node: Node, twd: number, twsKn: number, remainKm: number, dtMs: number, cur: CurrentAt | null): Node | null {
-  const { end, polar, sail } = env;
-  const toEnd = bearing(node, end);
-  const twa = trueWindAngle(toEnd, twd);
-  const ls = sailSpeed(polar, twa, twsKn, sail);
-  if (ls.alongKn < MIN_SPEED_KN) return null;
-  // Over the ground: the current helps or hinders along the line, its cross set is steered out
-  const sog = groundAlongKn(ls.alongKn, toEnd, cur);
-  if (sog < MIN_SPEED_KN) return null;
-  let durMs = (remainKm / (sog * KM_PER_NM)) * HOUR;
-  // With a current, sail through the water towards where the end will have drifted from: the
-  // water-frame aim point, found by a few fixed-point passes (heading, speed and duration agree)
-  let aimHd = toEnd;
-  let water = ls;
+/** A boat held on a line over the ground: it heads up into the cross set. Null when the stream does not let it. */
+function holdLine({ polar, sail }: Env, course: number, w: WindAt, cur: CurrentAt | null): { heading: number; ls: LegSpeed; sogKn: number } | null {
+  let heading = course;
+  let ls = sailSpeed(polar, trueWindAngle(course, w.twd), w.twsKn, sail);
   if (cur && cur.kn > 0) {
-    const back: CurrentAt = { kn: cur.kn, to: norm360(cur.to + 180) };
-    for (let k = 0; k < 4 && durMs <= 2 * dtMs; k++) {
-      const aim = driftDestination(end, back, durMs);
-      aimHd = bearing(node, aim);
-      water = sailSpeed(polar, trueWindAngle(aimHd, twd), twsKn, sail);
-      if (water.alongKn < MIN_SPEED_KN) return null;
-      durMs = (haversine(node, aim) / (water.alongKn * KM_PER_NM)) * HOUR;
+    const crossKn = cur.kn * sinDeg(cur.to - course);
+    // Heading and speed depend on each other: a few passes agree
+    for (let k = 0; k < 4; k++) {
+      if (Math.abs(crossKn) >= ls.alongKn) return null;
+      heading = norm360(course - deg(Math.asin(crossKn / ls.alongKn)));
+      ls = sailSpeed(polar, trueWindAngle(heading, w.twd), w.twsKn, sail);
     }
   }
-  if (durMs > dtMs) return null;
-  const sogKn = remainKm / KM_PER_NM / (durMs / HOUR);
-  if (water.mode === 'direct') return { ...end, tMs: node.tMs + durMs, parent: node, heading: aimHd, twa: trueWindAngle(aimHd, twd), twsKn, boatKn: water.boatKn, side: sideOf(twd, aimHd), motor: water.motor, sogKn, cur };
-  const { upwind, downwind } = bestVmg(polar, twsKn);
-  const angle = water.mode === 'tack' ? upwind.twa : downwind.twa;
-  const heads = [norm360(twd + angle), norm360(twd - angle)];
-  const gap = (hd: number) => Math.abs(norm180(hd - aimHd));
+  const sogKn = groundAlongKn(ls.alongKn, course, cur);
+  return sogKn < MIN_SPEED_KN ? null : { heading, ls, sogKn };
+}
+
+/** A mean of directions and strengths, each for the time it lasted. */
+class VectorMean {
+  private x = 0;
+  private y = 0;
+  private ms = 0;
+  add(size: number, dir: number, ms: number) {
+    this.x += size * Math.sin(rad(dir)) * ms;
+    this.y += size * Math.cos(rad(dir)) * ms;
+    this.ms += ms;
+  }
+  get size() {
+    return Math.hypot(this.x, this.y) / (this.ms || 1);
+  }
+  get dir() {
+    return norm360(deg(Math.atan2(this.x, this.y)));
+  }
+}
+
+interface Line {
+  node: Node;
+  /** Time under way, the manoeuvre at the start left out. */
+  ms: number;
+  /** Whether part of it is made good by tacking or gybing. */
+  zigzag: boolean;
+  /** What was met on it, on average. */
+  wind: WindAt;
+  current: CurrentAt | null;
+}
+
+/** A straight line sailed in short sub-steps, with the wind and the current of each; null when it is not over by `untilMs`. */
+function sailLine(env: Env, from: Node, to: LatLon, untilMs: number): Line | null {
+  const km = haversine(from, to);
+  const course = bearing(from, to);
+  const [wind, current, heading] = [new VectorMean(), new VectorMean(), new VectorMean()];
+  const sum = { twa: 0, tws: 0, boat: 0, tack: 0, gybe: 0, direct: 0, motor: 0 };
+  let [ms, lostMs, doneKm] = [0, 0, 0];
+  let side: 1 | -1 = 1;
+  let met: CurrentAt | null = null;
+  let sogKn = from.sogKn || USUAL_KN;
+  while (doneKm < km) {
+    const t = from.tMs + lostMs + ms;
+    const half = Math.min(APPROACH_MS, sailMs(km - doneKm, sogKn)) / 2;
+    const at = destination(from, course, Math.min(km, doneKm + (sogKn * KM_PER_NM * half) / HOUR));
+    const w = env.wind(at, t + half);
+    if (!w) return null;
+    const cur = env.current(at, t + half);
+    const held = holdLine(env, course, w, cur);
+    if (!held) return null;
+    const twa = trueWindAngle(held.heading, w.twd);
+    if (ms === 0) {
+      side = sideOf(w.twd, held.heading);
+      lostMs = turnMs(env.sail, from, side, twa);
+      met = cur;
+    }
+    sogKn = held.sogKn;
+    const leftMs = sailMs(km - doneKm, sogKn);
+    const used = Math.min(APPROACH_MS, leftMs);
+    if (from.tMs + lostMs + ms + used > untilMs) return null;
+    doneKm = used === leftMs ? km : doneKm + (sogKn * KM_PER_NM * used) / HOUR;
+    ms += used;
+    wind.add(w.twsKn, w.twd, used);
+    current.add(cur?.kn ?? 0, cur?.to ?? 0, used);
+    heading.add(1, held.heading, used);
+    sum.twa += twa * used;
+    sum.tws += w.twsKn * used;
+    sum.boat += held.ls.boatKn * used;
+    sum[held.ls.mode] += used;
+    if (held.ls.motor) sum.motor += used;
+  }
+  if (ms === 0) return null;
+  const mode = sum.tack > ms / 2 ? 'tack' : sum.gybe > ms / 2 ? 'gybe' : null;
+  return {
+    node: { lat: to.lat, lon: to.lon, tMs: from.tMs + lostMs + ms, parent: from, heading: heading.dir, twa: sum.twa / ms, twsKn: sum.tws / ms, boatKn: sum.boat / ms, side, motor: sum.motor > ms / 2, ...(mode ? { mode } : {}), sogKn: km / KM_PER_NM / (ms / HOUR), cur: met },
+    ms,
+    zigzag: sum.tack + sum.gybe > 0,
+    wind: { twsKn: wind.size, twd: wind.dir },
+    current: current.size > 0 ? { kn: current.size, to: current.dir } : null
+  };
+}
+
+/**
+ * Arrival at `end` within one step, timed with the wind and the current of every moment of it. Head to
+ * wind or dead downwind the leg is sailed as two boards on the best-VMG headings (see legSpeed); that
+ * intermediate point is returned so the drawn route shows the tack. When a board would touch land in
+ * either order, more and shorter boards are tried. Every manoeuvre costs its time. Null when nothing
+ * is clear, or when the arrival falls after the step.
+ */
+function approach(env: Env, node: Node, remainKm: number, dtMs: number): Node | null {
+  const { end, polar } = env;
+  const untilMs = node.tMs + dtMs;
+  if (sailMs(remainKm, env.topKn) > dtMs) {
+    // Too far for the boat alone; with a stream behind it, perhaps
+    const cur = env.current(node, node.tMs);
+    if (!cur || sailMs(remainKm, env.topKn + cur.kn + STREAM_GAIN_KN) > dtMs) return null;
+  }
+  const line = sailLine(env, node, end, untilMs);
+  if (!line) return null;
+  if (!line.zigzag) return line.node;
+  // Laid out for the mean wind and stream of the approach, then sailed in the real ones
+  const { wind, current, ms } = line;
+  const mean = holdLine(env, bearing(node, end), wind, current);
+  if (!mean || mean.ls.mode === 'direct') return line.node;
+  const { upwind, downwind } = bestVmg(polar, wind.twsKn);
+  const angle = mean.ls.mode === 'tack' ? upwind.twa : downwind.twa;
+  const heads = [norm360(wind.twd + angle), norm360(wind.twd - angle)];
+  const gap = (hd: number) => Math.abs(norm180(hd - mean.heading));
   const [near, far] = gap(heads[0]) <= gap(heads[1]) ? heads : [heads[1], heads[0]];
-  const a1 = gap(near);
-  const a2 = gap(far);
-  const share = sinDeg(a2) / (sinDeg(a1) + sinDeg(a2) || 1);
-  const lossMs = (water.mode === 'tack' ? sail.tackLossS : sail.gybeLossS) * 1000;
+  const share = sinDeg(gap(far)) / (sinDeg(gap(near)) + sinDeg(gap(far)) || 1);
   const boards = (pairs: number, first: number, second: number, part: number): Node | null => {
-    const extraMs = ((pairs - 1) * lossMs) / pairs;
     let last = node;
     for (let k = 0; k < 2 * pairs; k++) {
       const heading = k % 2 === 0 ? first : second;
-      const ms = (durMs * (k % 2 === 0 ? part : 1 - part)) / pairs;
-      const to = k === 2 * pairs - 1 ? end : driftDestination(destination(last, heading, (water.boatKn * KM_PER_NM * ms) / HOUR), cur, ms);
+      const boardMs = (ms * (k % 2 === 0 ? part : 1 - part)) / pairs;
+      if (boardMs <= 0) continue;
+      const to = k === 2 * pairs - 1 ? end : driftDestination(destination(last, heading, (mean.ls.boatKn * KM_PER_NM * boardMs) / HOUR), current, boardMs);
       if (!env.clear(last, to)) return null;
-      last = { lat: to.lat, lon: to.lon, tMs: last.tMs + ms + extraMs, parent: last, heading, twa: angle, twsKn, boatKn: water.boatKn, side: sideOf(twd, heading), sogKn, cur };
+      const board = sailLine(env, last, to, untilMs)?.node;
+      if (!board) return null;
+      // On its planned heading but for the roundness of the Earth: said as planned
+      if (Math.abs(board.twa - angle) < 1 && Math.abs(norm180(board.heading - heading)) < 1) {
+        Object.assign(board, { heading, twa: angle });
+        delete board.mode;
+      }
+      last = board;
     }
     return last;
   };
   for (const pairs of [1, 2, 4, 8]) {
-    if (durMs + 2 * (pairs - 1) * lossMs > dtMs) return null;
-    const last = boards(pairs, near, far, share) ?? boards(pairs, far, near, 1 - share);
-    if (last) return last;
+    const [a, b] = [boards(pairs, near, far, share), boards(pairs, far, near, 1 - share)];
+    if (a || b) return !b || (a && a.tMs <= b.tMs) ? a : b;
   }
   return null;
 }
@@ -527,15 +655,11 @@ function finish(last: Node, fronts: { isochrones: LatLon[][]; isochroneLines: La
   const maneuver: ('tack' | 'gybe' | undefined)[] = chain.map(() => undefined);
   for (let i = 1; i < chain.length; i++) {
     distKm += haversine(chain[i - 1], chain[i]);
-    if (i >= 2 && chain[i].side !== chain[i - 1].side) {
-      if ((chain[i].twa + chain[i - 1].twa) / 2 < 90) {
-        tacks++;
-        maneuver[i] = 'tack';
-      } else {
-        gybes++;
-        maneuver[i] = 'gybe';
-      }
-    }
+    const turn = i >= 2 && turnBetween(chain[i - 1], chain[i]);
+    if (!turn) continue;
+    maneuver[i] = turn;
+    if (turn === 'tack') tacks++;
+    else gybes++;
   }
   const path: RoutePoint[] = chain.map((n, i) =>
     i === 0
