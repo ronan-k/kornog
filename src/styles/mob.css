@@ -127,11 +127,11 @@
   top: calc(env(safe-area-inset-top) + var(--space-3) + var(--touch-target) + var(--space-3));
   left: calc(env(safe-area-inset-left) + var(--space-3));
 }
-:root:is([data-navigating='on'], [data-cockpit='on']) .mob-float {
+:root:is([data-navigating='on'], [data-cockpit='on'], [data-race='on']) .mob-float {
   display: none;
 }
 @media (max-width: 899px) {
-  :root:not([data-navigating='on'], [data-cockpit='on']):has(.mob-float:not([hidden])) .notices {
+  :root:not([data-navigating='on'], [data-cockpit='on'], [data-race='on']):has(.mob-float:not([hidden])) .notices {
     top: calc(env(safe-area-inset-top) + 3 * var(--space-3) + var(--touch-target) + var(--touch-vital));
   }
 }

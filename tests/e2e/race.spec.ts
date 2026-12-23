@@ -243,6 +243,9 @@ test('every control is big enough for a wet thumb, nothing scrolls sideways, and
       });
       expect(small, `${tab} ${width}`).toEqual([]);
       expect(wide, `${tab} ${width}`).toBeLessThanOrEqual(0);
+      // Man overboard: one button, in sight, never the map's on top of it
+      await expect(page.getByTestId('mob-button').filter({ visible: true })).toHaveCount(1);
+      await expect(page.getByTestId('mob-button').filter({ visible: true })).toBeInViewport({ ratio: 1 });
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });

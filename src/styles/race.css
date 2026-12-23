@@ -357,7 +357,7 @@ html[data-race-night] body {
 .race-mob > * {
   width: 100%;
 }
-.race-mob .hold__label {
+.race-mob .mob-btn .hold__label {
   max-width: none;
 }
 @media (orientation: landscape) {
