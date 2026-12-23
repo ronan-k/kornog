@@ -305,10 +305,19 @@ function speedAt(curve: Pair[], twa: number): number {
 }
 
 /**
+ * How many angles at the head of a table have no speed in any wind (the usual 0° row). Kept, they
+ * would lend speeds between themselves and the first real angle, closer to the wind than the boat goes.
+ */
+function stillAngles(speeds: number[][]): number {
+  const first = speeds.findIndex((r) => r.some((v) => v > 0));
+  return Math.max(0, first);
+}
+
+/**
  * Reads a polar file: pairs of angle and speed (above), or a grid. In a grid, first row = wind speeds (the first cell, « TWA\TWS » or « twa/tws », is
  * ignored), first column = angles, with or without a degree sign. Cells are separated by tabs,
  * semicolons, commas or spaces; decimal commas are accepted unless commas are the separator. A title
- * above the « TWA » row and lines of best VMG are passed over.
+ * above the « TWA » row and lines of best VMG are passed over, and so are angles at the head without any speed.
  */
 export function parsePolar(text: string, label: string): ParseResult {
   const fail = (error: string): ParseResult => ({ ok: false, error });
@@ -354,10 +363,13 @@ export function parsePolar(text: string, label: string): ParseResult {
     twa.push(angle);
     speeds.push(row);
   }
-  if (twa.length < 2) return fail(L('Le tableau doit contenir au moins deux angles de vent (première colonne).', 'The table must have at least two wind angles (first column).'));
+  const tooFew = () => fail(L('Le tableau doit contenir au moins deux angles de vent (première colonne).', 'The table must have at least two wind angles (first column).'));
+  if (twa.length < 2) return tooFew();
   if (twa.some((v, i) => i > 0 && v <= twa[i - 1])) return fail(L('Les angles (première colonne) doivent être strictement croissants.', 'The angles (first column) must be strictly increasing.'));
   if (!speeds.some((r) => r.some((v) => v > 0))) return fail(L('Le tableau ne contient aucune vitesse positive.', 'The table has no speed above zero.'));
-  return { ok: true, polar: { id: 'custom', label, twa, tws, speeds } };
+  const still = stillAngles(speeds);
+  if (twa.length - still < 2) return tooFew();
+  return { ok: true, polar: { id: 'custom', label, twa: twa.slice(still), tws, speeds: speeds.slice(still) } };
 }
 
 /* ------------------------------------------------------------------ persisted choices */
@@ -455,7 +467,10 @@ export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultSto
     const raw = storage?.getItem(POLAR_STORAGE_KEY);
     if (!raw) return base;
     const s = JSON.parse(raw) as Partial<PolarPrefs>;
-    const custom = isPolar(s.custom) ? { ...s.custom, id: 'custom', label: String(s.custom.label ?? L('Polaire importée', 'Imported polar')) } : null;
+    const kept = isPolar(s.custom) ? s.custom : null;
+    // A boat imported when its row of zeros was still taken for an angle
+    const still = kept && kept.twa.length - stillAngles(kept.speeds) >= 2 ? stillAngles(kept.speeds) : 0;
+    const custom = kept ? { ...kept, id: 'custom', label: String(kept.label ?? L('Polaire importée', 'Imported polar')), twa: kept.twa.slice(still), speeds: kept.speeds.slice(still) } : null;
     const boats = (Array.isArray(s.boats) ? s.boats : []).filter((b) => isPolar(b) && typeof b.id === 'string' && b.id.startsWith(MODEL_PREFIX) && typeof b.label === 'string').slice(0, MAX_BOATS);
     const known = (id: string) => (id === 'custom' ? custom : (BUILTIN_POLARS.find((p) => p.id === id) ?? boats.find((p) => p.id === id)));
     const knownProfile = typeof s.profile === 'string' && !!known(s.profile);
@@ -463,9 +478,10 @@ export function loadPolarPrefs(storage: KeyValueStorage | undefined = defaultSto
     const opt = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
     const edits: Record<string, number[][]> = {};
     const rawEdits = (s.edits ?? {}) as Record<string, unknown>;
-    for (const [id, grid] of Object.entries(rawEdits)) {
+    for (const [id, stored] of Object.entries(rawEdits)) {
       const ref = known(id);
-      if (ref && sameShape(ref, grid)) edits[id] = (grid as number[][]).map((r) => r.slice());
+      const grid = id === 'custom' && kept && sameShape(kept, stored) ? stored.slice(still) : stored;
+      if (ref && sameShape(ref, grid)) edits[id] = grid.map((r) => r.slice());
     }
     const stood = (s.lived?.before ?? {}) as Partial<Lived['before']>;
     const crew = { efficiency: clampEfficiency(Number(stood.efficiency)), effUpwind: num(stood.effUpwind, MIN_EFFICIENCY, MAX_EFFICIENCY, 1), effDownwind: num(stood.effDownwind, MIN_EFFICIENCY, MAX_EFFICIENCY, 1), reefTws: opt(stood.reefTws, 10, 60), reefFactor: num(stood.reefFactor, 0.3, 1, base.reefFactor) };

@@ -4,8 +4,11 @@ import {
   bestVmg,
   clampEfficiency,
   legSpeed,
+  loadPolarPrefs,
   parsePolar,
   polarSpeed,
+  profilePolar,
+  resolvePolar,
   type Polar
 } from '../../src/tools/polars';
 
@@ -168,14 +171,34 @@ describe('parsePolar', () => {
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.polar.speeds).toEqual([[3.5, 5], [5.5, 7.25]]);
   });
-  it('reads the .pol header "twa/tws" in any case and with a zero row', () => {
+  it('reads the .pol header "twa/tws" in any case, and leaves out its row of zeros', () => {
     const text = 'twa/tws;4;8;12\n0;0;0;0\n40;2.5;4.5;5.5\n90;3.5;6;7\n180;2.5;4.5;6\n';
     const r = parsePolar(text, 'x');
-    expect(r.ok).toBe(true);
-    if (r.ok) {
-      expect(r.polar.twa).toEqual([0, 40, 90, 180]);
-      expect(polarSpeed(r.polar, 20, 8)).toBeGreaterThan(0); // inside the table: interpolated from the zero row
-    }
+    if (!r.ok) throw new Error(r.error);
+    expect(r.polar.twa).toEqual([40, 90, 180]);
+    expect(polarSpeed(r.polar, 20, 8)).toBe(0);
+  });
+  it('beats at the same angle with or without a 0° row of zeros', () => {
+    const grid = (still: string) => `TWA\t6\t10\t14\n${still}52\t5\t6.3\t6.8\n60\t5.4\t6.6\t7\n90\t5.8\t7\t7.4\n150\t4.2\t5.7\t6.8\n`;
+    const [bare, zero, two] = ['', '0\t0\t0\t0\n', '0\t0\t0\t0\n30\t0\t0\t0\n'].map((z) => parsePolar(grid(z), 'x'));
+    if (!bare.ok || !zero.ok || !two.ok) throw new Error('refused');
+    expect(bestVmg(zero.polar, 10).upwind).toEqual(bestVmg(bare.polar, 10).upwind);
+    expect(zero.polar.twa[0]).toBe(52);
+    expect(two.polar.twa[0]).toBe(52);
+  });
+  it('keeps a column of zeros for no wind, and an angle at which only some winds have no speed', () => {
+    const r = parsePolar('TWA\t0\t6\t12\n0\t0\t0\t0\n36\t0\t0\t4\n45\t0\t3\t5\n90\t0\t5\t7\n', 'x');
+    if (!r.ok) throw new Error(r.error);
+    expect(r.polar.tws).toEqual([0, 6, 12]);
+    expect(r.polar.twa).toEqual([36, 45, 90]);
+    expect(r.polar.speeds).toEqual([[0, 0, 4], [0, 3, 5], [0, 5, 7]]);
+  });
+  it('a boat imported before, with its row of zeros, is read back without it, its edits too', () => {
+    const custom = { id: 'custom', label: 'x', twa: [0, 45, 90], tws: [6, 12], speeds: [[0, 0], [3, 5], [5, 7]] };
+    const kept = JSON.stringify({ profile: 'custom', custom, edits: { custom: [[0, 0], [3.5, 5], [5, 7]] } });
+    const prefs = loadPolarPrefs({ getItem: () => kept, setItem: () => {} });
+    expect(profilePolar(prefs)).toMatchObject({ twa: [45, 90], speeds: [[3, 5], [5, 7]] });
+    expect(resolvePolar(prefs)).toMatchObject({ twa: [45, 90], speeds: [[3.5, 5], [5, 7]] });
   });
   it('ignores blank lines and trailing separators', () => {
     const r = parsePolar('\nTWA\\TWS;6;10;\n\n45;3;5;\n90;4;6;\n\n', 'x');
@@ -221,6 +244,7 @@ describe('parsePolar', () => {
     ['empty file', '', /vide/i],
     ['a single column of wind speeds', 'TWA\\TWS;6\n45;3\n90;4\n', /au moins deux vitesses de vent/i],
     ['a single angle', 'TWA\\TWS;6;10\n45;3;5\n', /au moins deux angles/i],
+    ['a single angle under a row of zeros', 'TWA\\TWS;6;10\n0;0;0\n45;3;5\n', /au moins deux angles/i],
     ['a non numeric cell, named by line', 'TWA\\TWS;6;10\n45;3;abc\n90;4;6\n', /ligne 2.*« abc »/i],
     ['a ragged row', 'TWA\\TWS;6;10\n45;3\n90;4;6\n', /ligne 2.*colonnes/i],
     ['wind speeds out of order', 'TWA\\TWS;10;6\n45;3;5\n90;4;6\n', /vitesses de vent.*croissantes/i],
