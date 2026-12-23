@@ -1406,26 +1406,30 @@ input[type='file']::file-selector-button {
 }
 
 /* ---------- Start on a slow network ---------- */
-.start-note {
+:is(.start-note, .still-note) {
   position: absolute;
-  top: 36%;
+  /* Just above the timeline: it speaks of the weather there, and leaves the map free */
+  bottom: calc(var(--bottom-h, 13rem) + var(--space-3) + var(--space-3) + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  max-width: min(20rem, calc(100% - 2 * var(--space-3)));
+  max-width: min(22rem, calc(100% - 2 * var(--space-3)));
   margin: 0;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-sm);
   text-align: center;
+  pointer-events: none;
 }
-.start-note[hidden] {
+/* Above the credits of the map too, which wide screens show there */
+:root:not([data-compact]) :is(.start-note, .still-note) {
+  margin-bottom: calc(var(--space-5) + var(--space-2));
+}
+.start-note[hidden],
+.still-note[hidden] {
   display: none;
 }
-/* Under the card, not over it, when large text makes both tall */
 .welcome {
   z-index: 1;
-}
-.welcome ~ .start-note {
-  top: 52%;
 }
 
 /* Phones: the folded timeline says its step only, « pas de 3 h », and only when it is not the hour */
