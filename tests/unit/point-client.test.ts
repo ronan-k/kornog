@@ -122,6 +122,22 @@ describe('PointClient resilience', () => {
     expect(calls()).toBe(0);
   });
 
+  it('says at once that the service refuses, instead of waiting in silence for up to a minute', async () => {
+    const waits: number[] = [];
+    const told: RateLimitedError[] = [];
+    let status = 429;
+    const c = new PointClient({ cache: new MemoryCache(), storage: new MemStorage(), fetcher: async () => new Response('{}', { status }), sleep: async (ms) => void waits.push(ms) });
+    c.onRateLimited((e) => told.push(e));
+    await c.get('https://x/first', { cost: 1 }).catch(() => undefined);
+    status = 200;
+    const err = (await c.get('https://x/second', { cost: 1 }).catch((e) => e)) as RateLimitedError;
+    expect(err).toBeInstanceOf(RateLimitedError);
+    expect(err.local).toBe(false);
+    expect(err.retryAfterSeconds).toBeGreaterThan(50);
+    expect(waits).toEqual([]);
+    expect(told).toHaveLength(2);
+  });
+
   it('serves the stale entry when the local quota refuses', async () => {
     const { c, calls } = await staleClient(async () => new Response('{}'), 'https://x/q2');
     const r = await c.get<{ v: string }>('https://x/q2', { cost: CEILINGS.day + 1, ttlMs: 1000 });

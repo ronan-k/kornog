@@ -151,6 +151,11 @@ export class Budget {
     }
   }
 
+  /** Seconds left of a refusal by the service itself (0 when there is none). */
+  refusedFor(): number {
+    return Math.max(0, Math.ceil((this.blockedUntil - this.now()) / 1000));
+  }
+
   block(seconds: number) {
     this.blockedUntil = Math.max(this.blockedUntil, this.now() + seconds * 1000);
     this.save();
@@ -179,6 +184,8 @@ type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** Longest a request may wait in the queue for budget before failing with RateLimitedError. */
 const MAX_QUEUE_WAIT_S = 60;
+/** The same when the service itself refuses: longer than this, the user is told instead of left waiting. */
+const MAX_REFUSED_WAIT_S = 5;
 /** A request that has not answered after this long counts as a network failure. */
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -242,27 +249,23 @@ export class PointClient {
   private async fetchAndStore<T>(url: string, { cost, signal }: GetOptions, staleData?: T, staleAt?: number): Promise<Result<T>> {
     const stale = (): Result<T> | undefined => (staleData !== undefined ? { data: staleData, stale: true, fetchedAt: staleAt ?? 0 } : undefined);
     if (cost > 0) {
-      let wait = this.budget.waitFor(cost);
-      if (wait > MAX_QUEUE_WAIT_S) {
-        const err = new RateLimitedError(Number.isFinite(wait) ? wait : 3600, true);
-        const s = stale();
-        if (s) return s;
-        this.emit(err);
-        throw err;
-      }
+      // Too long to wait for: why, and null when the request may wait its turn
+      const tooLong = (wait: number): RateLimitedError | null => {
+        if (Number.isFinite(wait) && this.budget.refusedFor() > MAX_REFUSED_WAIT_S) return new RateLimitedError(wait);
+        return wait > MAX_QUEUE_WAIT_S ? new RateLimitedError(Number.isFinite(wait) ? wait : 3600, true) : null;
+      };
       const sleep = this.opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
       // Other requests may have spent the budget while we slept: re-check until it fits, then record
       // synchronously so no other caller can slip in between the check and the record.
-      while (wait > 0) {
-        await sleep(wait * 1000);
-        wait = this.budget.waitFor(cost);
-        if (wait > MAX_QUEUE_WAIT_S) {
+      for (let wait = this.budget.waitFor(cost); wait > 0; wait = this.budget.waitFor(cost)) {
+        const err = tooLong(wait);
+        if (err) {
           const s = stale();
           if (s) return s;
-          const err = new RateLimitedError(Number.isFinite(wait) ? wait : 3600, true);
           this.emit(err);
           throw err;
         }
+        await sleep(wait * 1000);
       }
       this.budget.record(cost);
     }
