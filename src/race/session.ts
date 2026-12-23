@@ -7,7 +7,7 @@ import type { LatLon } from '../tools/geo';
 import { angleDiff, smoothAngle } from '../tools/nav-math';
 import type { Polar, SailSettings } from '../tools/polars';
 import type { Fix, Motion } from '../tools/position';
-import { courseOptions, hasTwoEnds, markTarget, midpoint, otherSide, requiredSide, sideLeft, template, trackRounding, type Course, type CourseMark, type Rounding, type Side } from './course';
+import { courseOptions, hasTwoEnds, markTarget, midpoint, otherSide, requiredSide, sideLeft, template, trackRounding, type Course, type CourseMark, type Rounding, type Side, type TemplateId, type TemplateInput } from './course';
 import { timeToLayline, solveLaylines, type LaylineInput, type LaylineSolution, type ToLayline } from './laylines';
 import { behindM, crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
 import { OwnSailing, type Steady } from './own-sailing';
@@ -326,7 +326,7 @@ export class RaceSession {
     this.set({ line: { pin: null, committee: null } });
   }
 
-  /** `laid` when it is a standard course not yet on the line. */
+  /** `laid` when it is a standard course, as laid. */
   setCourse(course: Course, laid: LaidCourse | null = null): void {
     this.newLeg();
     this.set({ course, laid, leg: Math.min(this.data.leg, Math.max(0, course.marks.length - 1)) });
@@ -381,13 +381,34 @@ export class RaceSession {
     this.set({ shared: { rev: c.rev, at: c.writtenAt, key: RaceSession.keyOf(this.content) } });
   }
 
-  /** The standard course laid too early, laid again from the line now taken. */
-  layAgain(): boolean {
-    const { laid, wind } = this.data;
-    const line = this.line;
-    if (!laid || !line || !wind) return false;
-    this.setCourse(template(laid.id, { ...laid, line, twd: wind.twd }));
+  /** Lays a standard course on the line, or on `standIn` until it is taken, across the wind of now. */
+  lay(id: TemplateId, beatM: number, laps: number, standIn: TemplateInput['line'] | null = null, name: string = id): boolean {
+    const { wind } = this.data;
+    const line = this.line ?? standIn;
+    if (!line || !wind) return false;
+    this.setCourse({ ...template(id, { line, twd: wind.twd, beatM, laps }), name }, { id, beatM, laps, twd: wind.twd, onLine: this.line !== null });
     return true;
+  }
+
+  /** The standard course laid again, on the line and the wind of now, under the name it has. */
+  layAgain(standIn: TemplateInput['line'] | null = null): boolean {
+    const { laid, course } = this.data;
+    return laid !== null && this.lay(laid.id, laid.beatM, laid.laps, standIn, course.name);
+  }
+
+  /** Length and laps changed: the course laid follows, except under way, where it waits for a tap. */
+  resize(beatM: number, laps: number, standIn: TemplateInput['line'] | null = null): void {
+    const { laid } = this.data;
+    if (!laid || laid.id === 'cotier') return;
+    const under = this.phase === 'racing' || this.phase === 'finished';
+    this.set({ laid: { ...laid, beatM, laps, ...(under ? { pending: true } : {}) } });
+    if (!under) this.layAgain(standIn);
+  }
+
+  /** The sailor wants the course where it is, whatever the wind did since. */
+  keepCourse(): void {
+    const { laid, wind } = this.data;
+    if (laid && wind) this.set({ laid: { ...laid, kept: wind.twd, pending: false } });
   }
 
   /** Next or previous mark by hand. */

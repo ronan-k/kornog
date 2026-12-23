@@ -57,11 +57,19 @@ export interface RaceSettings {
   night: boolean;
 }
 
-/** How a standard course was laid before the line was taken, to lay it again on the line. */
+/** How a standard course was laid, to lay it again: on the line, on the wind of now, or with other settings. */
 export interface LaidCourse {
   id: TemplateId;
   beatM: number;
   laps: number;
+  /** Wind it was laid on; null when an older version did not say. */
+  twd: number | null;
+  /** False while it stands where the boat was, not on the line. */
+  onLine: boolean;
+  /** The wind for which the sailor chose to keep it as it is. */
+  kept?: number;
+  /** Length or laps changed during the race: the course waits for a tap. */
+  pending?: boolean;
 }
 
 export interface RaceData {
@@ -70,7 +78,7 @@ export interface RaceData {
   plannedAt: number | null;
   line: Record<LineEndId, LineEnd | null>;
   course: Course;
-  /** Set while the course stands where the boat was, not on the line. */
+  /** Set while the course is a standard one, its marks as laid. */
   laid: LaidCourse | null;
   /** What goes with the course: VHF channel, instructions. */
   notes: string;
@@ -153,7 +161,7 @@ export function loadRace(storage: KeyValueStorage | undefined): RaceData {
     plannedAt: orNull(o.plannedAt),
     line: { pin: lineEnd(l.pin), committee: lineEnd(l.committee) },
     course,
-    laid: Object.hasOwn(TEMPLATES, String(d.id)) && finite(d.beatM) && finite(d.laps) ? { id: d.id as TemplateId, beatM: clamp(d.beatM, 50, 50_000, 1500), laps: Math.round(clamp(d.laps, 1, 20, 1)) } : null,
+    laid: Object.hasOwn(TEMPLATES, String(d.id)) && finite(d.beatM) && finite(d.laps) ? { id: d.id as TemplateId, beatM: clamp(d.beatM, 50, 50_000, 1500), laps: Math.round(clamp(d.laps, 1, 20, 1)), twd: orNull(d.twd), onLine: d.onLine === true, ...(finite(d.kept) ? { kept: d.kept } : {}), ...(d.pending === true ? { pending: true } : {}) } : null,
     notes: typeof o.notes === 'string' ? o.notes.slice(0, 280) : '',
     shared: finite(sh.rev) && finite(sh.at) && typeof sh.key === 'string' ? { rev: sh.rev, at: sh.at, key: sh.key } : null,
     leg: Math.round(clamp(o.leg, 0, Math.max(0, course.marks.length - 1), 0)),

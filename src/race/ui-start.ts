@@ -8,10 +8,11 @@ import { ICONS } from '../ui/icons';
 import type { LineEndId } from './line';
 import { rad as toRadians } from '../tools/geo';
 import { bearingOf, MS_PER_KN, polar, toLocal } from './plane';
-import { courseName, hasTwoEnds, markTarget, midpoint, TEMPLATES } from './course';
+import { courseName, hasTwoEnds, markTarget, midpoint } from './course';
 import { OLD_WIND_MS, type Snapshot } from './session';
 import { formatClock, nextOfficial, sequenceMinutes, syncTarget } from './timer';
 import { block, button, choice, dayTime, deg3, duration, holdButton, note, num, readout, since, stepper, svg, type Tone } from './ui-parts';
+import { createRelay, relayReason } from './ui-relay';
 import { canVibrate } from './ui-sound';
 import type { RaceUi, RaceView, ViewId } from './ui-types';
 
@@ -103,6 +104,8 @@ export function createStartView(ui: RaceUi): RaceView {
     const missing = marks.filter((m) => !markTarget(m) || (hasTwoEnds(m.kind) && !(m.at && m.at2))).length;
     const count = L(`${marks.length} marque${marks.length > 1 ? 's' : ''}`, `${marks.length} mark${marks.length > 1 ? 's' : ''}`);
     ready.course.set(!marks.length ? L('à poser', 'to be laid') : missing ? L(`${missing} marque${missing > 1 ? 's' : ''} à placer`, `${missing} mark${missing > 1 ? 's' : ''} to be placed`) : name ? `${courseName(name)}, ${count}` : count, marks.length > 0 && !missing);
+    const { laid } = session.data;
+    if (w && laid && !missing && relayReason(session.data) === 'wind') ready.course.set(L(`posé sur ${deg3(laid.twd!)}, vent actuel ${deg3(w.twd)}`, `laid on ${deg3(laid.twd!)}, wind now ${deg3(w.twd)}`), false);
     ready.boat.set(ui.boatName(), true);
     const { plannedAt } = session.data;
     const ahead = plannedAt !== null && plannedAt > Date.now();
@@ -167,11 +170,8 @@ export function createStartView(ui: RaceUi): RaceView {
       swapped.hidden = true;
     }, { testId: 'race-swap-no' }))
   );
-  const relayText = h('span');
-  const relay = h('div.race-alert', { hidden: true, 'data-testid': 'race-relay' }, relayText, button(L('Le reposer sur la ligne', 'Lay it again on the line'), () => {
-    if (session.layAgain()) ui.say(L('Parcours reposé sur la ligne.', 'Course laid on the line.'));
-  }, { testId: 'race-relay-go' }));
-  const line = h('div.race-lineup', null, relay, swapped, bias, h('div.race-lineup__scene', null, scene, pings.pin, pings.committee));
+  const relay = createRelay(ui, () => session.layAgain());
+  const line = h('div.race-lineup', null, relay.el, swapped, bias, h('div.race-lineup__scene', null, scene, pings.pin, pings.committee));
 
   const dist = readout(L('Étrave à la ligne', 'Bow to the line'), 'race-dist');
   const time = readout(L('Temps à la ligne', 'Time to the line'), 'race-time');
@@ -335,10 +335,8 @@ export function createStartView(ui: RaceUi): RaceView {
       speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), L('nd', 'kn'), s.accuracyM === null ? '' : `GPS ±${num(s.accuracyM)} m`);
       const b = biasText(s);
       if (bias.textContent !== b) bias.textContent = b;
-      const { laid } = session.data;
-      const early = laid !== null && session.line !== null && session.data.wind !== null && s.phase !== 'finished' && session.data.startedAt === null;
-      relay.hidden = !early;
-      if (early) relayText.textContent = L(`Parcours ${TEMPLATES[laid.id]} posé avant que la ligne soit prise.`, `${TEMPLATES[laid.id]} course laid before the line was taken.`);
+      // Under way the start screen is for starting: the course screen still offers it
+      const early = relay.update(session.line !== null && s.phase !== 'finished' && session.data.startedAt === null) === 'line';
       // Laid from the line, the course may well put the ends right by itself
       swapped.hidden = early || !s.bias?.swapped || meant === lineKey();
       drawRail(s);

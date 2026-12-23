@@ -80,7 +80,8 @@ export function template(id: TemplateId, { line, twd, beatM, laps }: TemplateInp
   if (id === 'triangle') {
     // The 45-90-45 triangle: marks left to port, so the reach mark is on the left looking upwind
     const reach = offset(offset(start, twd, beatM / 2), twd - 90, beatM / 2);
-    return { name: id, marks: [windward(), newMark('reach', reach), newMark('leeward', offset(start, twd, beatM * 0.05)), windward(), finish] };
+    const lap = () => [windward(), newMark('reach', reach), newMark('leeward', offset(start, twd, beatM * 0.05))];
+    return { name: id, marks: [...Array.from({ length: Math.max(1, laps) }, lap).flat(), windward(), finish] };
   }
   const marks: CourseMark[] = [];
   const gate = offset(start, twd, beatM * 0.1);

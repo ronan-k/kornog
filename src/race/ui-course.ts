@@ -4,9 +4,10 @@ import { safeStorage } from '../state/storage';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { KM_PER_NM, type LatLon } from '../tools/geo';
-import { courseLegs, courseName, hasTwoEnds, MARK_KINDS, newMark, POINTS_OF_SAIL, sailHint, TEMPLATES, template, type CourseMark, type Leg, type MarkKind, type TemplateId } from './course';
+import { courseLegs, courseName, hasTwoEnds, MARK_KINDS, newMark, POINTS_OF_SAIL, sailHint, TEMPLATES, type CourseMark, type Leg, type MarkKind, type TemplateId } from './course';
 import { offset } from './plane';
 import { deleteCourse, loadCourses, saveCourse } from './store';
+import { createRelay } from './ui-relay';
 import { createShare } from './ui-share';
 import { block, button, choice, deg3, distanceText, holdButton, note, num, stepper } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
@@ -17,8 +18,9 @@ export function createCourseView(ui: RaceUi): RaceView {
   const { session } = ui;
   const storage = safeStorage();
   let open: string | null = null;
-  let beatNm = 0.8;
-  let laps = 2;
+  // The settings of the course laid, when there is one
+  let beatNm = session.data.laid ? session.data.laid.beatM / NM : 0.8;
+  let laps = session.data.laid?.laps ?? 2;
 
   const course = () => session.data.course;
   const update = (marks: CourseMark[], name = course().name) => session.setCourse({ name, marks });
@@ -26,7 +28,8 @@ export function createCourseView(ui: RaceUi): RaceView {
 
   /* ---------- templates ---------- */
   /** Before the line is taken: 100 m square to the wind where the race is held. Only to lay a course, never kept as the line. */
-  const standInLine = (twd: number) => {
+  const standInLine = () => {
+    const twd = session.data.wind?.twd ?? 0;
     const fix = ui.live.state.fix;
     const at = fix ? { lat: fix.lat, lon: fix.lon } : ui.place();
     return at && { pin: offset(at, twd - 90, 50), committee: offset(at, twd + 90, 50) };
@@ -38,16 +41,23 @@ export function createCourseView(ui: RaceUi): RaceView {
       missing.textContent = L('Donnez d’abord le vent (onglet Vent) : les parcours types s’orientent dessus.', 'Enter the wind first (Wind tab): the standard courses are set to it.');
       return;
     }
-    const line = session.line ?? standInLine(wind.twd);
+    const line = session.line ?? standInLine();
     if (!line) return;
     missing.textContent = session.line ? '' : L('Ligne pas encore relevée : le parcours part de votre position. L’écran Départ proposera de le reposer dès que la ligne sera prise.', 'Start line not taken yet: the course starts from your position. The Start screen will offer to lay it again once you have the line.');
-    session.setCourse(template(id, { line, twd: wind.twd, beatM: beatNm * NM, laps }), session.line ? null : { id, beatM: beatNm * NM, laps });
+    session.lay(id, beatNm * NM, laps, line);
     ui.say(L(`Parcours ${TEMPLATES[id]} posé.`, `${TEMPLATES[id]} course laid.`));
     ui.fit();
   };
+  const relay = createRelay(ui, () => {
+    const done = session.layAgain(standInLine());
+    if (done) ui.fit();
+    return done;
+  }, 'race-course-relay');
+  /** Length or laps touched: the course already laid follows at once. */
+  const resize = () => session.resize(beatNm * NM, laps, standInLine());
   const templates = h('div.race-row', null, (Object.keys(TEMPLATES) as TemplateId[]).map((id) => button(TEMPLATES[id], () => apply(id), { testId: `race-template-${id}` })));
-  const beat = stepper({ label: L('Longueur du premier bord de près', 'Length of the first beat'), get: () => beatNm, set: (v) => (beatNm = v), step: 0.1, min: 0.1, max: 10, format: (v) => `${num(v, 1)} NM` });
-  const rounds = stepper({ label: L('Tours', 'Laps'), get: () => laps, set: (v) => (laps = v), step: 1, min: 1, max: 6, format: (v) => String(v) });
+  const beat = stepper({ label: L('Longueur du premier bord de près', 'Length of the first beat'), get: () => beatNm, set: (v) => ((beatNm = v), resize()), step: 0.1, min: 0.1, max: 10, format: (v) => `${num(v, 1)} NM` });
+  const rounds = stepper({ label: L('Tours', 'Laps'), get: () => laps, set: (v) => ((laps = v), resize()), step: 1, min: 1, max: 6, format: (v) => String(v) });
 
   /* ---------- marks ---------- */
   const list = h('ol.race-marks', { 'data-testid': 'race-marks' });
@@ -161,8 +171,9 @@ export function createCourseView(ui: RaceUi): RaceView {
     const kind = courseName(course().name);
     const n = name.value.trim() || L(`${kind || 'Parcours'} du ${day}`, `${kind || 'Course'}, ${day}`);
     const c = { ...course(), name: n };
+    const { laid } = session.data;
     const ok = saveCourse(storage, c);
-    session.setCourse(c);
+    session.setCourse(c, laid);
     ui.say(ok ? L(`Parcours « ${n} » enregistré sur cet appareil.`, `Course “${n}” saved on this device.`) : L('Le navigateur refuse d’enregistrer : stockage plein ou bloqué.', 'The browser refuses to save: storage full or blocked.'));
     name.value = '';
     rebuild();
@@ -172,7 +183,7 @@ export function createCourseView(ui: RaceUi): RaceView {
   const el = h(
     'div.race-view.race-view--course',
     null,
-    block(L('Parcours', 'Course'), list, total, adders),
+    block(L('Parcours', 'Course'), relay.el, list, total, adders),
     block(L('Poser un parcours type', 'Lay a standard course'), templates, missing, beat.el, rounds.el),
     share.el,
     block(L('Mes parcours', 'My courses'), h('div.race-row', null, name, keep), saved),
@@ -218,7 +229,7 @@ export function createCourseView(ui: RaceUi): RaceView {
     );
   }
 
-  return { el, update: () => undefined, rebuild };
+  return { el, update: () => void relay.update(session.phase !== 'finished'), rebuild };
 }
 
 /** Under this, the mark is too close to the wind to sail straight at it: the leg is a beat. */

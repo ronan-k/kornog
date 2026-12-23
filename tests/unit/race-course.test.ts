@@ -30,6 +30,11 @@ describe('course templates', () => {
     expect(xy(c.marks[1].at).y).toBeCloseTo(500, -1);
   });
 
+  it('triangle: sails the laps asked, and one when one is', () => {
+    const c = template('triangle', { line, twd: 0, beatM: 1000, laps: 2 });
+    expect(c.marks.map((m) => m.kind)).toEqual(['windward', 'reach', 'leeward', 'windward', 'reach', 'leeward', 'windward', 'finish']);
+  });
+
   it('turns with the wind', () => {
     const c = template('banane', { line, twd: 90, beatM: 1000, laps: 1 });
     expect(xy(c.marks[0].at).x).toBeCloseTo(1000, 0);

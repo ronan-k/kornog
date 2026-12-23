@@ -47,6 +47,10 @@ const MODE_NAMES: Record<MapMode, string> = { off: L('Carte', 'Map'), half: L('P
 const MODE_ARIA: Record<MapMode, string> = { off: L('Montrer la carte', 'Show the map'), half: L('Carte en plein écran', 'Full-screen map'), full: L('Revenir aux chiffres', 'Back to the numbers') };
 
 const TICK_MS = 200;
+/** After the gun, the start screen has nothing left to say to a boat whose crossing was not seen. */
+const LEAD_MS = 60_000;
+/** Touched this recently, a screen is in use and is not changed under the finger. */
+const BUSY_MS = 10_000;
 const REFIT_MS = 5000;
 const FORECAST_TTL_MS = 30 * 60_000;
 /** The forecast is asked again when the race place moves by more than this. */
@@ -420,6 +424,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     stopPick();
     views[view].hidden?.();
     view = id;
+    if (session.phase === 'racing') ledFor = session.data.timer.gunAt;
     TABS.forEach(([t], i) => {
       tabs[i].setAttribute('aria-selected', String(t === id));
       tabs[i].tabIndex = t === id ? 0 : -1;
@@ -443,6 +448,23 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   let lastDraw = 0;
   let lastPhase = session.phase;
   let crossed = session.data.startedAt;
+  /** The gun after which the leg came up, or the sailor chose her screen herself: once is enough. */
+  let ledFor: number | null = null;
+  let touched = 0;
+  for (const type of ['pointerdown', 'keydown', 'input']) body.addEventListener(type, () => (touched = Date.now()));
+
+  /** Hands are full after the gun: the leg comes up at the crossing, or a minute later when none was seen. */
+  function lead(): void {
+    const { startedAt, timer, course, missedLine } = session.data;
+    const now = Date.now();
+    if (view === 'start' && session.phase === 'racing' && course.marks.some((m) => m.at)) {
+      const across = startedAt !== null && startedAt !== crossed;
+      const late = startedAt === null && ledFor !== timer.gunAt && now - timer.gunAt! >= LEAD_MS && !session.snapshot().ocs && missedLine !== 'seen';
+      if ((across || late) && now - touched < BUSY_MS) return;
+      if (across || late) show('leg');
+    }
+    crossed = startedAt;
+  }
 
   function paintStrip(s: Snapshot): void {
     const text = s.remainingMs === null ? L('Chrono', 'Timer') : s.phase === 'finished' ? L('Terminée', 'Finished') : formatClock(s.remainingMs);
@@ -462,11 +484,8 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     // The start announced long ahead gave the GPS back: time to look for it
     if (resting && !opened && running() && untilGun() <= WARM_UP_MS) take();
     if (opened && el.dataset.picking === undefined) {
-      // Hands are full at both moments: the screen that serves comes up by itself
-      const started = session.data.startedAt;
-      if (view === 'start' && started !== null && started !== crossed && phase === 'racing' && session.data.course.marks.some((m) => m.at)) show('leg');
-      else if (turned && phase === 'finished' && (view === 'start' || view === 'leg')) show('review');
-      crossed = started;
+      lead();
+      if (turned && phase === 'finished' && (view === 'start' || view === 'leg')) show('review');
     }
     if (turned && !opened && !running()) {
       letGo();
