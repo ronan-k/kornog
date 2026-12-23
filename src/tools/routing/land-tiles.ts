@@ -157,6 +157,13 @@ export interface MaskPlan {
   tiles: TileId[];
 }
 
+/** What a search may read and hold, when it is only a part of a longer one. */
+export interface MaskLimits {
+  baseTiles?: number;
+  fineTiles?: number;
+  cells?: number;
+}
+
 /** The area searched for a way, widened as long as none is found. */
 const SPREADS = [1, 2.5, 5];
 export const WIDEST = SPREADS[SPREADS.length - 1];
@@ -185,7 +192,8 @@ export function maskBox(points: LatLon[], spread = 1): { west: number; south: nu
 }
 
 /** The area, cell size and tiles for a route; `spread` widens the area when no way was found in it. */
-export function planMask(points: LatLon[], maxZoom: number, spread = 1): MaskPlan {
+export function planMask(points: LatLon[], maxZoom: number, spread = 1, limits: MaskLimits = {}): MaskPlan {
+  const { baseTiles = MAX_BASE_TILES, cells = MAX_CELLS } = limits;
   const { south, north, west, east } = maskBox(points, spread);
   const span = (world: number) => {
     const x0 = Math.floor(mercX(west, world));
@@ -195,12 +203,12 @@ export function planMask(points: LatLon[], maxZoom: number, spread = 1): MaskPla
   let tileZoom = Math.min(MAX_BASE_ZOOM, maxZoom);
   for (; tileZoom > 0; tileZoom--) {
     const s = span(2 ** tileZoom);
-    if (s.w * s.h <= MAX_BASE_TILES) break;
+    if (s.w * s.h <= baseTiles) break;
   }
   let power = MAX_CELL_POWER;
   for (; power > MIN_CELL_POWER; power--) {
     const s = span(2 ** power);
-    if (s.w * s.h <= MAX_CELLS) break;
+    if (s.w * s.h <= cells) break;
   }
   const s = span(2 ** tileZoom);
   const n = 2 ** tileZoom;
@@ -280,7 +288,7 @@ export async function findTileSource(map: { getSource(id: string): unknown; getS
   throw new LandUnavailableError();
 }
 
-async function inParallel<T>(items: T[], work: (item: T) => Promise<void>): Promise<void> {
+export async function inParallel<T>(items: T[], work: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(PARALLEL, items.length) }, async () => {
@@ -297,6 +305,7 @@ export interface WaterRouteOptions {
   marginKm?: number;
   /** Ground of charted dangers to keep off where there is another way. */
   zones?: readonly KeepOut[];
+  limits?: MaskLimits;
   signal?: AbortSignal;
 }
 
@@ -327,7 +336,7 @@ export type WaterRoute = WaterRouteOk | WaterPathFail;
 export async function routeByWater(points: LatLon[], source: TileSource, opts: WaterRouteOptions = {}): Promise<WaterRoute> {
   let result: WaterRoute | null = null;
   for (const spread of SPREADS) {
-    result = await routeInArea(points, source, planMask(points, source.maxZoom, spread), opts);
+    result = await routeInArea(points, source, planMask(points, source.maxZoom, spread, opts.limits), opts);
     if (result.ok || result.reason === 'inland') break;
   }
   return result!;
@@ -351,6 +360,7 @@ async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan,
   const km = cellKm(grid, points[0].lat);
   const marginKm = opts.marginKm ?? COAST_MARGIN_KM;
   const follow = { marginKm, maxSnapKm: Math.max(MAX_SNAP_KM, 8 * km), zones: opts.zones };
+  const maxFine = opts.limits?.fineTiles ?? MAX_FINE_TILES;
   let fineZoom = 0;
   const seen = new Map<string, boolean>();
   const tile = async (t: TileId): Promise<boolean> => {
@@ -367,11 +377,11 @@ async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan,
     if (!fineZoom) {
       // A cell must not be larger than a tile, and the number of tiles stays bounded
       fineZoom = Math.min(source.maxZoom, Math.log2(grid.world));
-      while (fineZoom > plan.tileZoom && tilesAlong(path, fineZoom, marginKm).length > MAX_FINE_TILES) fineZoom--;
+      while (fineZoom > plan.tileZoom && tilesAlong(path, fineZoom, marginKm).length > maxFine) fineZoom--;
     }
     if (fineZoom <= plan.tileZoom) return false;
     let found = false;
-    let budget = MAX_FINE_TILES;
+    let budget = maxFine;
     let todo = tilesAlong(path, fineZoom, marginKm);
     while (todo.length) {
       const next: TileId[] = [];

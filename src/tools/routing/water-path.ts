@@ -173,7 +173,7 @@ function snapAll(g: LandGrid, label: Int32Array, points: LatLon[], maxKm: number
 const lonDelta = (a: number, b: number) => ((((b - a + 180) % 360) + 360) % 360) - 180;
 
 /** From each kept point, the farthest one in sight along the way. */
-function corners(g: LandGrid, ok: Uint8Array, way: LatLon[]): LatLon[] {
+export function corners(g: LandGrid, ok: Uint8Array, way: LatLon[]): LatLon[] {
   const out = [way[0]];
   const last = way.length - 1;
   for (let i = 0; i < last; ) {
@@ -200,7 +200,7 @@ function corners(g: LandGrid, ok: Uint8Array, way: LatLon[]): LatLon[] {
 }
 
 /** Corners pulled tight against the coast's margin, and dropped when no longer needed. */
-function tighten(g: LandGrid, ok: Uint8Array, path: LatLon[]): LatLon[] {
+export function tighten(g: LandGrid, ok: Uint8Array, path: LatLon[]): LatLon[] {
   const out = path.slice();
   for (let round = 0; round < 12; round++) {
     let moved = false;

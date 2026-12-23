@@ -9,7 +9,8 @@ import type { LandInput } from './isochrone';
 import type { Reduced } from './clearance';
 import { keepOuts, type PlacedMark } from './keep-out';
 import { LAND, cellsWhere, segmentClear } from './land-grid';
-import { LandUnavailableError, routeByWater, type ReadTile, type TileSource, type WaterRoute, type WaterRouteOk } from './land-tiles';
+import { COAST_MARGIN_KM, LandUnavailableError, routeByWater, type ReadTile, type TileSource, type WaterRoute, type WaterRouteOk } from './land-tiles';
+import { isOcean, oceanRoute, type OceanStage } from './ocean';
 import type { Snap, WaterPathFail, WaterPoint } from './water-path';
 
 export interface WaterAnswerOk {
@@ -33,6 +34,8 @@ export interface WaterAnswerOk {
   direct: Reduced[];
   cellKm: number;
   fineZoom: number;
+  /** Set on an ocean crossing: the canals and straits it takes, in order (ids of ocean-passages.ts). */
+  passages?: string[];
 }
 export type WaterAnswer = WaterAnswerOk | WaterPathFail;
 
@@ -56,7 +59,7 @@ export interface WaterService {
   abort(): void;
 }
 
-export function createWaterService(readTile?: ReadTile): WaterService {
+export function createWaterService(readTile?: ReadTile, onStage?: (stage: OceanStage) => void): WaterService {
   let route: WaterRouteOk | null = null;
   let ctl = new AbortController();
   const plain = async (first: WaterRoute): Promise<WaterAnswer> => {
@@ -93,7 +96,15 @@ export function createWaterService(readTile?: ReadTile): WaterService {
         ctl.abort();
         const own = (ctl = new AbortController());
         route = null;
-        const r = await routeByWater(call.points, call.source, { signal: own.signal, readTile, marginKm: call.marginKm, zones: call.marks?.length ? keepOuts(call.marks) : undefined });
+        const zones = call.marks?.length ? keepOuts(call.marks) : undefined;
+        if (isOcean(call.points)) {
+          // No mask is kept: the search by isochrones is for shorter routes
+          const marginKm = call.marginKm ?? COAST_MARGIN_KM;
+          const far = await oceanRoute(call.points, call.source, { signal: own.signal, readTile, marginKm, zones, onStage });
+          own.signal.throwIfAborted();
+          return far.ok ? { ...far, straightUnknown: false, marginKm, direct: [] } : far;
+        }
+        const r = await routeByWater(call.points, call.source, { signal: own.signal, readTile, marginKm: call.marginKm, zones });
         own.signal.throwIfAborted();
         const answer = await plain(r);
         own.signal.throwIfAborted();
@@ -110,7 +121,9 @@ export function createWaterService(readTile?: ReadTile): WaterService {
 }
 
 export interface WorkerReply {
-  id: number;
+  /** Absent on a word about where a long search stands. */
+  id?: number;
+  stage?: OceanStage;
   value?: unknown;
   error?: { name: string; message: string };
 }
@@ -123,16 +136,20 @@ export class WaterRouter {
   private waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private nextId = 1;
 
-  constructor(private opts: { readTile?: ReadTile } = {}) {}
+  constructor(private opts: { readTile?: ReadTile; onStage?: (stage: OceanStage) => void } = {}) {}
 
   private call(call: WaterCall): Promise<unknown> {
     if (typeof Worker === 'undefined' || this.opts.readTile) {
-      this.inline ??= createWaterService(this.opts.readTile);
+      this.inline ??= createWaterService(this.opts.readTile, this.opts.onStage);
       return this.inline.handle(call);
     }
     if (!this.worker) {
       this.worker = new Worker(new URL('./water.worker.ts', import.meta.url), { type: 'module' });
       this.worker.onmessage = (e: MessageEvent<WorkerReply>) => {
+        if (e.data.id === undefined) {
+          if (e.data.stage) this.opts.onStage?.(e.data.stage);
+          return;
+        }
         const w = this.waiting.get(e.data.id);
         this.waiting.delete(e.data.id);
         if (e.data.error) w?.reject(rebuilt(e.data.error));
