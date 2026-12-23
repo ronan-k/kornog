@@ -72,6 +72,18 @@ export interface LaidCourse {
   pending?: boolean;
 }
 
+export interface AtGun {
+  distM: number;
+  sigmaM: number;
+  back: boolean;
+  /** Past an end of the line: only its extension was near. */
+  outside?: boolean;
+  /** Worked out between a fix before the gun and one after it. */
+  between?: boolean;
+  /** The sailor saw no recall. */
+  seen?: boolean;
+}
+
 export interface RaceData {
   timer: RaceTimer;
   /** Start announced by the committee, ms; null when none is. */
@@ -92,7 +104,9 @@ export interface RaceData {
   tackAngle: number | null;
   current: (Current & { source: 'forecast' | 'manual'; for?: number }) | null;
   /** The boat against the line at the gun; `back` once she has been wholly behind it since. */
-  atGun: { distM: number; sigmaM: number; back: boolean } | null;
+  atGun: AtGun | null;
+  /** The gun went without a position: `over` once seen on the course side since, `back` once wholly behind the line. */
+  blindGun: { over: boolean; back: boolean; seen: boolean } | null;
   /** She passed the start line outside its ends; « dismissed » once the sailor knows. */
   missedLine: 'seen' | 'dismissed' | null;
   startedAt: number | null;
@@ -115,6 +129,7 @@ export const emptyRace = (): RaceData => ({
   tackAngle: null,
   current: null,
   atGun: null,
+  blindGun: null,
   missedLine: null,
   startedAt: null,
   finishedAt: null,
@@ -153,6 +168,7 @@ export function loadRace(storage: KeyValueStorage | undefined): RaceData {
   const l = obj(o.line);
   const c = obj(o.current);
   const g = obj(o.atGun);
+  const b = obj(o.blindGun);
   const d = obj(o.laid);
   const sh = obj(o.shared);
   const course = parseCourse(o.course) ?? base.course;
@@ -169,7 +185,8 @@ export function loadRace(storage: KeyValueStorage | undefined): RaceData {
     log: list(o.log).flatMap((e) => (finite(e.t) && finite(e.twd) && isSource(e.source) ? [{ t: e.t, twd: e.twd, twsKn: orNull(e.twsKn), source: e.source }] : [])),
     tackAngle: orNull(o.tackAngle),
     current: finite(c.kn) && finite(c.to) ? { kn: clamp(c.kn, 0, 15, 0), to: c.to, source: c.source === 'forecast' ? 'forecast' : 'manual', ...(finite(c.for) ? { for: c.for } : {}) } : null,
-    atGun: finite(g.distM) && finite(g.sigmaM) ? { distM: g.distM, sigmaM: g.sigmaM, back: g.back === true } : null,
+    atGun: finite(g.distM) && finite(g.sigmaM) ? { distM: g.distM, sigmaM: g.sigmaM, back: g.back === true, ...(g.outside === true ? { outside: true } : {}), ...(g.between === true ? { between: true } : {}), ...(g.seen === true ? { seen: true } : {}) } : null,
+    blindGun: typeof b.back === 'boolean' ? { over: b.over === true, back: b.back, seen: b.seen === true } : null,
     missedLine: o.missedLine === 'seen' || o.missedLine === 'dismissed' ? o.missedLine : null,
     startedAt: orNull(o.startedAt),
     finishedAt: orNull(o.finishedAt),
