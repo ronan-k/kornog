@@ -7,7 +7,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { visiblePadding, type Cover, type Padding } from './fit-padding';
 
 /** Room around the places: enough for a marker and the line of credits above the timeline. */
-const MARGIN = 40;
+const MARGIN = 48;
 
 /** What the app draws over a wide map. The tool's own panel is on the left, whatever its height. */
 function covers(panel: Element | null): { el: Element; side: Cover['side'] }[] {
