@@ -362,6 +362,63 @@ describe('anchor and logbook controls', () => {
     el.remove();
   });
 
+  describe('the map when the alarm sounds', () => {
+    const framing = { active: false, show: vi.fn(() => void (framing.active = true)), keep: vi.fn(), end: vi.fn(() => void (framing.active = false)) };
+    const follow = vi.fn((on: boolean) => push({ following: on }));
+    const drag = () => {
+      Object.assign(live, { framing, setFollowing: follow });
+      framing.active = false;
+      for (const f of [framing.show, framing.keep, framing.end, follow]) f.mockClear();
+      const el = createAnchorLogControls(ctx, live, null);
+      push({ status: 'active', fix: fixAt(0, 0, T0), following: true });
+      byId(el)('anchor-drop').click();
+      push({ fix: fixAt(90, 90, T0 + 5000) });
+      expect(framing.show).not.toHaveBeenCalled();
+      push({ fix: fixAt(90, 95, T0 + 6000) });
+      return el;
+    };
+    afterEach(() => {
+      delete document.documentElement.dataset.navigating;
+      Object.assign(live, { framing: undefined, mob: undefined });
+    });
+
+    it('frames the circle and the boat, once, and follows them until weighed', () => {
+      const el = drag();
+      expect(follow).toHaveBeenLastCalledWith(false);
+      expect(framing.show).toHaveBeenCalledTimes(1);
+      const places = (framing.show.mock.calls as unknown as [{ lat: number; lon: number }[]][])[0][0];
+      expect(places.at(-1)).toMatchObject({ lat: fixAt(90, 95, T0).lat, lon: fixAt(90, 95, T0).lon });
+      expect(Math.max(...places.map((p) => p.lat))).toBeGreaterThan(HOME.lat);
+      expect(Math.min(...places.map((p) => p.lat))).toBeLessThan(HOME.lat);
+      push({ fix: fixAt(90, 120, T0 + 7000) });
+      expect(framing.show).toHaveBeenCalledTimes(1);
+      expect(framing.keep).toHaveBeenCalled();
+      byId(el)('anchor-weigh').click();
+      expect(framing.end).toHaveBeenCalled();
+      expect(follow).toHaveBeenLastCalledWith(true);
+    });
+
+    it('lets go when « Suivre » is pressed', () => {
+      drag();
+      push({ following: true });
+      expect(framing.end).toHaveBeenCalled();
+      framing.keep.mockClear();
+      push({ fix: fixAt(90, 130, T0 + 8000) });
+      expect(framing.keep).not.toHaveBeenCalled();
+    });
+
+    it('leaves it to the navigation and to a man overboard', () => {
+      document.documentElement.dataset.navigating = 'on';
+      drag();
+      expect(framing.show).not.toHaveBeenCalled();
+      delete document.documentElement.dataset.navigating;
+      localStorage.clear();
+      Object.assign(live, { mob: { active: true } });
+      drag();
+      expect(framing.show).not.toHaveBeenCalled();
+    });
+  });
+
   it('keeps alarming when the GPS errors, and shows an unwatched banner when position is stopped', () => {
     const el = createAnchorLogControls(ctx, live, null);
     push({ status: 'active', fix: fixAt(0, 0, T0) });

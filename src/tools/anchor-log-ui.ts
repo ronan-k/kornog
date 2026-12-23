@@ -14,7 +14,7 @@ import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { anchorHealth, AnchorWatch, DEFAULT_RADIUS_M, loadAnchor, RADII_M, saveAnchor, STALE_MS, type AnchorLine, type AnchorState, type Interruption } from './anchor';
 import { createScopeDialog, type Place, type WatchOrder } from './anchor-scope-ui';
-import { KM_PER_NM } from './geo';
+import { destination, KM_PER_NM } from './geo';
 import { clearMarks, markLine, readMarks } from './log-marks';
 import { harvest } from './lived-store';
 import { connectLived } from './lived-ui';
@@ -428,6 +428,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     if (sounding && scope?.el.open) scope.el.close();
     if (sounding) siren.start();
     else siren.stop();
+    frameAlarm(sounding);
     if (a) mark.show(a.lat, a.lon, a.radiusM, sounding);
     else if (preview) mark.show(preview.lat, preview.lon, preview.radiusM, false);
     else mark.hide();
@@ -453,6 +454,36 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     logStatus.textContent = log.points.length
       ? L(`${log.recording ? (gpsOn ? 'Enregistrement en cours' : 'Enregistrement en pause (GPS arrêté)') : 'Trace enregistrée'}${since} : ${nf.format(st.distanceKm / KM_PER_NM)} NM en ${duration(st.durationMs)}, ${log.points.length} point${log.points.length > 1 ? 's' : ''}.${log.full ? ' Journal plein : exportez puis effacez.' : ''}${log.saved ? '' : ' Mémoire de l’appareil pleine : la trace n’est plus sauvegardée, exportez-la.'}`, `${log.recording ? (gpsOn ? 'Recording' : 'Recording paused (GPS stopped)') : 'Track saved'}${since}: ${nf.format(st.distanceKm / KM_PER_NM)} NM in ${duration(st.durationMs)}, ${log.points.length} point${log.points.length > 1 ? 's' : ''}.${log.full ? ' Logbook full: export, then delete.' : ''}${log.saved ? '' : ' The device’s storage is full: the track is no longer being saved, export it.'}`)
       : L('Aucune trace enregistrée.', 'No track saved.');
+  }
+
+  let sounded = false;
+  let framed = false;
+  let followed = false;
+  /** When it sounds, the map shows the circle and the boat, and keeps them until a hand moves it. */
+  function frameAlarm(sounding: boolean) {
+    const rings = sounding && !sounded;
+    sounded = sounding;
+    const { framing } = live;
+    const a = watch.anchor;
+    if (!framing || (!rings && !framed)) return;
+    const screen = document.documentElement.dataset;
+    // The navigation, the race and a man overboard have the map for themselves
+    const taken = Boolean(live.mob?.active) || [screen.navigating, screen.race, screen.cockpit].includes('on');
+    const places = a ? [...[0, 90, 180, 270].map((b) => destination(a, b, a.radiusM / 1000)), ...(live.state.fix ? [live.state.fix] : [])] : [];
+    if (rings && a && !taken) {
+      followed ||= live.state.following;
+      if (live.state.following) live.setFollowing(false);
+      framed = true;
+      framing.show(places, 18);
+    } else if (!framed) return;
+    else if (a && !taken && framing.active && !live.state.following) framing.keep(places);
+    else {
+      framed = false;
+      const giveBack = !a && !taken && framing.active && followed;
+      followed = false;
+      if (!taken) framing.end();
+      if (giveBack) live.setFollowing(true);
+    }
   }
 
   function fresh(t: number): boolean {
