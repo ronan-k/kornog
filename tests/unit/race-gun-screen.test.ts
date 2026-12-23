@@ -75,7 +75,7 @@ describe('the gun, as told on screen', () => {
     const signals = p.buzz.mock.calls.length;
     expect(p.gun()).toBe('Position au coup de canon inconnue : peut-être au-dessus. Guettez le pavillon X.');
     await p.sail(11, y, (s) => s < 9);
-    expect(p.gun()).toBe('Vous êtes côté parcours, position au coup de canon inconnue : peut-être au-dessus. Guettez le pavillon X.');
+    expect(p.gun()).toBe('Côté parcours, position au coup de canon inconnue : peut-être au-dessus. Guettez le pavillon X.');
     expect(p.$('race-ocs').hidden).toBe(true);
     expect(p.buzz.mock.calls.length).toBe(signals);
     // Silent again, where she is now is no longer known

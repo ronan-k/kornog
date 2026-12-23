@@ -144,7 +144,7 @@ test('the phone asleep at the gun: the position is told as unknown, then settled
   await page.evaluate(() => (window as unknown as Rig).__sleep(25));
   await sail(page, [0, 40], [0, 60], 5);
   const gun = page.getByTestId('race-gun');
-  await expect(gun).toContainText('Vous êtes côté parcours, position au coup de canon inconnue');
+  await expect(gun).toContainText('Côté parcours, position au coup de canon inconnue');
   await expect(gun).toContainText('pavillon X');
   await expect(page.getByTestId('race-ocs')).toBeHidden();
   for (const night of [false, true]) {

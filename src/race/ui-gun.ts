@@ -11,7 +11,7 @@ const onLine = (g: GunDoubt & { kind: 'line' }) => L(`Sur la ligne au coup de ca
 /** While flag X may still fly. */
 export function gunText(g: GunDoubt): string {
   if (g.kind === 'line') return `${onLine(g)} ${X}`;
-  return `${g.over ? L('Vous êtes côté parcours, position au coup de canon inconnue : peut-être au-dessus.', 'You are on the course side, position at the gun unknown: may be over early.') : L('Position au coup de canon inconnue : peut-être au-dessus.', 'Position at the gun unknown: may be over early.')} ${X}`;
+  return `${g.over ? L('Côté parcours, position au coup de canon inconnue : peut-être au-dessus.', 'On the course side, position at the gun unknown: may be over early.') : L('Position au coup de canon inconnue : peut-être au-dessus.', 'Position at the gun unknown: may be over early.')} ${X}`;
 }
 
 /** After the race. */
