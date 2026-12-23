@@ -110,6 +110,14 @@
   }
 }
 @container home (max-width: 14rem) {
+  .home .today {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home .today__outing,
+  .home .today__events {
+    display: flex;
+    flex-wrap: wrap;
+  }
   .home .today__now {
     grid-template-columns: minmax(0, 1fr);
   }
