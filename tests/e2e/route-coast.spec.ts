@@ -118,3 +118,23 @@ test('without the tiles, routing works and says the coast was not checked', asyn
   await expect(page.getByRole('heading', { name: 'Plan de passage' })).toBeVisible();
   await expect(page.locator('.route__caution').first()).toContainText('côte non vérifiée');
 });
+
+test('an imported route is fitted in the part of the map the panel leaves free', async ({ page }) => {
+  await open(page);
+  // West to east, wider than high: the fit is ruled by the width left beside the panel
+  const ends = [[48.3, -5.0], [48.3, -4.2]];
+  await lay(page, ends);
+  // The view is mirrored to the address once the camera has settled
+  await expect.poll(() => new URL(page.url()).searchParams.get('c'), { timeout: 10_000 }).not.toBe('48.22,-4.5,10');
+  await page.waitForTimeout(1200);
+  const [, lon, zoom] = new URL(page.url()).searchParams.get('c')!.split(',').map(Number);
+  const map = (await page.locator('canvas.maplibregl-canvas').boundingBox())!;
+  const panel = (await page.locator('section.tool').boundingBox())!;
+  const x = (l: number) => map.x + map.width / 2 + ((l - lon) * 512 * 2 ** zoom) / 360;
+  for (const [, l] of ends) {
+    const px = x(l);
+    expect(px).toBeGreaterThan(map.x + 40);
+    expect(px).toBeLessThan(map.x + map.width - 40);
+    expect(px < panel.x - 20 || px > panel.x + panel.width + 20, `end at ${Math.round(px)} px is under the panel (${Math.round(panel.x)} to ${Math.round(panel.x + panel.width)})`).toBe(true);
+  }
+});

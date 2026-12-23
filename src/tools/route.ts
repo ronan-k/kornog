@@ -46,6 +46,7 @@ import { isDark, lightSentence, passageLight } from './routing/daylight';
 import { crossings, crossingText, STREAMS_IGNORED, STREAMS_UNDERSTATED, trackNodes, type PassageWind, type RouteNode } from './routing/passages';
 import { fetchRouteWaves } from './routing/waves';
 import { departureLead, renderDepartures, trackNote } from './departure-view';
+import { paddingClearOf } from '../map/fit-padding';
 import '../styles/route-coast.css';
 
 /** Most forecast locations sampled along one route. */
@@ -818,7 +819,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (ctx.map) {
       const lats = parsed.points.map((p) => p.lat);
       const lons = parsed.points.map((p) => p.lon);
-      ctx.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 80, maxZoom: 12, duration: 600 });
+      // The panel lies over the map: fit the route in the part that stays visible.
+      const padding = paddingClearOf(ctx.map.getContainer().getBoundingClientRect(), panel.root.isConnected ? panel.root.getBoundingClientRect() : null, innerWidth < 768 ? 40 : 80);
+      ctx.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding, maxZoom: 12, duration: ctx.settings.reducedMotion() ? 0 : 600 });
     }
   });
 
