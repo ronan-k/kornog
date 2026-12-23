@@ -12,6 +12,7 @@ import { courseName, hasTwoEnds, markTarget, midpoint } from './course';
 import { OLD_WIND_MS, type Snapshot } from './session';
 import { formatClock, nextOfficial, sequenceMinutes, syncTarget } from './timer';
 import { block, button, choice, dayTime, deg3, duration, holdButton, minutesInWords, note, num, readout, since, stepper, svg, type Tone } from './ui-parts';
+import { startSentence } from './ui-gun';
 import { createRelay, relayReason } from './ui-relay';
 import { canVibrate } from './ui-sound';
 import type { RaceUi, RaceView, ViewId } from './ui-types';
@@ -208,7 +209,8 @@ export function createStartView(ui: RaceUi): RaceView {
     h('div.race-row', null, ui.hasMap ? place : null, holdButton(L('Effacer la ligne', 'Clear the line'), () => session.clearLine())),
     canVibrate() ? null : note(L('Ce navigateur ne sait pas vibrer (c’est le cas de Safari sur iPhone) : comptez sur le son et l’écran.', 'This browser cannot vibrate (Safari on iPhone is one of them): rely on the sound and the screen.')),
     note(L('Le pavillon fait foi, pas le son (RCV 26) : calez le compte à rebours sur les signaux visuels du comité.', 'Times are taken from the flags, not the sound (RRS 26): sync the countdown to the race committee’s visual signals.')),
-    note(L('Un GPS de téléphone se trompe de quelques mètres, soit souvent plus d’une demi-longueur : dans la marge affichée, seul le comité sait qui est au-dessus.', 'A phone GPS is a few metres out, often more than half a boat length: within the margin shown, only the race committee knows who is over the line.'))
+    note(L('Un GPS de téléphone se trompe de quelques mètres, soit souvent plus d’une demi-longueur : dans la marge affichée, seul le comité sait qui est au-dessus.', 'A phone GPS is a few metres out, often more than half a boat length: within the margin shown, only the race committee knows who is over the line.')),
+    note(L('Pavillon X (rappel individuel, RCV 29.1) : il reste envoyé jusqu’au retour des bateaux concernés, quatre minutes au plus. Sous pavillon I, on revient par un prolongement de la ligne (RCV 30.1). Sous pavillon U ou noir, il n’est pas envoyé (RCV 30.3, 30.4).', 'Flag X (individual recall, RRS 29.1): it stays up until the boats concerned are back, four minutes at most. Under flag I, go back across an extension of the line (RRS 30.1). Under flag U or the black flag, it is not displayed (RRS 30.3, 30.4).'))
   );
 
   const rules = h('p.race-rules', null, L('Avant de courir, vérifiez dans l’avis de course et les instructions que cette aide électronique est autorisée (RCV 41, aide extérieure).', 'Before racing, check in the notice of race and the sailing instructions that this electronic aid is allowed (RRS 41, outside help).'));
@@ -323,7 +325,7 @@ export function createStartView(ui: RaceUi): RaceView {
       hoist.set(left > 0 && left <= 300, left > 60 && left <= 240);
       const n = nextOfficial(t, s.now);
       const signal = n && ((official && SIGNALS[n.atS]) || (n.atS ? L(`${n.atS / 60} min`, `${n.atS / 60}-minute signal`) : L('Départ', 'Start')));
-      next.textContent = s.phase === 'idle' ? L('À lancer au signal d’avertissement', 'Start it at the warning signal') : s.phase === 'finished' ? L('Course terminée', 'Race finished') : n ? L(`${signal} dans ${duration(n.inS)}`, `${signal} in ${duration(n.inS)}`) : session.data.startedAt ? L(`Ligne coupée ${num((session.data.startedAt - t.gunAt!) / 1000)} s après le signal`, `Line crossed ${num((session.data.startedAt - t.gunAt!) / 1000)} s after the signal`) : L('Course lancée', 'Race under way');
+      next.textContent = s.phase === 'idle' ? L('À lancer au signal d’avertissement', 'Start it at the warning signal') : s.phase === 'finished' ? L('Course terminée', 'Race finished') : n ? L(`${signal} dans ${duration(n.inS)}`, `${signal} in ${duration(n.inS)}`) : startSentence(session.data, session.gunDoubt);
       const target = syncTarget(t, s.now);
       sync.textContent = L(`Caler à ${target ?? 0}:00`, `Sync to ${target ?? 0}:00`);
       mute.hidden = s.phase !== 'countdown' || !session.data.settings.sound || ui.sound.ready;

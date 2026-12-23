@@ -13,6 +13,7 @@ import { eventName } from './store';
 import { createFleet, nearest, sampleAt } from './ui-fleet';
 import type { BoatAt } from './ui-map';
 import { block, button, choice, clockTime, distanceText, duration, holdButton, note, num, readout } from './ui-parts';
+import { gunReview, startTiming } from './ui-gun';
 import type { RaceUi, RaceView } from './ui-types';
 
 type Source = 'race' | 'log' | 'file';
@@ -143,6 +144,7 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
   /* ---------- results ---------- */
   const summary = h('p.race-summary', { 'data-testid': 'race-summary' });
   const events = h('ol.race-events');
+  const gunNote = h('p', { hidden: true, 'data-testid': 'race-review-gun' });
   const maneuvers = h('div', { 'data-testid': 'race-maneuvers' });
   const points = h('div', { 'data-testid': 'race-points' });
 
@@ -160,7 +162,7 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
   }
 
   const empty = h('p.race-note', null);
-  const body = h('div.race-review__body', null, summary, events, block(L('Virements et empannages', 'Tacks and gybes'), maneuvers), block(L('Allures et vitesse', 'Points of sail and speed'), points));
+  const body = h('div.race-review__body', null, summary, events, gunNote, block(L('Virements et empannages', 'Tacks and gybes'), maneuvers), block(L('Allures et vitesse', 'Points of sail and speed'), points));
   const wipe = holdButton(L('Nouvelle course', 'New race'), () => {
     session.newRace();
     load();
@@ -202,9 +204,12 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
     const gun = session.data.timer.gunAt;
     events.hidden = source !== 'race' || !session.data.events.length;
     events.replaceChildren(...session.data.events.map((e) => {
-      const when = gun === null ? clockTime(e.t) : e.kind === 'start' ? L(`${num((e.t - gun) / 1000)} s après le signal`, `${num((e.t - gun) / 1000)} s after the signal`) : duration((e.t - gun) / 1000);
+      const when = gun === null ? clockTime(e.t) : e.kind === 'start' ? (startTiming(session.data)?.text ?? duration((e.t - gun) / 1000)) : duration((e.t - gun) / 1000);
       return h('li', null, L(`${eventName(e)} : ${when}`, `${eventName(e)}: ${when}`));
     }));
+    const doubt = source === 'race' ? session.gunDoubt : null;
+    gunNote.hidden = !doubt;
+    gunNote.textContent = doubt ? gunReview(doubt) : '';
     const lines = wind ? [mean('tack'), mean('gybe')].filter((x): x is string => x !== null) : [];
     maneuvers.replaceChildren(h('p.race-note', null, wind ? (lines.length ? `${cap(lines.join(L(' ; ', '; ')))}.` : L('Aucune manœuvre repérée.', 'No manoeuvre found.')) : L('Vent inconnu.', 'Wind unknown.')), h('ol.race-maneuvers', null, wind ? result.maneuvers.map(maneuverRow) : []));
     points.replaceChildren(

@@ -12,6 +12,7 @@ type Second = [lat: number, lon: number, kn: number, cog: number | null];
 interface Rig {
   __run: (path: Second[]) => void;
   __watches: () => number;
+  __sleep: (s: number) => void;
 }
 
 async function rig(page: Page): Promise<void> {
@@ -35,6 +36,11 @@ async function rig(page: Page): Promise<void> {
     });
     Object.assign(window, {
       __watches: () => watches.size,
+      // The page frozen by the phone: the clock goes on, no tick and no fix
+      __sleep: (s: number) => {
+        off += s * 1000;
+        document.dispatchEvent(new Event('visibilitychange'));
+      },
       // One scripted second per point: the clock, the app's own tick, then the GPS
       __run: (path: [number, number, number, number | null][]) => {
         for (const [latitude, longitude, kn, heading] of path) {
@@ -122,6 +128,49 @@ test('start: line pinged from the boat, clock kept through a reload, over at the
   await expect(page.getByTestId('race-ocs')).toContainText('Au-dessus');
   await sail(page, [0, 20], [0, -30], 4);
   await expect(page.getByTestId('race-ocs')).toBeHidden();
+});
+
+/** The countdown close to the gun, the boat still until then. */
+async function toTheGun(page: Page, where: [number, number], left = 5): Promise<void> {
+  await rig(page);
+  await open(page);
+  await pingLine(page);
+  await page.getByTestId('race-go').click();
+  await wait(page, where, (await clock(page)) - left);
+}
+
+test('the phone asleep at the gun: the position is told as unknown, then settled behind the line', async ({ page }) => {
+  await toTheGun(page, [0, -40], 15);
+  await page.evaluate(() => (window as unknown as Rig).__sleep(25));
+  await sail(page, [0, 40], [0, 60], 5);
+  const gun = page.getByTestId('race-gun');
+  await expect(gun).toContainText('Vous êtes côté parcours, position au coup de canon inconnue');
+  await expect(gun).toContainText('pavillon X');
+  await expect(page.getByTestId('race-ocs')).toBeHidden();
+  for (const night of [false, true]) {
+    if (night) await page.getByTestId('race-night').click();
+    const { violations } = await new AxeBuilder({ page }).include('.race').analyze();
+    expect(violations.map((v) => v.id)).toEqual([]);
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  const button = await page.getByTestId('race-gun-ok').boundingBox();
+  expect(button!.x + button!.width).toBeLessThanOrEqual(320);
+  expect(Math.min(button!.height, button!.width)).toBeGreaterThanOrEqual(44);
+  await sail(page, [0, 60], [0, -30], 5);
+  await expect(gun).toBeHidden();
+});
+
+test('on the line at the gun: the doubt follows the start, and stays in the review', async ({ page }) => {
+  await toTheGun(page, [0, -4]);
+  await wait(page, [0, -4], 7);
+  await sail(page, [0, -4], [0, 60], 5);
+  await expect(page.getByTestId('race-gun')).toContainText('peut-être au-dessus');
+  await page.getByTestId('race-gun-ok').click();
+  await expect(page.getByTestId('race-gun')).toBeHidden();
+  await page.getByTestId('race-tab-start').click();
+  await hold(page, 'race-finish');
+  await page.getByTestId('race-tab-review').click();
+  await expect(page.getByTestId('race-review-gun')).toContainText('Seul le comité le sait');
 });
 
 test('course placed on the map comes back after a theme change and a lost map context', async ({ page }) => {

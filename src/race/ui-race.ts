@@ -21,6 +21,7 @@ import { MARK_KINDS, markTarget, midpoint } from './course';
 import { distanceM } from './plane';
 import { RaceSession, WARM_UP_MS, type Snapshot } from './session';
 import { formatClock } from './timer';
+import { gunText } from './ui-gun';
 import { button, holdButton } from './ui-parts';
 import { createCourseView } from './ui-course';
 import { createLegView } from './ui-leg';
@@ -306,12 +307,14 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
 
   /* ---------- what must not be missed, whatever the screen ---------- */
   const ocsText = h('div.race-ocs', { hidden: true, 'data-testid': 'race-ocs' }, h('span', null, L('Au-dessus au coup de canon : si pavillon X, revenez', 'OCS, over at the gun: if flag X is up (individual recall), go back')), button(L('Pas rappelé', 'Not recalled'), () => session.notRecalled(), { testId: 'race-not-recalled' }));
+  const gunLine = h('span');
+  const gunAlert = h('div.race-ask.race-ask--gun', { hidden: true, 'data-testid': 'race-gun' }, gunLine, button(L('Pas rappelé', 'Not recalled'), () => session.notRecalled(), { testId: 'race-gun-ok' }));
   const missedLine = h('div.race-ask', { hidden: true, 'data-testid': 'race-missed-line' }, h('span', null, L('Ligne non coupée : vous l’avez passée hors des bouts. Revenez la couper.', 'Start line not crossed: you passed outside its ends. Go back and cross it.')), button(L('Compris', 'Got it'), () => session.dismissMissedLine(), { testId: 'race-missed-line-ok' }));
   const askText = h('span');
   const askYes = button('', () => session.answerPassed(true), { testId: 'race-passed-yes' });
   const askNo = button('', () => session.answerPassed(false), { testId: 'race-passed-no' });
   const ask = h('div.race-ask', { hidden: true, 'data-testid': 'race-passed' }, askText, h('div.race-ask__answers', null, askYes, askNo));
-  const alerts = h('div.race-alerts', { role: 'status' }, ocsText, missedLine, ask);
+  const alerts = h('div.race-alerts', { role: 'status' }, ocsText, gunAlert, missedLine, ask);
 
   function paintAlerts(s: Snapshot): void {
     if (s.ask) {
@@ -327,11 +330,16 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
         askNo.setAttribute('aria-label', wrong ? L('J’y retourne la contourner', 'Going back to round it') : L('Non, pas encore passée', 'No, not passed yet'));
       }
     }
-    const wanted: [HTMLElement, boolean][] = [[ocsText, s.ocs], [missedLine, s.missedLine], [ask, s.ask !== null]];
+    const told = s.gun ? gunText(s.gun) : '';
+    const reworded = told !== '' && gunLine.textContent !== told;
+    if (reworded) gunLine.textContent = told;
+    const wanted: [HTMLElement, boolean][] = [[ocsText, s.ocs], [gunAlert, s.gun !== null], [missedLine, s.missedLine], [ask, s.ask !== null]];
     const changed = wanted.filter(([x, on]) => x.hidden === on);
     for (const [x, on] of changed) x.hidden = !on;
+    // Locked, the panel is out of reach of screen readers, its messages too
+    if (!lock.hidden && (reworded || changed.some(([x, on]) => on && (x === ocsText || x === gunAlert)))) ctx.announce((s.ocs ? ocsText : gunAlert).querySelector('span')!.textContent!);
     // They take room from the map
-    if (changed.length && mode !== 'off') layout();
+    if ((changed.length || reworded) && mode !== 'off') layout();
   }
 
   const recentre = button(L('Recentrer', 'Recentre'), () => {

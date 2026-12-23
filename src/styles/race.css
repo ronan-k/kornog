@@ -304,6 +304,11 @@ html[data-race-night] body {
 .race-ask .race-btn {
   min-width: calc(var(--cockpit-touch) * 1.2);
 }
+/* In doubt, not an alarm: the colour of a warning, on the ground of the screen */
+.race-ask--gun {
+  border-left: var(--space-1) solid var(--race-warn);
+  color: var(--race-warn);
+}
 /* Said at length: the answers go under the sentence */
 .race-ask[data-wrong='true'] {
   display: grid;
