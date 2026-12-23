@@ -124,5 +124,6 @@ test('on a small phone, in English', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('kornog.lang.v1', 'en'));
   await open(page, CROSSINGS[2].trajet);
   await expect(page.getByTestId('route-ocean')).toContainText('Goes through the Panama Canal');
+  await expect(page.locator('.route-choice')).toContainText('via the Panama Canal');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

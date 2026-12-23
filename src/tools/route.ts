@@ -516,6 +516,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const stop = claimTool(ctx, 'route', () => {
     stopped = true;
     sight?.release();
+    if (loosened) ctx.map?.setTransformConstrain(null);
     if (wp.points.length >= 2) handOverNavRoute();
     if (wp.points.length && !handedOn) offerReopen();
     ctx.store.update({ route: null });
@@ -1316,6 +1317,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return Math.min(prefs.stepMin, STEP_CHOICES_MIN.find((m) => m >= (hours * 60) / 20) ?? prefs.stepMin);
   };
 
+  /** The map may show past the poles, for an ocean route on a phone. */
+  let loosened = false;
   /** Bring the whole route in the part of the map that stays visible beside the panel. */
   function showAll() {
     const { map } = ctx;
@@ -1328,6 +1331,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       if (all.length < 2) return;
       map.fitBounds(boundsOf(all), { padding, maxZoom: 12, duration: ctx.settings.reducedMotion() ? 0 : 600 });
     };
+    // Half a world wide, a route only fits above the sheet if the map may end under it
+    const loose = innerWidth < 768 && ocean();
+    if (loose !== loosened) map.setTransformConstrain(loose ? (center, zoom) => ({ center, zoom: Math.max(0, zoom) }) : null);
+    loosened = loose;
     if (innerWidth < 768) return fit({ top: 80, left: 40, right: 40, bottom: map.getContainer().clientHeight * SNAP_FRACTIONS.half + 24 });
     (sight ??= keepInSight(map, panel.root, fit)).frame();
   }
@@ -1540,7 +1547,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const { state, ocean: t } = options.short;
       const title = L('Traversée', 'Crossing');
       const card: Choice = t
-        ? { id: 'short', title, state: 'ready', main: durationText(t.departureMs, t.estimate.end), detail: `${aboutText(t.estimate.end)} · ${formatNauticalMiles(t.totalKm)}`, note: t.run && !t.run.arrived ? L(`vent prévu jusqu’au ${dayMonth.format(t.run.endMs)}`, `wind forecast until ${dayMonth.format(t.run.endMs)}`) : undefined }
+        ? { id: 'short', title, state: 'ready', main: durationText(t.departureMs, t.estimate.end), detail: `${aboutText(t.estimate.end)} · ${formatNauticalMiles(t.totalKm)}`, note: [...t.passages.filter((p) => p.passage.canal).map((p) => L(`par ${p.passage.name}`, `via ${p.passage.name}`)), ...(t.run && !t.run.arrived ? [L(`vent prévu jusqu’au ${dayMonth.format(t.run.endMs)}`, `wind forecast until ${dayMonth.format(t.run.endMs)}`)] : [])].join(' · ') || undefined }
         : { id: 'short', title, state, main: state === 'failed' ? L('Impossible', 'Not possible') : L('À calculer', 'To calculate'), detail: state === 'failed' ? L('voir pourquoi', 'see why') : undefined };
       return choices.show([card], 'short');
     }
