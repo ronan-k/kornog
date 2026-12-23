@@ -40,7 +40,7 @@ for (const [name, width, height, scheme] of [['phone', 390, 844, 'light'], ['nar
     const line = page.locator('.model-right');
     await expect(line).toContainText('Météo-France colle le mieux à la station Pointe du Portzic');
     await expect(line).toContainText('1 nd d’écart');
-    await expect(line).toContainText('Direction fausse : GFS, de 40°');
+    await expect(line).toContainText('Direction fausse : GFS de 40°');
     await expect(page.locator('.wg--models tbody th').first()).toContainText('écart 1 nd');
     await expect(page.locator('.model-wind__note')).toHaveCount(6);
     // The station is at the place: the hours of the tab were enough

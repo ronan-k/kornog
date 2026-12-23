@@ -40,7 +40,7 @@ describe('the sentence', () => {
     expect(say({ a: [2, 1] }, ['a'])).toBe('Sur les 6 dernières heures, AROME HD est à 2 nd en moyenne de la station Portzic (4 km).');
   });
   it('tells the directions that are wrong', () => {
-    expect(say({ a: [2, 1], b: [5, 5, -42] }, ['a'])).toContain('Direction fausse : ECMWF, de 42°.');
+    expect(say({ a: [2, 1], b: [5, 5, -42] }, ['a'])).toContain('Direction fausse : ECMWF de 42°.');
   });
   it('gives a gap in knots to those who read Beaufort: a gap has no force', () => {
     expect(say({ a: [2, 1], b: [5, 5] }, ['a'], 6, { ...DEFAULT_UNITS, speed: 'bft' })).toContain('2 nd d’écart');
@@ -78,8 +78,8 @@ describe('in the tab', () => {
     const [line, each] = note.mock.calls[0];
     const t = plain(line.textContent);
     expect(t).toContain('AROME HD colle le mieux à la station Portzic (0,7 km) : 1 nd d’écart. ECMWF annonce 5 nd de trop.');
-    expect(t).toContain('dernières prévisions pour ces heures, pas celles d’hier');
-    expect(t).toContain('ne garantit rien pour la suite');
+    expect(t).toContain('Dernières prévisions, pas celles d’hier.');
+    expect(t).toContain('ne présage pas de la suite');
     expect(t).toContain('abritée');
     expect(line.querySelector('a[href="https://openwindmap.org"]')).not.toBeNull();
     expect(each.map(plain)).toEqual(['écart 1 nd', 'écart 5 nd']);

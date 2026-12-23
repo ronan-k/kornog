@@ -58,8 +58,8 @@ export function checkSentence(c: ModelCheck, s: NearStation, name: (api: string)
     const by = gap(Math.abs(worst.bias));
     text += worst.bias > 0 ? L(` ${name(worst.api)} annonce ${by} de trop.`, ` ${name(worst.api)} gives ${by} too much.`) : L(` ${name(worst.api)} annonce ${by} de moins.`, ` ${name(worst.api)} gives ${by} too little.`);
   }
-  const turned = c.models.filter((m) => m.turn !== null).map((m) => L(`${name(m.api)}, de ${Math.round(Math.abs(m.turn!))}°`, `${name(m.api)}, by ${Math.round(Math.abs(m.turn!))}°`));
-  if (turned.length) text += L(` Direction fausse : ${turned.join(' ; ')}.`, ` Wrong direction: ${turned.join('; ')}.`);
+  const turned = c.models.filter((m) => m.turn !== null).map((m) => L(`${name(m.api)} de ${Math.round(Math.abs(m.turn!))}°`, `${name(m.api)} by ${Math.round(Math.abs(m.turn!))}°`));
+  if (turned.length) text += L(` Direction fausse : ${turned.join(', ')}.`, ` Wrong direction: ${turned.join(', ')}.`);
   return text;
 }
 
@@ -111,8 +111,8 @@ export function createModelRight(ctx: AppContext, place: { lat: number; lon: num
         'p.model-right__limits',
         null,
         L(
-          'Ce sont les dernières prévisions pour ces heures, pas celles d’hier. Avoir eu raison ne garantit rien pour la suite, et une station peut être abritée. Mesures : ',
-          'These are the latest forecasts for those hours, not yesterday’s. Having been right promises nothing for the hours to come, and a station can be sheltered. Measures: '
+          'Dernières prévisions, pas celles d’hier. Cela ne présage pas de la suite ; une station peut être abritée. Mesures : ',
+          'Latest forecasts, not yesterday’s. This says nothing of the hours to come; a station can be sheltered. Measures: '
         ),
         h('a', { href, target: '_blank', rel: 'noopener' }, credit),
         L(', via winds.mobi.', ', via winds.mobi.')

@@ -167,6 +167,10 @@
 .model-right a {
   color: inherit;
 }
+/* Four short lines in the name cell: they must not touch the rules */
+.wg--models tr > th:first-child:has(.model-wind__note) {
+  padding-block: var(--space-1);
+}
 .wg--models tr > th:first-child small.model-wind__note {
   color: var(--color-text);
 }
