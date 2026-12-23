@@ -256,6 +256,24 @@ export function loadSill(lat: number, lon: number, storage: KeyValueStorage | un
   return p ? { draught: p.draught, margin: p.margin, sill: p.sill } : null;
 }
 
+/** A port keeps one sill within this distance: a route rarely ends on the very spot where it was typed. */
+const SAME_PORT_KM = 1;
+
+/** The sill typed closest to a place, within the same port. */
+export function sillNear(lat: number, lon: number, storage: KeyValueStorage | undefined = safeStorage()): (SillSettings & { lat: number; lon: number }) | null {
+  let best: (SillSettings & { lat: number; lon: number }) | null = null;
+  let bestKm = SAME_PORT_KM;
+  for (const { k, draught, margin, sill } of readPlaces(storage)) {
+    const [la, lo] = k.split(',').map(Number);
+    const km = Math.hypot((la - lat) * 111.2, (lo - lon) * 111.2 * Math.cos((lat * Math.PI) / 180));
+    if (km <= bestKm) {
+      best = { lat: la, lon: lo, draught, margin, sill };
+      bestKm = km;
+    }
+  }
+  return best;
+}
+
 export function saveSill(lat: number, lon: number, s: SillSettings, storage: KeyValueStorage | undefined = safeStorage()): void {
   if (!sensible(s)) return;
   const k = placeKey(lat, lon);

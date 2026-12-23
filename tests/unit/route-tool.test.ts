@@ -317,6 +317,39 @@ describe('passage plan through the Raz de Sein', () => {
   });
 });
 
+describe('the tide at the ports', () => {
+  const ROCHELLE = { lat: 46.1591, lon: -1.1517, name: 'La Rochelle' };
+  const RE = { lat: 46.2033, lon: -1.3672, name: 'Saint-Martin-de-Ré' };
+  // Low water at La Rochelle-Pallice, 26 December 2026: 12:14 in Paris, 0,8 m
+  const leaving = async (iso: string) => {
+    vi.setSystemTime(Date.UTC(2026, 11, 24, 8));
+    const t = open([ROCHELLE, RE]);
+    const dep = t.host.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    const at = new Date(iso);
+    const p = (n: number) => String(n).padStart(2, '0');
+    dep.value = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}`;
+    dep.dispatchEvent(new Event('change'));
+    await until(() => planOf(t.host) && t.host.querySelector('.route-verdict'));
+    return t;
+  };
+  it('no green tick on an arrival at low water: the port is to be checked, on the plan and on the card', async () => {
+    const t = await leaving('2026-12-26T09:30Z');
+    expect(t.text('[data-testid="route-port-access"]')).toMatch(/Arrivée près de la basse mer \(\d\d:14, 0,8 m\) : vérifiez l’accès au port\. Calculer un seuil/);
+    expect(t.host.querySelector('.route-verdict--neutral')).not.toBeNull();
+    expect(t.text('.plan__stats')).toMatch(/Arrivée.*marée \d,\d m, basse mer \d\d:14 \(0,8 m\)/);
+    expect(t.text('[data-choice="short"]')).toContain('arrivée près de la basse mer');
+    expect(t.text('[data-choice="short"]')).not.toContain('dans les limites');
+    t.close();
+  });
+  it('near high water at both ends, nothing is added', async () => {
+    const t = await leaving('2027-01-02T10:00Z');
+    expect(t.host.querySelector('[data-testid="route-port-access"]')).toBeNull();
+    expect(t.host.querySelector('.route-verdict--neutral')).toBeNull();
+    expect(t.text('.plan__stats')).toMatch(/pleine mer/);
+    t.close();
+  });
+});
+
 describe('« Arriver avant »', () => {
   const hour = (t: ReturnType<typeof open>, ms: number) => {
     const input = [...t.host.querySelectorAll('label')].find((l) => l.textContent!.startsWith('Arriver avant'))!.querySelector('input')!;
@@ -464,7 +497,7 @@ describe('departure, arrival, go', () => {
   it('computes by itself once both ends are known, with the names in the table and the address', async () => {
     const t = open(named);
     await until(() => planOf(t.host));
-    expect(t.text('[data-choice="short"]')).toMatch(/Au plus court.*arr\. .*NM.*dans les limites/i);
+    expect(t.text('[data-choice="short"]')).toMatch(/Au plus court.*arr\. .*NM.*départ près de la basse mer/i);
     expect([...t.host.querySelectorAll('.plan__place')].map((x) => x.textContent)).toContain('Houat');
     expect(encodeState(t.ctx.store.get())).toMatch(/trajet=47.45,-3,La\+Trinit%C3%A9;47.35,-2.85,Houat/);
     t.close();

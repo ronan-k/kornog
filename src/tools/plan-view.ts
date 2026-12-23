@@ -34,6 +34,10 @@ export interface PlanViewInput {
   multiDay: boolean;
   /** Judged against the sailor's limits, shown first. */
   verdict?: Node | null;
+  /** Getting in or out of the ports, where the tide has something to say. */
+  access?: HTMLElement[];
+  /** The tide at both ends, under their hours. */
+  tides?: { departure: string | null; arrival: string | null };
   /** The passes ruled by the stream, right under the verdict. */
   gates?: Node | null;
   /** What the departure planner knows of this passage: the sea, the tacking, the engine. */
@@ -100,8 +104,8 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   const stats = h(
     'dl.plan__stats',
     null,
-    statTile(L('Départ', 'Departure'), dayHm.format(s.departureMs), undefined, true),
-    statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), undefined, true),
+    statTile(L('Départ', 'Departure'), dayHm.format(s.departureMs), input.tides?.departure ?? undefined, true),
+    statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), input.tides?.arrival ?? undefined, true),
     s.marginPct > 0 ? statTile(L(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, `Arrival with ${int0.format(s.marginPct)}% margin`), dayHm.format(s.etaMarginMs)) : null,
     statTile(L('Durée', 'Duration'), formatDurationH(s.durationH), input.boat),
     statTile(L('Distance', 'Distance'), `${distNumber(s.distKm, distUnit)} ${distUnit}`),
@@ -229,6 +233,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   return h(
     'div.plan',
     null,
+    ...(input.access ?? []),
     input.verdict ?? null,
     input.gates ?? null,
     input.warnings?.length ? h('ul.plan__warnings', { 'aria-label': L('À savoir avant de partir', 'What to know before you leave') }, ...input.warnings.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null,

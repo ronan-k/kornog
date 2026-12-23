@@ -31,6 +31,8 @@ export interface DepartureViewInput extends DepartureVerdict {
   goesRound?: boolean;
   /** What is known against the track itself (see `trackNote`): a departure is never advised without it. */
   trackNote?: string | null;
+  /** What the tide at both ports adds to the departure recommended. */
+  portNote?: (r: JudgedOk) => string | null;
   /** « Et si la prévision se trompe ? », under the limits it counts against. */
   futures?: HTMLElement | null;
 }
@@ -220,6 +222,7 @@ export function renderDepartures(input: DepartureViewInput): HTMLElement {
     { 'aria-labelledby': `${allId}-h` },
     h('h3.route__heading', { id: `${allId}-h` }, L('Meilleure heure de départ', 'Best time to leave')),
     h('p.departures__lead', { class: recommended ? undefined : 'departures__lead--none' }, recommended ? null : icon(ICONS.alert), h('span', null, departureLead(input, limits, units, period, track))),
+    recommended && input.portNote?.(recommended) ? h('p.departures__least', null, input.portNote(recommended)) : null,
     recommended?.passages.length ? h('ul.departures__passages', null, ...recommended.passages.map((p) => h('li', null, crossingText(p, hm, units)))) : null,
     leastBad ? h('p.departures__least', null, leastBadText(leastBad, limits, units)) : null,
     input.wavesKnown ? null : h('p.departures__least', null, L('La prévision de vagues n’a pas pu être obtenue : aucun départ ne peut être conseillé sans elle. Relancez la comparaison dans un moment.', 'The wave forecast could not be loaded: no departure can be recommended without it. Run the comparison again in a moment.')),

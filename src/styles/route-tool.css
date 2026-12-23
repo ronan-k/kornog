@@ -261,6 +261,9 @@
   flex: none;
   color: var(--color-success);
 }
+.route-verdict--neutral .icon {
+  color: inherit;
+}
 .plan__stat--lead dd {
   font-size: var(--font-size-lg);
 }

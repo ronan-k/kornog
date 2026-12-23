@@ -58,6 +58,7 @@ import { CurrentGrid, currentGridRequest, fetchCurrentGrid } from './routing/cur
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
 import { departureCandidates, departureLimits, evaluateDeparture, evaluatePlan, judge, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type DepartureOk, type GustFn } from './routing/departures';
 import { isDark, legNodes, lightSentence, passageLight } from './routing/daylight';
+import { portEnds } from './port-access-view';
 import { crossings, crossingText, STREAMS_IGNORED, STREAMS_UNDERSTATED, trackNodes, type PassageWind, type RouteNode } from './routing/passages';
 import { fetchRouteWaves } from './routing/waves';
 import { createArriveBefore, latestText, suggestedArrival } from './arrive-before';
@@ -734,12 +735,20 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (said.length) ctx.announce(L(`Limites changées. ${said.join(' ')}`, `Limits changed. ${said.join(' ')}`));
   }
 
+  /** The tide at both ports for a passage by boat, and what it asks to check. */
+  const portsAt = (departureMs: number, etaMs: number) => {
+    const points = placed();
+    return mode.id === 'boat' && points.length > 1 ? portEnds(ctx, points[0], points[points.length - 1], departureMs, etaMs, units(), redo) : null;
+  };
+
   /** The weather of a plan against the sailor's limits: said first, with the reason. */
   function verdictNode(o: RouteOption): HTMLElement {
     const over = o.met ? planLimitsText(judge(o.met, limits()), limits(), units()) : null;
     if (over) return h('div.state.state--error.route__over', { role: 'alert', 'data-testid': 'route-over-limits' }, over, ' ', limitsButton());
     const own = ctx.settings.get().windowChosen;
-    return h('p.route-verdict', null, icon(ICONS.check), h('span', null, h('strong', null, own ? L('Météo dans vos limites', 'Weather within your limits') : L('Météo dans les limites par défaut', 'Weather within the default limits')), L(` : ${limitsText(limits(), units())}.`, `: ${limitsText(limits(), units())}.`)));
+    // A tick would read « all is well », tide included
+    const wary = o.met && portsAt(o.met.departureMs, o.met.etaMs)?.caution;
+    return h('p.route-verdict', { class: wary ? 'route-verdict--neutral' : undefined }, icon(wary ? ICONS.info : ICONS.check), h('span', null, h('strong', null, own ? L('Météo dans vos limites', 'Weather within your limits') : L('Météo dans les limites par défaut', 'Weather within the default limits')), L(` : ${limitsText(limits(), units())}.`, `: ${limitsText(limits(), units())}.`)));
   }
 
   const plannerBtn = h('button.btn', { type: 'button', 'data-testid': 'route-departures', onclick: () => void computeDepartures() }, icon(ICONS.sparkle), L('Meilleur départ', 'Best departure'));
@@ -1342,9 +1351,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const judged = o.met ? judge(o.met, limits()) : null;
       const known = judged?.breaches.some((b) => b !== 'gustUnknown' && b !== 'waveUnknown');
       const note = !judged ? undefined : !judged.breaches.length ? L('dans les limites', 'within limits') : known ? L('hors limites', 'outside limits') : L('limites non vérifiables', 'limits cannot be checked');
+      const wary = judged && !judged.breaches.length ? portsAt(judged.departureMs, judged.etaMs)?.caution : null;
       const even = notFaster();
       const title = !even ? TITLE[id] : id === 'fast' ? L('Route optimisée', 'Optimised route') : L('Au plus court et au plus rapide', 'Shortest and fastest');
-      return { id, title, state: 'ready', main: formatDuration(o.result.durationH), detail: [L(`arr. ${clock(o.result.etaMs)}`, `arr. ${clock(o.result.etaMs)}`), formatNauticalMiles(o.result.distKm), steps ?? (even && id === 'fast' ? L('pas plus rapide ici', 'no faster here') : '')].filter(Boolean).join(' · '), note, fits: !judged || (judged.breaches.length && !known) ? undefined : !judged.breaches.length };
+      return { id, title, state: 'ready', main: formatDuration(o.result.durationH), detail: [L(`arr. ${clock(o.result.etaMs)}`, `arr. ${clock(o.result.etaMs)}`), formatNauticalMiles(o.result.distKm), steps ?? (even && id === 'fast' ? L('pas plus rapide ici', 'no faster here') : '')].filter(Boolean).join(' · '), note: wary?.short ?? note, fits: wary ? undefined : !judged || (judged.breaches.length && !known) ? undefined : !judged.breaches.length };
     });
     const best = bestChoice();
     choices.show(best ? [...list, best] : list, chosenId());
@@ -1358,7 +1368,11 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const r = verdictOf(shownSweep).recommended;
     if (!r) return { id: 'best', title, state: 'failed', main: L('Aucun', 'None'), detail: L('voir pourquoi', 'see why') };
     if (r.departureMs === departure) return null;
-    return { id: 'best', title, state: 'ready', main: clock(r.departureMs), detail: L(`${formatDuration(r.durationH)} · arr. ${clock(r.etaMs)}`, `${formatDuration(r.durationH)} · arr. ${clock(r.etaMs)}`), note: L('dans les limites', 'within limits'), fits: true };
+    return { id: 'best', title, state: 'ready', main: clock(r.departureMs), detail: L(`${formatDuration(r.durationH)} · arr. ${clock(r.etaMs)}`, `${formatDuration(r.durationH)} · arr. ${clock(r.etaMs)}`), ...bestNote(r) };
+  }
+  function bestNote(r: DepartureOk): Pick<Choice, 'note' | 'fits'> {
+    const wary = portsAt(r.departureMs, r.etaMs)?.caution;
+    return wary ? { note: wary.short } : { note: L('dans les limites', 'within limits'), fits: true };
   }
   function takeBest() {
     const r = shownSweep && verdictOf(shownSweep).recommended;
@@ -1549,6 +1563,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const multiDay = new Date(departure).toDateString() !== new Date(summary.etaMs).toDateString();
     const input = { units: units(), calc, profileLabel: base.label, imported: polarOrigin(prefs) === 'imported', modelBoats: base.boats, edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: stepMin(), fetchedAt: source.fetchedAt, stale: source.stale, current, coast };
     const warnings = planWarnings(legs, way, multiDay, !!current);
+    const ports = o.met && portsAt(departure, summary.etaMs);
     const node = renderPlan({
       legs,
       summary,
@@ -1557,6 +1572,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       units: units(),
       boat: base.label,
       multiDay,
+      access: ports?.nodes(),
+      tides: ports?.tides,
       verdict: o.met ? (o.verdict = verdictNode(o)) : null,
       gates: gatesNode(o, way.nodes, way.sail),
       conditions: o.met,
@@ -1589,7 +1606,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       light: legs.length ? lightSentence(passageLight(legNodes(legs)), timeFmt) : '',
       units: units(),
       gates: gateCrossings(way.nodes, { notBeforeMs: Date.now() }).map((c) => gateText(c, passageOf(c, o.met?.passages ?? []), units(), departure)),
-      warnings,
+      warnings: [...(ports?.texts ?? []).map((text) => ({ text, danger: ports!.caution !== null })), ...warnings],
       fetchedAt: source.fetchedAt,
       stale: source.stale,
       models
@@ -1832,6 +1849,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       units: units(),
       period: over,
       trackNote: track,
+      portNote: (r) => portsAt(r.departureMs, r.etaMs)?.texts.join(' ') || null,
       goesRound: (followed?.added ?? 0) > 0,
       onChoose: leaveAt
     });
@@ -2147,7 +2165,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       fold.addEventListener('toggle', () => void draw(), { once: true });
       results.append(fold);
     } else {
-      results.append(summary, returnButton(last.etaMs), ...weather.slice(1));
+      results.append(...(portsAt(departure, last.etaMs)?.nodes() ?? []), summary, returnButton(last.etaMs), ...weather.slice(1));
       void draw();
     }
 
