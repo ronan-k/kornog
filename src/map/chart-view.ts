@@ -52,15 +52,30 @@ export function offerChartAtSea(
   overWater: (lat: number, lon: number) => Promise<boolean> = isOverWater
 ): void {
   let asked = false;
+  const offer = () => notices.show({ id: 'chart-offer', kind: 'info', timeout: 15_000, text: L('Vous êtes sur l’eau.', 'You are on the water.'), actions: [{ label: L('Voir la carte', 'Show the chart'), run: () => store.update({ layer: 'chart', level: 'surface' }) }] });
+  // The cockpit covers the map: an offer still open steps aside, and returns when it closes
+  let aside = false;
+  new MutationObserver(() => {
+    if (document.documentElement.dataset.cockpit === 'on') {
+      if (!notices.has('chart-offer')) return;
+      aside = true;
+      notices.dismiss('chart-offer');
+    } else if (aside) {
+      aside = false;
+      if (!isChart(store.get().layer)) offer();
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-cockpit'] });
   live.subscribe(({ following, fix }) => {
     if (!following) asked = false;
-    // A navigation opens the chart by itself; the cockpit covers the map: the offer waits for it to close
+    // A navigation opens the chart by itself; under the cockpit the offer waits for it to close
     const { navigating, cockpit } = document.documentElement.dataset;
     if (!following || !fix || asked || navigating || cockpit === 'on') return;
     asked = true;
     void overWater(fix.lat, fix.lon).then((sea) => {
       if (!sea || isChart(store.get().layer)) return;
-      notices.show({ id: 'chart-offer', kind: 'info', timeout: 15_000, text: L('Vous êtes sur l’eau.', 'You are on the water.'), actions: [{ label: L('Voir la carte', 'Show the chart'), run: () => store.update({ layer: 'chart', level: 'surface' }) }] });
+      // The cockpit may have opened while the coast was being read
+      if (document.documentElement.dataset.cockpit === 'on') aside = true;
+      else offer();
     }, () => undefined);
   });
 }
