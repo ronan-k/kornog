@@ -146,8 +146,11 @@ export class LivePosition {
   private askedAt = 0;
   /** An anchor is down: ending a navigation or a race must not stop its watch. */
   anchored = false;
-  /** Opens the anchor alarm; set by the anchor controls. */
-  openAnchor: (() => void) | null = null;
+  /**
+   * Opens the anchor tool: how much chain (for the place given, else the one chosen or the boat's),
+   * or the watch when an anchor is down. Set by the anchor controls.
+   */
+  openAnchor: ((at?: { lat: number; lon: number }) => void) | null = null;
   /** Panels drawn over the map, so that the boat followed stays in sight. */
   readonly covers = new Set<HTMLElement>();
   /** Map bearing to apply when following (set by the navigation mode for "cap en haut"); null keeps the map's own. */
@@ -190,7 +193,7 @@ export class LivePosition {
     this.set({});
   }
 
-  private get offset(): [number, number] {
+  get offset(): [number, number] {
     if (!this.map) return [0, 0];
     return [0, freeOffset(this.map.getContainer().getBoundingClientRect(), [...this.covers, ...document.querySelectorAll<HTMLElement>('.notices')].map((el) => el.getBoundingClientRect()))];
   }
@@ -431,11 +434,10 @@ export function createLiveControls(_ctx: AppContext, live: LivePosition): { butt
     'button.btn.btn--icon.surface',
     {
       type: 'button',
-      'aria-label': L('Alarme de mouillage', 'Anchor alarm'),
-      title: titled(L('Alarme de mouillage', 'Anchor alarm')),
+      'aria-label': L('Mouillage : chaîne et alarme', 'Anchoring: chain and alarm'),
+      title: L('Mouillage : chaîne et alarme', 'Anchoring: chain and alarm'),
       'aria-pressed': 'false',
       'data-testid': 'anchor-open',
-      disabled: !live.supported,
       onclick: () => live.openAnchor?.()
     },
     icon(ANCHOR_ICON)

@@ -60,7 +60,7 @@ Sur iPhone, Safari et l'app de l'écran d'accueil ne partagent pas leurs donnée
   Le tracé reste indicatif : il ne connaît ni les fonds, ni les ponts, ni les zones réglementées.
 
   <p align="center"><img src="docs/screenshots/itineraire.jpg" width="720" alt="Itinéraire de la rade de Brest à la baie de Douarnenez : le tracé contourne la presqu'île de Crozon, le trajet direct reste en pointillé, le plan de passage signale la nuit et le courant du goulet"></p>
-- **Navigation.** Cap et distance vers la prochaine étape, vitesse et route du GPS, alarme de mouillage, journal de bord avec export GPX. Gardez Kornog ouvert et l'écran allumé : fermé, il ne peut pas sonner.
+- **Navigation.** Cap et distance vers la prochaine étape, vitesse et route du GPS, mouillage (combien de chaîne selon la marée et les rafales, cercle d'évitage, puis alarme), journal de bord avec export GPX. Gardez Kornog ouvert et l'écran allumé : fermé, il ne peut pas sonner.
 - **Régate.** Un écran à cinq onglets, à lire sur le pont :
   - **Départ** : compte à rebours, pavillons, ligne et temps pour la rejoindre ;
   - **Parcours** : marques, sens de passage, parcours enregistrés ;

@@ -198,11 +198,11 @@ describe('position controls', () => {
     return { live, readout: c.readout, find: (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)! };
   };
 
-  it('offers the anchor alarm by name, next to the position', () => {
+  it('offers the anchor tool by name, next to the position', () => {
     const { live, find } = setup();
     live.openAnchor = vi.fn();
     expect(find('Suivre ma position')).not.toBeNull();
-    find('Alarme de mouillage').click();
+    find('Mouillage : chaîne et alarme').click();
     expect(live.openAnchor).toHaveBeenCalled();
   });
 

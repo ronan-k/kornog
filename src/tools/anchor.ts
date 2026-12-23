@@ -9,6 +9,15 @@ import type { KeyValueStorage } from '../state/storage';
 import { haversine } from './geo';
 import type { Fix } from './position';
 
+/** What is out, noted when the watch starts. */
+export interface AnchorLine {
+  /** Chain or line veered, metres. */
+  outM: number;
+  /** Depth of the water, metres, and when it was read, ms. */
+  depthM: number;
+  readAt: number;
+}
+
 export interface Anchor {
   lat: number;
   lon: number;
@@ -18,6 +27,7 @@ export interface Anchor {
   setAt: number;
   /** Last time a position was judged, ms: after a reload, tells since when nothing was watched. */
   seenAt?: number;
+  line?: AnchorLine;
 }
 
 /** A spell without any position: page frozen in the background, screen off, GPS lost, app closed. */
@@ -55,7 +65,7 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 export function loadAnchor(storage: KeyValueStorage | undefined): Anchor | null {
   try {
     const v = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Anchor> | null;
-    if (v && finite(v.lat) && finite(v.lon) && finite(v.radiusM) && finite(v.setAt) && Math.abs(v.lat) <= 90 && Math.abs(v.lon) <= 180 && v.radiusM > 0) return { lat: v.lat, lon: v.lon, radiusM: v.radiusM, setAt: v.setAt, ...(finite(v.seenAt) ? { seenAt: v.seenAt } : {}) };
+    if (v && finite(v.lat) && finite(v.lon) && finite(v.radiusM) && finite(v.setAt) && Math.abs(v.lat) <= 90 && Math.abs(v.lon) <= 180 && v.radiusM > 0) return { lat: v.lat, lon: v.lon, radiusM: v.radiusM, setAt: v.setAt, ...(finite(v.seenAt) ? { seenAt: v.seenAt } : {}), ...(v.line && finite(v.line.outM) && finite(v.line.depthM) && finite(v.line.readAt) ? { line: { outM: v.line.outM, depthM: v.line.depthM, readAt: v.line.readAt } } : {}) };
   } catch {
     // unreadable: no anchor
   }

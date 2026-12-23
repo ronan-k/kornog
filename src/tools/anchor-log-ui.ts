@@ -12,7 +12,8 @@ import type { AppContext } from '../app';
 import { safeStorage } from '../state/storage';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
-import { anchorHealth, AnchorWatch, DEFAULT_RADIUS_M, loadAnchor, RADII_M, saveAnchor, STALE_MS, type AnchorState, type Interruption } from './anchor';
+import { anchorHealth, AnchorWatch, DEFAULT_RADIUS_M, loadAnchor, RADII_M, saveAnchor, STALE_MS, type AnchorLine, type AnchorState, type Interruption } from './anchor';
+import { createScopeDialog, type Place, type WatchOrder } from './anchor-scope-ui';
 import { KM_PER_NM } from './geo';
 import { gpxFileName, Logbook, toGpx } from './logbook';
 import { metersPerPixel, type LivePosition } from './position';
@@ -42,6 +43,13 @@ export function anchorLine(s: AnchorState, radiusM: number): string {
     default:
       return s.distM === null ? L(`Mouillage enregistré, cercle de ${radiusM} m : attente de la position.`, `Anchor position saved, ${radiusM} m circle: waiting for the position.`) : L(`Au mouillage, ${d} (cercle de ${radiusM} m).`, `At anchor, ${d} (${radiusM} m circle).`);
   }
+}
+
+/** What is out, beside the state of the watch. */
+export function veeredLine(l: AnchorLine): string {
+  const sameDay = new Date(l.readAt).toDateString() === new Date().toDateString();
+  const at = (sameDay ? timeFmt : dayTimeFmt).format(l.readAt);
+  return L(`${nf.format(l.outM)} m filés, ${nf.format(l.depthM)} m d’eau à ${at}`, `${nf.format(l.outM)} m out, ${nf.format(l.depthM)} m of water at ${at}`);
 }
 
 /** What to say after a spell without watch. */
@@ -199,8 +207,9 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   const healthText = h('span');
   // Apart from the announced text: it changes at every fix
   const healthDist = h('span.anchor-health__dist', { 'aria-hidden': 'true' });
+  const healthLine = h('span.anchor-health__line', { hidden: true, 'data-testid': 'anchor-line' });
   const resume = h('button.btn', { type: 'button', 'data-testid': 'anchor-resume', onclick: resumeWatch }, L('Reprendre la surveillance', 'Resume the watch'));
-  const health = h('div.anchor-health', { role: 'status', hidden: true, 'data-testid': 'anchor-health' }, icon(ICONS.alert), healthText, healthDist, resume);
+  const health = h('div.anchor-health', { role: 'status', hidden: true, 'data-testid': 'anchor-health' }, icon(ICONS.alert), healthText, healthDist, healthLine, resume);
   const gapText = h('span');
   const gapSeen = h('button.btn', { type: 'button', onclick: () => {
     watch.acknowledge();
@@ -216,27 +225,89 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
       watch.setRadius(radiusM);
       if (watch.anchor) saveAnchor(storage, watch.anchor);
       refresh();
-    } },
-    ...RADII_M.map((r) => h('option', { value: String(r), selected: r === radiusM }, `${r} m`))
+    } }
   );
+  const listRadii = () => radius.replaceChildren(...[...new Set([...RADII_M, radiusM])].sort((a, b) => a - b).map((r) => h('option', { value: String(r), selected: r === radiusM }, `${r} m`)));
+  listRadii();
   const anchorStatus = h('p.anchor__status', { 'data-testid': 'anchor-status' });
-  const drop = h('button.btn.live__btn', { type: 'button', 'data-testid': 'anchor-drop', onclick: () => {
+  /** The anchor goes down where the boat is now; false when no recent position says where. */
+  const dropHere = (line?: AnchorLine): boolean => {
     const fix = live.state.fix;
     if (!fix || !fresh(fix.t)) {
       dropNote = L('Position trop ancienne pour mouiller : attendez la prochaine, puis touchez à nouveau « Mouiller ici ».', 'Position too old to drop the anchor: wait for the next one, then tap “Drop anchor here” again.');
       ctx.announce(dropNote);
-      return render();
+      render();
+      return false;
     }
     dropNote = '';
     siren.unlock();
-    watch.set({ lat: fix.lat, lon: fix.lon, radiusM, setAt: Date.now() });
+    preview = null;
+    watch.set({ lat: fix.lat, lon: fix.lon, radiusM, setAt: Date.now(), ...(line ? { line } : {}) });
     saveAnchor(storage, watch.anchor);
     watch.update(fix, Date.now());
     // The watch needs the screen on: browsers stop the GPS of a sleeping page
     if (live.wakeLockSupported && !live.state.wakeLock) void live.setWakeLock(true);
     ctx.announce(L(`Mouillage enregistré, cercle de ${radiusM} mètres.`, `Anchor position saved, ${radiusM} metre circle.`));
     refresh();
-  } }, icon(ICONS.check), L('Mouiller ici', 'Drop anchor here'));
+    return true;
+  };
+  const drop = h('button.btn.live__btn', { type: 'button', 'data-testid': 'anchor-drop', onclick: () => dropHere() }, icon(ICONS.check), L('Mouiller ici', 'Drop anchor here'));
+
+  /* ---------- Combien de chaîne ? (built at the first use) ---------- */
+  /** The circle shown before the anchor is down. */
+  let preview: (Place & { radiusM: number }) | null = null;
+  let scope: ReturnType<typeof createScopeDialog> | null = null;
+  const startWatch = (o: WatchOrder): boolean => {
+    const before = radiusM;
+    radiusM = o.radiusM;
+    if (watch.anchor) {
+      siren.unlock();
+      watch.anchor = { ...watch.anchor, radiusM, line: o.line };
+      saveAnchor(storage, watch.anchor);
+    } else if (!dropHere(o.line)) {
+      radiusM = before;
+      return false;
+    }
+    listRadii();
+    anchorSection.open = true;
+    refresh();
+    // The state of the watch first, folded or not
+    const panel = root.closest('.live');
+    if (panel) panel.scrollTop = 0;
+    showCircle(watch.anchor!, radiusM);
+    return true;
+  };
+  const showCircle = (at: Place, r: number) => {
+    if (!map) return;
+    // The circle fills about half of the short side
+    const side = Math.min(map.getContainer().clientWidth, map.getContainer().clientHeight) || 400;
+    const zoom = Math.min(18, map.getZoom() + Math.log2((metersPerPixel(at.lat, map.getZoom()) * side * 0.5) / (2 * r)));
+    live.setFollowing(false);
+    map.easeTo({ center: [at.lon, at.lat], zoom, offset: live.offset, duration: ctx.settings.reducedMotion() ? 0 : 500 });
+  };
+  const showPreview = (at: Place, r: number) => {
+    preview = { ...at, radiusM: r };
+    radiusM = r;
+    listRadii();
+    // Where the anchor goes down, or the question comes back
+    anchorSection.open = true;
+    render();
+    showCircle(at, r);
+    map?.once('click', () => {
+      preview = null;
+      render();
+    });
+  };
+  const openScope = (at?: Place) => {
+    if (!scope) {
+      scope = createScopeDialog({ ctx, live, onWatch: startWatch, onAlarmOnly: openWatch, ...(map ? { onPreview: showPreview } : {}) });
+      document.body.append(scope.el);
+    }
+    preview = null;
+    render();
+    scope.open(at);
+  };
+  const howMuch = h('button.btn.live__btn', { type: 'button', 'data-testid': 'anchor-scope', onclick: () => openScope() }, L('Combien de chaîne ?', 'How much chain?'));
   const weigh = h('button.btn.live__btn', { type: 'button', 'data-testid': 'anchor-weigh', onclick: () => {
     watch.clear();
     saveAnchor(storage, null);
@@ -250,7 +321,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     'details.live__more',
     { open: Boolean(stored) },
     h('summary', null, L('Mouillage', 'Anchor')),
-    h('div.anchor__row', null, h('label.small', null, L('Rayon ', 'Radius '), radius), drop, weigh, testSound),
+    h('div.anchor__row', null, h('label.small', null, L('Rayon ', 'Radius '), radius), drop, howMuch, weigh, testSound),
     anchorStatus,
     h('p.live__sub', null, L('Gardez Kornog ouvert, écran allumé et téléphone branché : verrouillé, ou avec une autre app au premier plan, le téléphone coupe le GPS de la page et l’alarme NE SONNE PLUS. Ne remplace pas une veille.', 'Keep Kornog open, the screen on and the phone plugged in: when it is locked, or with another app in front, the phone cuts off the page’s GPS and the alarm NO LONGER SOUNDS. It does not replace an anchor watch.'))
   );
@@ -296,14 +367,20 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   );
 
   const root = h('div.anchor-log', null, health, gap, anchorSection, logSection);
-  live.openAnchor = () => {
+  /** Anchor down: its watch. Otherwise the question that comes first. */
+  live.openAnchor = (at) => {
+    if (live.state.status === 'off' || live.state.status === 'error') live.start();
+    if (watch.anchor && !at) openWatch();
+    else openScope(at);
+  };
+  function openWatch() {
     if (live.state.status === 'off' || live.state.status === 'error') live.start();
     root.dispatchEvent(new CustomEvent('live:expand', { bubbles: true }));
     anchorSection.open = true;
     anchorSection.querySelector('summary')!.focus({ preventScroll: true });
     const panel = root.closest('.live');
     if (panel) panel.scrollTop = anchorSection.offsetTop;
-  };
+  }
 
   function render() {
     const s = watch.state;
@@ -329,14 +406,19 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     health.dataset.level = now.level;
     if (healthText.textContent !== now.text) healthText.textContent = now.text;
     healthDist.textContent = a && gps && s.distM !== null ? `${Math.round(s.distM)} / ${a.radiusM} m` : '';
+    healthLine.hidden = !a?.line;
+    healthLine.textContent = a?.line ? veeredLine(a.line) : '';
     resume.hidden = gps && siren.ready;
     resume.textContent = gps ? L('Activer le son', 'Turn on the sound') : L('Reprendre la surveillance', 'Resume the watch');
     gap.hidden = !a || !watch.interruption;
     const gapLine = watch.interruption ? interruptionLine(watch.interruption) : '';
     if (gapText.textContent !== gapLine) gapText.textContent = gapLine;
+    // A modal window would cover the alarm and its button
+    if (sounding && scope?.el.open) scope.el.close();
     if (sounding) siren.start();
     else siren.stop();
     if (a) mark.show(a.lat, a.lon, a.radiusM, sounding);
+    else if (preview) mark.show(preview.lat, preview.lon, preview.radiusM, false);
     else mark.hide();
     // Speak a change of state once, not at every fix
     const key = a ? s.status : null;

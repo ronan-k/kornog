@@ -281,6 +281,45 @@ describe('anchor and logbook controls', () => {
     document.dispatchEvent(new Event('visibilitychange'));
   };
 
+  it('keeps the chain and the depth through the watch and a reload, always in sight', () => {
+    saveAnchor(localStorage, { ...HOME, radiusM: 43, setAt: T0, line: { outM: 32, depthM: 4.2, readAt: T0 } });
+    expect(loadAnchor(localStorage)!.line).toEqual({ outM: 32, depthM: 4.2, readAt: T0 });
+    const el = createAnchorLogControls(ctx, live, null);
+    document.body.append(el);
+    const q = byId(el);
+    expect(q('anchor-line').closest('[data-testid="anchor-health"]')).not.toBeNull();
+    expect(q('anchor-line').textContent).toMatch(/^32 m filés, 4,2 m d’eau à \d\d:\d\d$/);
+    // A circle that is not in the list is offered as it is
+    expect((el.querySelector('.anchor__radius') as HTMLSelectElement).value).toBe('43');
+  });
+
+  it('an alarm closes the chain window, which would hide it', () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+    const full = { announce: vi.fn(), store: { get: () => ({ point: null }) }, settings: { get: () => ({ units: {} }) }, client: { get: () => new Promise(() => undefined) } } as unknown as AppContext;
+    const el = createAnchorLogControls(full, live, null);
+    document.body.append(el);
+    push({ status: 'active', fix: fixAt(0, 0, T0) });
+    byId(el)('anchor-drop').click();
+    byId(el)('anchor-scope').click();
+    const dialog = document.querySelector<HTMLDialogElement>('[data-testid="scope"]')!;
+    expect(dialog.open).toBe(true);
+    push({ fix: fixAt(90, 90, T0) });
+    push({ fix: fixAt(90, 95, T0) });
+    expect(alarm().hidden).toBe(false);
+    expect(dialog.open).toBe(false);
+  });
+
+  it('an anchor without a calculation says nothing of the chain', () => {
+    saveAnchor(localStorage, { ...HOME, radiusM: 50, setAt: T0 });
+    const el = createAnchorLogControls(ctx, live, null);
+    expect(byId(el)('anchor-line').hidden).toBe(true);
+  });
+
   it('drops the anchor at the boat, shows the alarm when it drags, and weighs it', () => {
     const el = createAnchorLogControls(ctx, live, null);
     document.body.append(el);

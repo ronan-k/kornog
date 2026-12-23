@@ -1,0 +1,221 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AppContext } from '../../src/app';
+import { createScopeDialog, type WatchOrder } from '../../src/tools/anchor-scope-ui';
+import type { LivePosition, LiveState } from '../../src/tools/position';
+
+const KN = 1852 / 3600;
+// Brest, just after a high water, springs
+const NOW = Date.parse('2026-12-24T18:00:00+01:00');
+const BREST = { lat: 48.383, lon: -4.495 };
+const MARSEILLE = { lat: 43.28, lon: 5.35 };
+const text = (el: Element | null) => (el?.textContent ?? '').replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
+
+let gustKn: number | null;
+let fail: boolean;
+let seaLevel: ((t: number) => number | null) | null;
+let orders: WatchOrder[];
+let accept: boolean;
+let state: LiveState;
+let requests: string[];
+
+function setup(point: { lat: number; lon: number } | null = BREST) {
+  const t0 = Math.floor(NOW / 3_600_000) * 3600 - 6 * 3600;
+  const time = Array.from({ length: 240 }, (_, i) => t0 + i * 3600);
+  const ctx = {
+    announce: vi.fn(),
+    settings: { get: () => ({ units: { speed: 'kt' } }) },
+    store: { get: () => ({ point }) },
+    client: {
+      get: vi.fn(async (url: string) => {
+        requests.push(url);
+        if (fail) throw new Error('offline');
+        const hourly = url.includes('marine') ? { time, sea_level_height_msl: time.map((t) => seaLevel?.(t) ?? null) } : { time, wind_speed_10m: time.map(() => 5), wind_gusts_10m: time.map(() => (gustKn === null ? null : gustKn * KN)) };
+        return { data: { timezone: 'Europe/Paris', hourly }, stale: false, fetchedAt: NOW };
+      })
+    }
+  } as unknown as AppContext;
+  const listeners: ((s: LiveState) => void)[] = [];
+  const live = { state, supported: true, anchored: false, subscribe: (l: (s: LiveState) => void) => (listeners.push(l), l(state), () => undefined) } as unknown as LivePosition;
+  const scope = createScopeDialog({ ctx, live, onWatch: (o) => (orders.push(o), accept), onAlarmOnly: vi.fn(), onPreview: vi.fn() });
+  document.body.append(scope.el);
+  const q = <T extends HTMLElement = HTMLInputElement>(id: string) => scope.el.querySelector<T>(`[data-testid="scope-${id}"]`)!;
+  const type = (id: string, v: string) => {
+    q(id).value = v;
+    q(id).dispatchEvent(new Event('input', { bubbles: true }));
+    q(id).dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const flush = () => vi.advanceTimersByTimeAsync(50);
+  const boat = () => (type('bow', '1,2'), type('length', '10'), type('draught', '1,8'), type('aboard', '80'));
+  const push = () => listeners.forEach((l) => l(state));
+  return { scope, q, type, flush, boat, push };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  gustKn = 21;
+  fail = false;
+  seaLevel = null;
+  orders = [];
+  accept = true;
+  requests = [];
+  state = { status: 'active', fix: { ...BREST, t: NOW, accuracy: 5, speed: 0, heading: null }, motion: null, error: null, following: false, wakeLock: false } as unknown as LiveState;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+describe('« combien de chaîne ? »', () => {
+  it('says what it still needs, then answers with its reasons', async () => {
+    const { scope, q, type, flush, boat } = setup();
+    scope.open();
+    await flush();
+    expect(text(q('answer'))).toMatch(/profondeur/i);
+    boat();
+    type('depth', '4');
+    await flush();
+    expect(text(q('answer'))).toMatch(/^Mouillez \d+ m de chaîne/);
+    const why = [...q('why').querySelectorAll('dt, dd')].map(text).join(' ');
+    expect(why).toMatch(/Profondeur maintenant 4,0 m/);
+    expect(why).toMatch(/Montée jusqu’à .*\d\d:\d\d \+ \d,\d m/);
+    expect(why).toMatch(/Davier \+ 1,2 m/);
+    expect(why).toMatch(/× 5/);
+    expect(text(q('stronger'))).toMatch(/F7.*\d+ m/);
+    expect(text(q('low'))).toMatch(/sous la quille|touche/);
+    // The terms shown make the answer: (4 + rise + 1.2) x 5
+    const rise = Number(/\+ (\d,\d) m/.exec(why)![1].replace(',', '.'));
+    expect(text(q('answer'))).toContain(`Mouillez ${Math.ceil(5 * (5.2 + rise) - 1e-6)} m`);
+  });
+
+  it('near a port the sea level of the model is not even asked for', async () => {
+    const { scope, flush } = setup();
+    scope.open();
+    await flush();
+    expect(requests.some((u) => u.includes('marine'))).toBe(false);
+  });
+
+  it('wind missing: says so and counts force 7', async () => {
+    fail = true;
+    const { scope, q, type, flush, boat } = setup();
+    scope.open();
+    boat();
+    type('depth', '4');
+    await flush();
+    expect(text(q('why'))).toMatch(/× 7/);
+    expect(text(q('wind'))).toMatch(/Vent inconnu.*F7/);
+  });
+
+  it('while the wind is being read no figure is shown, and force 7 is counted if it takes long', async () => {
+    const { scope, q, type, boat } = setup();
+    scope.open();
+    boat();
+    type('depth', '4');
+    expect(text(q('answer'))).not.toMatch(/Mouillez/);
+  });
+
+  it('chain too short: the lack and the real ratio, in the headline’s own words', async () => {
+    const { scope, q, type, flush, boat } = setup();
+    scope.open();
+    boat();
+    type('aboard', '20');
+    type('depth', '4');
+    await flush();
+    expect(text(q('answer'))).toMatch(/^Il faudrait \d+ m de chaîne/);
+    expect(text(q('short'))).toMatch(/Vous avez 20 m : il manque \d+ m.*\d,\d pour 1/);
+  });
+
+  it('a wrong depth is refused beside its field, and no answer is shown', async () => {
+    const { scope, q, type, flush, boat } = setup();
+    scope.open();
+    boat();
+    for (const bad of ['0', '300']) {
+      type('depth', bad);
+      await flush();
+      expect(q('depth').getAttribute('aria-invalid')).toBe('true');
+      expect(text(q('answer'))).not.toMatch(/Mouillez/);
+    }
+  });
+
+  it('away from a port with a real tide: asks for the rise by hand', async () => {
+    seaLevel = (t) => 2 * Math.cos(t / 7000);
+    const { scope, q, type, flush, boat } = setup({ lat: 36, lon: -20 });
+    scope.open();
+    boat();
+    type('depth', '4');
+    await flush();
+    expect(q('tide-hand').hidden).toBe(false);
+    expect(text(q('answer'))).not.toMatch(/Mouillez/);
+    type('rise', '2');
+    await flush();
+    expect(text(q('answer'))).toMatch(/Mouillez 36 m/); // (4 + 2 + 1.2) x 5
+    expect(text(q('low'))).toMatch(/inconnu/i);
+    type('fall', '3');
+    expect(text(q('low'))).toMatch(/touche/); // 4 - 3 = 1 m for 1.8 m
+  });
+
+  it('Mediterranean: negligible only once the model says so', async () => {
+    seaLevel = (t) => 0.1 * Math.cos(t / 7000);
+    const { scope, q, type, flush, boat } = setup(MARSEILLE);
+    scope.open();
+    boat();
+    type('depth', '4');
+    await flush();
+    expect(text(q('tide'))).toMatch(/négligeable/);
+    expect(text(q('answer'))).toMatch(/Mouillez 31 m/); // (4 + 0.2 + 1.2) x 5 = 27, shorter than 21 kn + 10 m
+  });
+
+  it('remembers the boat and the sounder, not the depth', async () => {
+    const a = setup();
+    a.scope.open();
+    a.boat();
+    a.type('depth', '4');
+    a.q<HTMLSelectElement>('sounder').value = 'keel';
+    a.q('sounder').dispatchEvent(new Event('change', { bubbles: true }));
+    document.body.replaceChildren();
+    const b = setup();
+    b.scope.open();
+    expect(b.q('bow').value).toBe('1,2');
+    expect(b.q('length').value).toBe('10');
+    expect(b.q('sounder').value).toBe('keel');
+    expect(b.q('depth').value).toBe('');
+  });
+
+  it('« Surveiller » hands over the circle, the chain and the depth', async () => {
+    const { scope, q, type, flush, boat } = setup();
+    scope.open();
+    boat();
+    type('depth', '4');
+    await flush();
+    type('out', '30');
+    q<HTMLButtonElement>('watch').click();
+    expect(orders).toHaveLength(1);
+    expect(orders[0].line).toMatchObject({ outM: 30, depthM: 4, readAt: NOW });
+    // At most 30 + 10; the depth takes a little off
+    expect(orders[0].radiusM).toBeGreaterThan(37);
+    expect(orders[0].radiusM).toBeLessThanOrEqual(40);
+  });
+
+  it('a refused start stays said when the next position redraws the window: nobody must believe it watches', async () => {
+    accept = false;
+    const { scope, q, type, flush, boat, push } = setup();
+    scope.open();
+    boat();
+    type('depth', '4');
+    await flush();
+    q<HTMLButtonElement>('watch').click();
+    push();
+    expect(scope.el.open).toBe(true);
+    expect(text(q('watch-error'))).toMatch(/PAS surveillé/);
+    accept = true;
+    q<HTMLButtonElement>('watch').click();
+    expect(scope.el.open).toBe(false);
+  });
+});

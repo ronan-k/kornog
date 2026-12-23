@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test.use({ geolocation: { latitude: 48.39, longitude: -4.49, accuracy: 8 }, permissions: ['geolocation'] });
 
@@ -35,7 +35,8 @@ test.describe('on a phone', () => {
   test('one press on Back does not end the anchor watch', async ({ page }) => {
     await page.goto('./?c=48.39,-4.49,15');
     await page.getByRole('button', { name: 'Outils', exact: true }).click();
-    await page.getByRole('button', { name: 'Alarme de mouillage' }).click();
+    await page.getByRole('button', { name: 'Mouillage : chaîne et alarme' }).click();
+    await page.getByTestId('scope-alarm-only').click();
     await expect(page.locator('.live__status')).toHaveText('Position active');
     await page.getByTestId('anchor-drop').click();
     await expect(page.getByTestId('anchor-status')).toContainText('Au mouillage');
@@ -48,7 +49,8 @@ test.describe('on a phone', () => {
     test.setTimeout(150_000);
     await page.goto('./?c=48.39,-4.49,15');
     await page.getByRole('button', { name: 'Outils', exact: true }).click();
-    await page.getByRole('button', { name: 'Alarme de mouillage' }).click();
+    await page.getByRole('button', { name: 'Mouillage : chaîne et alarme' }).click();
+    await page.getByTestId('scope-alarm-only').click();
     await expect(page.locator('.live__status')).toHaveText('Position active');
     await page.getByTestId('anchor-drop').click();
     const health = page.getByTestId('anchor-health');
@@ -93,4 +95,85 @@ test('logbook: records the track and exports a GPX file', async ({ page, context
   await page.getByTestId('live-position').click();
   await page.locator('.live__more > summary', { hasText: 'Journal de bord' }).click();
   await expect(page.getByTestId('log-status')).toContainText(/Enregistrement en cours.*points/);
+});
+
+/** Open-Meteo answers: `gust` knots all along, and a sea level for the places without a port. */
+async function mockWeather(page: Page, gust: number, seaLevel: (h: number) => number = () => 0) {
+  const series = (url: URL, value: (name: string, i: number) => number) => {
+    const t0 = Math.floor(Date.now() / 3_600_000) * 3600 - 6 * 3600;
+    const n = 16 * 24;
+    const out: Record<string, number[]> = { time: Array.from({ length: n }, (_, i) => t0 + i * 3600) };
+    for (const name of (url.searchParams.get('hourly') ?? '').split(',').filter(Boolean)) out[name] = Array.from({ length: n }, (_, i) => value(name, i));
+    return JSON.stringify({ latitude: 48, longitude: -4, utc_offset_seconds: 3600, timezone: 'Europe/Paris', hourly: out });
+  };
+  await page.route(/api\.open-meteo\.com\/v1\/forecast/, (r) => r.fulfill({ contentType: 'application/json', body: series(new URL(r.request().url()), (n) => (/gust/.test(n) ? gust * 0.514444 : /direction/.test(n) ? 240 : 6)) }));
+  await page.route(/marine-api\.open-meteo\.com\/v1\/marine/, (r) => r.fulfill({ contentType: 'application/json', body: series(new URL(r.request().url()), (n, i) => (/sea_level/.test(n) ? seaLevel(i) : 1)) }));
+}
+async function fillBoat(page: Page, aboard = '60') {
+  await page.getByTestId('scope-bow').fill('1,2');
+  await page.getByTestId('scope-length').fill('10');
+  await page.getByTestId('scope-draught').fill('1,8');
+  await page.getByTestId('scope-aboard').fill(aboard);
+}
+const openTool = async (page: Page) => {
+  await page.getByRole('button', { name: 'Outils', exact: true }).click();
+  await page.getByRole('button', { name: 'Mouillage : chaîne et alarme' }).click();
+  await expect(page.getByTestId('scope')).toBeVisible();
+};
+
+test.describe('how much chain, on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('the answer comes first, holds on one screen, and starts the watch with its circle', async ({ page }) => {
+    await mockWeather(page, 21);
+    await page.goto('./?c=48.39,-4.49,15');
+    await openTool(page);
+    // Enough for any tide the test may fall on
+    await fillBoat(page, '200');
+    await page.getByTestId('scope-depth').fill('6');
+    await expect(page.getByTestId('scope-answer')).toHaveText(/^Mouillez \d+ m de chaîne$/);
+    // Second visit: the boat is folded, everything to the button is on the screen
+    await page.keyboard.press('Escape');
+    await openTool(page);
+    await expect(page.getByTestId('scope-answer')).toHaveText(/^Mouillez \d+ m de chaîne$/);
+    const button = (await page.getByTestId('scope-watch').boundingBox())!;
+    expect(button.y + button.height).toBeLessThanOrEqual(844);
+    const axe = await new AxeBuilder({ page }).include('.scope').analyze();
+    expect(axe.violations.map((v) => v.id)).toEqual([]);
+    const chain = /\d+/.exec((await page.getByTestId('scope-answer').textContent())!)![0];
+    const radius = await page.getByTestId('scope-radius').inputValue();
+    await page.getByTestId('scope-watch').click();
+    await expect(page.getByTestId('scope')).toBeHidden();
+    await expect(page.getByTestId('anchor-line')).toContainText(`${chain} m filés, 6 m d’eau à`);
+    await expect(page.getByTestId('anchor-status')).toContainText(`cercle de ${radius} m`);
+    await expect(page.locator('.anchor-mark')).toBeVisible();
+  });
+
+  test('chain too short says so, and nothing overflows at 320 px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await mockWeather(page, 35);
+    await page.goto('./?c=48.39,-4.49,15');
+    await openTool(page);
+    await fillBoat(page, '25');
+    await page.getByTestId('scope-depth').fill('6');
+    await expect(page.getByTestId('scope-short')).toContainText('il manque');
+    expect(await page.getByTestId('scope').evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe('how much chain in the Mediterranean', () => {
+  test.use({ geolocation: { latitude: 43.28, longitude: 5.3, accuracy: 8 } });
+  test('the tide is called negligible from the model, and the circle can be seen before anchoring', async ({ page }) => {
+    await mockWeather(page, 21, (h) => 0.1 * Math.sin(h / 2));
+    await page.goto('./?c=43.28,5.3,13');
+    await page.getByTestId('anchor-open').click();
+    await fillBoat(page);
+    await page.getByTestId('scope-depth').fill('6');
+    await expect(page.getByTestId('scope-tide')).toContainText('Marée négligeable ici');
+    // (6 + 0,2 + 1,2) x 5
+    await expect(page.getByTestId('scope-answer')).toHaveText('Mouillez 37 m de chaîne');
+    await page.getByTestId('scope-preview').click();
+    await expect(page.locator('.anchor-mark__circle')).toBeVisible();
+    await expect(page.getByTestId('anchor-drop')).toBeVisible();
+  });
 });
