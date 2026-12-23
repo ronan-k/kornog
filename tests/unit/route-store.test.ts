@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadDraft, recentPlaces, rememberPlace, routeTitle, saveDraft, SavedRoutes } from '../../src/tools/route-store';
 
 const store = () => {
@@ -12,8 +12,8 @@ describe('routes kept on the device', () => {
   it('saves with a name, renames, deletes and brings back in place', () => {
     const s = store();
     const routes = new SavedRoutes(s);
-    const one = routes.add([A, B]);
-    const two = routes.add([B, A], 'Retour');
+    const one = routes.add([A, B]).route;
+    const two = routes.add([B, A], 'Retour').route;
     expect(one.name).toBe('La Trinité → Le Palais');
     expect(routes.list().map((r) => r.name)).toEqual(['Retour', 'La Trinité → Le Palais']);
     routes.rename(one.id, '  Aller  ');
@@ -31,6 +31,26 @@ describe('routes kept on the device', () => {
     expect(routes.list()).toHaveLength(1);
     expect(routes.find([A, B])).toBeDefined();
     expect(routes.find([B, A])).toBeUndefined();
+  });
+  it('says when the device refuses to keep it, and tries again when asked again', () => {
+    let room = false;
+    const s = store();
+    const routes = new SavedRoutes({ ...s, setItem: (k, v) => {
+      if (!room) throw new DOMException('full', 'QuotaExceededError');
+      s.setItem(k, v);
+    } });
+    expect(routes.add([A, B]).kept).toBe(false);
+    expect(routes.isKept([A, B])).toBe(false);
+    expect(routes.list()).toHaveLength(1);
+    room = true;
+    expect(routes.add([A, B]).kept).toBe(true);
+    expect(routes.isKept([A, B])).toBe(true);
+    expect(new SavedRoutes(s).list()).toHaveLength(1);
+  });
+  it('without any storage, nothing is said to be kept', () => {
+    vi.stubGlobal('localStorage', undefined);
+    expect(new SavedRoutes().add([A, B]).kept).toBe(false);
+    vi.unstubAllGlobals();
   });
   it('drops what cannot be read', () => {
     const s = store();

@@ -695,6 +695,18 @@ describe('departure, arrival, go', () => {
     again.close();
   });
 
+  it('a route the browser refuses to keep is not said to be saved', async () => {
+    const t = open(named);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    t.press('Enregistrer');
+    await until(() => /pas pu être enregistrée/.test(document.querySelector('.notice--warning')?.textContent ?? ''));
+    expect(vi.mocked(t.ctx.announce).mock.calls.flat().join()).not.toContain('Route enregistrée');
+    expect([...t.host.querySelectorAll('button')].map((b) => b.textContent)).toContain('Enregistrer');
+    t.close();
+  });
+
   it('a link or a reload opens the route, with its departure', async () => {
     const t = open([]);
     t.close();

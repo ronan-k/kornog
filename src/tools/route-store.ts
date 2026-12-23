@@ -48,17 +48,22 @@ function read(storage: KeyValueStorage | undefined, key: string): unknown {
     return null;
   }
 }
-function write(storage: KeyValueStorage | undefined, key: string, value: unknown): void {
+/** False when it could not be written (private mode, full storage): it lasts until the page goes. */
+function write(storage: KeyValueStorage | undefined, key: string, value: unknown): boolean {
+  if (!storage) return false;
   try {
-    storage?.setItem(key, value === null ? '' : JSON.stringify(value));
+    storage.setItem(key, value === null ? '' : JSON.stringify(value));
+    return true;
   } catch {
-    // private mode or full storage: kept for this visit only
+    return false;
   }
 }
 
 export class SavedRoutes {
   private items: SavedRoute[];
   private listeners = new Set<() => void>();
+  /** The last write was refused: the list on screen is ahead of the device. */
+  private unsaved = false;
 
   constructor(private storage: KeyValueStorage | undefined = safeStorage()) {
     const raw = read(storage, ROUTES_KEY);
@@ -77,12 +82,21 @@ export class SavedRoutes {
     return this.items.find((r) => sameRoute(r.points, points));
   }
 
-  add(points: readonly RoutePoint[], name = routeTitle(points)): SavedRoute {
+  /** Whether this route will still be there after the page is closed. */
+  isKept(points: readonly RoutePoint[]): boolean {
+    return !this.unsaved && this.find(points) !== undefined;
+  }
+
+  /** `kept` is false when the device refused: the route is in the list for this visit only. */
+  add(points: readonly RoutePoint[], name = routeTitle(points)): { route: SavedRoute; kept: boolean } {
     const known = this.find(points);
-    if (known) return known;
+    if (known) {
+      if (this.unsaved) this.commit(this.items);
+      return { route: known, kept: !this.unsaved };
+    }
     const route: SavedRoute = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, name: name.slice(0, NAME_MAX), points: points.map((p) => ({ ...p })) };
     this.commit([route, ...this.items].slice(0, MAX_ROUTES));
-    return route;
+    return { route, kept: !this.unsaved };
   }
 
   rename(id: string, name: string): void {
@@ -108,7 +122,7 @@ export class SavedRoutes {
 
   private commit(items: SavedRoute[]) {
     this.items = items;
-    write(this.storage, ROUTES_KEY, items);
+    this.unsaved = !write(this.storage, ROUTES_KEY, items);
     for (const l of this.listeners) l();
   }
 }
