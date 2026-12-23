@@ -124,6 +124,8 @@ test('the Fenêtre tab shows window cards', async ({ page }) => {
   await expect(page.locator('.window-card').first()).toContainText(/\d{2}:\d{2}–\d{2}:\d{2}|→/);
   await expect(page.locator('.window-none')).toHaveCount(0);
   await expect(page.locator('.window-strip__row')).not.toHaveCount(0);
+  // The panel fades in: its colours are read once it is there
+  await page.locator('.point-panel').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   // A card is named by all it shows: nothing serious for a screen reader or a voice command
   const { violations } = await new AxeBuilder({ page }).include('.point-panel').analyze();
   expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
