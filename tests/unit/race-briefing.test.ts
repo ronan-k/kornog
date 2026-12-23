@@ -121,3 +121,27 @@ it('keeps the swings that start and end hide', () => {
   const n = buildBriefing([model('A', [350, 340, 355, 15, 5, 0])], 0, 5 * H)!.models[0];
   expect([n.leftDir, n.rightDir].map(Math.round)).toEqual([340, 15]);
 });
+
+describe('the direction hour by hour', () => {
+  it('gives the start, each full hour and the end, with the range of the models', () => {
+    const b = buildBriefing([model('A', [350, 0, 10, 20]), model('B', [0, 10, 20, 30])], H / 2, 2.5 * H)!;
+    expect(b.hours.map((x) => x.t / H)).toEqual([0.5, 1, 2, 2.5]);
+    expect(b.hours[1].dir).toBeCloseTo(5, 0);
+    expect([b.hours[1].leftDir, b.hours[1].rightDir].map(Math.round)).toEqual([0, 10]);
+    expect(b.hours[1].kn).toBeCloseTo(12, 5);
+    expect(b.hours[1].gustKn).toBeCloseTo(15.6, 5);
+  });
+  it('an hour no model gives a gust for has none, not zero', () => {
+    const m = { ...model('A', [0, 0, 0]), gust: [null, null, null] };
+    expect(buildBriefing([m], 0, 2 * H)!.hours.every((x) => x.gustKn === null)).toBe(true);
+  });
+});
+
+it('a steady veer is a rotation, not oscillations; there and back is', () => {
+  const veer = buildBriefing([model('A', [220, 245, 280, 306])], 0, 3 * H)!;
+  expect(veer.rotation).toBe('right');
+  expect(veer.rotationDeg).toBeCloseTo(86, 0);
+  expect(veer.backDeg).toBeCloseTo(0, 0);
+  const back = buildBriefing([model('A', [281, 318, 320, 312, 297])], 0, 4 * H)!;
+  expect(back.backDeg).toBeCloseTo(23, 0);
+});

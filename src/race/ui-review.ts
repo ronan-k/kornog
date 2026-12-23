@@ -209,7 +209,7 @@ export function createReviewView(ui: RaceUi, boat: () => { polar: Polar; sail: S
     }
     const wind = windAt(own[0].t);
     result = analyse(own, { ...boat(), windAt: (t) => windAt(t) ?? { twd: 0, twsKn: null } });
-    summary.textContent = L(`${distanceText(result.distanceM)} en ${duration(result.durationS)}, ${num(result.meanKn, 1)} nd de moyenne, ${num(result.maxKn, 1)} nd au plus.${wind ? '' : ' Donnez le vent (onglet Vent) pour lire les virements et les allures.'}`, `${distanceText(result.distanceM)} in ${duration(result.durationS)}, ${num(result.meanKn, 1)} kn on average, ${num(result.maxKn, 1)} kn at most.${wind ? '' : ' Enter the wind (Wind tab) to see tacks, gybes and points of sail.'}`);
+    summary.textContent = L(`${distanceText(result.distanceM)} en ${duration(result.durationS)}, ${num(result.meanKn, 1)} nd de moyenne${result.bestKn === null ? '' : `, ${num(result.bestKn, 1)} nd au mieux sur 30 s`}.${wind ? '' : ' Donnez le vent (onglet Vent) pour lire les virements et les allures.'}`, `${distanceText(result.distanceM)} in ${duration(result.durationS)}, ${num(result.meanKn, 1)} kn on average${result.bestKn === null ? '' : `, ${num(result.bestKn, 1)} kn at best over 30 s`}.${wind ? '' : ' Enter the wind (Wind tab) to see tacks, gybes and points of sail.'}`);
     const gun = session.data.timer.gunAt;
     events.hidden = source !== 'race' || !session.data.events.length;
     events.replaceChildren(...session.data.events.map((e) => {

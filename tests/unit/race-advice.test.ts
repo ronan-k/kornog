@@ -207,7 +207,7 @@ describe('before the race', () => {
     const more = [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Durée de course prévue : plus 1')!;
     for (let i = 0; i < 3; i++) more.click();
     await p.pass(1000);
-    const table = document.querySelector('.race-table')!.textContent!;
+    const table = document.querySelector('.race-fold .race-table')!.textContent!;
     expect(table).toContain('Extrêmes');
     expect(table).toContain('281° à 320°');
     expect(p.$('race-briefing').textContent).toContain('jusqu’à 39°');

@@ -74,6 +74,19 @@ export interface ModelBrief {
   swingDeg: number;
 }
 
+/** The models together at one moment. */
+export interface BriefHour {
+  /** UNIX seconds. */
+  t: number;
+  dir: number;
+  /** Model furthest to the left and furthest to the right. */
+  leftDir: number;
+  rightDir: number;
+  kn: number;
+  /** Highest gust any model gives for the hour; null when none gives one. */
+  gustKn: number | null;
+}
+
 export interface Briefing {
   models: ModelBrief[];
   /** Mean of the models over the window. */
@@ -84,6 +97,12 @@ export interface Briefing {
   spreadKn: number;
   /** Widest swing any model sees during the window. */
   swingDeg: number;
+  /** Largest rotation of a model over the window, signed; in the direction of `rotation` when they agree on one. */
+  rotationDeg: number;
+  /** How far the wind comes back on itself at most: what is left of the swing once the rotation is taken off. */
+  backDeg: number;
+  /** The start, each full hour, and the end. */
+  hours: BriefHour[];
   /** « split »: models turn in opposite directions. */
   rotation: 'right' | 'left' | 'steady' | 'split';
   /** The models at the start of the window: the wind the line and the first beat are set for, not the mean of the race. */
@@ -105,6 +124,16 @@ function windAt(m: ModelWind, t: number): { dir: number; kn: number } | null {
   return { dir: norm360(deg(Math.atan2(x, y))), kn: s0 + (s1 - s0) * f };
 }
 
+function hourOf(models: ModelWind[], t: number): BriefHour | null {
+  const winds = models.map((m) => windAt(m, t)).filter((w) => w !== null);
+  const dir = meanDirection(winds.map((w) => w.dir));
+  if (dir === null) return null;
+  const off = winds.map((w) => angleDiff(dir, w.dir));
+  // A gust is given for the hour that ends then
+  const gusts = models.map((m) => m.gust[m.time.findIndex((x) => x >= t)]).filter((g) => g != null);
+  return { t, dir, leftDir: norm360(dir + Math.min(...off)), rightDir: norm360(dir + Math.max(...off)), kn: winds.reduce((a, w) => a + w.kn, 0) / winds.length, gustKn: gusts.length ? Math.max(...gusts) : null };
+}
+
 const STEPS = 8;
 
 function brief(m: ModelWind, fromS: number, toS: number): ModelBrief | null {
@@ -124,7 +153,8 @@ function brief(m: ModelWind, fromS: number, toS: number): ModelBrief | null {
 }
 
 export function buildBriefing(models: ModelWind[], fromS: number, toS: number): Briefing | null {
-  const list = models.map((m) => brief(m, fromS, toS)).filter((b): b is ModelBrief => b !== null);
+  const known = models.map((m) => ({ m, b: brief(m, fromS, toS) })).filter((x): x is { m: ModelWind; b: ModelBrief } => x.b !== null);
+  const list = known.map((x) => x.b);
   const twd = meanDirection(list.map((b) => b.meanDir));
   if (twd === null) return null;
   const twsKn = list.reduce((a, b) => a + b.meanKn, 0) / list.length;
@@ -133,5 +163,9 @@ export function buildBriefing(models: ModelWind[], fromS: number, toS: number): 
   const rotation = right && left ? 'split' : right * 2 > list.length ? 'right' : left * 2 > list.length ? 'left' : 'steady';
   const startTwd = meanDirection(list.map((b) => b.fromDir)) ?? twd;
   const start = { twd: startTwd, twsKn: list.reduce((a, b) => a + b.fromKn, 0) / list.length, spreadDeg: Math.max(...list.map((b) => Math.abs(angleDiff(startTwd, b.fromDir)))) };
-  return { start, models: list, twd, twsKn, spreadDeg: Math.max(...list.map((b) => Math.abs(angleDiff(twd, b.meanDir)))), spreadKn: Math.max(...list.map((b) => Math.abs(b.meanKn - twsKn))), swingDeg: Math.max(...list.map((b) => b.swingDeg)), rotation };
+  const full = Array.from({ length: Math.max(0, Math.ceil(toS / 3600) - Math.floor(fromS / 3600) - 1) }, (_, i) => (Math.floor(fromS / 3600) + 1 + i) * 3600);
+  const hours = [fromS, ...full, toS].map((t) => hourOf(known.map((x) => x.m), t)).filter((x) => x !== null);
+  const sign = rotation === 'left' ? -1 : rotation === 'right' ? 1 : 0;
+  const rotationDeg = list.reduce((a, b) => ((sign ? b.rotationDeg * sign > a * sign : Math.abs(b.rotationDeg) > Math.abs(a)) ? b.rotationDeg : a), 0);
+  return { hours, rotationDeg, backDeg: Math.max(...list.map((b) => b.swingDeg - Math.abs(b.rotationDeg))), start, models: list, twd, twsKn, spreadDeg: Math.max(...list.map((b) => Math.abs(angleDiff(twd, b.meanDir)))), spreadKn: Math.max(...list.map((b) => Math.abs(b.meanKn - twsKn))), swingDeg: Math.max(...list.map((b) => b.swingDeg)), rotation };
 }

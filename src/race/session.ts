@@ -7,7 +7,7 @@ import type { LatLon } from '../tools/geo';
 import { angleDiff, smoothAngle } from '../tools/nav-math';
 import type { Polar, SailSettings } from '../tools/polars';
 import type { Fix, Motion } from '../tools/position';
-import { courseOptions, hasTwoEnds, markTarget, midpoint, trackRounding, type Course, type CourseMark, type Rounding } from './course';
+import { courseOptions, hasTwoEnds, markTarget, midpoint, otherSide, requiredSide, sideLeft, trackRounding, type Course, type CourseMark, type Rounding, type Side } from './course';
 import { timeToLayline, solveLaylines, type LaylineInput, type LaylineSolution, type ToLayline } from './laylines';
 import { behindM, crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
 import { OwnSailing, type Steady } from './own-sailing';
@@ -31,6 +31,8 @@ const SKEW_FIXES = 5;
 const ROUNDING_M = 60;
 /** From further than this, leaving the mark may only be a tack under it. */
 const CLOSE_M = 25;
+/** Nearer than the GPS error and this, a track cannot tell the side the mark was left on. */
+const SIDE_M = 4;
 const SMOOTHING = 0.35;
 const MAX_LOG = 500;
 /** Close-hauled for sure: within this of the angle she is known or supposed to sail. */
@@ -90,6 +92,8 @@ export interface LegView {
   sailed: boolean;
   /** Speed toward the mark over the ground, knots. */
   vmcKn: number | null;
+  /** Seconds to the mark: both tacks when beating or running, never the straight line. Null when unknown. */
+  markTimeS: number | null;
 }
 
 export interface Lift {
@@ -128,9 +132,13 @@ interface Approach {
   blind: boolean;
   /** Furthest since the closest point. */
   awayM: number;
+  /** End of a gate she passed nearest to; 0 for a single mark. */
+  end: number;
+  /** Side she left the mark on, when it is not the one the course asks for. */
+  wrong: Side | null;
   state: 'open' | 'ask' | 'no';
 }
-const newApproach = (maxM = 0): Approach => ({ minM: Infinity, t: 0, maxM, nextM: null, blind: false, awayM: 0, state: 'open' });
+const newApproach = (maxM = 0): Approach => ({ minM: Infinity, t: 0, maxM, nextM: null, blind: false, awayM: 0, end: 0, wrong: null, state: 'open' });
 
 export interface Snapshot {
   now: number;
@@ -157,6 +165,8 @@ export interface Snapshot {
   low: number | null;
   /** The mark she seems to have passed without being seen to round it. */
   ask: CourseMark | null;
+  /** Side she left that mark on, when the course asks for the other. */
+  wrongSide: Side | null;
   /** She passed the start line outside its ends and can still go back. */
   missedLine: boolean;
 }
@@ -190,6 +200,8 @@ export class RaceSession {
   private settled: Partial<Record<Tack, { dir: number; kn: number; twa: number }>> = {};
   private sailed: Sailed | null = null;
   private approach = newApproach();
+  /** How far she has turned around each end of the active mark on this leg, clockwise; null once out of sight close to it. */
+  private around: ({ bearing: number; turned: number } | null)[] = [];
   /** The last position known, even across a silence or a reload. */
   private seen: { t: number; at: LatLon; kn: number } | null = null;
   /** The bow at the last fix. */
@@ -212,6 +224,7 @@ export class RaceSession {
   private newLeg(): void {
     this.rounding = { minM: Infinity, rounded: false };
     this.approach = newApproach();
+    this.around = [];
     this.settled = {};
     this.sailed = null;
   }
@@ -592,8 +605,33 @@ export class RaceSession {
     const next = this.data.course.marks[this.data.leg + 1];
     const target = next ? markTarget(next) : null;
     const { nextM } = this.approach;
-    if (this.rounding.minM <= CLOSE_M || !target || nextM === null || distanceM(fix, target) < nextM) this.passed(mark, fix.t, last);
+    // Left on the other side: never counted; the sailor is told once she makes for the next one
+    if (this.wrongSide(mark)) this.rounding = { minM: Infinity, rounded: false };
+    else if (this.rounding.minM <= CLOSE_M || !target || nextM === null || distanceM(fix, target) < nextM) this.passed(mark, fix.t, last);
     else this.rounding = { minM: Infinity, rounded: false };
+  }
+
+  /** Adds this step to the turn around each end of the mark. */
+  private turnAround(fix: Fix, places: LatLon[], blind: boolean): void {
+    this.around = places.map((p, i) => {
+      const before = this.around[i];
+      if (before === null || (blind && before)) return null;
+      const bearing = bearingTo(p, fix);
+      return { bearing, turned: before ? before.turned + angleDiff(before.bearing, bearing) : 0 };
+    });
+  }
+
+  /** Side the mark was left on when it is not the one the course asks for: how a string along the track would lie. */
+  private wrongSide(mark: CourseMark): Side | null {
+    const { end, minM } = this.approach;
+    if (minM < (this.fix?.accuracy ?? 0) + SIDE_M) return null;
+    const turn = this.around[end];
+    const before = this.data.course.marks[this.data.leg - 1];
+    const line = this.line;
+    const from = before ? markTarget(before) : line ? midpoint(line.pin, line.committee) : null;
+    const wanted = requiredSide(mark, end, from);
+    const left = turn ? sideLeft(turn.turned) : null;
+    return wanted && left === otherSide(wanted) ? left : null;
   }
 
   /**
@@ -603,6 +641,8 @@ export class RaceSession {
   private watchPassage(fix: Fix, places: LatLon[]): void {
     const near = (p: LatLon) => Math.min(...places.map((m) => distanceM(p, m)));
     const d = near(fix);
+    const end = places.length > 1 && distanceM(fix, places[1]) < distanceM(fix, places[0]) ? 1 : 0;
+    let blind = false;
     const next = this.data.course.marks[this.data.leg + 1];
     const target = next ? markTarget(next) : null;
     const nextM = target ? distanceM(fix, target) : null;
@@ -613,18 +653,21 @@ export class RaceSession {
     if (before && silence * 1000 > STALE_MS) {
       const was = near(before.at);
       const fastest = Math.max(before.kn, this.motion?.sogKt ?? 0) * MS_PER_KN * FASTER;
-      if (was + d <= fastest * silence) a = this.approach = { minM: d, t: before.t + (fix.t - before.t) * (was / Math.max(was + d, 1)), maxM: a.maxM, nextM, blind: true, awayM: d, state: 'open' };
+      blind = was + d <= fastest * silence;
+      if (blind) a = this.approach = { ...newApproach(), minM: d, t: before.t + (fix.t - before.t) * (was / Math.max(was + d, 1)), maxM: a.maxM, nextM, blind: true, awayM: d, end };
     }
+    this.turnAround(fix, places, blind);
     // Coming back to the mark: this will be another passage
     if (a.state !== 'open' && d < a.awayM - LEFT_M.seen) a = this.approach = newApproach(a.maxM);
     if (a.blind && d < a.minM - LEFT_M.blind) a.blind = false;
-    if (d < a.minM && !a.blind) Object.assign(a, { minM: d, t: fix.t, nextM, awayM: d });
+    if (d < a.minM && !a.blind) Object.assign(a, { minM: d, t: fix.t, nextM, awayM: d, end });
     a.awayM = Math.max(a.awayM, d);
     if (a.state !== 'open' || (!a.blind && a.minM > Math.max(WIDE_M, WIDE_SHARE * a.maxM))) return;
     const how = a.blind ? 'blind' : 'seen';
     // Without a next mark nothing tells a rounding from a tack nearby, unless she was out of sight
-    const gained = nextM === null || a.nextM === null ? a.blind : a.nextM - nextM >= GAINED_M[how];
-    if (gained && d - a.minM >= LEFT_M[how]) a.state = 'ask';
+    const wrong = this.wrongSide(this.data.course.marks[this.data.leg]);
+    const gained = nextM === null || a.nextM === null ? a.blind || wrong !== null : a.nextM - nextM >= GAINED_M[how];
+    if (gained && d - a.minM >= LEFT_M[how]) Object.assign(a, { state: 'ask', wrong });
   }
 
   private passed(mark: CourseMark, t: number, last: boolean): void {
@@ -758,20 +801,25 @@ export class RaceSession {
     const tack = w && water ? tackOf(water.dir, w.twd) : null;
     const input = this.laylineInput(boat);
     const { polar, sail } = this.deps.boat();
+    const distM = distanceM(boat, active.target);
+    const solution = input ? solveLaylines(input) : null;
+    const vmcKn = moving ? moving.kn * Math.cos((angleDiff(moving.cog, bearing) * Math.PI) / 180) : null;
+    const toward = vmcKn ?? targets?.speedKn ?? 0;
     return {
       index: this.data.leg,
       count: this.data.course.marks.length,
       ...active,
-      distM: distanceM(boat, active.target),
+      distM,
       bearing,
       twaToMark: w ? angleDiff(bearing, w.twd) : null,
       tack,
       targets,
       perf: targets && water && w?.twsKn != null ? performance(polar, sail, w.twsKn, targets, water, w.twd) : null,
-      solution: input ? solveLaylines(input) : null,
+      solution,
       layline: input && tack && targets ? timeToLayline(input, tack, this.laylineDoubts(input, targets)) : null,
       sailed: input !== null && targets !== null && this.recent(targets) !== null,
-      vmcKn: moving ? moving.kn * Math.cos((angleDiff(moving.cog, bearing) * Math.PI) / 180) : null
+      vmcKn,
+      markTimeS: solution ? Math.max(0, solution.starboard.timeS) + Math.max(0, solution.port.timeS) : targets?.mode === 'reach' && !targets.blocked && toward > MIN_KN ? distM / (toward * MS_PER_KN) : null
     };
   }
 
@@ -830,6 +878,7 @@ export class RaceSession {
       lift: this.liftNow(leg),
       low: this.lowNow(leg),
       ask: this.phase === 'racing' && this.approach.state === 'ask' ? (this.data.course.marks[this.data.leg] ?? null) : null,
+      wrongSide: this.phase === 'racing' && this.approach.state === 'ask' ? this.approach.wrong : null,
       missedLine: this.phase === 'racing' && this.data.missedLine === 'seen' && this.data.startedAt === null && this.data.leg === 0
     };
   }

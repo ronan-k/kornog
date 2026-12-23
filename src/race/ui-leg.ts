@@ -4,7 +4,7 @@ import { h } from '../ui/dom';
 import { BUILTIN_POLARS, loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, resolvePolar, savePolarPrefs } from '../tools/polars';
 import { MARK_KINDS } from './course';
 import type { Snapshot } from './session';
-import { block, button, deg3, distance, distanceText, duration, holdButton, note, num, readout, stepper, type Tone } from './ui-parts';
+import { block, button, clockTime, deg3, distance, distanceText, duration, holdButton, note, num, readout, stepper, type Tone } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
 
 const TACK_NAMES = { starboard: L('Tribord amure', 'Starboard tack'), port: L('Bâbord amure', 'Port tack') } as const;
@@ -51,6 +51,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
   const tacks = h('div.race-tacks', null, bars.starboard.el, bars.port.el, advice);
   const shift = h('p.race-shift', { 'data-testid': 'race-shift' });
   const need = h('p.race-note', { role: 'status' });
+  const arrival = h('p.race-leg__arrival', { 'data-testid': 'race-arrival' });
 
   /* ---------- polar ---------- */
   const prefs = () => loadPolarPrefs();
@@ -76,7 +77,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
   const polar = block(L('Polaire', 'Polar'), profile, efficiency.el, note(L('Les polaires fournies sont génériques. Importez celle de votre bateau dans l’outil Itinéraire pour des cibles justes.', 'The polars supplied are generic. For accurate targets, import your boat’s own in the Route tool.')));
   const finish = holdButton(L('Arrivée', 'Finish'), () => session.finish());
 
-  const el = h('div.race-view.race-view--leg', null, head, key, h('div.race-leg__say', null, need, shift, tacks), h('div.race-row', null, finish), polar);
+  const el = h('div.race-view.race-view--leg', null, head, key, h('div.race-leg__say', null, need, shift, arrival, tacks), h('div.race-row', null, finish), polar);
 
   function why(s: Snapshot): string {
     if (s.stale) return L('GPS muet : les chiffres reviendront avec la position.', 'GPS silent: the numbers will come back with the position.');
@@ -111,6 +112,14 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
       angle.set(p ? num(p.twa) : '—', p ? '°' : '', t ? (reach ? L(`route ${num(t.twa)}°`, `course ${num(t.twa)}°`) : L(`cible ${num(t.twa)}°`, `target ${num(t.twa)}°`)) : '');
       const d = l ? distance(l.distM) : null;
       toMark.set(d ? d.value : '—', d?.unit ?? '', l ? L(`au ${deg3(l.bearing)} vrai`, `bearing ${deg3(l.bearing)} true`) : '');
+
+      const left = l?.markTimeS ?? null;
+      arrival.hidden = left === null;
+      if (left !== null) {
+        const how = t?.mode === 'beat' ? L('en louvoyant', 'beating') : t?.mode === 'run' ? L('en empannant', 'gybing') : L('en route directe', 'straight there');
+        const said = L(`Marque vers ${clockTime(s.now + left * 1000)}, dans ${duration(left)} ${how}`, `Mark at about ${clockTime(s.now + left * 1000)}, in ${duration(left)} ${how}`);
+        if (arrival.textContent !== said) arrival.textContent = said;
+      }
 
       const y = l?.layline;
       if (t?.blocked) lay.set('—', '', t.speedKn < 0.3 ? L('vent trop faible', 'not enough wind') : L('courant trop fort', 'current too strong'), 'warn');

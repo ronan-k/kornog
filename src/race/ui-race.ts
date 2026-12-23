@@ -271,13 +271,24 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const ocsText = h('div.race-ocs', { hidden: true, 'data-testid': 'race-ocs' }, h('span', null, L('Au-dessus au coup de canon : si pavillon X, revenez', 'OCS, over at the gun: if flag X is up (individual recall), go back')), button(L('Pas rappelé', 'Not recalled'), () => session.notRecalled(), { testId: 'race-not-recalled' }));
   const missedLine = h('div.race-ask', { hidden: true, 'data-testid': 'race-missed-line' }, h('span', null, L('Ligne non coupée : vous l’avez passée hors des bouts. Revenez la couper.', 'Start line not crossed: you passed outside its ends. Go back and cross it.')), button(L('Compris', 'Got it'), () => session.dismissMissedLine(), { testId: 'race-missed-line-ok' }));
   const askText = h('span');
-  const ask = h('div.race-ask', { hidden: true, 'data-testid': 'race-passed' }, askText, button(L('Oui', 'Yes'), () => session.answerPassed(true), { testId: 'race-passed-yes', aria: L('Oui, passer à la marque suivante', 'Yes, go on to the next mark') }), button(L('Non', 'No'), () => session.answerPassed(false), { testId: 'race-passed-no', aria: L('Non, pas encore passée', 'No, not passed yet') }));
+  const askYes = button('', () => session.answerPassed(true), { testId: 'race-passed-yes' });
+  const askNo = button('', () => session.answerPassed(false), { testId: 'race-passed-no' });
+  const ask = h('div.race-ask', { hidden: true, 'data-testid': 'race-passed' }, askText, h('div.race-ask__answers', null, askYes, askNo));
   const alerts = h('div.race-alerts', { role: 'status' }, ocsText, missedLine, ask);
 
   function paintAlerts(s: Snapshot): void {
     if (s.ask) {
       const text = L(`${s.ask.kind === 'finish' ? 'Arrivée' : 'Marque'} passée ? ${s.ask.kind === 'finish' ? '' : `(${MARK_KINDS[s.ask.kind].toLowerCase()})`}`.trim(), s.ask.kind === 'finish' ? 'Finish line crossed?' : `Mark passed? (${MARK_KINDS[s.ask.kind].toLowerCase()})`);
-      if (askText.textContent !== text) askText.textContent = text;
+      const wrong = s.wrongSide;
+      const said = !wrong ? text : s.ask.kind === 'gate' ? L('Porte passée par l’extérieur : pas comptée. Revenez passer entre les deux bouts.', 'Gate rounded from the outside: not counted. Go back and sail between its ends.') : L(`${MARK_KINDS[s.ask.kind]} laissée à ${wrong === 'port' ? 'bâbord' : 'tribord'}, le parcours la veut à ${wrong === 'port' ? 'tribord' : 'bâbord'} : pas comptée. Revenez la contourner.`, `${MARK_KINDS[s.ask.kind]} left to ${wrong}, the course wants it to ${wrong === 'port' ? 'starboard' : 'port'}: not counted. Go back and round it.`);
+      if (askText.textContent !== said) {
+        askText.textContent = said;
+        ask.dataset.wrong = String(wrong !== null);
+        askYes.textContent = wrong ? L('La compter', 'Count it') : L('Oui', 'Yes');
+        askNo.textContent = wrong ? L('J’y retourne', 'Going back') : L('Non', 'No');
+        askYes.setAttribute('aria-label', wrong ? L('La compter quand même, la marque n’était pas là', 'Count it anyway, the mark was not there') : L('Oui, passer à la marque suivante', 'Yes, go on to the next mark'));
+        askNo.setAttribute('aria-label', wrong ? L('J’y retourne la contourner', 'Going back to round it') : L('Non, pas encore passée', 'No, not passed yet'));
+      }
     }
     const wanted: [HTMLElement, boolean][] = [[ocsText, s.ocs], [missedLine, s.missedLine], [ask, s.ask !== null]];
     const changed = wanted.filter(([x, on]) => x.hidden === on);

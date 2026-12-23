@@ -103,8 +103,19 @@ export function createStartView(ui: RaceUi): RaceView {
   };
   const pings = { pin: pingButton('pin'), committee: pingButton('committee') };
   const bias = h('p.race-bias', { 'data-testid': 'race-bias', role: 'status' });
-  const swapped = h('div.race-alert', { hidden: true }, h('span', null, L('La bouée et le comité semblent inversés par rapport au parcours.', 'The pin and the committee boat look swapped for this course.')), button(L('Échanger', 'Swap'), () => session.swapEnds()));
-  const line = h('div.race-lineup', null, bias, h('div.race-lineup__scene', null, scene, pings.pin, pings.committee), swapped);
+  /** The line whose ends the sailor said are right: a committee boat may well lie to port. */
+  let meant = '';
+  const lineKey = () => JSON.stringify(session.data.line);
+  const swapped = h(
+    'div.race-alert',
+    { hidden: true, 'data-testid': 'race-swapped' },
+    h('span', null, L('Bouée et comité inversés ? Vue vers le premier bord, la bouée est à droite.', 'Pin and committee boat swapped? Looking up the first leg, the pin is on the right.')),
+    h('div.race-row', null, button(L('Les échanger', 'Swap them'), () => session.swapEnds(), { testId: 'race-swap' }), button(L('C’est bien ça', 'That is right'), () => {
+      meant = lineKey();
+      swapped.hidden = true;
+    }, { testId: 'race-swap-no' }))
+  );
+  const line = h('div.race-lineup', null, swapped, bias, h('div.race-lineup__scene', null, scene, pings.pin, pings.committee));
 
   const dist = readout(L('Étrave à la ligne', 'Bow to the line'), 'race-dist');
   const time = readout(L('Temps à la ligne', 'Time to the line'), 'race-time');
@@ -268,7 +279,7 @@ export function createStartView(ui: RaceUi): RaceView {
       speed.set(s.sogKn === null ? '—' : num(s.sogKn, 1), L('nd', 'kn'), s.accuracyM === null ? '' : `GPS ±${num(s.accuracyM)} m`);
       const b = biasText(s);
       if (bias.textContent !== b) bias.textContent = b;
-      swapped.hidden = !s.bias?.swapped;
+      swapped.hidden = !s.bias?.swapped || meant === lineKey();
       drawRail(s);
       drawScene(s);
     },

@@ -83,6 +83,22 @@ describe('the track of a real phone', () => {
       expect(a.distanceM / sailed).toBeLessThan(1.08);
       expect(a.meanKn).toBeLessThan(5.4);
     });
+  it('the best speed is what she held, not the luckiest jump of the GPS', () => {
+    for (const [sigma, jitter] of [[4, 0.7], [1, 3]] as const) {
+      const a = analyse(jittery(sigma, jitter), { windAt: () => ({ twd: 0, twsKn: 12 }), polar: BUILTIN_POLARS[1], sail: DEFAULT_SAIL });
+      expect(a.bestKn!).toBeGreaterThan(4.9);
+      expect(a.bestKn!).toBeLessThan(6);
+    }
+  });
+  it('a surge held half a minute is kept; a lone fix 40 m away is not one', () => {
+    let p = O;
+    const track: TrackPoint[] = Array.from({ length: 400 }, (_, i) => ({ ...(p = offset(p, 90, (i >= 200 && i < 235 ? 9 : 5) * MS_PER_KN)), t: GUN + i * 1000 }));
+    const best = (t: TrackPoint[]) => analyse(t, { windAt: () => ({ twd: 0, twsKn: 12 }), polar: BUILTIN_POLARS[1], sail: DEFAULT_SAIL }).bestKn!;
+    expect(best(track)).toBeCloseTo(9, 1);
+    const calm = track.slice(0, 190);
+    expect(best(calm.map((x, i) => (i === 100 ? { ...offset(x, 90, 40), t: x.t } : x)))).toBeLessThan(5.6);
+    expect(analyse(track.slice(0, 20), { windAt: () => ({ twd: 0, twsKn: 12 }), polar: BUILTIN_POLARS[1], sail: DEFAULT_SAIL }).bestKn).toBeNull();
+  });
 });
 
 describe('the start', () => {

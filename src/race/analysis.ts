@@ -79,7 +79,8 @@ export interface Analysis {
   distanceM: number;
   durationS: number;
   meanKn: number;
-  maxKn: number;
+  /** Best speed held for half a minute; null on a track too short or too sparse to tell. */
+  bestKn: number | null;
   maneuvers: Maneuver[];
   byPoint: PointShare[];
 }
@@ -169,6 +170,32 @@ function cost(s: Sample[], m: Maneuver, o: AnalysisOptions): Pick<Maneuver, 'los
   return { lossM, lossS: lossM / ref };
 }
 
+const BEST_MS = 30_000;
+/** Fixes further apart than this leave too few in the window. */
+const BEST_GAP_MS = 12_000;
+
+/**
+ * Fastest half minute. A phone's error wanders by metres in a few seconds: read over so short a time
+ * it adds knots. Fitted to all the fixes of the window, one bad position weighs little.
+ */
+function bestSpeed(p: TrackPoint[]): number | null {
+  let best: number | null = null;
+  let from = 0;
+  for (let i = 0, j = 0; i < p.length; i++) {
+    if (i > 0 && p[i].t - p[i - 1].t > BEST_GAP_MS) from = i;
+    if (p[i].t - p[from].t < BEST_MS) continue;
+    j = Math.max(j, from);
+    while (p[i].t - p[j + 1].t >= BEST_MS) j++;
+    const w = p.slice(j, i + 1).map((q) => ({ ...toLocal(p[j], q), s: (q.t - p[j].t) / 1000 }));
+    const mean = (f: (q: (typeof w)[number]) => number) => w.reduce((a, q) => a + f(q), 0) / w.length;
+    const [s0, x0, y0] = [mean((q) => q.s), mean((q) => q.x), mean((q) => q.y)];
+    const spread = mean((q) => (q.s - s0) ** 2);
+    const kn = Math.hypot(mean((q) => (q.s - s0) * (q.x - x0)), mean((q) => (q.s - s0) * (q.y - y0))) / spread / MS_PER_KN;
+    best = Math.max(best ?? 0, kn);
+  }
+  return best;
+}
+
 const POINTS = Object.values(POINTS_OF_SAIL);
 
 function tally(s: Sample[], twa: (number | null)[], o: AnalysisOptions): Omit<Analysis, 'maneuvers'> {
@@ -176,7 +203,6 @@ function tally(s: Sample[], twa: (number | null)[], o: AnalysisOptions): Omit<An
   const table = adjustPolar(o.polar, o.sail.minTwa);
   let distance = 0;
   let duration = 0;
-  let maxKn = 0;
   for (let i = 1; i < s.length; i++) {
     const dt = (s[i].t - s[i - 1].t) / 1000;
     if (dt <= 0 || dt * 1000 > TRACK_GAP_MS) continue;
@@ -184,7 +210,6 @@ function tally(s: Sample[], twa: (number | null)[], o: AnalysisOptions): Omit<An
     const d = dt * 1000 > SMOOTH_MS ? distanceM(s[i - 1], s[i]) : s[i].sogKn * MS_PER_KN * dt;
     distance += d;
     duration += dt;
-    maxKn = Math.max(maxKn, s[i].sogKn);
     const a = twa[i];
     if (a === null) continue;
     const point = pointOfSail(a);
@@ -202,7 +227,7 @@ function tally(s: Sample[], twa: (number | null)[], o: AnalysisOptions): Omit<An
   const byPoint = POINTS.map((point) => ({ point, ...by.get(point)! }))
     .filter((b) => b.seconds > 0)
     .map((b) => ({ point: b.point, seconds: b.seconds, share: b.seconds / sailed, distanceM: b.distanceM, meanKn: b.distanceM / b.seconds / MS_PER_KN, percent: b.targetM > 0 ? (b.doneM / b.targetM) * 100 : null }));
-  return { distanceM: distance, durationS: duration, meanKn: duration > 0 ? distance / duration / MS_PER_KN : 0, maxKn, byPoint };
+  return { distanceM: distance, durationS: duration, meanKn: duration > 0 ? distance / duration / MS_PER_KN : 0, bestKn: bestSpeed(s), byPoint };
 }
 
 /** Where a boat was at a time, between its two nearest points; null outside the track or in a gap. */

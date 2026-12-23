@@ -12,7 +12,7 @@ import type { RaceUi, RaceView } from './ui-types';
 
 const SOURCES: Record<WindSource, string> = { forecast: L('prévision', 'forecast'), manual: L('saisi à bord', 'entered on board'), tacks: L('mesuré par les deux bords', 'measured on both tacks') };
 
-/** Swings under this are the lot of every course. */
+/** Winds coming back on themselves by less than this are the lot of every course. */
 const SWING_DEG = 15;
 /** Most races start in the late morning: a first guess for tomorrow, to be stepped to the hour of the notice. */
 const RACE_HOUR = 11;
@@ -136,7 +136,9 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
   );
   const hours = stepper({ label: L('Durée de course prévue', 'Expected race duration'), get: deps.hours, set: deps.setHours, step: 1, min: 1, max: 12, format: (v) => `${v} h`, testId: 'race-hours' });
   const headline = h('p.race-brief__headline', { 'data-testid': 'race-briefing', role: 'status' });
+  const hourly = h('div.race-brief__table', { 'data-testid': 'race-brief-hours' });
   const table = h('div.race-brief__table');
+  const byModel = h('details.race-fold', null, h('summary', null, L('Modèle par modèle', 'Model by model')), table);
   const retry = button(L('Réessayer', 'Try again'), deps.reload);
 
   function drawBriefing(): void {
@@ -144,6 +146,8 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
     retry.hidden = s.status !== 'error';
     if (s.status !== 'ready' || !s.briefing) {
       table.replaceChildren();
+      hourly.replaceChildren();
+      byModel.hidden = true;
       headline.textContent = s.status === 'loading' ? L('Chargement des modèles…', 'Loading the models…') : s.status === 'error' ? L('Prévision indisponible : pas de réseau, ou quota atteint. Saisissez le vent à la main.', 'Forecast unavailable: no network, or quota reached. Enter the wind by hand.') : s.status === 'ready' ? L('Aucun modèle ne couvre cette plage horaire.', 'No model covers these hours.') : '';
       return;
     }
@@ -152,7 +156,17 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
     const apart = Math.max(b.spreadDeg / 10, b.spreadKn / 2);
     const agree = apart <= 1 ? L('les modèles sont d’accord', 'the models agree') : apart <= 2.5 ? L('accord moyen entre modèles', 'the models agree in part') : L('les modèles divergent, fiez-vous à l’eau', 'the models disagree, trust what you see on the water');
     const turn = { right: L('rotation à droite', 'shifting right'), left: L('rotation à gauche', 'shifting left'), steady: L('direction stable', 'steady direction'), split: L('rotation incertaine, les modèles se contredisent', 'shift uncertain, the models contradict each other') }[b.rotation];
-    headline.textContent = L(`De ${dayTime(a)} à ${clockTime(to)} : vent du ${deg3(b.twd)} vrai, ${num(b.twsKn)} nd, ${turn}${b.swingDeg >= SWING_DEG ? `, avec des bascules jusqu’à ${num(b.swingDeg)}°` : ''}. Écart ±${num(b.spreadDeg)}° et ±${num(b.spreadKn)} nd : ${agree}.${s.stale ? ' Prévision enregistrée, hors ligne.' : ''}`, `From ${dayTime(a)} to ${clockTime(to)}: wind from ${deg3(b.twd)} true, ${num(b.twsKn)} kn, ${turn}${b.swingDeg >= SWING_DEG ? `, with swings of up to ${num(b.swingDeg)}°` : ''}. Spread ±${num(b.spreadDeg)}° and ±${num(b.spreadKn)} kn: ${agree}.${s.stale ? ' Saved forecast, offline.' : ''}`);
+    const by = b.rotation === 'right' || b.rotation === 'left' ? L(` (jusqu’à ${num(Math.abs(b.rotationDeg))}°)`, ` (up to ${num(Math.abs(b.rotationDeg))}°)`) : '';
+    headline.textContent = L(`De ${dayTime(a)} à ${clockTime(to)} : vent du ${deg3(b.twd)} vrai, ${num(b.twsKn)} nd, ${turn}${by}${b.backDeg >= SWING_DEG ? `, avec des bascules jusqu’à ${num(b.backDeg)}°` : ''}. Écart ±${num(b.spreadDeg)}° et ±${num(b.spreadKn)} nd : ${agree}.${s.stale ? ' Prévision enregistrée, hors ligne.' : ''}`, `From ${dayTime(a)} to ${clockTime(to)}: wind from ${deg3(b.twd)} true, ${num(b.twsKn)} kn, ${turn}${by}${b.backDeg >= SWING_DEG ? `, with swings of up to ${num(b.backDeg)}°` : ''}. Spread ±${num(b.spreadDeg)}° and ±${num(b.spreadKn)} kn: ${agree}.${s.stale ? ' Saved forecast, offline.' : ''}`);
+    byModel.hidden = false;
+    hourly.replaceChildren(
+      h(
+        'table.race-table',
+        null,
+        h('thead', null, h('tr', null, L(['Heure', 'Direction', 'Selon les modèles', 'Vent (nd)', 'Rafales'], ['Time', 'Direction', 'Across models', 'Wind (kn)', 'Gusts']).map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', null, b.hours.map((x) => h('tr', null, h('th', { scope: 'row' }, clockTime(x.t * 1000)), h('td', null, h('strong', null, deg3(x.dir))), h('td', null, Math.abs(angleDiff(x.leftDir, x.rightDir)) < 1 ? '—' : L(`${deg3(x.leftDir)} à ${deg3(x.rightDir)}`, `${deg3(x.leftDir)} to ${deg3(x.rightDir)}`)), h('td', null, num(x.kn)), h('td', null, x.gustKn === null ? '—' : num(x.gustKn)))))
+      )
+    );
     table.replaceChildren(
       h(
         'table.race-table',
@@ -171,7 +185,7 @@ export function createWindView(ui: RaceUi, deps: WindDeps): RaceView {
 
   const clearLog = holdButton(L('Effacer les relevés', 'Clear the readings'), () => session.clearLog(), 'race-clear-log');
   const windBlock = block(L('Vent sur le parcours', 'Wind on the course'), now, from, dir.el, force.el, useForecast);
-  const before = block(L('Avant le départ', 'Before the start'), startAt.el, shortcuts, hours.el, headline, table, retry);
+  const before = block(L('Avant le départ', 'Before the start'), startAt.el, shortcuts, hours.el, headline, hourly, byModel, retry);
   const measure = block(L('Mesurer au près', 'Measure it upwind'), capA.el, capB.el, compute, result, angle, forget, declination.el);
   const el = h(
     'div.race-view.race-view--wind',

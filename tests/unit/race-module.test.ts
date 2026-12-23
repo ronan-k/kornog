@@ -337,3 +337,38 @@ describe('labels that keep the readings honest', () => {
     meta.remove();
   });
 });
+
+describe('a line whose ends look swapped', () => {
+  const wind = { twd: 180, twsKn: 12, sigma: 5, source: 'manual' as const, at: NOW };
+  it('is said, and one touch puts them right', async () => {
+    const p = mount({ line, wind });
+    p.race.open();
+    await p.pass(300);
+    expect(p.$('race-swapped').hidden).toBe(false);
+    expect(p.$('race-swapped').textContent).toContain('la bouée est à droite');
+    p.click('race-swap');
+    await p.pass(300);
+    expect(p.$('race-swapped').hidden).toBe(true);
+    expect(p.data().line.pin!.lon).toBeCloseTo(line.committee.lon, 6);
+  });
+  it('is not said again once the sailor has said it is right', async () => {
+    const p = mount({ line, wind });
+    p.race.open();
+    await p.pass(300);
+    p.click('race-swap-no');
+    await p.pass(1000);
+    expect(p.$('race-swapped').hidden).toBe(true);
+    expect(p.data().line.pin!.lon).toBeCloseTo(line.pin.lon, 6);
+  });
+});
+
+it('the briefing gives the direction hour by hour', async () => {
+  const p = mount({ line });
+  p.race.open();
+  p.click('race-tab-wind');
+  await p.pass(100);
+  const rows = [...p.$('race-brief-hours').querySelectorAll('tbody tr')].map((r) => r.textContent);
+  expect(rows).toHaveLength(3);
+  expect(rows[1]).toContain(clockTime(NOW + HOUR));
+  expect(rows[1]).toContain('230°');
+});

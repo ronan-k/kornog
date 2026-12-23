@@ -3,7 +3,7 @@ import { L } from '../i18n';
 import type { LatLon } from '../tools/geo';
 import { angleDiff } from '../tools/nav-math';
 import type { StartLine } from './line';
-import { bearingTo, distanceM, norm360, offset } from './plane';
+import { bearingTo, cross, distanceM, norm, norm360, offset, toLocal } from './plane';
 
 export type MarkKind = 'windward' | 'leeward' | 'gate' | 'reach' | 'waypoint' | 'finish';
 export type Side = 'port' | 'starboard';
@@ -189,6 +189,28 @@ export interface Rounding {
   minM: number;
   rounded: boolean;
 }
+
+export const otherSide = (s: Side): Side => (s === 'port' ? 'starboard' : 'port');
+
+/**
+ * Side one end of a mark has to be left on. A gate is sailed through and then rounded either way: the
+ * end on the left, seen coming from `from`, is left to port. Null when the course does not tell.
+ */
+export function requiredSide(m: CourseMark, end: number, from: LatLon | null): Side | null {
+  if (m.kind === 'finish') return null;
+  if (m.kind !== 'gate') return m.side;
+  if (!from || !m.at || !m.at2) return null;
+  const middle = midpoint(m.at, m.at2);
+  const along = toLocal(from, middle);
+  const across = cross(along, toLocal(middle, end === 0 ? m.at : m.at2));
+  return Math.abs(across) < 1e-6 * norm(along) ? null : across > 0 ? 'port' : 'starboard';
+}
+
+/** Turned this far around a mark, the side it was left on is no longer in doubt. */
+const TURNED_DEG = 45;
+
+/** Side a mark was left on, from how far the boat turned around it (degrees, clockwise positive). */
+export const sideLeft = (turnedDeg: number): Side | null => (turnedDeg >= TURNED_DEG ? 'starboard' : turnedDeg <= -TURNED_DEG ? 'port' : null);
 
 /** Leaving the mark by this much more than the closest approach is past GPS jitter. */
 const LEAVING_M = 15;
