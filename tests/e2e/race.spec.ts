@@ -360,3 +360,91 @@ test('a course sent in a link opens ready to start on another phone, and a damag
   await expect(other.getByTestId('race')).toBeHidden();
   await other.context().close();
 });
+
+/** What sticks out sideways, or is cut, on the screen now shown. */
+const spill = (page: Page) =>
+  page.evaluate(() => {
+    const out: string[] = [];
+    const body = document.querySelector<HTMLElement>('.race-body')!;
+    if (body.scrollWidth > body.clientWidth) out.push(`race-body scrolls by ${body.scrollWidth - body.clientWidth}`);
+    if (document.documentElement.scrollWidth > innerWidth) out.push('page scrolls');
+    const panel = document.querySelector('.race')!.getBoundingClientRect(); // the whole screen
+    // A time or a figure holds on its line, within its own box
+    for (const e of document.querySelectorAll<HTMLElement>('.race-clock, .race-step__value, .race-num__value')) {
+      if (!e.checkVisibility() || !e.textContent) continue;
+      const s = getComputedStyle(e);
+      if (e.scrollWidth > e.clientWidth + 1) out.push(`cut: « ${e.textContent} » by ${e.scrollWidth - e.clientWidth}`);
+      if (e.matches('.race-clock, .race-step__value') && e.offsetHeight > 1.6 * parseFloat(s.fontSize)) out.push(`broken on two lines: « ${e.textContent} »`);
+    }
+    for (const e of document.querySelectorAll<HTMLElement>('.race-panel *, .race-pick *, .race-received *')) {
+      if (!e.checkVisibility() || e.closest('.sr-only, svg, select, [hidden]')) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 2) continue; // nothing to see, or words kept for screen readers
+      const name = `${e.className || e.tagName} « ${(e.textContent ?? '').trim().slice(0, 30)} »`;
+      // A table may scroll in its own frame; nothing else may leave the panel
+      let framed = false;
+      for (let p = e.parentElement; p && p !== body; p = p.parentElement) framed ||= /auto|scroll/.test(getComputedStyle(p).overflowX);
+      if (!framed && (r.right > panel.right + 1 || r.left < panel.left - 1)) out.push(`out: ${name}`);
+      const s = getComputedStyle(e);
+      if (e.matches('button, button *, .race-num *, [data-testid="race-clock"]') && e.scrollWidth > e.clientWidth + 1 && s.display !== 'inline') out.push(`cut: ${name} ${e.scrollWidth - e.clientWidth}`);
+    }
+    return out;
+  });
+
+for (const width of [390, 320]) {
+  test(`at 200 % text and ${width} px no race screen scrolls sideways or cuts a figure or a button`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 640 : 844 });
+    test.setTimeout(240_000);
+    page.setDefaultTimeout(8000);
+    await page.addInitScript(() => addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '200%')));
+    await rig(page);
+    await open(page);
+    const found: Record<string, string[]> = {};
+    const look = async (name: string) => {
+      const out = await spill(page);
+      if (out.length) found[name] = [...new Set(out)];
+      await page.screenshot({ path: `test-results/race-200/${width}-${name}.png` });
+    };
+    const tab = (id: string) => page.getByTestId(`race-tab-${id}`).click();
+    for (const id of ['start', 'course', 'leg', 'wind', 'review']) {
+      await tab(id);
+      await look(`empty-${id}`);
+    }
+    await tab('start');
+    await pingLine(page);
+    await look('line');
+    await tab('course');
+    await page.getByTestId('race-template-banane').click();
+    await page.getByTestId('race-save-course').click();
+    await look('course');
+    await page.getByTestId('race-share-qr').click();
+    await look('qr');
+    expect(await page.getByTestId('race-qr').evaluate((d) => d.scrollWidth - d.clientWidth), 'the code to scan holds in its dialog').toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+    await page.getByTestId('race-add-mark').click();
+    await look('pick');
+    await page.getByTestId('race-pick').locator('..').getByRole('button', { name: 'Annuler' }).click();
+    await page.getByTestId('race-lock').click();
+    await look('locked');
+    await hold(page, 'race-unlock');
+    await tab('wind');
+    await page.getByTestId('race-measure-fold').locator('summary').click();
+    await look('wind-measure');
+    await tab('start');
+    await page.getByTestId('race-go').click();
+    await look('countdown');
+    await wait(page, [0, -40], (await clock(page)) - 10);
+    await sail(page, [0, -40], [0, -4], 3);
+    await sail(page, [0, -4], [300, 296], 5.6);
+    for (const id of ['start', 'leg', 'wind']) {
+      await tab(id);
+      await look(`racing-${id}`);
+    }
+    await sail(page, [300, 296], [0, 596], 5.6);
+    await tab('start');
+    await hold(page, 'race-finish');
+    await tab('review');
+    await look('review');
+    expect(found).toEqual({});
+  });
+}

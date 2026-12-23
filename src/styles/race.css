@@ -22,6 +22,8 @@
   inset: 0;
   z-index: var(--z-cockpit);
   pointer-events: none;
+  /* « Large text » below is asked of the screen in words per line, not in pixels */
+  container: race / inline-size;
   color: var(--race-fg);
   font-family: var(--font-numeric);
   font-size: var(--font-size-lg);
@@ -1474,5 +1476,141 @@ html[data-race='on'] .loadbar {
   }
   .race[data-map='half'] .race-key .race-num__value {
     font-size: min(var(--cockpit-size-big), 22cqi);
+  }
+}
+
+/* ---------- large text: a line holds few words (200 % on a phone) ---------- */
+@container race (max-width: 14em) {
+  /* Half a map would leave the numbers nothing: « Plein » still gives the whole map */
+  .race .race-panel {
+    --cockpit-touch: 56px;
+  }
+  .race[data-map='half'] .race-panel {
+    top: 0;
+    padding-top: env(safe-area-inset-top);
+    border-top: 0;
+  }
+  .race-bar {
+    padding: var(--space-1);
+  }
+  /* The icons carry the four buttons; their words stay for screen readers */
+  .race-top {
+    flex: 1 0 auto;
+    min-width: 48px;
+  }
+  .race-top span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .race-strip {
+    flex-basis: 100%;
+  }
+  /* Hidden where the big clock is already there: no empty line for it */
+  .race[data-view='start'][data-map='off'] .race-strip {
+    display: none;
+  }
+  .race-strip,
+  .race-mob .mob-btn {
+    font-size: min(var(--font-size-lg), 7cqi);
+  }
+  .race-tab {
+    min-height: 48px;
+    font-size: min(var(--font-size-md), 6.5cqi);
+  }
+  .race-warning {
+    padding: var(--space-1) var(--space-2);
+    font-size: min(var(--font-size-md), 5cqi);
+  }
+  .race-body {
+    padding: var(--space-2);
+    font-size: min(var(--font-size-lg), 8cqi);
+    overflow-wrap: break-word;
+  }
+  /* One figure to a line, each as wide as the screen */
+  .race-grid,
+  .race .race-key,
+  .race-lineup__scene,
+  .race-hour__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .race-num__value,
+  .race-num--hero .race-num__value,
+  .race-wind__now {
+    font-size: min(var(--cockpit-size-big), 18cqi);
+  }
+  .race-num__line {
+    white-space: normal;
+  }
+  /* A time keeps to one line, whatever the text size */
+  .race .race-clock {
+    grid-column: 1 / -1;
+    font-size: 27cqi;
+    white-space: nowrap;
+  }
+  .race .race-clock[data-size='tens'] {
+    font-size: 23cqi;
+  }
+  .race .race-clock[data-size='hours'] {
+    font-size: 18cqi;
+  }
+  /* The value on its own line, the four steps under it */
+  .race-step__value {
+    order: -1;
+    flex-basis: 100%;
+    font-size: min(var(--font-size-xl), 11cqi);
+  }
+  .race-step__btn {
+    flex: 1 0 var(--cockpit-touch);
+  }
+  .race-toast,
+  .race-pick {
+    font-size: min(var(--font-size-lg), 6cqi);
+  }
+  .race-pick {
+    flex-wrap: wrap;
+  }
+  .race-pick__text,
+  .race-pick .race-btn {
+    flex: 1 0 100%;
+  }
+  .race-btn,
+  .race-choice__btn {
+    min-width: 0;
+    padding-inline: var(--space-2);
+  }
+  .race-controls--count {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .race-controls--pair {
+    grid-auto-flow: row;
+  }
+  .race-choice__btn {
+    flex: 1 0 auto;
+  }
+  .race-ready__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .race-ready__row > :first-child {
+    grid-column: 1 / -1;
+  }
+  .race-tacks__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .race-tacks__track {
+    display: none;
+  }
+  .race-ask,
+  .race-ocs,
+  .race-saved__row {
+    flex-wrap: wrap;
+  }
+  .race-saved__row > * {
+    flex: 1 1 100%;
+  }
+  .race-row > * {
+    min-width: 0;
   }
 }
