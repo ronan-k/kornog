@@ -63,8 +63,22 @@ export interface ModelWindTable {
   el: HTMLElement;
   start: () => void;
   syncTime: () => void;
-  /** A line above the table and a few words under the name of each model, once they are known. */
+  /** A line under the table and a few words under the name of each model, once they are known. */
   note: (line: HTMLElement, each: string[]) => void;
+}
+
+/**
+ * Insert under `above` without moving what is read further down: where the insertion is out of sight
+ * above, the scroll follows it (some browsers do so by themselves, others not).
+ */
+function keepingReader(above: HTMLElement, insert: () => void): void {
+  let scroller = above.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  const next = above.nextElementSibling;
+  if (!scroller || !next || above.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top) return insert();
+  const before = next.getBoundingClientRect().top;
+  insert();
+  scroller.scrollTop += next.getBoundingClientRect().top - before;
 }
 
 export function modelWindTable(ctx: AppContext, time: number[], tz: string, models: ModelWind[]): ModelWindTable {
@@ -172,7 +186,8 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
   );
   const note = (line: HTMLElement, each: string[]) => {
     notes = each;
-    wide.el.before(line);
+    // Under the table, which a finger may be on: it does not move
+    keepingReader(wide.el, () => wide.el.after(line));
     // The names only: a redraw would take the finger's scroll and the focus
     [...(wide.table?.tBodies[0]?.rows ?? [])].forEach((r, mi) => {
       const small = noteOf(mi);

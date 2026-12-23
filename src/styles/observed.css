@@ -152,7 +152,7 @@
 
 /* Which model was right: one line above the wind of the models */
 .model-right {
-  margin-block-end: var(--space-2);
+  margin-block: var(--space-2);
   overflow-wrap: anywhere;
 }
 .model-right p {
@@ -167,8 +167,12 @@
 .model-right a {
   color: inherit;
 }
+/* The rows stand at once as high as with the gap under the name: it then comes without moving them */
+.wg--models tbody tr > * {
+  height: 3.85rem;
+}
 /* Four short lines in the name cell: they must not touch the rules */
-.wg--models tr > th:first-child:has(.model-wind__note) {
+.wg--models tbody tr > th:first-child {
   padding-block: var(--space-1);
 }
 .wg--models tr > th:first-child small.model-wind__note {
