@@ -83,6 +83,10 @@
   /* Vital targets, for wet fingers */
   --touch-vital: 64px;
 
+  /* Paper: what is printed is black on white in every theme */
+  --paper: #ffffff;
+  --paper-ink: #000000;
+
   /* Motion */
   --duration-fast: 120ms;
   --duration-normal: 220ms;
