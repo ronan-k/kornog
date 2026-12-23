@@ -13,20 +13,20 @@ export const SNAP_FRACTIONS: Record<Snap, number> = { peek: 0.3, half: 0.55, ful
 const LABELS: Record<Snap, string> = { peek: L('réduite', 'small'), half: L('à moitié', 'half height'), full: L('en plein écran', 'full height') };
 
 /** Nearest snap for a released drag. `velocity` is px/ms, positive when moving down. */
-export function settleSnap(heightPx: number, viewportPx: number, velocity: number): Snap {
+export function settleSnap(heightPx: number, viewportPx: number, velocity: number, fractions: Record<Snap, number> = SNAP_FRACTIONS): Snap {
   const FLICK = 0.6;
   const projected = heightPx - velocity * 160;
   let best: Snap = 'peek';
   let bestD = Infinity;
   for (const s of ORDER) {
-    const d = Math.abs(projected - SNAP_FRACTIONS[s] * viewportPx);
+    const d = Math.abs(projected - fractions[s] * viewportPx);
     if (d < bestD) {
       best = s;
       bestD = d;
     }
   }
   // A quick flick always moves at least one step, even when it was short
-  const here = ORDER.reduce((a, s) => (Math.abs(heightPx - SNAP_FRACTIONS[s] * viewportPx) < Math.abs(heightPx - SNAP_FRACTIONS[a] * viewportPx) ? s : a), 'peek' as Snap);
+  const here = ORDER.reduce((a, s) => (Math.abs(heightPx - fractions[s] * viewportPx) < Math.abs(heightPx - fractions[a] * viewportPx) ? s : a), 'peek' as Snap);
   if (Math.abs(velocity) > FLICK && best === here) {
     const i = ORDER.indexOf(here) + (velocity < 0 ? 1 : -1);
     return ORDER[Math.min(ORDER.length - 1, Math.max(0, i))];
@@ -38,8 +38,8 @@ export function cycleSnap(s: Snap): Snap {
   return ORDER[(ORDER.indexOf(s) + 1) % ORDER.length];
 }
 
-/** Adds a handle as the sheet's first child and wires the drag. Returns helpers to set the snap. */
-export function attachSheet(el: HTMLElement, initial: Snap = 'half'): { handle: HTMLButtonElement; setSnap: (s: Snap) => void } {
+/** Adds a handle as the sheet's first child and wires the drag. `fractions`: a sheet with heights of its own (its styles mirror them). Returns helpers to set the snap. */
+export function attachSheet(el: HTMLElement, initial: Snap = 'half', fractions: Record<Snap, number> = SNAP_FRACTIONS): { handle: HTMLButtonElement; setSnap: (s: Snap) => void } {
   const handle = h('button.sheet__handle', { type: 'button' }, h('span.sheet__grip', { 'aria-hidden': 'true' })) as HTMLButtonElement;
   const setSnap = (s: Snap) => {
     el.dataset.snap = s;
@@ -73,16 +73,16 @@ export function attachSheet(el: HTMLElement, initial: Snap = 'half'): { handle: 
     velocity = (e.clientY - lastY) / dt;
     lastY = e.clientY;
     lastT = e.timeStamp;
-    const max = SNAP_FRACTIONS.full * innerHeight;
+    const max = fractions.full * innerHeight;
     el.dataset.dragging = '';
-    el.style.setProperty('--sheet-h', `${Math.min(max, Math.max(SNAP_FRACTIONS.peek * innerHeight * 0.6, startH - dy))}px`);
+    el.style.setProperty('--sheet-h', `${Math.min(max, Math.max(fractions.peek * innerHeight * 0.6, startH - dy))}px`);
   });
   const end = (e: PointerEvent) => {
     if (!handle.hasPointerCapture(e.pointerId)) return;
     handle.releasePointerCapture(e.pointerId);
     delete el.dataset.dragging;
     if (!moved) return;
-    setSnap(settleSnap(el.getBoundingClientRect().height, innerHeight, velocity));
+    setSnap(settleSnap(el.getBoundingClientRect().height, innerHeight, velocity, fractions));
     // The click that follows a drag must not also cycle the snap
     handle.dataset.justDragged = '1';
     setTimeout(() => delete handle.dataset.justDragged, 0);

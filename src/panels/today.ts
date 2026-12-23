@@ -21,9 +21,12 @@ import { fromCompass } from './sailing';
 import { approxClock, coefficientLabel, streamSentence } from './tide-view';
 import { segmentAt, withRun, WAVE_MODEL, type Sources } from './sources';
 import { findWindows, limitingFactorSummary, samplesFromResponses } from './window';
+import { windowTitle } from './window-tab';
 
 const HOUR = 3600;
 const RIBBON_H = 24;
+/** How far the home card looks for a good window. */
+const NEXT_DAYS = 7;
 
 export interface TodayData {
   /** Wind and weather, whichever has arrived; null while nothing has. */
@@ -38,6 +41,18 @@ export interface TodayData {
   wind: 'ready' | 'pending' | 'failed';
   /** Models behind the numbers; undefined while they are looked for, null when unknown. */
   sources?: Sources | null;
+}
+
+export interface TodayOptions {
+  /**
+   * The home card: the present hour whatever the timeline is on, no ribbon and no provenance, and
+   * the next good window further ahead when the coming hours have none.
+   */
+  compact?: boolean;
+  /** Opens the limits; the Fenêtre tab of the open place by default. */
+  openLimits?: () => void;
+  /** Kept with the sources (which model draws the curves). */
+  provenance?: HTMLElement;
 }
 
 export interface TodayView {
@@ -76,11 +91,13 @@ function dial(from: number): SVGSVGElement {
   return svg;
 }
 
-export function createToday(ctx: AppContext, place: { lat: number; lon: number }): TodayView {
+export function createToday(ctx: AppContext, place: { lat: number; lon: number }, options: TodayOptions = {}): TodayView {
   const day = h('section.today', L({ 'aria-label': 'Aujourd’hui' }, { 'aria-label': 'Today' }));
-  // Under the fold of the half-height sheet: where the numbers come from, and the limits in figures
-  const more = h('div.today-more');
-  const el = h('div.today-block', null, day, more);
+  // Folded: where the numbers come from, and the limits in figures. Built once, so that a refresh
+  // never closes it under the reader; the safety warning stays above, in the open
+  const more = h('div.today-more__body');
+  const fold = h('details.today-more', { hidden: true }, h('summary', null, L('Sources et limites', 'Sources and limits')), more, options.provenance);
+  const el = h('div.today-block', null, day, options.compact ? null : fold);
   let data: TodayData | null = null;
 
   const refresh = () => {
@@ -91,7 +108,8 @@ export function createToday(ctx: AppContext, place: { lat: number; lon: number }
       day.append(h('div.today__now', { 'aria-busy': 'true' }, h('div.skeleton.today__tile'), h('div.today__facts', null, waiting(16), waiting(12), waiting(14))), h('p.today__sentence', null, waiting(40)));
       return;
     }
-    draw(day, more, ctx, place, data, data.forecast);
+    draw(day, more, ctx, place, data, data.forecast, options);
+    fold.hidden = !more.childElementCount;
   };
   return {
     el,
@@ -103,7 +121,7 @@ export function createToday(ctx: AppContext, place: { lat: number; lon: number }
   };
 }
 
-function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat: number; lon: number }, d: TodayData, forecast: TableResponse): void {
+function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat: number; lon: number }, d: TodayData, forecast: TableResponse, options: TodayOptions): void {
   const prefs = ctx.settings.get().units;
   const tz = forecast.timezone;
   const now = Date.now() / 1000;
@@ -112,7 +130,7 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
   const wind = s.wind ?? none;
   // The hours ahead start from the present; the tile and the facts beside it follow the timeline
   const present = currentIndex(s.time, wind, now);
-  const picked = pickedTime(ctx, s.time, wind, present);
+  const picked = options.compact ? null : pickedTime(ctx, s.time, wind, present);
   const at = picked ?? now;
   const i = picked === null ? present : currentIndex(s.time, wind, picked);
 
@@ -136,11 +154,12 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
         }))
       )
     );
-  if (present >= 0) el.append(ribbon(ctx, s, present, tz, picked === null ? -1 : i));
-  const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz, focus) : null;
+  if (present >= 0 && !options.compact) el.append(ribbon(ctx, s, present, tz, picked === null ? -1 : i));
+  const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz, focus, options.openLimits) : null;
   if (outing) el.append(outing);
+  if (outing && options.compact && !outing.classList.contains('is-ok')) el.append(nextWindow(ctx, forecast, d.sea!, now, tz));
   el.append(events(d, place, now, tz));
-  const stream = d.sea ? streamSentence(place.lat, place.lon, now, tz, prefs) : null;
+  const stream = d.sea && !options.compact ? streamSentence(place.lat, place.lon, now, tz, prefs) : null;
   if (stream) el.append(h('p.today__stream', null, glue(stream)));
   if (d.sea) el.append(caveat());
   if (outing) more.append(limitsLine(ctx));
@@ -275,7 +294,7 @@ function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picke
 }
 
 /** When the sea and the wind fit the limits set in the Fenêtre tab, in the next day and a half. */
-function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineResponse, now: number, tz: string, focus: number | null = null): HTMLElement | null {
+function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineResponse, now: number, tz: string, focus: number | null = null, openLimits?: () => void): HTMLElement | null {
   const settings = ctx.settings.get();
   const limits = settings.window;
   if (!limits) return null;
@@ -310,16 +329,26 @@ function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineRespons
       rain: (v) => formatValue(v, 'precipitation', prefs, true)
     });
   }
-  const open = () => {
+  const open = openLimits ?? (() => {
     const point = ctx.store.get().point;
     if (point) ctx.store.update({ point: { ...point, tab: 'window' } });
-  };
+  });
   return h(
     'p.today__outing',
     { class: found.length ? 'is-ok' : undefined },
     h('span', null, h('strong', null, verdict), glue(text.replace(L(/^Aucun créneau : /, /^No window: /), ''))),
     h('button.today__limits', { type: 'button', onclick: open, title: L('Voir et changer vos limites de vent, de mer et de pluie', 'See and change your wind, sea and rain limits') }, settings.windowChosen ? L('Mes limites', 'My limits') : L('Choisir mon niveau', 'Choose my level'))
   );
+}
+
+/** The coming hours have none: the first good window of the week, or that there is none. */
+function nextWindow(ctx: AppContext, forecast: TableResponse, sea: MarineResponse, now: number, tz: string): HTMLElement {
+  const settings = ctx.settings.get();
+  const samples = samplesFromResponses(forecast, sea, now).filter((x) => x.t < now + NEXT_DAYS * 24 * HOUR);
+  const next = findWindows(samples, settings.window).windows.sort((a, b) => a.start - b.start)[0];
+  const mine = settings.windowChosen;
+  if (!next) return h('p.today__next', null, mine ? L(`Aucun créneau dans vos limites sur ${NEXT_DAYS} jours.`, `No window within your limits in the next ${NEXT_DAYS} days.`) : L(`Aucun créneau dans les limites sur ${NEXT_DAYS} jours.`, `No window within the limits in the next ${NEXT_DAYS} days.`));
+  return h('p.today__next', null, h('strong', null, mine ? L('Prochain créneau dans vos limites : ', 'Next window within your limits: ') : L('Prochain créneau dans les limites : ', 'Next window within the limits: ')), windowTitle(next, tz));
 }
 
 /** What the lines above leave out: « in your limits » must not read as « safe ». */

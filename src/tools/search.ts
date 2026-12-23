@@ -81,14 +81,49 @@ export function passagesNamed(text: string): Option[] {
   return NARROWS.filter((n) => ` ${plain(n.name)}`.includes(` ${q}`)).map((n) => ({ name: n.name, lat: n.lat, lon: n.lon, detail: L('Passage à fort courant', 'Passage with a strong stream') }));
 }
 
-export function createSearch(ctx: AppContext): HTMLElement {
+export interface SearchOptions {
+  /** What a choice does, instead of opening the forecast of the place. */
+  onPick?: (place: { name: string; lat: number; lon: number; region?: string }) => void;
+  label?: string;
+  placeholder?: string;
+  /** False: without its « Ma position » button. */
+  locate?: boolean;
+}
+
+/** One position from the device; `button` shows the wait, and a refusal is explained in a notice. */
+export function locateUser(ctx: AppContext, button: HTMLElement, onFix: (lat: number, lon: number) => void): void {
+  if (!('geolocation' in navigator)) {
+    ctx.notices.show({ id: 'geolocation', kind: 'warning', text: L('Votre navigateur ne permet pas de vous localiser. Recherchez un lieu à la place.', 'Your browser cannot locate you. Search for a place instead.') });
+    return;
+  }
+  button.setAttribute('aria-busy', 'true');
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      button.removeAttribute('aria-busy');
+      onFix(pos.coords.latitude, pos.coords.longitude);
+    },
+    (err) => {
+      button.removeAttribute('aria-busy');
+      const text =
+        err.code === err.PERMISSION_DENIED
+          ? L(`Localisation refusée. ${LOCATION_HELP}`, `Location refused. ${LOCATION_HELP}`)
+          : err.code === err.TIMEOUT
+            ? L('La localisation a pris trop de temps. Réessayez ou recherchez un lieu.', 'Finding your location took too long. Try again or search for a place.')
+            : L('Votre position n’a pas pu être déterminée. Recherchez un lieu à la place.', 'Your position could not be found. Search for a place instead.');
+      ctx.notices.show({ id: 'geolocation', kind: 'warning', text });
+    },
+    { enableHighAccuracy: false, timeout: 15_000, maximumAge: 300_000 }
+  );
+}
+
+export function createSearch(ctx: AppContext, options: SearchOptions = {}): HTMLElement {
   const listId = uid('search-list');
   const statusId = uid('search-status');
   const input = h('input.input.search__input', {
     type: 'search',
     role: 'combobox',
-    placeholder: L('Rechercher un lieu', 'Search for a place'),
-    'aria-label': L('Rechercher un lieu', 'Search for a place'),
+    placeholder: options.placeholder ?? L('Rechercher un lieu', 'Search for a place'),
+    'aria-label': options.label ?? L('Rechercher un lieu', 'Search for a place'),
     'aria-autocomplete': 'list',
     'aria-expanded': 'false',
     'aria-controls': listId,
@@ -101,7 +136,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
   const status = h('div.sr-only', { id: statusId, role: 'status' });
   const locate = h('button.btn.btn--icon.search__locate', { type: 'button', 'aria-label': L('Météo à ma position', 'Weather at my position'), title: L('Météo à ma position', 'Weather at my position') }, icon(ICONS.locate));
 
-  let options: Option[] = [];
+  let places: Option[] = [];
   let active = -1;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let abort: AbortController | null = null;
@@ -131,7 +166,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
     if (message) {
       listbox.append(h('li.search__message.muted.small', { role: 'presentation' }, message));
     }
-    options.forEach((o, i) => {
+    places.forEach((o, i) => {
       listbox.append(
         h(
           'li.search__option',
@@ -148,10 +183,10 @@ export function createSearch(ctx: AppContext): HTMLElement {
         )
       );
     });
-    const open = options.length > 0 || !!message;
+    const open = places.length > 0 || !!message;
     listbox.hidden = !open;
     input.setAttribute('aria-expanded', String(open));
-    status.textContent = message ?? (options.length === 1 ? L('1 lieu trouvé.', '1 place found.') : L(`${options.length} lieux trouvés.`, `${options.length} places found.`));
+    status.textContent = message ?? (places.length === 1 ? L('1 lieu trouvé.', '1 place found.') : L(`${places.length} lieux trouvés.`, `${places.length} places found.`));
   };
 
   const pick = (o: Option) => {
@@ -162,6 +197,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
     seq++;
     input.value = o.name;
     close();
+    if (options.onPick) return options.onPick(o);
     flyTo(ctx, o.lon, o.lat, 9);
     ctx.store.update({ point: { lat: o.lat, lon: o.lon, tab: 'forecast', name: o.name, region: o.region } });
     ctx.announce(L(`${o.name} : prévisions ouvertes.`, `${o.name}: forecast open.`));
@@ -176,8 +212,8 @@ export function createSearch(ctx: AppContext): HTMLElement {
     const coords = parseCoordinates(text);
     const coordOption: Option[] = coords ? [{ name: formatLatLon(coords.lat, coords.lon), lat: coords.lat, lon: coords.lon, detail: L('Coordonnées', 'Coordinates') }] : [];
     if (coords || text.trim().length < 2) {
-      options = coordOption;
-      if (options.length) render();
+      places = coordOption;
+      if (places.length) render();
       else close();
       return;
     }
@@ -200,17 +236,17 @@ export function createSearch(ctx: AppContext): HTMLElement {
       const units = ctx.settings.get().units;
       // Without a map, rank as if it showed France
       const c = ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
-      options = passages.concat((c ? rankGeocoding(found, { lat: c.lat, lon: c.lng }) : found).map((r) => ({
+      places = passages.concat((c ? rankGeocoding(found, { lat: c.lat, lon: c.lng }) : found).map((r) => ({
         name: r.name,
         lat: r.latitude,
         lon: r.longitude,
         region: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? ''].filter(Boolean).join(', ') || undefined,
         detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? '', typeof r.elevation === 'number' && r.elevation > -500 ? L(`altitude ${formatValue(r.elevation, 'length', units)}`, `altitude ${formatValue(r.elevation, 'length', units)}`) : ''].filter(Boolean).join(', ')
       })));
-      render(!options.length ? L('Aucun lieu trouvé.', 'No place found.') : other && !passages.length ? L(`Rien pour « ${text.trim()} ». Lieux proches :`, `Nothing for “${text.trim()}”. Similar places:`) : undefined);
+      render(!places.length ? L('Aucun lieu trouvé.', 'No place found.') : other && !passages.length ? L(`Rien pour « ${text.trim()} ». Lieux proches :`, `Nothing for “${text.trim()}”. Similar places:`) : undefined);
     } catch (e) {
       if (mySeq !== seq || (e as { name?: string })?.name === 'AbortError') return;
-      options = passages;
+      places = passages;
       render(L('La recherche n’a pas abouti. Vérifiez la connexion puis réessayez.', 'The search failed. Check the connection, then try again.'));
     }
   };
@@ -222,7 +258,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
   });
 
   input.addEventListener('keydown', (e) => {
-    const n = options.length;
+    const n = places.length;
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
@@ -235,16 +271,16 @@ export function createSearch(ctx: AppContext): HTMLElement {
         if (n) setActive(active > 0 ? active - 1 : n - 1);
         break;
       case 'Enter': {
-        if (active >= 0 && options[active]) {
+        if (active >= 0 && places[active]) {
           e.preventDefault();
-          pick(options[active]);
+          pick(places[active]);
         } else {
           // Enter without a highlighted option: search now, or take typed coordinates
           e.preventDefault();
           clearTimeout(timer);
           const coords = parseCoordinates(input.value);
           if (coords) pick({ name: formatLatLon(coords.lat, coords.lon), lat: coords.lat, lon: coords.lon, detail: '' });
-          else if (n) pick(options[0]);
+          else if (n) pick(places[0]);
           else void query(input.value);
         }
         break;
@@ -258,7 +294,7 @@ export function createSearch(ctx: AppContext): HTMLElement {
           e.preventDefault();
           e.stopPropagation();
           input.value = '';
-          options = [];
+          places = [];
         }
         break;
       default:
@@ -271,31 +307,12 @@ export function createSearch(ctx: AppContext): HTMLElement {
     setTimeout(close, 150);
   });
 
-  locate.addEventListener('click', () => {
-    if (!('geolocation' in navigator)) {
-      ctx.notices.show({ id: 'geolocation', kind: 'warning', text: L('Votre navigateur ne permet pas de vous localiser. Recherchez un lieu à la place.', 'Your browser cannot locate you. Search for a place instead.') });
-      return;
-    }
-    locate.setAttribute('aria-busy', 'true');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        locate.removeAttribute('aria-busy');
-        pick({ name: L('Ma position', 'My position'), lat: pos.coords.latitude, lon: pos.coords.longitude, detail: '' });
-        input.value = '';
-      },
-      (err) => {
-        locate.removeAttribute('aria-busy');
-        const text =
-          err.code === err.PERMISSION_DENIED
-            ? L(`Localisation refusée. ${LOCATION_HELP}`, `Location refused. ${LOCATION_HELP}`)
-            : err.code === err.TIMEOUT
-              ? L('La localisation a pris trop de temps. Réessayez ou recherchez un lieu.', 'Finding your location took too long. Try again or search for a place.')
-              : L('Votre position n’a pas pu être déterminée. Recherchez un lieu à la place.', 'Your position could not be found. Search for a place instead.');
-        ctx.notices.show({ id: 'geolocation', kind: 'warning', text });
-      },
-      { enableHighAccuracy: false, timeout: 15_000, maximumAge: 300_000 }
-    );
-  });
+  locate.addEventListener('click', () =>
+    locateUser(ctx, locate, (lat, lon) => {
+      pick({ name: L('Ma position', 'My position'), lat, lon, detail: '' });
+      input.value = '';
+    })
+  );
 
-  return h('div.search', { role: 'search' }, h('span.search__icon', { 'aria-hidden': 'true' }, icon(ICONS.search)), input, locate, listbox, status);
+  return h('div.search', { role: 'search' }, h('span.search__icon', { 'aria-hidden': 'true' }, icon(ICONS.search)), input, options.locate === false ? null : locate, listbox, status);
 }

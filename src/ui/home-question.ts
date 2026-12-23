@@ -1,0 +1,120 @@
+/**
+ * The one question of a first opening: « D’où naviguez-vous ? ». Asked once, in the corner of the
+ * map, and gone for good as soon as the user does anything else.
+ */
+import { L } from '../i18n';
+import type { AppContext } from '../app';
+import type { HomePlace, HomePort } from '../state/home';
+import type { KeyValueStorage } from '../state/storage';
+import { createSearch, locateUser } from '../tools/search';
+import { h, icon, uid } from './dom';
+import { ICONS } from './icons';
+
+const KEY = 'kornog.home-question.v1';
+/** What counts as doing something else. Not the keyboard passing by: Tab has to cross the page. */
+const ELSEWHERE = ['pointerdown', 'click', 'input', 'wheel'] as const;
+
+export interface HomeQuestionOptions {
+  home: HomePort;
+  storage: KeyValueStorage | undefined;
+  /** Name of a known place close to a position. */
+  nameNear: (lat: number, lon: number) => string | null;
+  onChosen: (home: HomePlace) => void;
+}
+
+export class HomeQuestion {
+  readonly el: HTMLElement;
+  private input: HTMLInputElement;
+
+  constructor(
+    private ctx: AppContext,
+    private o: HomeQuestionOptions
+  ) {
+    const title = uid('home-question');
+    const search = createSearch(ctx, { label: L('Chercher votre port', 'Search for your port'), placeholder: L('Votre port', 'Your port'), locate: false, onPick: (p) => this.choose(p) });
+    this.input = search.querySelector('input')!;
+    const position = h('button.btn', { type: 'button', onclick: () => locateUser(ctx, position, (lat, lon) => this.choosePosition(lat, lon)) }, icon(ICONS.locate), L('Utiliser ma position', 'Use my position'));
+    this.el = h(
+      'section.home-question.surface',
+      { 'aria-labelledby': title, hidden: true },
+      h('h2.home-question__title', { id: title }, L('D’où naviguez-vous ?', 'Where do you sail from?')),
+      h('p.small.muted', null, L('Kornog s’ouvrira sur la météo de votre port.', 'Kornog will open on the weather at your port.')),
+      search,
+      h('div.home-question__actions', null, position, h('button.btn.btn--quiet', { type: 'button', onclick: () => this.leave() }, L('Plus tard', 'Later')))
+    );
+    this.el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      this.leave();
+    });
+    ctx.store.on(['point'], (s) => {
+      if (s.point) this.close();
+    });
+  }
+
+  isOpen(): boolean {
+    return !this.el.hidden;
+  }
+
+  /** At start: only when there is a point in asking, and somewhere to keep the answer. */
+  askOnce(): void {
+    const { storage, home } = this.o;
+    if (!storage || home.get() || this.ctx.store.get().point) return;
+    try {
+      if (storage.getItem(KEY) === 'seen') return;
+      // Written at once: a storage that refuses would ask at every opening
+      storage.setItem(KEY, 'pending');
+      if (storage.getItem(KEY) !== 'pending') return;
+    } catch {
+      return;
+    }
+    this.show();
+  }
+
+  /** Asked for, from the settings. */
+  open(): void {
+    this.show();
+    this.input.focus();
+  }
+
+  private show() {
+    this.el.hidden = false;
+    for (const type of ELSEWHERE) document.addEventListener(type, this.onElsewhere, { capture: true, passive: true });
+  }
+
+  close(forGood = true): void {
+    for (const type of ELSEWHERE) document.removeEventListener(type, this.onElsewhere, { capture: true });
+    if (this.el.hidden) return;
+    this.el.hidden = true;
+    if (!forGood) return;
+    try {
+      this.o.storage?.setItem(KEY, 'seen');
+    } catch {
+      // asked again next time
+    }
+  }
+
+  private onElsewhere = (e: Event) => {
+    if (!this.el.contains(e.target as Node)) this.close();
+  };
+
+  private leave() {
+    const inside = this.el.contains(document.activeElement);
+    this.close();
+    if (inside) document.querySelector<HTMLElement>('.search input')?.focus({ preventScroll: true });
+  }
+
+  private choosePosition(lat: number, lon: number) {
+    // Kept on the device: to about a kilometre, which is all a forecast needs
+    const round = (v: number) => Math.round(v * 100) / 100;
+    this.choose({ name: this.o.nameNear(lat, lon) ?? L('Mon port', 'My port'), lat: round(lat), lon: round(lon) });
+  }
+
+  private choose({ name, lat, lon, region }: HomePlace) {
+    const home: HomePlace = { name, lat, lon, ...(region ? { region } : {}) };
+    this.close();
+    this.o.home.set(home);
+    this.ctx.announce(L(`${name} est votre port.`, `${name} is your home port.`));
+    this.o.onChosen(home);
+  }
+}

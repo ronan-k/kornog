@@ -46,6 +46,10 @@ export const ICONS = {
   navigate: s('<path d="M12 3l7 17-7-4-7 4z"/>'),
   gauge: s('<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-6"/><path d="M7 17h.01M12 9v.01M17 17h.01"/>'),
   moon: s('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'),
+  home: s('<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>'),
+  anchor: s('<circle cx="12" cy="5" r="2"/><path d="M12 7v13M8 11h8M4 14c.5 3.5 3.6 6 8 6s7.5-2.5 8-6"/>'),
+  more: s('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>'),
+  minus: s('<path d="M5 12h14"/>'),
   sparkle: s('<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>')
 } as const;
 export type IconName = keyof typeof ICONS;

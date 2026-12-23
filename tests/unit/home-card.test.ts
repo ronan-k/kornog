@@ -1,0 +1,228 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { API, NetworkError } from '../../src/data/point-client';
+import { HomeCard } from '../../src/panels/home-card';
+import { HomePort } from '../../src/state/home';
+import { SettingsStore } from '../../src/state/settings';
+import { DEFAULT_STATE, Store } from '../../src/state/store';
+import { Favourites } from '../../src/tools/favourites';
+
+vi.mock('uplot', () => ({ default: class {} }));
+vi.mock('uplot/dist/uPlot.min.css', () => ({}));
+
+const HOUR = 3600;
+// Monday 1 June 2026, 09:20 UTC
+const NOW = Date.parse('2026-06-01T09:20:00Z') / 1000;
+const T0 = Date.parse('2026-06-01T00:00:00Z') / 1000;
+const time = Array.from({ length: 240 }, (_, i) => T0 + i * HOUR);
+const memory = () => {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+};
+const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+const settle = async () => {
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+};
+
+/** Gusts by spot latitude, m/s; wind is two thirds of it. */
+const gusts = new Map<number, (i: number) => number>();
+const weather = (lat: number) => ({
+  timezone: 'UTC',
+  utc_offset_seconds: 0,
+  hourly: {
+    time,
+    wind_speed_10m: time.map((_, i) => (gusts.get(lat)?.(i) ?? 9) * 0.66),
+    wind_gusts_10m: time.map((_, i) => gusts.get(lat)?.(i) ?? 9),
+    wind_direction_10m: time.map(() => 270),
+    temperature_2m: time.map(() => 15),
+    precipitation: time.map(() => 0),
+    is_day: time.map((_, i) => Number(i % 24 >= 5 && i % 24 < 21))
+  }
+});
+const sea = () => ({ timezone: 'UTC', utc_offset_seconds: 0, hourly: { time, wave_height: time.map(() => 1.2), wave_period: time.map(() => 8), wave_direction: time.map(() => 270) } });
+
+let get: ReturnType<typeof vi.fn>;
+let peek: ReturnType<typeof vi.fn>;
+let home: HomePort;
+let favs: Favourites;
+let store: Store;
+let settings: SettingsStore;
+let card: HomeCard;
+const openPlace = vi.fn();
+const live = async (url: string) => {
+  const lats = new URL(url).searchParams.get('latitude')!.split(',').map(Number);
+  const data = lats.map((l) => (url.startsWith(API.marine) ? sea() : weather(l)));
+  return { data: data.length > 1 ? data : data[0], stale: false, fetchedAt: NOW * 1000 };
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(NOW * 1000);
+  gusts.clear();
+  get = vi.fn(live);
+  peek = vi.fn(async () => null);
+  home = new HomePort(memory());
+  home.set({ name: 'Brest', lat: 48.38, lon: -4.49 });
+  favs = new Favourites(memory());
+  store = new Store({ ...DEFAULT_STATE });
+  settings = new SettingsStore(memory());
+  settings.update({ units: { ...settings.get().units, speed: 'kt' } });
+  openPlace.mockReset();
+  const ctx = { store, settings, client: { get, peek }, notices: { rateLimited: vi.fn() }, announce: vi.fn() };
+  card = new HomeCard(ctx as never, { home, favourites: favs, openPlace });
+  document.body.replaceChildren(card.el);
+});
+afterEach(() => {
+  card.close();
+  vi.useRealTimers();
+});
+const rows = () => [...card.el.querySelectorAll<HTMLElement>('.spot')];
+const pick = (label: string) => [...card.el.querySelectorAll<HTMLElement>('.segmented__opt')].find((l) => text(l).startsWith(label))!.querySelector('input')!.click();
+
+describe('home card', () => {
+  it('is out of the way until opened, and stays so without a home port', async () => {
+    expect(card.el.hidden).toBe(true);
+    home.set(null);
+    card.open();
+    expect(card.el.hidden).toBe(true);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('answers at once: wind and gusts now, the day, the limits, the tide, and when it was received', async () => {
+    card.open();
+    await settle();
+    expect(text(card.el.querySelector('h2'))).toBe('Brest');
+    expect(text(card.el.querySelector('.today__tile'))).toContain('Maintenant, 9 h');
+    expect(text(card.el.querySelector('.today__tile'))).toContain('rafales 17');
+    expect(text(card.el.querySelector('.today__sentence'))).toMatch(/^D’ici minuit\. Vent d’O/);
+    expect(text(card.el.querySelector('.today__outing'))).toMatch(/^Dans les limites : maintenant à 20 h/);
+    expect(text(card.el.querySelector('.today__events'))).toMatch(/Pleine mer~\d/);
+    // « In your limits » never reads as « safe »
+    expect(text(card.el.querySelector('.today__caveat'))).toContain('bulletin marine officiel');
+    expect(text(card.el.querySelector('.home__date'))).toMatch(/^Prévision reçue le 1 juin/);
+    expect(card.el.querySelector('.ribbon')).toBeNull();
+  });
+
+  it('shows the present hour, whatever the timeline of the map is on', async () => {
+    store.update({ time: '2026-06-03T15:00:00.000Z' });
+    card.open();
+    await settle();
+    expect(text(card.el.querySelector('.today__when'))).toBe('Maintenant, 9 h');
+  });
+
+  it('names the next good window when the coming hours have none, or says there is none', async () => {
+    gusts.set(48.38, (i) => (i < 60 ? 20 : 9));
+    card.open();
+    await settle();
+    expect(text(card.el.querySelector('.today__outing'))).toMatch(/^Hors limites : /);
+    expect(text(card.el.querySelector('.today__next'))).toMatch(/^Prochain créneau dans les limites : Mer\. 3, 12:00–20:00/);
+    gusts.set(48.38, () => 20);
+    settings.update({});
+    card.close();
+    card.open();
+    await settle();
+    expect(text(card.el.querySelector('.today__next'))).toBe('Aucun créneau dans les limites sur 7 jours.');
+  });
+
+  it('shows the last copy while the new one comes, and says it is a copy', async () => {
+    peek.mockImplementation(async (url: string) => ({ ...(await live(url)), stale: true, fetchedAt: (NOW - 20 * HOUR) * 1000 }));
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    get.mockImplementation(async (url: string) => (await held, live(url)));
+    card.open();
+    await settle();
+    expect(text(card.el.querySelector('.today__tile'))).toContain('Maintenant');
+    expect(text(card.el.querySelector('.home__date'))).toMatch(/^Copie du 31 mai.*mise à jour en cours/);
+    release();
+    await settle();
+    expect(text(card.el.querySelector('.home__date'))).toMatch(/^Prévision reçue le 1 juin/);
+  });
+
+  it('says what failed and tries again: no wind is not calm', async () => {
+    get.mockRejectedValue(new NetworkError('x'));
+    card.open();
+    await settle();
+    expect(card.el.querySelector('.today__tile strong')).toBeNull();
+    expect(text(card.el.querySelector('[role="alert"]'))).toContain('Impossible de joindre');
+    get.mockImplementation(live);
+    [...card.el.querySelectorAll('button')].find((b) => text(b) === 'Réessayer')!.click();
+    await settle();
+    expect(text(card.el.querySelector('.today__tile'))).toContain('rafales 17');
+  });
+
+  it('judges nothing when the sea could not be loaded, and says so', async () => {
+    favs.add('Molène', 48.4, -4.95);
+    get.mockImplementation(async (url: string) => {
+      if (url.startsWith(API.marine)) throw new NetworkError('x');
+      return live(url);
+    });
+    card.open();
+    await settle();
+    expect(text(card.el.querySelector('.today__facts'))).toContain('Mernon chargée');
+    expect(card.el.querySelector('.today__outing')).toBeNull();
+    expect(text(rows()[0])).toContain('vagues inconnues');
+    expect(text(card.el.querySelector('.home__sea-failed'))).toContain('Réessayer');
+  });
+
+  it('opens the full place in one tap, and goes away when a place is opened', async () => {
+    card.open();
+    await settle();
+    card.el.querySelector<HTMLElement>('.home__open')!.click();
+    expect(openPlace).toHaveBeenCalledWith(expect.objectContaining({ name: 'Brest' }), 'forecast', null);
+    card.el.querySelector<HTMLElement>('.today__limits')!.click();
+    expect(openPlace).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Brest' }), 'window', null);
+  });
+});
+
+describe('« Où naviguer ? »', () => {
+  const start = async () => {
+    favs.add('Molène', 48.4, -4.95);
+    favs.add('Camaret', 48.28, -4.6);
+    gusts.set(48.4, () => 20);
+    gusts.set(48.38, (i) => (i % 24 >= 11 ? 20 : 9));
+    card.open();
+    await settle();
+  };
+
+  it('says how to fill it while there is no favourite', async () => {
+    card.open();
+    await settle();
+    expect(rows()).toHaveLength(0);
+    expect(text(card.el.querySelector('.spots'))).toContain('étoile');
+  });
+
+  it('compares every spot from one request, the best fit first', async () => {
+    await start();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(rows().map((r) => text(r.querySelector('.spot__name')))).toEqual(['Camaret', 'Brest', 'Molène']);
+    expect(rows()[0].getAttribute('aria-label')).toBe('Camaret. 4 h favorables. Vent 12 nd, rafales 17 nd, mer 1,2 m.');
+    expect(rows()[1].getAttribute('aria-label')).toMatch(/^Brest, mon port\. 2 h favorables, sinon trop fort/);
+    expect(rows()[2].dataset.kind).toBe('danger');
+  });
+
+  it('follows the half-day chosen, without a new request, and opens the spot at that time', async () => {
+    await start();
+    pick('Demain');
+    pick('Après-midi');
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(rows().map((r) => text(r.querySelector('.spot__name')))).toEqual(['Camaret', 'Brest', 'Molène']);
+    expect(rows()[1].dataset.kind).toBe('danger');
+    rows()[0].click();
+    expect(openPlace).toHaveBeenCalledWith(expect.objectContaining({ name: 'Camaret' }), 'forecast', '2026-06-02T13:00:00.000Z');
+  });
+
+  it('opens a spot on the present hour for the half-day under way', async () => {
+    await start();
+    rows()[0].click();
+    expect(openPlace).toHaveBeenCalledWith(expect.objectContaining({ name: 'Camaret' }), 'forecast', null);
+  });
+
+  it('follows the limits and the favourites', async () => {
+    await start();
+    settings.update({ window: { ...settings.get().window, gustMax: 50, windMax: 50 } });
+    expect(rows().every((r) => r.dataset.kind === 'good')).toBe(true);
+    favs.remove(favs.list()[0].id);
+    await settle();
+    expect(rows()).toHaveLength(2);
+  });
+});

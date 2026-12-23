@@ -331,14 +331,14 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const el = h('div.tab-body.tab-body--forecast');
   const banner = h('div', { 'aria-live': 'polite' });
   const problem = h('div');
-  const today = createToday(ctx, place);
   const strip = h('div.day-strip-host');
   const sourceNote = h('p.forecast-source');
+  const today = createToday(ctx, place, { provenance: sourceNote });
   const table = createForecastTable(ctx, place);
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
   const content = h('div.tab-content');
-  const main = h('div.forecast', null, today.el, table.el, createObserved(ctx, place).el, strip, h('section.forecast-charts', { 'aria-label': L('Graphiques', 'Graphs') }, bar.el, sourceNote, content));
+  const main = h('div.forecast', null, today.el, table.el, createObserved(ctx, place).el, strip, h('section.forecast-charts', { 'aria-label': L('Graphiques', 'Graphs') }, bar.el, content));
   el.append(banner, problem, main);
   /** Rewrites the wind card's « at the displayed hour » sentence. */
   let windSentence: (() => void) | null = null;
