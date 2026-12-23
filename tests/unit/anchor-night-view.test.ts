@@ -31,6 +31,7 @@ const facts = (over: Partial<NightFacts> = {}): NightFacts => ({
   coast: 'ok',
   shelters: [{ near: 0.4 * M, far: 0.4 * M }, { near: Infinity, far: Infinity }],
   swell: { m: 0.8, t: H2, period: 11, dir: 247 },
+  sea: 'read',
   savedAt: null,
   ...over
 });
@@ -75,18 +76,33 @@ describe('« cette nuit au mouillage »', () => {
     expect(t.lines[1]).toBe('Sous 8 nd de vent moyen, sa direction est trop incertaine pour parler d’abri.');
     expect(t.lines).toHaveLength(3);
   });
-  it('without a coastline: the wind, and nothing about the shore', () => {
+  it('a coastline that could not be read is said: the shelter is unknown', () => {
+    const said = { unreadable: 'Côte non lue : abri inconnu.', 'on-land': 'Point sur la terre : abri inconnu.' };
     for (const coast of ['unreadable', 'on-land'] as const) {
       const t = read(facts({ coast, shelters: [] }));
-      expect(t.lines).toEqual(['Vent d’O jusqu’à 12 nd vers 22 h, rafales 20 nd vers 2 h.', 'Il passe au N vers 4 h.', 'Houle au large : 0,8 m, 11 s, d’OSO, vers 2 h.']);
+      expect(t.lines).toEqual(['Vent d’O jusqu’à 12 nd vers 22 h, rafales 20 nd vers 2 h.', said[coast], 'Il passe au N vers 4 h.', 'Houle au large : 0,8 m, 11 s, d’OSO, vers 2 h.']);
       expect(t.caveat).not.toMatch(/Côte/);
     }
     expect(read(facts({ coast: 'pending', shelters: [] })).lines[1]).toBe('Lecture de la côte…');
   });
+  it('and so is the side of the coast that could not be read', () => {
+    const known = { near: 0.4 * M, far: 0.4 * M };
+    expect(read(facts({ shelters: [null, known] })).lines[1]).toBe('Par vent d’O : côte non lue, abri inconnu.');
+    expect(read(facts({ shelters: [known, null] })).lines[2]).toBe('Il passe au N vers 4 h : de ce côté, abri inconnu.');
+    const w = wind({ phases: [270, 315, 0, 45].map((dir, i) => ({ t: H22 + i * 7200, dir, dirs: [dir] })) });
+    // The unknown side comes before one known to be closed
+    expect(read(facts({ wind: w, shelters: [known, known, known, null] })).lines[2]).toMatch(/puis au NE vers 4 h \(abri inconnu\)/);
+  });
+  it('a swell that could not be read is said, whole or in part', () => {
+    expect(read(facts({ swell: null })).lines.at(-1)).toBe('Houle inconnue : pas de prévision de mer.');
+    expect(read(facts({ swell: null, sea: 'pending' })).lines.at(-1)).toBe('Lecture de la houle…');
+    expect(read(facts({ swell: null, sea: 'enclosed' })).lines.join(' ')).not.toMatch(/[Hh]oule/);
+    expect(read(facts({ swell: { m: 0.8, t: H2, period: 11, dir: 247, gap: true } })).lines.at(-1)).toBe('Houle au large : 0,8 m, 11 s, d’OSO, vers 2 h, inconnue une partie de la nuit.');
+  });
   it('no forecast is said, and an old copy is called old', () => {
     expect(read(facts({ forecast: 'failed', wind: null, swell: null })).lines).toEqual(['Pas de prévision (réseau ?) : rien à dire sur la nuit.']);
     expect(read(facts({ forecast: 'pending', wind: null })).lines).toEqual(['Lecture du vent prévu…']);
-    expect(read(facts({ wind: null, swell: null })).lines).toEqual(['La prévision ne donne pas le vent de cette nuit ici.']);
+    expect(read(facts({ wind: null, swell: null })).lines).toEqual(['La prévision ne donne pas le vent de cette nuit ici.', 'Houle inconnue : pas de prévision de mer.']);
     expect(read(facts({ savedAt: at('2026-12-23T08:00:00+01:00') })).period).toBe('De 17 h 20 à demain 9 h · prévision enregistrée à 8 h, pas à jour');
   });
   it('a figure never parts from its unit', () => {

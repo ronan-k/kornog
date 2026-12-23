@@ -117,7 +117,10 @@ describe('the coastline at the anchorage', () => {
 describe('the swell of the night', () => {
   const sea = { time: [T0, T0 + 3600, T0 + 7200], height: [0.4, 0.9, null], period: [9, 11, null], dir: [240, 250, null] };
   it('gives the highest of the night with its period, direction and hour', () => {
-    expect(nightSwell(sea, T0, T0 + 7200)).toEqual({ m: 0.9, t: T0 + 3600, period: 11, dir: 250 });
+    expect(nightSwell(sea, T0, T0 + 7200)).toEqual({ m: 0.9, t: T0 + 3600, period: 11, dir: 250, gap: true });
+    expect(nightSwell(sea, T0, T0 + 3600)!.gap).toBe(false);
+    // The series stops before the morning
+    expect(nightSwell(sea, T0 + 3600, T0 + 6 * 3600)!.gap).toBe(true);
   });
   it('says nothing without data', () => {
     expect(nightSwell({ time: [T0], height: [null], period: [null], dir: [null] }, T0, T0)).toBeNull();

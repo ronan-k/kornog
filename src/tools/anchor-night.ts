@@ -182,15 +182,20 @@ export interface Swell {
   t: number;
   period: number | null;
   dir: number | null;
+  /** Some hours of the night have none: it may be higher then. */
+  gap?: boolean;
 }
 
 /** The highest swell of the night, with what goes with it at that hour. */
 export function nightSwell(s: SwellSeries | null, from: number, to: number): Swell | null {
   let best: Swell | null = null;
+  const [first, last] = [Math.floor(from / HOUR), Math.ceil(to / HOUR)];
+  let known = 0;
   for (const [i, t] of (s?.time ?? []).entries()) {
     const m = s!.height[i] ?? null;
-    if (t < Math.floor(from / HOUR) * HOUR || t > Math.ceil(to / HOUR) * HOUR || m === null) continue;
+    if (t < first * HOUR || t > last * HOUR || m === null) continue;
+    known++;
     if (!best || m > best.m) best = { m, t, period: s!.period[i] ?? null, dir: s!.dir[i] ?? null };
   }
-  return best;
+  return best && { ...best, gap: known < last - first + 1 };
 }

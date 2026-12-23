@@ -30,6 +30,8 @@ export interface NightFacts {
   /** One per phase of the wind; null where the coast could not be read. */
   shelters: (Shelter | null)[];
   swell: Swell | null;
+  /** `read` without a swell: it is unknown. Enclosed waters have none to speak of. */
+  sea: 'pending' | 'read' | 'enclosed';
   /** When an old copy of the forecast is shown: when it was saved. */
   savedAt: number | null;
 }
@@ -55,9 +57,9 @@ function shore(s: Shelter): string {
   return s.far === Infinity ? L(`${land} mais ouvert sur plus de ${open} M tout à côté`, `${land} but open for more than ${open} NM close by`) : land;
 }
 
-/** Positive when the first leaves more open water than the second. */
+/** Positive when the first leaves more open water than the second; an unknown side may be open. */
 const moreOpen = (a: Shelter | null, b: Shelter | null) => {
-  const [x, y] = [a, b].map((s) => (s ? [s.far, s.near] : [0, 0]));
+  const [x, y] = [a, b].map((s) => (s ? [s.far, s.near] : [Infinity, -1]));
   return x[0] !== y[0] ? (x[0] > y[0] ? 1 : -1) : x[1] !== y[1] ? (x[1] > y[1] ? 1 : -1) : 0;
 };
 
@@ -103,19 +105,21 @@ export function nightText(f: NightFacts): NightText {
       else if (here) {
         shored = true;
         lines.push(L(`Par vent ${of(first.dir)} : ${shore(here)}.`, `With wind ${of(first.dir)}: ${shore(here)}.`));
-      }
+      } else if (f.coast === 'ok') lines.push(L(`Par vent ${of(first.dir)} : côte non lue, abri inconnu.`, `With wind ${of(first.dir)}: coast not read, shelter unknown.`));
+      else lines.push(f.coast === 'on-land' ? L('Point sur la terre : abri inconnu.', 'Point on land: shelter unknown.') : L('Côte non lue : abri inconnu.', 'Coast not read: shelter unknown.'));
+      const hidden = L('abri inconnu', 'shelter unknown');
       const turns = L('Il passe', 'It shifts');
       if (shifts.length === 1) {
         const s = side(1);
         if (s) shored = true;
-        lines.push(`${turns} ${toward(shifts[0].dir)} ${around(shifts[0].t)}${s ? L(` : de ce côté, ${shore(s)}`, `: on that side, ${shore(s)}`) : ''}.`);
+        lines.push(`${turns} ${toward(shifts[0].dir)} ${around(shifts[0].t)}${s || f.coast === 'ok' ? L(` : de ce côté, ${s ? shore(s) : hidden}`, `: on that side, ${s ? shore(s) : hidden}`) : ''}.`);
       } else if (shifts.length > 1) {
         // The first, and the most open of the others
         const worst = shifts.map((_, i) => i).slice(1).reduce((best, i) => (moreOpen(side(i + 1), side(best + 1)) > 0 ? i : best), 1);
         const part = (i: number) => {
           const s = side(i + 1);
           if (s) shored = true;
-          return `${toward(shifts[i].dir)} ${around(shifts[i].t)}${s ? ` (${shore(s)})` : ''}`;
+          return `${toward(shifts[i].dir)} ${around(shifts[i].t)}${s || f.coast === 'ok' ? ` (${s ? shore(s) : hidden})` : ''}`;
         };
         const more = shifts.length > 2 ? L(' Il tourne aussi entre-temps ou après.', ' It also turns in between or later.') : '';
         lines.push(`${turns} ${part(0)}, ${L('puis', 'then')} ${part(worst)}.${more}`);
@@ -125,9 +129,9 @@ export function nightText(f: NightFacts): NightText {
   }
   if (f.swell && f.forecast !== 'pending') {
     const s = f.swell;
-    const parts = [formatValue(s.m, 'waveHeight', f.units), s.period === null ? null : `${Math.round(s.period)} s`, s.dir === null ? null : of(s.dir), around(s.t)].filter(Boolean).join(', ');
+    const parts = [formatValue(s.m, 'waveHeight', f.units), s.period === null ? null : `${Math.round(s.period)} s`, s.dir === null ? null : of(s.dir), around(s.t), s.gap ? L('inconnue une partie de la nuit', 'unknown for part of the night') : null].filter(Boolean).join(', ');
     lines.push(L(`Houle au large : ${parts}.`, `Swell offshore: ${parts}.`));
-  }
+  } else if (f.forecast === 'ok' && f.sea !== 'enclosed') lines.push(f.sea === 'pending' ? L('Lecture de la houle…', 'Reading the swell…') : L('Houle inconnue : pas de prévision de mer.', 'Swell unknown: no sea forecast.'));
 
   const caveat = shored
     ? L('Côte approximative. Inconnus : fond, tenue, houle qui contourne une pointe, rafales locales. La prévision peut se tromper.', 'Approximate coastline. Not known: depth, holding, swell wrapping round a headland, local gusts. The forecast can be wrong.')
@@ -148,6 +152,7 @@ export interface NightInput {
   forecast: NightFacts['forecast'];
   wind: WindSeries | null;
   swell: SwellSeries | null;
+  sea: NightFacts['sea'];
   savedAt: number | null;
 }
 
@@ -209,6 +214,7 @@ export function createNightBlock(redraw: () => void, readTile: ReadTile = liveTi
       // Measured from the spot the coast was read for
       shelters: typeof read === 'object' && read.state === 'ok' ? wind!.phases.map((p) => shelter(read.grid, asked!.at, p.dirs)) : [],
       swell: nightSwell(i.swell, win.from, win.to),
+      sea: i.sea,
       savedAt: i.savedAt
     });
     const gust = wind?.gust ? formatValue(wind.gust.ms, 'speed', i.units) : null;

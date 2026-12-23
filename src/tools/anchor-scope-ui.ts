@@ -346,6 +346,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
       forecast: wind.state,
       wind: w && { time: series(w.data, 'time').map(Number), speed: series(w.data, 'wind_speed_10m'), dir: series(w.data, 'wind_direction_10m'), gust: series(w.data, 'wind_gusts_10m') },
       swell: m && { time: series(m.data, 'time').map(Number), height: series(m.data, 'swell_wave_height'), period: series(m.data, 'swell_wave_period'), dir: series(m.data, 'swell_wave_direction') },
+      sea: swell.state === 'pending' ? 'pending' : place && enclosedWater(place.lat, place.lon) ? 'enclosed' : 'read',
       savedAt: old.length ? Math.min(...old) : null
     });
   }
