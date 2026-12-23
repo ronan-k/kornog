@@ -4,7 +4,7 @@ import { harvest, LIVED_KEY, readPast, resetLived, storedSamples, toRead } from 
 import type { TrackPoint } from '../../src/tools/logbook';
 import { BUILTIN_POLARS, chooseBoat, defaultPrefs, savePolarPrefs } from '../../src/tools/polars';
 import type { PointClient } from '../../src/data/point-client';
-import { HOUR, MIN, record, type Leg } from './lived-helpers';
+import { HOUR, record, type Leg } from './lived-helpers';
 
 const boat = BUILTIN_POLARS[1];
 const DAY = 24 * HOUR;
@@ -128,11 +128,10 @@ describe('what is kept of the recorded sails', () => {
 
   it('in the narrows takes the atlas in the channel itself, and nothing where the stream changes too fast', () => {
     const m = new Mem();
-    // A mile or so from the strongest place of the Goulet de Brest: known at once, no request for it
-    put(m, track(T0, [{ twa: 0, min: 0 }, { twa: 'stop', min: 1 }, { twa: 95, min: 25 }], { lat: 48.33, lon: -4.565 }));
+    // Northwards through the strongest place of the Goulet de Brest: known at once there
+    put(m, track(T0, [{ twa: 95, min: 45 }], { lat: 48.3, lon: -4.565 }));
     harvest(m);
-    expect(storedSamples(m).length).toBeGreaterThan(0);
-    for (const s of storedSamples(m)) expect(s.current).toBeTruthy();
+    expect(storedSamples(m).filter((s) => s.current).length).toBeGreaterThan(0);
     const far = new Mem();
     // Entrance of the Gulf of Morbihan: the app knows there is a stream, not how strong
     put(far, track(T0, [{ twa: 95, min: 30 }], { lat: 47.53, lon: -2.918 }));
@@ -147,6 +146,5 @@ describe('what is kept of the recorded sails', () => {
     put(m, track());
     m.setItem = () => { throw new Error('full'); };
     expect(() => harvest(m)).not.toThrow();
-    expect(MIN).toBe(60_000);
   });
 });

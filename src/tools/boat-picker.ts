@@ -7,6 +7,8 @@ import { dialogShell, radioRow } from '../ui/dialogs';
 import { clear, h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { bestCrew, crewEfficiency, groupByBrand, loadBoats, searchBoats, type BoatModel, type Crew } from './boats';
+import { livedOn, withoutLived } from './lived-apply';
+import { createLivedPanel } from './lived-ui';
 import { BUILTIN_POLARS, chooseBoat, loadPolarPrefs, parsePolar, profilePolar, savePolarPrefs, type Polar, type PolarPrefs } from './polars';
 import '../styles/boats.css';
 
@@ -43,7 +45,7 @@ async function importPolar(file: File, prefs: PolarPrefs): Promise<{ prefs: Pola
   if (!parsed.ok) return { error: L(`Polaire refusée. ${parsed.error}`, `Polar refused. ${parsed.error}`) };
   // A new file replaces the imported polar and the edits made to the previous one
   const { custom: _old, ...edits } = prefs.edits;
-  return { prefs: { ...prefs, profile: 'custom', custom: parsed.polar, edits } };
+  return { prefs: { ...withoutLived(prefs), profile: 'custom', custom: parsed.polar, edits } };
 }
 
 export function openBoatPicker(deps: BoatPickerDeps): void {
@@ -91,11 +93,19 @@ export function openBoatPicker(deps: BoatPickerDeps): void {
     dialog.close();
   });
 
+  const lived = createLivedPanel({
+    announce: deps.announce,
+    onChange: (next) => {
+      save(next);
+      showCrew();
+    }
+  });
   const p = prefs();
   const last = [...p.boats, ...(p.custom ? [p.custom] : [])];
   const browse = h(
     'div.boats__browse',
     null,
+    lived.root,
     last.length ? section(L('Derniers bateaux', 'Last boats'), ...last.map(knownRow)) : null,
     brands,
     section(L('Bateaux génériques', 'Generic boats'), ...BUILTIN_POLARS.map(knownRow)),
@@ -186,18 +196,27 @@ export function openBoatPicker(deps: BoatPickerDeps): void {
   });
 
   const crewNote = h('p.small.muted');
+  const crewHost = h('div');
   const sayCrew = () => {
     const pct = Math.round(prefs().efficiency * 100);
-    crewNote.textContent = L(`Compte sur ${pct} % des vitesses ORC, calculées pour un bateau bien mené avec des voiles de régate.`, `Counts on ${pct}% of the ORC speeds, which are predicted for a well-sailed boat with racing sails.`);
+    crewNote.textContent = livedOn(prefs())
+      ? L('La vitesse mesurée sert à la place. Choisir un équipage la retire.', 'The measured speed is used instead. Choosing a crew removes it.')
+      : L(`Compte sur ${pct} % des vitesses ORC, calculées pour un bateau bien mené avec des voiles de régate.`, `Counts on ${pct}% of the ORC speeds, which are predicted for a well-sailed boat with racing sails.`);
   };
-  const crew = radioRow<Crew | ''>('crew', L('Équipage', 'Crew'), CREW_LABELS, () => bestCrew(prefs().efficiency) ?? '', (v) => {
-    if (!v) return;
-    save({ ...prefs(), efficiency: crewEfficiency(v) });
+  function showCrew() {
+    crewHost.replaceChildren(
+      radioRow<Crew | ''>('crew', L('Équipage', 'Crew'), CREW_LABELS, () => (livedOn(prefs()) ? '' : (bestCrew(prefs().efficiency) ?? '')), (v) => {
+        if (!v) return;
+        save({ ...withoutLived(prefs()), efficiency: crewEfficiency(v) });
+        lived.refresh();
+        sayCrew();
+      })
+    );
     sayCrew();
-  });
-  sayCrew();
+  }
+  showCrew();
 
-  const dialog = dialogShell(L('Mon bateau', 'My boat'), h('div.boats__search', null, input, said), results, browse, h('div.boats__crew', null, crew, crewNote));
+  const dialog = dialogShell(L('Mon bateau', 'My boat'), h('div.boats__search', null, input, said), results, browse, h('div.boats__crew', null, crewHost, crewNote));
   dialog.classList.add('boats');
   // Escape closes the dialog, not the tool under it
   dialog.addEventListener('keydown', (e) => {
@@ -221,7 +240,8 @@ export function boatButton(deps: BoatPickerDeps): { root: HTMLButtonElement; ref
   const refresh = () => {
     const p = loadPolarPrefs();
     name.textContent = profilePolar(p).label;
-    detail.textContent = crewLabel(p.efficiency);
+    const measured = L('vitesse mesurée', 'measured speed');
+    detail.textContent = !livedOn(p) ? crewLabel(p.efficiency) : p.efficiency === 1 ? measured : `${measured}, ${crewLabel(p.efficiency)}`;
   };
   const open = () =>
     openBoatPicker({

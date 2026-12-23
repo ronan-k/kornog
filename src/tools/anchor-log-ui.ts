@@ -16,6 +16,8 @@ import { anchorHealth, AnchorWatch, DEFAULT_RADIUS_M, loadAnchor, RADII_M, saveA
 import { createScopeDialog, type Place, type WatchOrder } from './anchor-scope-ui';
 import { KM_PER_NM } from './geo';
 import { clearMarks, markLine, readMarks } from './log-marks';
+import { harvest } from './lived-store';
+import { connectLived } from './lived-ui';
 import { gpxFileName, Logbook, toGpx } from './logbook';
 import { metersPerPixel, type LivePosition } from './position';
 
@@ -173,6 +175,7 @@ class AnchorMarker {
 
 export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map: MapLibreMap | null): HTMLElement {
   const storage = safeStorage();
+  connectLived(ctx);
   const watch = new AnchorWatch();
   const log = new Logbook(storage);
   const siren = new Siren(() => render());
@@ -333,6 +336,8 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   const record = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', 'data-testid': 'log-record', onclick: () => {
     if (log.recording) {
       log.stop();
+      // Now, while the boat chosen is the one just sailed
+      harvest(storage);
       ctx.announce(L('Enregistrement de la trace arrêté.', 'Track recording stopped.'));
     } else {
       log.start();
@@ -354,7 +359,9 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   } }, icon(ICONS.download), L('Exporter GPX', 'Export GPX'));
   const wipe = h('button.btn.live__btn', { type: 'button', 'data-testid': 'log-clear', onclick: () => {
     if (!log.points.length && !readMarks().length) return;
-    if (!window.confirm(L('Effacer la trace enregistrée sur cet appareil ? Exportez-la d’abord pour la garder.', 'Delete the track saved on this device? Export it first if you want to keep it.'))) return;
+    if (!window.confirm(L('Effacer la trace enregistrée sur cet appareil ? Exportez-la d’abord pour la garder. Les vitesses mesurées pour « Mon bateau » restent.', 'Delete the track saved on this device? Export it first if you want to keep it. The speeds measured for “My boat” stay.'))) return;
+    log.save();
+    harvest(storage);
     log.clear();
     clearMarks();
     ctx.announce(L('Trace effacée.', 'Track deleted.'));
