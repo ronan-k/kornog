@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { PlanLeg } from '../../src/tools/routing/plan';
 import { frenchWaters } from '../../src/tools/french-waters';
-import { boardTides, forecastEnd, rescueLine, shoreText, zoneNote } from '../../src/tools/board-data';
+import { boardLegs, boardTides, forecastEnd, rescueLine, shoreText, zoneNote } from '../../src/tools/board-data';
 
 const at = (h: number, m = 0, d = 17) => new Date(2026, 11, d, h, m).getTime();
 const flat = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ');
@@ -46,8 +47,8 @@ describe('the tides at an end of the route', () => {
     const t = boardTides(p(48.38, -4.49), at(12))!;
     expect(t.port).toBe('Brest');
     expect(t.minutes).toBeGreaterThan(0);
-    expect(t.list.length).toBeGreaterThanOrEqual(3);
-    expect(t.list.length).toBeLessThanOrEqual(4);
+    expect(t.list).toHaveLength(3);
+    expect(t.list[1].t * 1000).toBeGreaterThan(at(12));
     expect(t.list[0].t * 1000).toBeLessThan(at(12));
     expect(t.list.some((e) => e.kind === 'high') && t.list.some((e) => e.kind === 'low')).toBe(true);
   });
@@ -86,4 +87,21 @@ it('the hours name their zone when it may not be the reader’s', () => {
   expect(zoneNote(Date.UTC(2026, 11, 17), 'none', 'Europe/London')).toBe('UTC+0');
   expect(zoneNote(Date.UTC(2026, 6, 17), 'part', 'Europe/Paris')).toBe('UTC+2');
   expect(zoneNote(Date.UTC(2026, 11, 17), 'all', 'Asia/Kolkata')).toBe('UTC+5:30');
+});
+
+describe('the legs worth a line on paper', () => {
+  const leg = (i: number, from: [number, number], to: [number, number], toName: string, patch: Partial<PlanLeg> = {}): PlanLeg => ({ index: i, toName, from: p(...from), to: p(...to), distKm: 1, cumKm: i + 1, startMs: at(8, i * 10), endMs: at(8, i * 10 + 10), durationH: 1 / 6, headingDeg: 0, twsKn: 10, maxTwsKn: 10, gustKn: null, twa: 90, side: 'babord', pointOfSail: 'travers', boatKn: 5, alongKn: 5, mode: 'direct', motor: false, motorH: 0, maneuvers: { tacks: 0, gybes: 0 }, lostS: 0, ...patch });
+  it('joins the turns added along the coast when the straight line stays within 0.05 NM of the path', () => {
+    const [l, ...rest] = boardLegs([leg(0, [48, -5], [48.02, -5.0005], '1a', { gustKn: 15 }), leg(1, [48.02, -5.0005], [48.04, -5], '1b', { twsKn: 20, durationH: 1 / 2, pointOfSail: 'pres' }), leg(2, [48.04, -5], [48.06, -5], '2')]);
+    expect(rest).toEqual([]);
+    expect(l).toMatchObject({ toName: '2', distKm: 3, startMs: at(8), endMs: at(8, 30), gustKn: 15, pointOfSail: 'pres' });
+    expect(Math.round(l.headingDeg) % 360).toBe(0);
+    expect(l.twsKn).toBeCloseTo(16, 5);
+  });
+  it('keeps the sailor’s own points and the real turns', () => {
+    const own = [leg(0, [48, -5], [48.02, -5], '2'), leg(1, [48.02, -5], [48.04, -5], '3')];
+    expect(boardLegs(own)).toEqual(own);
+    const turn = [leg(0, [48, -5], [48.02, -5.01], '1a'), leg(1, [48.02, -5.01], [48.04, -5], '2')];
+    expect(boardLegs(turn)).toEqual(turn);
+  });
 });

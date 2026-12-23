@@ -8,7 +8,7 @@ import { L, LOCALE } from '../i18n';
 import { POINT_OF_SAIL_LABEL } from '../panels/sailing';
 import { dialogShell } from '../ui/dialogs';
 import { h } from '../ui/dom';
-import { boardTides, forecastEnd, rescueLine } from './board-data';
+import { boardLegs, boardTides, forecastEnd, rescueLine } from './board-data';
 import { frenchWaters } from './french-waters';
 import { KM_PER_NM, type LatLon } from './geo';
 import { formatDm } from './mob';
@@ -65,42 +65,43 @@ function tidesNode(input: BoardInput): HTMLElement | null {
     const tides = boardTides(p, t);
     if (!tides) return [];
     const list = tides.list.map((e) => `${e.kind === 'high' ? L('PM', 'HW') : L('BM', 'LW')}\u00a0${tied((sameDay(e.t * 1000, t) ? hm : dayHm).format(e.t * 1000))} (${dec1.format(e.h)}\u00a0m)`);
-    return [h('li', null, h('strong', null, L(`${label}, marée de ${tides.port} : `, `${label}, tide at ${tides.port}: `)), `${list.join(' · ')} ${L(`(heures à ${tides.minutes} min près)`, `(times within ${tides.minutes} min)`)}`)];
+    return [h('li', null, h('strong', null, L(`${label}, marée de ${tides.port} : `, `${label}, tide at ${tides.port}: `)), `${list.join(' · ')} ${L(`(±\u00a0${tides.minutes}\u00a0min)`, `(±\u00a0${tides.minutes}\u00a0min)`)}`)];
   });
   return lines.length ? h('section.board__tides', null, h('h3', null, L('Marée prédite', 'Predicted tide')), h('ul', null, ...lines)) : null;
 }
 
+/** The roles are written out: on a phone the rows are laid out as grids, which would hide them. */
 function legsNode(input: BoardInput): HTMLElement {
   const units = input.units ?? DEFAULT_UNITS;
-  const { legs } = input;
+  const legs = boardLegs(input.legs);
   const several = !sameDay(input.departureMs, input.etaMs);
-  const time = (ms: number) => h('td.board__time', null, (several ? dayHm : hm).format(ms));
+  const time = (ms: number) => h('td.board__time', { role: 'cell' }, (several ? dayHm : hm).format(ms));
   const place = (label: string, p: LatLon) => {
     const name = input.nameOf(label);
     const at = formatDm(p.lat, p.lon);
     // No map on paper: a turn without a name is found by its position
-    return h('th', { scope: 'row' }, h('span.board__no', null, label), ' ', name ?? h('span.board__at', null, `${tied(at.lat)} ${tied(at.lon)}`));
+    return h('th', { scope: 'row', role: 'rowheader' }, h('span.board__no', null, label), ' ', name ?? h('span.board__at', null, `${tied(at.lat)} ${tied(at.lon)}`));
   };
-  const heads = [L('Point', 'Point'), L('Heure', 'Time'), L('Cap vrai', 'True course'), 'NM', L(`Vent/raf. (${windUnit(units)})`, `Wind/gust (${windUnit(units)})`), L('Allure', 'Point of sail')];
+  const heads = [L('Point', 'Point'), L('Heure', 'Time'), L('Cap vrai', 'True course'), 'NM', L(`Vent/\u200braf. (${windUnit(units)})`, `Wind/\u200bgust (${windUnit(units)})`), L('Allure', 'Point of sail')];
   return h(
     'table.board__legs',
-    null,
+    { role: 'table' },
     h('caption.sr-only', null, L('Tronçons, avec l’heure à chaque point', 'Legs, with the time at each point')),
-    h('thead', null, h('tr', null, ...heads.map((t) => h('th', { scope: 'col' }, t)))),
+    h('thead', { role: 'rowgroup' }, h('tr', { role: 'row' }, ...heads.map((t) => h('th', { scope: 'col', role: 'columnheader' }, t)))),
     h(
       'tbody',
-      null,
-      h('tr', null, place('1', legs[0].from), time(input.departureMs), h('td', { colSpan: 4 })),
+      { role: 'rowgroup' },
+      h('tr', { role: 'row' }, place('1', legs[0].from), time(input.departureMs), h('td', { colSpan: 4, role: 'cell' })),
       ...legs.map((l) =>
         h(
           'tr',
-          null,
+          { role: 'row' },
           place(l.toName ?? String(l.index + 2), l.to),
           time(l.endMs),
-          h('td', null, `${String(Math.round(l.headingDeg) % 360).padStart(3, '0')}°`),
-          h('td', null, dec1.format(l.distKm / KM_PER_NM)),
-          h('td', null, `${windNumber(l.twsKn, units)}/${l.gustKn === null ? '?' : windNumber(l.gustKn, units)}`),
-          h('td', null, [`${POINT_OF_SAIL_LABEL[l.pointOfSail]}, ${l.side === 'babord' ? L('Bb', 'port') : L('Tb', 'stbd')}`, ...legFlags(l)].join(', '))
+          h('td', { role: 'cell' }, `${String(Math.round(l.headingDeg) % 360).padStart(3, '0')}°`),
+          h('td', { role: 'cell' }, dec1.format(l.distKm / KM_PER_NM)),
+          h('td', { role: 'cell' }, `${windNumber(l.twsKn, units)}/${l.gustKn === null ? '?' : windNumber(l.gustKn, units)}`),
+          h('td', { role: 'cell' }, [`${POINT_OF_SAIL_LABEL[l.pointOfSail]}, ${l.side === 'babord' ? L('Bb', 'port') : L('Tb', 'stbd')}`, ...legFlags(l)].join(', '))
         )
       )
     )
@@ -130,13 +131,14 @@ export function renderBoard(input: BoardInput): HTMLElement {
       fact(L('Durée', 'Duration'), formatDurationH((etaMs - departureMs) / 3_600_000)),
       fact('Distance', `${dec1.format(input.distKm / KM_PER_NM)}\u00a0NM`)
     ),
+    h('div.board__call', null, h('p.board__expiry', null, L('Prévision à renouveler après ', 'Renew the forecast after '), h('strong', null, dayHm.format(end.ms)), why ? h('span', null, ` (${why})`) : null),
+    h('p.board__rescue', null, rescueLine(frenchWaters([legs[0].from, ...legs.map((l) => l.to)])))),
     legsNode(input),
+    boardLegs(legs).length < legs.length ? h('p.board__model', null, L('Petits virages le long de la côte réunis, à 90 m au plus du tracé ; tracé complet dans l’app et le GPX.', 'Small turns along the coast are joined, within 90 m of the track; full track in the app and the GPX.')) : null,
     h('p.board__light', null, input.light),
     input.gates.length ? h('section.board__passes', null, h('h3', null, L('Passages à courant', 'Tidal passages')), h('ul', null, ...input.gates.map((t) => h('li', null, t)))) : null,
     tidesNode(input),
     input.warnings.length ? h('section.board__warnings', null, h('h3', null, L('À savoir', 'To know')), h('ul', null, ...input.warnings.map((w) => h('li', { class: w.danger ? 'board__danger' : undefined }, w.text)))) : null,
-    h('p.board__expiry', null, L('Prévision à renouveler après ', 'Renew the forecast after '), h('strong', null, dayHm.format(end.ms)), why ? h('span', null, ` (${why})`) : null),
-    h('p.board__rescue', null, rescueLine(frenchWaters([legs[0].from, ...legs.map((l) => l.to)]))),
     h(
       'p.board__model',
       null,
@@ -147,11 +149,11 @@ export function renderBoard(input: BoardInput): HTMLElement {
   );
 }
 
-/** Size of the text, in hundredths of the width of the paper: from about 13 pt down to 8 pt on A5. */
+/** Size of the text, in hundredths of the width of the paper: from about 13 pt down to 7.5 pt on A5, 18 to 11 on A4. */
 const LARGEST = 3.4;
-const SMALLEST = 2.1;
-/** Height over width of what the margins leave on A5, A4 and US Letter, the last being the shortest. */
-const PAGE_RATIO = 1.3;
+const SMALLEST = 2;
+/** Height over width of what the margins leave on A5 and A4, with a little to spare. */
+const PAGE_RATIO = 1.43;
 
 /** The largest size whose height, for a sheet 1000 wide, stays on one page. */
 export function fitSize(heightAt: (size: number) => number): number {
@@ -163,15 +165,17 @@ export function openBoard(input: BoardInput, back: HTMLElement | null): void {
   const paper = renderBoard(input);
   const frame = h('div.board-print', { 'aria-hidden': 'true' }, paper);
   const size = (k: number) => paper.style.setProperty('--board-size', String(k));
-  const fit = () =>
-    size(
-      fitSize((k) => {
-        size(k);
-        return paper.offsetHeight;
-      })
-    );
+  const note = h('p', null);
+  const fit = () => {
+    const heightAt = (k: number) => {
+      size(k);
+      return paper.offsetHeight;
+    };
+    const k = fitSize(heightAt);
+    note.textContent = heightAt(k) <= 1000 * PAGE_RATIO ? L('Une page, en A5 ou en A4.', 'One page, on A5 or A4.') : L('Route longue : plusieurs pages, pour rester lisible.', 'Long route: several pages, so that it stays readable.');
+  };
   const print = h('button.btn.btn--primary', { type: 'button', onclick: () => { fit(); window.print(); } }, L('Imprimer ou enregistrer en PDF', 'Print or save as PDF'));
-  const dialog = dialogShell(L('Fiche de bord', 'Passage sheet'), h('div.board-actions', null, print, h('p', null, L('Une page, en A5 ou en A4.', 'One page, on A5 or A4.'))), renderBoard(input));
+  const dialog = dialogShell(L('Fiche de bord', 'Passage sheet'), h('div.board-actions', null, print, note), renderBoard(input));
   dialog.classList.add('board-dialog');
   // Escape closes the dialog, not the tool under it
   dialog.addEventListener('keydown', (e) => {

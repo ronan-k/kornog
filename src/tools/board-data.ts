@@ -3,7 +3,8 @@ import { enclosedWater, nearestPort, portExtremes } from '../data/tides';
 import type { TideExtreme } from '../data/turning-points';
 import { L, LOCALE } from '../i18n';
 import type { Waters } from './french-waters';
-import type { LatLon } from './geo';
+import { bearing, KM_PER_NM, rad, type LatLon } from './geo';
+import type { PlanLeg } from './routing/plan';
 
 const HOUR = 3_600_000;
 
@@ -42,14 +43,71 @@ export interface BoardTides {
   list: TideExtreme[];
 }
 
-/** The tide before the hour and those that follow, about half a day; null without a port tide there. */
+/** The tide before the hour and the two that follow; null without a port tide there. */
 export function boardTides(p: LatLon, tMs: number): BoardTides | null {
   const near = enclosedWater(p.lat, p.lon) ? null : nearestPort(p.lat, p.lon);
   if (!near) return null;
   const t = tMs / 1000;
   const all = portExtremes(near.port, t - 9 * 3600, t + 21 * 3600);
   const next = all.findIndex((e) => e.t > t);
-  return { port: near.port.name, minutes: near.port.minutes, list: all.slice(Math.max(0, next - 1), Math.max(0, next - 1) + 4) };
+  return { port: near.port.name, minutes: near.port.minutes, list: all.slice(Math.max(0, next - 1), Math.max(0, next - 1) + 3) };
+}
+
+/** How far from the path followed a straight line on the sheet may pass: a third of the usual distance to the coast. */
+export const JOIN_NM = 0.05;
+
+/** Distance from a point to the segment a-b, km; flat, for legs of a few miles. */
+function offLine(p: LatLon, a: LatLon, b: LatLon): number {
+  const k = 111.2;
+  const kx = k * Math.cos(rad(a.lat));
+  const [bx, by] = [(b.lon - a.lon) * kx, (b.lat - a.lat) * k];
+  const [px, py] = [(p.lon - a.lon) * kx, (p.lat - a.lat) * k];
+  const t = Math.max(0, Math.min(1, (px * bx + py * by) / (bx * bx + by * by || 1)));
+  return Math.hypot(px - t * bx, py - t * by);
+}
+
+/**
+ * The legs worth a line on paper. Going round a coast adds turns every few hundred metres (« 1a »,
+ * « 1b »): those the straight line passes close to are joined. The sailor's own points always stay.
+ */
+export function boardLegs(legs: readonly PlanLeg[]): PlanLeg[] {
+  const out: PlanLeg[] = [];
+  for (let i = 0; i < legs.length; ) {
+    let last = i;
+    for (let j = i + 1; j < legs.length && /[a-z]/.test(legs[j - 1].toName ?? ''); j++)
+      if (legs.slice(i, j).every((l) => offLine(l.to, legs[i].from, legs[j].to) <= JOIN_NM * KM_PER_NM)) last = j;
+    out.push(last === i ? legs[i] : joined(legs.slice(i, last + 1)));
+    i = last + 1;
+  }
+  return out;
+}
+
+function joined(group: PlanLeg[]): PlanLeg {
+  const sum = (f: (l: PlanLeg) => number) => group.reduce((a, l) => a + f(l), 0);
+  const [first, last] = [group[0], group[group.length - 1]];
+  const longest = group.reduce((a, l) => (l.durationH > a.durationH ? l : a));
+  const gusts = group.flatMap((l) => l.gustKn ?? []);
+  const durationH = sum((l) => l.durationH);
+  return {
+    ...longest,
+    index: last.index,
+    toName: last.toName,
+    from: first.from,
+    to: last.to,
+    distKm: sum((l) => l.distKm),
+    cumKm: last.cumKm,
+    startMs: first.startMs,
+    endMs: last.endMs,
+    durationH,
+    headingDeg: bearing(first.from, last.to),
+    twsKn: durationH > 0 ? sum((l) => l.twsKn * l.durationH) / durationH : longest.twsKn,
+    maxTwsKn: Math.max(...group.map((l) => l.maxTwsKn)),
+    gustKn: gusts.length ? Math.max(...gusts) : null,
+    motor: group.some((l) => l.motor),
+    motorH: sum((l) => l.motorH),
+    maneuvers: { tacks: sum((l) => l.maneuvers.tacks), gybes: sum((l) => l.maneuvers.gybes) },
+    lostS: sum((l) => l.lostS)
+  };
 }
 
 /** « UTC+2 », or null when the reader ashore reads the same clock without asking. */

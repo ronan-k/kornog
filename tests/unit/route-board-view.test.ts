@@ -73,9 +73,9 @@ describe('the page taken aboard', () => {
   it('takes the largest size that fits the sheet, never under the readable one', () => {
     expect(fitSize(() => 0)).toBe(3.4);
     const k = fitSize((v) => v * 500);
-    expect(k).toBeGreaterThan(2.5);
-    expect(k).toBeLessThanOrEqual(2.6);
-    expect(fitSize((k) => k * 9000)).toBe(2.1);
+    expect(k).toBeGreaterThan(2.8);
+    expect(k).toBeLessThanOrEqual(2.86);
+    expect(fitSize((k) => k * 9000)).toBe(2);
   });
   it('is on the page only while it is open', () => {
     const print = vi.fn();
