@@ -37,6 +37,7 @@ import { createSavedList } from './route-saved';
 import { loadDraft, pointLabel, recentPlaces, routeTitle, saveDraft, SavedRoutes } from './route-store';
 import { locationAllowed } from './place-search';
 import { nameOfPoint } from './point-name';
+import { createFutures, type FuturesView } from './futures-view';
 import type { RouteChoice, RouteLink, RoutePoint } from '../state/route-link';
 import { HomePort } from '../state/home';
 import { encodeState } from '../state/url';
@@ -614,6 +615,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     publish();
     invalidate(true);
     schedule();
+    shownSweep?.futures.update();
   }
 
   /* Speed */
@@ -674,7 +676,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const limits = () => departureLimits(ctx.settings.get().window);
   const limitsButton = () => h('button.btn', { type: 'button', onclick: limitFields.open }, L('Modifier les limites', 'Change the limits'));
   /** The last comparison on screen, judged again in place when the limits change; `days` were computed. */
-  let shownSweep: { evals: DepartureEval[]; days: SweepDays; node: HTMLElement; wavesKnown: boolean; from: number | null; track: string | null } | null = null;
+  let shownSweep: { evals: DepartureEval[]; days: SweepDays; node: HTMLElement; wavesKnown: boolean; from: number | null; track: string | null; futures: FuturesView } | null = null;
   let sweepAbort: AbortController | null = null;
   let days = loadDays();
   const period = (from: number | null) => (from === null ? daysAhead(days) : L(`${days === 1 ? '24 heures' : `${days} jours`} à partir du ${dayTimeFmt.format(from)}`, `${days === 1 ? '24 hours' : `${days} days`} from ${dayTimeFmt.format(from)}`));
@@ -693,11 +695,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   });
   function redrawSweep(): string {
     if (!shownSweep) return '';
-    const { from, wavesKnown, track, node } = shownSweep;
+    const { from, wavesKnown, track, node, futures } = shownSweep;
     const verdict = verdictOf(shownSweep);
-    const fresh = departuresNode(verdict, wavesKnown, period(from), track);
+    const fresh = departuresNode(verdict, wavesKnown, period(from), track, futures.root);
     node.replaceWith(fresh);
     shownSweep.node = fresh;
+    futures.update();
     renderChoices();
     return departureLead(verdict, limits(), units(), period(from), track);
   }
@@ -1739,8 +1742,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const waves = await fetchRouteWaves(ctx.client, samples, first, last + horizonMs, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
       barText.textContent = L(`Calcul de ${candidates.length} départs…`, `Calculating ${candidates.length} departures…`);
+      const input = { points, polar, efficiency: prefs.efficiency, settings: sailSettings(prefs), wind: alongRouteWind(samples, series), windText: (kn: number) => windText(kn, units()) };
       const evals = await sweepDepartures(
-        { points, polar, efficiency: prefs.efficiency, settings: sailSettings(prefs), wind: alongRouteWind(samples, series), windText: (kn) => windText(kn, units()) },
+        input,
         candidates,
         gustAt,
         sampleKm,
@@ -1761,11 +1765,28 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       // Judged only now: the limits may have changed while the dangers were read
       sweepAbort = null;
       const verdict = verdictOf({ evals });
-      const node = departuresNode(verdict, waves !== null, period(start), track);
+      const waveAt = waves?.at ?? (() => null);
+      const futures = createFutures({
+        client: ctx.client,
+        input,
+        sampleKm,
+        waveAt,
+        sail: (t) => evaluateDeparture(input, t, gustAt, sampleKm, waveAt),
+        results: () => verdictOf({ evals }).results,
+        planned: () => departure,
+        limits,
+        own: () => ctx.settings.get().windowChosen,
+        units,
+        nameOf: (p) => nameOfPoint(p, ctx.map, mine()),
+        onTake: leaveAt,
+        announce: (text) => ctx.announce(text),
+        onFailure: showFailure
+      });
+      const node = departuresNode(verdict, waves !== null, period(start), track, futures.root);
       clear(results);
       staleNote(results, source);
       results.append(h('div.route__days', null, daysGroup.root), node, cautionNode(polarOrigin(prefs), route.status, false, true));
-      shownSweep = { evals, days: asked, node, wavesKnown: waves !== null, from: start, track };
+      shownSweep = { evals, days: asked, node, wavesKnown: waves !== null, from: start, track, futures };
       renderChoices();
       results.scrollIntoView?.({ block: 'nearest' });
       ctx.announce(L(`Comparaison des départs terminée. ${departureLead(verdict, limits(), units(), period(start), track)}${source.stale ? ` Prévision hors ligne du ${staleFmt.format(source.fetchedAt)}.` : ''}`, `Comparison of departures finished. ${departureLead(verdict, limits(), units(), period(start), track)}${source.stale ? ` Offline forecast of ${staleFmt.format(source.fetchedAt)}.` : ''}`));
@@ -1781,8 +1802,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   }
 
   /** The departures judged; « Choisir » sets that departure and plans it. */
-  function departuresNode(verdict: ReturnType<typeof judgeDepartures>, wavesKnown: boolean, over: string, track: string | null = null): HTMLElement {
+  function departuresNode(verdict: ReturnType<typeof judgeDepartures>, wavesKnown: boolean, over: string, track: string | null = null, futures: HTMLElement | null = null): HTMLElement {
     return renderDepartures({
+      futures,
       ...verdict,
       limits: limits(),
       limitsChosen: ctx.settings.get().windowChosen,

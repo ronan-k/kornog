@@ -132,3 +132,41 @@ test('the polar passage plan says the waves over the limit, as « Tous les dépa
   await expect(over).toContainText(/Ce départ sort des limites : vagues 3,0\sm pour/, { timeout: 30_000 });
   await expect(over.getByRole('button', { name: 'Modifier les limites' })).toBeVisible();
 });
+
+test('« Et si la prévision se trompe ? »: one request on the tap, a count for the departure looked at, and a better one taken in one tap', async ({ page }) => {
+  await mockForecast(page, { calmEnd: 0 });
+  const asked: URL[] = [];
+  // Fifty-one members: twenty of them blow over the default gusts for the next eight hours
+  await page.route(/ensemble-api\.open-meteo\.com/, (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url);
+    const n = url.searchParams.get('latitude')!.split(',').length;
+    const time = Array.from({ length: 7 * 24 }, (_, i) => T0 + i * H);
+    const hourly: Record<string, number[]> = { time };
+    for (let k = 0; k < 51; k++) {
+      const s = k ? `_member${String(k).padStart(2, '0')}` : '';
+      hourly[`wind_speed_10m${s}`] = time.map(() => 12);
+      hourly[`wind_direction_10m${s}`] = time.map(() => 45);
+      hourly[`wind_gusts_10m${s}`] = time.map((t) => (k < 20 && t < T0 + 14 * H ? 45 : 17));
+    }
+    return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Array(n).fill({ hourly })) });
+  });
+  await page.addInitScript(() => localStorage.setItem('kornog.settings.v1', JSON.stringify({ window: { windMin: 0, windMax: 12, gustMax: 12, waveMax: 2, rainMax: 5, durationH: 3, daylightOnly: false }, windowChosen: true })));
+  await page.goto('./?c=47.45,-3.0,10');
+  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  await page.locator('.route__file[accept*=".gpx"]').setInputFiles({ name: 'r.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from('<gpx xmlns="http://www.topografix.com/GPX/1/1"><rte><rtept lat="47.52" lon="-3"/><rtept lat="47.42" lon="-2.95"/></rte></gpx>') });
+  await page.getByTestId('route-departures').click();
+  const futures = page.getByTestId('futures');
+  await expect(futures.getByTestId('futures-ask')).toBeVisible();
+  expect(asked).toHaveLength(0);
+  await futures.getByTestId('futures-ask').click();
+  const first = futures.locator('.futures__list > li').first();
+  await expect(first).toContainText('31 scénarios sur 51 restent dans vos limites. Dans les 20 autres, ce sont les rafales, dès le départ.');
+  await expect(futures).toContainText(/maille de 9\skm/);
+  expect(asked).toHaveLength(1);
+  await futures.getByTestId('futures-take').click();
+  await expect(first).toContainText('les 51 scénarios restent dans vos limites');
+  await expect(futures.getByTestId('futures-take')).toHaveCount(0);
+  expect(asked).toHaveLength(1);
+});

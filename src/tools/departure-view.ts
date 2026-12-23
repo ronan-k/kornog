@@ -31,6 +31,8 @@ export interface DepartureViewInput extends DepartureVerdict {
   goesRound?: boolean;
   /** What is known against the track itself (see `trackNote`): a departure is never advised without it. */
   trackNote?: string | null;
+  /** « Et si la prévision se trompe ? », under the limits it counts against. */
+  futures?: HTMLElement | null;
 }
 
 /**
@@ -227,6 +229,7 @@ export function renderDepartures(input: DepartureViewInput): HTMLElement {
       h('p', null, L(`${limitsChosen ? 'Vos limites' : 'Limites par défaut, pour un équipage habitué'} : ${limitsText(limits, units)}.${limitsChosen ? '' : ' Réglez les vôtres avant de vous y fier.'}`, `${limitsChosen ? 'Your limits' : 'Default limits, for an experienced crew'}: ${limitsText(limits, units)}.${limitsChosen ? '' : ' Set your own before you rely on them.'}`)),
       h('button.btn', { type: 'button', onclick: input.onEditLimits }, L('Modifier les limites', 'Change the limits'))
     ),
+    top.length ? (input.futures ?? null) : null,
     top.length ? table(recommended ? L('Les départs dans vos limites d’abord, du plus court au plus long', 'Departures within your limits first, from shortest to longest') : L('Les départs les moins éloignés de vos limites', 'Departures closest to your limits'), top, recMs, units, onChoose, track) : null,
     h(
       'p.muted.small',

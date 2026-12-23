@@ -233,6 +233,23 @@ describe('best departure', () => {
     t.close();
   });
 
+  it('counts the scenarios of an ensemble on one tap only, for the departure of the plan, and keeps the count when the limits change', async () => {
+    const t = open();
+    await until(() => planOf(t.host));
+    t.press('Meilleur départ');
+    await until(() => t.host.querySelector('.departures'));
+    const ensemble = () => asked.filter((u) => u.includes('ensemble-api')).length;
+    expect(ensemble()).toBe(0);
+    t.press('Et si la prévision se trompe ?');
+    await until(() => t.host.querySelector('.futures__list'));
+    expect(ensemble()).toBe(1);
+    expect(t.text('.futures__list > li')).toMatch(/^Départ \d\d:20 : /);
+    t.settings.update({ window: { ...t.settings.get().window, gustMax: 5 / KN_PER_MS } });
+    await until(() => /ne reste dans vos limites/.test(t.text('.departures .futures__list')));
+    expect(ensemble()).toBe(1);
+    t.close();
+  });
+
   it('is judged on the limits as they are once the dangers of the track are read', async () => {
     // The files of marks fail at first, then answer late, once the forecast is there
     let release = () => {};
