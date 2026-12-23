@@ -67,7 +67,8 @@ import { openShore } from './shore-view';
 import { gateCrossings, gatesOn } from './routing/gates';
 import { fittingDeparture, latestDeparture, MIN_MARGIN_PCT, type Sail } from './routing/timing';
 import { departureLead, limitsText, planLimitsText, renderDepartures, trackNote } from './departure-view';
-import { paddingClearOf } from '../map/fit-padding';
+import { keepInSight, type Sight } from '../map/keep-in-sight';
+import type { Padding } from '../map/fit-padding';
 import '../styles/route-board.css';
 import '../styles/route-coast.css';
 import '../styles/route-tool.css';
@@ -459,8 +460,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   const units = () => ctx.settings.get().units;
 
+  let sight: Sight | null = null;
   const stop = claimTool(ctx, 'route', () => {
     stopped = true;
+    sight?.release();
     if (wp.points.length >= 2) handOverNavRoute();
     if (wp.points.length && !handedOn) offerReopen();
     ctx.store.update({ route: null });
@@ -1136,17 +1139,18 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /** Bring the whole route in the part of the map that stays visible beside the panel. */
   function showAll() {
-    if (!ctx.map || wp.points.length < 2) return;
-    const all = [...wp.points, ...(followed?.points ?? [])];
-    const lats = all.map((p) => p.lat);
-    const lons = all.map((p) => p.lon);
-    const map = ctx.map.getContainer().getBoundingClientRect();
-    const phone = innerWidth < 768;
-    // Phones: the sheet as it will stand under the result; elsewhere the panel, then the bars above and below
-    const padding = phone ? { top: 80, left: 40, right: 40, bottom: map.height * SNAP_FRACTIONS.half + 24 } : paddingClearOf(map, panel.root.isConnected ? panel.root.getBoundingClientRect() : null, 80);
-    const bar = document.querySelector('.bottom')?.getBoundingClientRect();
-    if (!phone && bar && bar.height > 0 && bar.height < map.height / 2) padding.bottom = Math.max(padding.bottom, map.bottom - bar.top + 40);
-    ctx.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding, maxZoom: 12, duration: ctx.settings.reducedMotion() ? 0 : 600 });
+    const { map } = ctx;
+    if (!map || wp.points.length < 2) return;
+    // Phones: the sheet as it will stand under the result; elsewhere whatever is drawn over the map
+    const fit = (padding: Padding) => {
+      const all = [...wp.points, ...(followed?.points ?? [])];
+      if (all.length < 2) return;
+      const lats = all.map((p) => p.lat);
+      const lons = all.map((p) => p.lon);
+      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding, maxZoom: 12, duration: ctx.settings.reducedMotion() ? 0 : 600 });
+    };
+    if (innerWidth < 768) return fit({ top: 80, left: 40, right: 40, bottom: map.getContainer().clientHeight * SNAP_FRACTIONS.half + 24 });
+    (sight ??= keepInSight(map, panel.root, fit)).frame();
   }
 
   /** The points of a path with the names of the places among them (« 1a » is a turn, « 2 » the second place). */

@@ -13,47 +13,34 @@ export interface Padding {
   left: number;
 }
 
-/**
- * Padding for a map fit that keeps the fitted area clear of a panel drawn over the map.
- *
- * A panel standing on one side (desktop) pushes the area to the other side; a panel lying
- * across the bottom or the top (phone sheet) pushes it up or down. The side taken is never
- * more than `maxShare` of the map, so that a fit always keeps room to show something.
- */
-export function paddingClearOf(map: Box, panel: Box | null, base: number, maxShare = 0.6): Padding {
-  const pad: Padding = { top: base, right: base, bottom: base, left: base };
-  if (!panel) return pad;
-  const width = map.right - map.left;
-  const height = map.bottom - map.top;
-  const left = Math.max(panel.left, map.left);
-  const right = Math.min(panel.right, map.right);
-  const top = Math.max(panel.top, map.top);
-  const bottom = Math.min(panel.bottom, map.bottom);
-  if (width <= 0 || height <= 0 || right <= left || bottom <= top) return pad;
+/** Something drawn over the map, and the edge of the map it hides. */
+export interface Cover {
+  box: Box;
+  side: keyof Padding;
+}
 
-  const wide = (right - left) / width;
-  const tall = (bottom - top) / height;
-  if (wide >= tall) {
-    // Lies across the map: a sheet at the bottom or a bar at the top.
-    const fromBottom = map.bottom - top;
-    const fromTop = bottom - map.top;
-    const atBottom = fromBottom <= fromTop;
-    const taken = Math.min(atBottom ? fromBottom : fromTop, height * maxShare);
-    if (atBottom) pad.bottom = Math.round(taken + base);
-    else pad.top = Math.round(taken + base);
-  } else {
-    // Stands on one side of the map.
-    const fromRight = map.right - left;
-    const fromLeft = right - map.left;
-    const atRight = fromRight <= fromLeft;
-    const taken = Math.min(atRight ? fromRight : fromLeft, width * maxShare);
-    if (atRight) pad.right = Math.round(taken + base);
-    else pad.left = Math.round(taken + base);
+/** The map never loses more than this to the covers: MapLibre refuses a fit whose padding leaves nothing. */
+const LEAST = 40;
+
+/**
+ * Padding for a map fit that keeps the fitted area in what is left of the map once these are drawn
+ * over it, with `margin` of air around it. Where they leave too little, the air goes first, then
+ * each side gives up its share.
+ */
+export function visiblePadding(map: Box, covers: readonly Cover[], margin: number): Padding {
+  const taken: Padding = { top: 0, right: 0, bottom: 0, left: 0 };
+  for (const { box, side } of covers) {
+    if (Math.min(box.right, map.right) <= Math.max(box.left, map.left) || Math.min(box.bottom, map.bottom) <= Math.max(box.top, map.top)) continue;
+    const hides = { left: box.right - map.left, right: map.right - box.left, top: box.bottom - map.top, bottom: map.bottom - box.top }[side];
+    taken[side] = Math.max(taken[side], hides);
   }
-  // Never ask for more than the map has: MapLibre refuses a fit whose padding leaves nothing.
-  const spareW = Math.max(0, width - pad.left - pad.right);
-  const spareH = Math.max(0, height - pad.top - pad.bottom);
-  if (spareW < 40) { pad.left = Math.min(pad.left, base); pad.right = Math.min(pad.right, base); }
-  if (spareH < 40) { pad.top = Math.min(pad.top, base); pad.bottom = Math.min(pad.bottom, base); }
-  return pad;
+  const axis = (a: number, b: number, size: number): [number, number] => {
+    const room = Math.max(0, size - LEAST);
+    if (a + b + 2 * margin <= room) return [a + margin, b + margin];
+    if (a + b <= room) return [a + (room - a - b) / 2, b + (room - a - b) / 2];
+    return [(a * room) / (a + b), (b * room) / (a + b)];
+  };
+  const [left, right] = axis(taken.left, taken.right, map.right - map.left);
+  const [top, bottom] = axis(taken.top, taken.bottom, map.bottom - map.top);
+  return { top: Math.floor(top), right: Math.floor(right), bottom: Math.floor(bottom), left: Math.floor(left) };
 }
