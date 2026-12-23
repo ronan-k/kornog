@@ -1,0 +1,315 @@
+/**
+ * « Homme à la mer »: the button of every screen used under way, and the full screen it opens. The
+ * mark outlives a reload and a closed screen (it then stays on a bar): only the long press on
+ * « Terminer » ends it. The call comes first on the screen, before any figure.
+ */
+import '../styles/mob.css';
+import { L, LANG } from '../i18n';
+import * as maplibregl from 'maplibre-gl';
+import type { AppContext } from '../app';
+import { h, icon } from '../ui/dom';
+import { createHoldButton } from '../ui/hold-button';
+import { ICONS } from '../ui/icons';
+import { createBoatFields, loadBoat } from './boat-id';
+import { putMark } from './log-marks';
+import { ageText, distanceText, formatDm, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix, type MobState } from './mob';
+import { distressCall, type CallLang } from './mob-words';
+import type { Fix, LivePosition, LiveState } from './position';
+
+const MOB_ICON = '<circle cx="12" cy="7" r="3"/><path d="M12 10v4M12 12l-5-3M12 12l5-3"/><path d="M2 17c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/><path d="M2 21c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/>';
+const ARROW = '<path d="M12 2l7 19-7-5-7 5z" fill="currentColor"/>';
+/** A wider error than this is told as a warning: the position may come from the phone network. */
+const COARSE_M = 50;
+const TITLE = L('Homme à la mer', 'Man overboard');
+
+const metres = (m: number) => `± ${Math.max(1, Math.round(m))} m`;
+
+/** « 90° sur tribord », « Droit devant ». */
+export function sideText(relative: number): string {
+  const a = Math.round(Math.abs(relative));
+  if (a < 10) return L('Droit devant', 'Dead ahead');
+  if (a > 170) return L('Droit derrière', 'Dead astern');
+  return relative > 0 ? L(`${a}° sur tribord`, `${a}° to starboard`) : L(`${a}° sur bâbord`, `${a}° to port`);
+}
+
+/** How good the marked place is. */
+export function markText(m: MobState): string {
+  if (!m.fix) return L('Dès qu’une position arrive, elle est marquée ici.', 'As soon as a position comes, it is marked here.');
+  const error = metres(m.fix.accuracy);
+  const gap = ageText(Math.abs(m.atMs - m.fix.t));
+  const where = !m.stale ? L(`Position au moment de l’appui, ${error}.`, `Position when the button was pressed, ${error}.`) : m.fix.t <= m.atMs ? L(`Dernière position connue, ${gap} avant l’appui, ${error}.`, `Last known position, ${gap} before the press, ${error}.`) : L(`Première position reçue, ${gap} après l’appui, ${error}.`, `First position received, ${gap} after the press, ${error}.`);
+  return `${where}${m.fix.accuracy > COARSE_M ? L(' Peu précise : cherchez autour.', ' Not accurate: search around it.') : ''}`;
+}
+
+export class MobControl {
+  private state: MobState | null = loadMob();
+  private kept = true;
+  private live_: LiveState;
+  /** The last position seen, kept when the GPS is turned off. */
+  private held: Fix | null = null;
+  private ticker: ReturnType<typeof setInterval> | undefined;
+  private marker: maplibregl.Marker | null = null;
+  private lang: CallLang = LANG;
+  private r: Record<string, HTMLElement> = {};
+  private callKey = '';
+  private dialog: HTMLDialogElement;
+  private bar: HTMLButtonElement;
+  /** The button over the map, for when no screen under way carries its own. */
+  private floating: HTMLButtonElement;
+
+  constructor(private ctx: AppContext, private live: LivePosition) {
+    this.live_ = live.state;
+    this.dialog = this.build();
+    this.bar = h('button.mob-bar', { type: 'button', hidden: true, 'data-testid': 'mob-bar', onclick: () => this.show() });
+    this.floating = this.button('mob-float');
+    this.floating.hidden = true;
+    document.body.append(this.floating, this.bar, this.dialog);
+    // Escape, Back: the screen closes, the mark stays
+    this.dialog.addEventListener('close', () => this.render());
+    live.subscribe((s) => this.onLive(s));
+    if (this.state) {
+      this.watch();
+      this.show();
+    }
+  }
+
+  get active(): boolean {
+    return this.state !== null;
+  }
+
+  /** A button for a screen used under way. */
+  button(cls = ''): HTMLButtonElement {
+    return createHoldButton({
+      label: TITLE,
+      name: L('Homme à la mer : garder appuyé une seconde', 'Man overboard: keep pressing for one second'),
+      confirm: L('Confirmer : homme à la mer', 'Confirm: man overboard'),
+      icon: MOB_ICON,
+      class: `mob-btn ${cls}`.trim(),
+      testid: 'mob-button',
+      announce: this.ctx.announce,
+      onHold: (at) => this.mark(at)
+    });
+  }
+
+  private mark(pressMs: number): void {
+    // Pressed again: the first place is the one that counts
+    if (this.state) return this.show();
+    this.state = markMob(pressMs, this.live_.fix ?? this.held);
+    this.keep();
+    try {
+      navigator.vibrate?.([300, 100, 300]);
+    } catch {
+      // not supported
+    }
+    this.watch();
+    this.show();
+    this.ctx.announce(L('Homme à la mer marqué. Appelez sur la VHF, canal 16.', 'Man overboard marked. Call on VHF channel 16.'));
+  }
+
+  /** The GPS and the screen stay on as long as someone is in the water. */
+  private watch(): void {
+    if (this.live_.status === 'off' || this.live_.status === 'error') this.live.start();
+    void this.live.setWakeLock(true);
+    clearInterval(this.ticker);
+    this.ticker = setInterval(() => this.render(), 1000);
+    this.drawPlace();
+  }
+
+  private keep(endedAt: number | null = null): void {
+    const m = this.state!;
+    this.kept = saveMob(endedAt === null ? m : null);
+    putMark({ kind: 'mob', atMs: m.atMs, endedAt, lat: m.fix?.lat ?? null, lon: m.fix?.lon ?? null, stale: m.stale });
+  }
+
+  private end(): void {
+    if (!this.state) return;
+    this.keep(Date.now());
+    this.state = null;
+    clearInterval(this.ticker);
+    this.marker?.remove();
+    this.marker = null;
+    this.dialog.close();
+    this.render();
+    if (document.documentElement.dataset.navigating !== 'on') void this.live.setWakeLock(false);
+    this.ctx.announce(L('Homme à la mer terminé. L’événement est dans le journal de bord.', 'Man overboard ended. The event is in the logbook.'));
+  }
+
+  private onLive(s: LiveState): void {
+    this.live_ = s;
+    if (s.fix && s.fix !== this.held) {
+      this.held = s.fix;
+      const next = this.state && withFix(this.state, s.fix);
+      if (next && next !== this.state) return this.replace(next);
+    }
+    this.render();
+  }
+
+  private replace(next: MobState): void {
+    this.state = next;
+    this.keep();
+    this.drawPlace();
+    this.render();
+  }
+
+  private show(): void {
+    if (!this.dialog.open) {
+      // The colours of the screen it was opened from: a white flash at night blinds the crew
+      this.setNight(document.querySelector(['.cockpit', '.nav-hud', '.race'].map((c) => `${c}[data-night="true"]:not([hidden])`).join(', ')) !== null);
+      this.dialog.showModal();
+      this.r.title.focus({ preventScroll: true });
+    }
+    this.render();
+  }
+
+  private setNight(on: boolean): void {
+    this.dialog.dataset.night = this.bar.dataset.night = String(on);
+    this.r.night.setAttribute('aria-pressed', String(on));
+  }
+
+  /* ---------------------------------------------------------------- map */
+
+  private drawPlace(): void {
+    const { map } = this.ctx;
+    const at = this.state?.fix;
+    if (!map || !at) return;
+    this.marker ??= new maplibregl.Marker({ element: h('div.mob-mark', { role: 'img', 'aria-label': TITLE }, icon(MOB_ICON)), anchor: 'center' }).setLngLat([at.lon, at.lat]).addTo(map);
+    this.marker.setLngLat([at.lon, at.lat]);
+  }
+
+  private showMap(): void {
+    this.dialog.close();
+    const { map } = this.ctx;
+    const at = this.state?.fix;
+    if (!map || !at) return;
+    this.live.setFollowing(false);
+    const boat = this.live_.fix;
+    // The short way round, across the 180th meridian too
+    const lon = boat ? at.lon + ((((boat.lon - at.lon + 180) % 360) + 360) % 360) - 180 : at.lon;
+    const lat = boat?.lat ?? at.lat;
+    map.fitBounds([[Math.min(at.lon, lon), Math.min(at.lat, lat)], [Math.max(at.lon, lon), Math.max(at.lat, lat)]], { padding: this.room(map), maxZoom: 16, duration: this.ctx.settings.reducedMotion() ? 0 : 500 });
+  }
+
+  /** The part of the map that the panels leave free: on a phone they cover its lower half. */
+  private room(map: maplibregl.Map): maplibregl.PaddingOptions {
+    const { clientWidth: w, clientHeight: tall } = map.getContainer();
+    const side = Math.min(80, w / 6);
+    return w < 900 ? { top: tall * 0.18, bottom: tall * 0.45, left: side, right: side } : { top: 110, bottom: 160, left: Math.min(460, w / 3), right: side };
+  }
+
+  /* ---------------------------------------------------------------- screen */
+
+  private render(): void {
+    const m = this.state;
+    this.floating.hidden = this.live_.status === 'off' || m !== null;
+    this.bar.hidden = !m || this.dialog.open;
+    if (!m) return;
+    const now = Date.now();
+    const fix = this.live_.fix ?? this.held;
+    const w = mobReadout(m, { fix, motion: this.live_.motion }, now);
+    const { r } = this;
+    const text = (k: string, v: string) => {
+      if (r[k].textContent !== v) r[k].textContent = v;
+    };
+    const since = sinceText(now - m.atMs);
+    const bearing = w.bearing === null ? '—' : `${String(Math.round(w.bearing) % 360).padStart(3, '0')}°`;
+    const distance = w.distM === null ? '—' : distanceText(w.distM);
+    text('since', since);
+    text('bearing', bearing);
+    text('distance', distance);
+    r.dial.dataset.from = w.bearing === null ? 'none' : w.relative === null ? 'north' : 'course';
+    r.dial.style.setProperty('--to', `${w.relative ?? w.bearing ?? 0}deg`);
+    text('side', this.sideLine(m, w));
+    // The state of the boat's own position
+    r.fix.dataset.bad = String(w.silent || (fix?.accuracy ?? 0) > COARSE_M);
+    text('fix', !fix ? L('Pas encore de position GPS du bateau.', 'No GPS position of the boat yet.') : w.silent ? L(`GPS muet depuis ${ageText(w.fixAgeMs!)} : ${w.bearing === null ? 'pas de relèvement.' : 'relèvement et distance de ce moment-là.'}`, `GPS silent for ${ageText(w.fixAgeMs!)}: ${w.bearing === null ? 'no bearing.' : 'bearing and distance of that moment.'}`) : L(`GPS du bateau : ${metres(fix.accuracy)}, il y a ${ageText(w.fixAgeMs!)}.`, `The boat’s GPS: ${metres(fix.accuracy)}, ${ageText(w.fixAgeMs!)} ago.`));
+    r.restart.hidden = this.live_.status !== 'off' && this.live_.status !== 'error';
+    // The place
+    const dm = m.fix ? formatDm(m.fix.lat, m.fix.lon) : null;
+    text('lat', dm ? dm.lat : L('Aucune position GPS connue', 'No GPS position known'));
+    text('lon', dm ? dm.lon : '');
+    text('mark', markText(m));
+    r.after.hidden = !m.after;
+    if (m.after) text('after', L(`Marquer plutôt la position reçue ${ageText(m.after.t - m.atMs)} après l’appui`, `Mark the position received ${ageText(m.after.t - m.atMs)} after the press instead`));
+    r.unsaved.hidden = this.kept;
+    this.renderCall(m);
+    if (!this.bar.hidden) this.bar.replaceChildren(icon(MOB_ICON), h('strong', null, TITLE), h('span', null, `${since} · ${bearing} · ${distance}`), h('span.mob-bar__back', null, L('Revenir', 'Return')));
+  }
+
+  private sideLine(m: MobState, w: ReturnType<typeof mobReadout>): string {
+    if (!m.fix) return L('Aucune place marquée pour l’instant', 'No place marked yet');
+    if (w.near) return L('Tout près, dans l’erreur du GPS : cherchez des yeux', 'Very close, within the GPS error: look around you');
+    if (w.bearing === null) return L('Direction inconnue sans position récente du bateau', 'Direction unknown without a recent position of the boat');
+    return w.relative === null ? L('Flèche depuis le nord : cap du bateau inconnu', 'Arrow from north: the boat’s course is not known') : sideText(w.relative);
+  }
+
+  private renderCall(m: MobState): void {
+    const boat = loadBoat();
+    const key = JSON.stringify([this.lang, boat, m.fix, m.stale]);
+    if (key === this.callKey) return;
+    this.callKey = key;
+    for (const k of ['fr', 'en'] as const) this.r[k].setAttribute('aria-pressed', String(k === this.lang));
+    this.r.call.lang = this.lang;
+    this.r.call.replaceChildren(...distressCall(this.lang, boat, m).map((line) => h('li', null, line)));
+  }
+
+  private build(): HTMLDialogElement {
+    const { r } = this;
+    const el = (k: string, tag: 'p' | 'span', cls: string, testid?: string) => (r[k] = h(`${tag}.${cls}`, { 'data-testid': testid }));
+    const button = (k: string, label: string, onclick: () => void, ic?: string) => (r[k] = h('button.mob__btn', { type: 'button', onclick }, ic ? icon(ic) : null, h('span', null, label)));
+    const speak = (lang: CallLang, label: string) => {
+      const b = button(lang, label, () => {
+        this.lang = lang;
+        this.render();
+      });
+      b.lang = lang;
+      return b;
+    };
+    r.title = h('h2.mob__title', { tabindex: '-1' }, TITLE);
+    r.dial = h('div.mob__dial', { 'aria-hidden': 'true' }, h('span.mob__north', null, 'N'), icon(ARROW));
+    r.after = h('button.mob__btn', { type: 'button', hidden: true, onclick: () => this.state && this.replace(takeAfter(this.state)) });
+    r.unsaved = h('p.mob__warn', { hidden: true, role: 'alert' }, L('Cet appareil ne garde pas la marque : notez la position, ne fermez pas Kornog.', 'This device does not keep the mark: write the position down, do not close Kornog.'));
+    r.call = h('ol.mob__call', { 'data-testid': 'mob-call' });
+    const tel = (n: string, label: string) => h('a.mob__btn', { href: `tel:${n}` }, h('strong', null, n), h('span', null, label));
+    const hold = createHoldButton({
+      label: L('Terminer : garder appuyé', 'End: keep pressing'),
+      confirm: L('Confirmer : personne à bord, terminer', 'Confirm: person back on board, end'),
+      class: 'mob__btn mob__end',
+      testid: 'mob-end',
+      holdMs: 1500,
+      announce: this.ctx.announce,
+      onHold: () => this.end()
+    });
+    return h(
+      'dialog.mob',
+      { 'aria-label': TITLE, 'data-testid': 'mob', 'data-night': 'false' },
+      h('header.mob__head', null, r.title, h('span', null, h('span.sr-only', null, L('Depuis ', 'For ')), el('since', 'span', 'mob__clock', 'mob-since'))),
+      h(
+        'div.mob__body',
+        null,
+        h('p.mob__first', null, h('strong', null, L('Appelez d’abord : VHF, canal 16.', 'Call first: VHF, channel 16.')), L(' VHF ASN : gardez DISTRESS appuyé jusqu’à l’envoi, puis parlez sur le 16 après 15 secondes. Quelqu’un ne quitte jamais la personne des yeux.', ' DSC radio: hold DISTRESS until the alert is sent, then speak on 16 after 15 seconds. Someone never takes their eyes off the person.')),
+        h(
+          'section.mob__way',
+          { 'aria-label': L('Retour vers la personne', 'Way back to the person') },
+          r.dial,
+          h('div.mob__figure', null, h('span.mob__label', null, L('Relèvement', 'Bearing')), el('bearing', 'span', 'mob__big', 'mob-bearing')),
+          h('div.mob__figure', null, h('span.mob__label', null, L('Distance', 'Distance')), el('distance', 'span', 'mob__big', 'mob-distance')),
+          el('side', 'p', 'mob__side', 'mob-side'),
+          el('fix', 'p', 'mob__fix', 'mob-fix'),
+          button('restart', L('Relancer le GPS', 'Start the GPS again'), () => this.live.start(), ICONS.locate)
+        ),
+        h('section.mob__place', { 'aria-label': L('Position marquée', 'Marked position') }, h('p.mob__position', { 'data-testid': 'mob-position' }, el('lat', 'span', 'mob__dm'), ' ', el('lon', 'span', 'mob__dm')), el('mark', 'p', 'mob__note', 'mob-mark'), r.after, r.unsaved),
+        h(
+          'section.mob__say',
+          { 'aria-label': L('Mots à dire sur la VHF', 'Words to say on the VHF') },
+          h('div.mob__sayhead', null, h('h3', null, L('À dire sur le canal 16', 'To say on channel 16')), h('div.mob__langs', null, speak('fr', 'Français'), speak('en', 'English'))),
+          r.call,
+          h('p.mob__note', null, L('Relâchez le bouton du micro et écoutez. Répétez jusqu’à ce qu’on réponde.', 'Release the microphone button and listen. Repeat until someone answers.'))
+        ),
+        h('section.mob__phones', { 'aria-label': L('Par téléphone', 'By phone') }, h('p.mob__note', null, L('Sans VHF seulement : le téléphone n’alerte pas les bateaux autour.', 'Only without a VHF: the phone does not alert the boats around.')), tel('196', L('secours en mer, France', 'sea rescue, France')), tel('112', L('ailleurs en Europe', 'elsewhere in Europe'))),
+        h('p.mob__note', null, L('La marque est le lieu de la chute : la personne dérive avec le courant et le vent.', 'The mark is the place of the fall: the person drifts with the stream and the wind.')),
+        createBoatFields(() => this.render())
+      ),
+      h('footer.mob__foot', null, button('map', this.ctx.map ? L('Carte', 'Map') : L('Réduire', 'Minimise'), () => this.showMap(), this.ctx.map ? ICONS.map : ICONS.chevron), button('night', L('Nuit', 'Night'), () => this.setNight(this.dialog.dataset.night !== 'true'), ICONS.moon), hold)
+    );
+  }
+}

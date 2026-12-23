@@ -1,0 +1,159 @@
+import { describe, expect, it } from 'vitest';
+import { destination, type LatLon } from '../../src/tools/geo';
+import { distanceText, formatDm, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix } from '../../src/tools/mob';
+import { distressCall } from '../../src/tools/mob-words';
+
+const T0 = Date.UTC(2026, 11, 23, 22, 59, 0);
+const SPOT = { lat: 48.36, lon: -4.6 };
+const fix = (p: LatLon, t: number, accuracy = 6) => ({ lat: p.lat, lon: p.lon, t, accuracy, speed: null, heading: null });
+const sailing = (cogDeg: number | null) => ({ sogKt: cogDeg === null ? 0.4 : 5, cogDeg, moving: cogDeg !== null, source: 'device' as const });
+
+describe('marking the place', () => {
+  it('keeps the position held when the press began', () => {
+    const m = markMob(T0, fix(SPOT, T0 - 1000));
+    expect(m.fix).toMatchObject({ ...SPOT, t: T0 - 1000, accuracy: 6 });
+    expect(m.stale).toBe(false);
+  });
+  it('marks the last known position with its age when no fresh one is held', () => {
+    const m = markMob(T0, fix(SPOT, T0 - 240_000));
+    expect(m.stale).toBe(true);
+    expect(m.fix!.t).toBe(T0 - 240_000);
+  });
+  it('takes the first position that comes when there was none at all', () => {
+    const none = markMob(T0, null);
+    expect(none.fix).toBeNull();
+    const got = withFix(none, fix(SPOT, T0 + 9000));
+    expect(got.fix).toMatchObject(SPOT);
+    expect(got.stale).toBe(true);
+    // The place never moves again by itself
+    expect(withFix(got, fix(destination(SPOT, 90, 1), T0 + 20_000)).fix).toMatchObject(SPOT);
+  });
+  it('offers, without taking it, the first position received after an old one', () => {
+    const later = destination(SPOT, 90, 0.5);
+    const m = withFix(markMob(T0, fix(SPOT, T0 - 240_000)), fix(later, T0 + 5000));
+    expect(m.fix).toMatchObject(SPOT);
+    expect(m.after!.t).toBe(T0 + 5000);
+    expect(takeAfter(m).fix!.lon).toBeCloseTo(later.lon, 6);
+    expect(takeAfter(m).after).toBeNull();
+  });
+  it('does not offer a position no closer in time than the one marked', () => {
+    const m = withFix(markMob(T0, fix(SPOT, T0 - 30_000)), fix(SPOT, T0 + 60_000));
+    expect(m.after).toBeNull();
+  });
+});
+
+describe('the way back', () => {
+  const m = markMob(T0, fix(SPOT, T0));
+  const boat = destination(SPOT, 0, 0.5); // half a kilometre north: the person is due south
+  it('gives the bearing, the distance and the side to turn to', () => {
+    const r = mobReadout(m, { fix: fix(boat, T0 + 60_000), motion: sailing(90) }, T0 + 61_000);
+    expect(r.bearing).toBeCloseTo(180, 0);
+    expect(r.distM).toBeCloseTo(500, -1);
+    expect(r.relative).toBeCloseTo(90, 0);
+    expect(r.fixAgeMs).toBe(1000);
+  });
+  it('points from the north when the course is not known (slow or stopped)', () => {
+    const r = mobReadout(m, { fix: fix(boat, T0 + 60_000), motion: sailing(null) }, T0 + 61_000);
+    expect(r.bearing).toBeCloseTo(180, 0);
+    expect(r.relative).toBeNull();
+  });
+  it('works across the 180th meridian', () => {
+    const east = { lat: -17, lon: 179.999 };
+    const r = mobReadout(markMob(T0, fix(east, T0)), { fix: fix({ lat: -17, lon: -179.999 }, T0 + 1000), motion: sailing(0) }, T0 + 1000);
+    expect(r.distM!).toBeLessThan(250);
+    expect(r.bearing!).toBeCloseTo(270, 0);
+    expect(r.relative!).toBeCloseTo(-90, 0);
+  });
+  it('a silent GPS keeps the last figures a while but no side, then takes them away', () => {
+    const held = { fix: fix(boat, T0), motion: sailing(90) };
+    const old = mobReadout(m, held, T0 + 40_000);
+    expect(old.silent).toBe(true);
+    expect(old.bearing).not.toBeNull();
+    expect(old.relative).toBeNull();
+    const lost = mobReadout(m, held, T0 + 130_000);
+    expect(lost.bearing).toBeNull();
+    expect(lost.distM).toBeNull();
+  });
+  it('gives no bearing within the error of the GPS', () => {
+    const r = mobReadout(m, { fix: fix(destination(SPOT, 0, 0.01), T0 + 1000, 25), motion: sailing(90) }, T0 + 1000);
+    expect(r.near).toBe(true);
+    expect(r.bearing).toBeNull();
+  });
+  it('says nothing about a way back without a marked place', () => {
+    const r = mobReadout(markMob(T0, null), { fix: null, motion: null }, T0 + 5000);
+    expect(r).toMatchObject({ bearing: null, distM: null, near: false, fixAgeMs: null });
+  });
+});
+
+describe('figures', () => {
+  it('writes degrees and decimal minutes, carried to the next degree', () => {
+    expect(formatDm(48.36, -4.6)).toEqual({ lat: '48° 21,60′ N', lon: '004° 36,00′ O' });
+    expect(formatDm(-16.99999, 179.99999)).toEqual({ lat: '17° 00,00′ S', lon: '180° 00,00′ E' });
+  });
+  it('counts the time across midnight', () => {
+    expect(sinceText(9000)).toBe('00:09');
+    expect(sinceText(3_600_000 + 65_000)).toBe('1:01:05');
+    expect(sinceText(-500)).toBe('00:00');
+  });
+  it('gives metres close by and miles farther away', () => {
+    expect(distanceText(183)).toBe('180 m');
+    expect(distanceText(42)).toBe('42 m');
+    expect(distanceText(1852 * 1.5)).toBe('1,50 NM');
+  });
+});
+
+describe('what survives a reload', () => {
+  const store = (raw: string | null = null) => {
+    let v = raw;
+    return { getItem: () => v, setItem: (_k: string, x: string) => void (v = x) };
+  };
+  it('gives back the same mark', () => {
+    const s = store();
+    const m = markMob(T0, fix(SPOT, T0 - 1000));
+    expect(saveMob(m, s)).toBe(true);
+    expect(loadMob(s)).toEqual(m);
+    saveMob(null, s);
+    expect(loadMob(s)).toBeNull();
+  });
+  it('tells when it could not be kept, and ignores what it cannot read', () => {
+    expect(saveMob(markMob(T0, null), { getItem: () => null, setItem: () => { throw new Error('full'); } })).toBe(false);
+    expect(loadMob(store('{"atMs":"x"}'))).toBeNull();
+    expect(loadMob(store('nonsense'))).toBeNull();
+  });
+});
+
+describe('the distress call', () => {
+  const boat = { name: 'Cormoran', callsign: 'FXFA', mmsi: '227159280', persons: 4 };
+  const m = markMob(T0, fix(SPOT, T0));
+  it('follows the French order: call, identification, position, nature, help asked, people, over', () => {
+    expect(distressCall('fr', boat, m, 'Europe/Paris')).toEqual([
+      'MAYDAY, MAYDAY, MAYDAY',
+      'ICI Cormoran, Cormoran, Cormoran',
+      'Indicatif Foxtrot, X-ray, Foxtrot, Alfa',
+      'MMSI 2 2 7 1 5 9 2 8 0',
+      'MAYDAY Cormoran',
+      'Position à 23:59, heure locale : 48 degrés 21,60 minutes Nord, 4 degrés 36,00 minutes Ouest',
+      'Homme à la mer',
+      'Demandons assistance immédiate',
+      '4 personnes au total, dont une à la mer',
+      'À vous'
+    ]);
+  });
+  it('is the same call in English', () => {
+    const e = distressCall('en', boat, m, 'Europe/Paris');
+    expect(e[1]).toBe('THIS IS Cormoran, Cormoran, Cormoran');
+    expect(e[5]).toBe('Position at 23:59 local time: 48 degrees 21.60 minutes North, 4 degrees 36.00 minutes West');
+    expect(e.slice(-4)).toEqual(['Man overboard', 'Require immediate assistance', '4 persons in total, one of them in the water', 'Over']);
+  });
+  it('leaves blanks to fill in, never an invented figure', () => {
+    const l = distressCall('fr', { name: '', callsign: '', mmsi: '', persons: null }, markMob(T0, null), 'Europe/Paris');
+    expect(l[1]).toBe('ICI [nom du bateau, 3 fois]');
+    expect(l).toContain('Indicatif ou MMSI [à dire s’il existe]');
+    expect(l).toContain('Position : [lue sur le GPS du bord, ou distance et direction d’un point connu]');
+    expect(l).toContain('[nombre] personnes au total, dont une à la mer');
+  });
+  it('says that an old position is only the last known one', () => {
+    const l = distressCall('fr', boat, markMob(T0, fix(SPOT, T0 - 240_000)), 'Europe/Paris');
+    expect(l[5]).toMatch(/^Dernière position connue, à 23:55, heure locale : 48 degrés/);
+  });
+});

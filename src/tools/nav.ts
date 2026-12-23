@@ -16,6 +16,7 @@ import { POINT_OF_SAIL_LABEL, pointOfSail, trueWindAngle } from '../panels/saili
 import { beaufortName, indexAt, quantisePlace } from '../ui/cockpit-data';
 import { clear, h, icon, token } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import { createBoatFields } from './boat-id';
 import { densify, type LatLon } from './geo';
 import { advanceLegs, bearingDeg, crossTrack, distanceNm, etaMs, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint, startLeg } from './nav-math';
 import { activeAlerts, loadNavSettings, saveNavSettings, type AlertKind, type NavSettings } from './nav-settings';
@@ -615,10 +616,11 @@ export class Navigator {
       r.windNote,
       h('div.nav-hud__row', null, headingBtn, followBtn, nightBtn),
       settings,
+      createBoatFields(),
       h('p.nav-hud__note', null, NAV_SCREEN_NOTE),
       h('p.nav-hud__disclaimer', { 'data-testid': 'nav-disclaimer' }, NAV_DISCLAIMER)
     );
-    return h('section.nav-hud', { role: 'region', 'aria-label': 'Navigation', 'data-testid': 'nav-hud', 'data-night': 'false' }, h('header.nav-hud__head', null, h('div.nav-hud__where', null, r.wp, r.turn), h('div.nav-hud__row', null, r.prev, r.nextBtn, r.collapse, stopBtn)), body);
+    return h('section.nav-hud', { role: 'region', 'aria-label': 'Navigation', 'data-testid': 'nav-hud', 'data-night': 'false' }, h('header.nav-hud__head', null, h('div.nav-hud__top', null, h('div.nav-hud__where', null, r.wp, r.turn), this.live.mob?.button()), h('div.nav-hud__row', null, r.prev, r.nextBtn, r.collapse, stopBtn)), body);
   }
 
   private setCollapsed(on: boolean): void {

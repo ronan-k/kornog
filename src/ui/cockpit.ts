@@ -66,13 +66,13 @@ export class Cockpit {
 
   constructor(private ctx: AppContext, private live: LivePosition, private covered: HTMLElement[]) {
     this.liveState = live.state;
-    this.closeBtn = h('button.cockpit__btn', { type: 'button', onclick: () => this.setOpen(false) }, icon(ICONS.close), L('Quitter', 'Exit'));
-    this.nightBtn = h('button.cockpit__btn', { type: 'button', 'aria-pressed': String(this.night), onclick: () => this.setNight(!this.night) }, icon(ICONS.moon), L('Mode nuit', 'Night mode'));
+    this.closeBtn = h('button.cockpit__btn', { type: 'button', onclick: () => this.setOpen(false) }, icon(ICONS.close), h('span', null, L('Quitter', 'Exit')));
+    this.nightBtn = h('button.cockpit__btn', { type: 'button', 'aria-pressed': String(this.night), onclick: () => this.setNight(!this.night) }, icon(ICONS.moon), h('span', null, L('Mode nuit', 'Night mode')));
     this.body = h('div.cockpit__body');
     this.el = h(
       'section.cockpit',
       { hidden: true, role: 'region', 'aria-label': L('Vue cockpit', 'Cockpit view'), 'data-testid': 'cockpit', 'data-night': String(this.night) },
-      h('header.cockpit__bar', null, h('h2.cockpit__title', null, 'Cockpit'), h('div.cockpit__actions', null, this.nightBtn, this.closeBtn)),
+      h('header.cockpit__bar', null, h('h2.cockpit__title', null, 'Cockpit'), h('div.cockpit__actions', null, live.mob?.button(), this.nightBtn, this.closeBtn)),
       this.body
     );
     this.button = h(
