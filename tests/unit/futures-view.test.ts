@@ -15,12 +15,12 @@ const day0 = Math.floor(NOW / (24 * H)) * 24 * H;
 const plain = (s: string | null | undefined) => (s ?? '').replace(/\s/g, ' ');
 const UNITS = { ...DEFAULT_UNITS, speed: 'kt' as const };
 
-const f = (patch: Partial<Futures> = {}): Futures => ({ departureMs: at(8, 15), total: 51, kept: 43, first: { kind: 'gust', tMs: at(13, 6), km: 12, count: 8 }, arrivals: [at(13, 42), at(14, 28)], gustKn: [15, 19], gustMaxKn: 24, gustUnchecked: false, waveUnchecked: false, beyond: false, ...patch });
+const f = (patch: Partial<Futures> = {}): Futures => ({ departureMs: at(8, 15), total: 51, kept: 43, arrived: 51, first: { kind: 'gust', tMs: at(13, 6), km: 12, count: 8 }, arrivals: [at(13, 42), at(14, 28)], gustKn: [15, 19], gustMaxKn: 24, gustUnchecked: false, waveUnchecked: false, beyond: false, ...patch });
 const say = (x: Futures, over: Partial<Parameters<typeof futureText>[1]> = {}) => plain(futureText(x, { units: UNITS, own: true, place: 'au passage de la Teignouse', forecast: null, nowMs: NOW, ...over }).join(' '));
 
 describe('futureText', () => {
   it('says how many stay inside the limits, what breaks first, when and where, then the arrivals', () => {
-    expect(say(f())).toBe('Départ 08:15 : 43 scénarios sur 51 restent dans vos limites. Dans les 8 autres, ce sont les rafales, vers 13 h, au passage de la Teignouse. 8 scénarios sur 10 arrivent entre 13:40 et 14:30. Rafale la plus forte : 15 à 19 nd dans 8 scénarios sur 10.');
+    expect(say(f())).toBe('Départ 08:15 : 43 scénarios sur 51 restent dans vos limites. Dans les 8 autres, ce sont les rafales, vers 13 h, au passage de la Teignouse. 8 scénarios sur 10 : arrivée entre 13:40 et 14:30, rafale la plus forte de 15 à 19 nd.');
   });
   it('says so when other things break first in some', () => {
     expect(say(f({ first: { kind: 'gust', tMs: at(13, 40), km: 12, count: 5 } }))).toContain('Dans les 8 autres, d’abord les rafales (5 sur 8), vers 13 h 30, au');
@@ -38,6 +38,12 @@ describe('futureText', () => {
   it('gives no answer past the end of the ensemble', () => {
     expect(say(f({ beyond: true, kept: 0, total: 51, first: null, arrivals: null, gustKn: null }))).toBe('Départ 08:15 : pas de réponse, ces scénarios s’arrêtent avant l’arrivée.');
   });
+  it('says the arrivals are those of the scenarios that arrive, when the wind dies in some', () => {
+    expect(say(f({ arrived: 40 }))).toContain('Parmi les 40 scénarios qui arrivent, 8 sur 10 : arrivée entre 13:40 et 14:30, rafale');
+  });
+  it('does not oppose the forecast to a count that already finds none inside', () => {
+    expect(say(f({ kept: 0 }), { forecast: { ok: true, breaches: ['wave'], maxGustKn: 18 } as never })).not.toContain('La prévision du trajet');
+  });
   it('does not let the count hide a forecast that is worse than the scenarios', () => {
     const forecast = { ok: true, breaches: ['gust'], maxGustKn: 27 } as never;
     expect(say(f(), { forecast })).toContain('La prévision du trajet, elle, met ce départ hors limites : rafales. Ses rafales (27 nd) dépassent celles de tous les scénarios.');
@@ -48,6 +54,7 @@ describe('atPlace', () => {
   it('names the narrows there, else what is near, in the middle of a sentence', async () => {
     const none = async () => null;
     expect(await atPlace({ lat: 47.46, lon: -3.08 }, none)).toBe('au passage de la Teignouse');
+    expect(await atPlace({ lat: 47.545, lon: -2.92 }, none)).toBe('à l’entrée du golfe du Morbihan');
     expect(await atPlace({ lat: 46.5, lon: -4 }, async () => 'Près du Palais')).toBe('près du Palais');
     expect(plain(await atPlace({ lat: 46.5, lon: -4 }, async () => 'Mon mouillage'))).toBe('à hauteur de « Mon mouillage »');
     expect(await atPlace({ lat: 46.5, lon: -4 }, none)).toBeNull();
@@ -111,7 +118,7 @@ describe('createFutures', () => {
     expect(asked).toHaveLength(1);
     const items = [...t.view.root.querySelectorAll('.futures__list > li')].map((x) => plain(x.textContent));
     expect(items).toHaveLength(3);
-    expect(items[0]).toContain('Départ 08:15 : 5 scénarios sur 10 restent dans vos limites. Dans les 5 autres, ce sont les rafales, dès le départ.');
+    expect(items[0]).toMatch(/^Départ 08:15 : 5 scénarios sur 10 restent dans vos limites\.\s?Dans les 5 autres, ce sont les rafales, dès le départ\..*arrivée vers 10:15/);
     expect(t.opts.announce).toHaveBeenCalledWith(expect.stringContaining('5 scénarios sur 10'));
   });
   it('says which ensemble, its grid, what a coarse grid hides, and that the waves are a single forecast', async () => {

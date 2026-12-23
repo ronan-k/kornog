@@ -81,7 +81,7 @@ describe('countFutures', () => {
   });
   it('does not keep a scenario in which the wind dies', async () => {
     const f = await count([{}, { wind: (h) => (h >= 1 ? 0.2 : 10) }]);
-    expect(f).toMatchObject({ total: 2, kept: 1, beyond: false });
+    expect(f).toMatchObject({ total: 2, kept: 1, arrived: 1, beyond: false });
     expect(f.first).toMatchObject({ kind: 'calm', count: 1 });
   });
   it('answers nothing when a scenario runs past the end of the ensemble', async () => {

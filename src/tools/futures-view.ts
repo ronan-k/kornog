@@ -51,7 +51,7 @@ const BREAK: Record<BreakKind, [words: string, plural: boolean]> = {
 };
 
 /** A pass in the middle of a sentence: « au raz de Sein ». */
-const atPass = (name: string) => L(`au ${name[0].toLowerCase()}${name.slice(1)}`, `at ${name}`);
+const atPass = (name: string) => L(`${/^[aeéiou]/i.test(name) ? 'à l’' : 'au '}${name[0].toLowerCase()}${name.slice(1)}`, `at ${name}`);
 
 /** Where something happens, for a sentence: the narrows there, else what `nameOf` finds near; null when nothing is known. */
 export async function atPlace(p: LatLon, nameOf: (p: LatLon) => Promise<string | null>): Promise<string | null> {
@@ -99,20 +99,25 @@ export function futureText(f: Futures, w: FutureWords): string[] {
     const line = `${who}${what}${where}.`;
     out.push(line[0].toUpperCase() + line.slice(1));
   }
+  const figures: string[] = [];
   if (f.arrivals) {
-    const from = clock(Math.floor(f.arrivals[0] / STEP_MS) * STEP_MS, f.departureMs);
-    const to = clock(Math.ceil(f.arrivals[1] / STEP_MS) * STEP_MS, f.departureMs);
-    out.push(L(`8 scénarios sur 10 arrivent entre ${from} et ${to}.`, `8 scenarios in 10 arrive between ${from} and ${to}.`));
+    const [from, to] = [Math.floor(f.arrivals[0] / STEP_MS), Math.ceil(f.arrivals[1] / STEP_MS)].map((x) => clock(x * STEP_MS, f.departureMs));
+    figures.push(from === to ? L(`arrivée vers ${from}`, `arrival around ${from}`) : L(`arrivée entre ${from} et ${to}`, `arrival between ${from} and ${to}`));
   }
   if (f.gustKn) {
     const [lo, hi] = f.gustKn.map((kn) => windNumber(kn, w.units));
     const top = windText(f.gustKn[1], w.units);
-    out.push(lo === hi ? L(`Rafale la plus forte : ${top}.`, `Strongest gust: ${top}.`) : L(`Rafale la plus forte : ${lo} à ${top} dans 8 scénarios sur 10.`, `Strongest gust: ${lo} to ${top} in 8 scenarios out of 10.`));
+    figures.push(lo === hi ? L(`rafale la plus forte ${top}`, `strongest gust ${top}`) : L(`rafale la plus forte de ${lo} à ${top}`, `strongest gust ${lo} to ${top}`));
+  }
+  if (figures.length) {
+    const most = f.arrived < n ? L(`Parmi les ${f.arrived} scénarios qui arrivent, 8 sur 10`, `Of the ${f.arrived} scenarios that arrive, 8 in 10`) : L('8 scénarios sur 10', '8 scenarios in 10');
+    out.push(L(`${most} : ${figures.join(', ')}.`, `${most}: ${figures.join(', ')}.`));
   }
   const d = w.forecast;
   if (!d) return out;
   const over = d.breaches.filter((x) => !x.endsWith('Unknown'));
-  if (over.length) {
+  // Where no scenario fits either, there is nothing to set against the count
+  if (over.length && f.kept > 0) {
     const why = over.map((x) => BREACH_WORDS[x]).join(', ');
     out.push(L(`La prévision du trajet, elle, met ce départ hors limites : ${why}.`, `The forecast of the route itself puts this departure outside the limits: ${why}.`));
   }
@@ -257,8 +262,7 @@ export function createFutures(o: FuturesInput): FuturesView {
     root.replaceChildren(
       title(),
       ...(d.stale ? [h('p.futures__note', null, L(`Scénarios hors ligne du ${staleFmt.format(d.fetchedAt)} : ils peuvent avoir changé.`, `Offline scenarios of ${staleFmt.format(d.fetchedAt)}: they may have changed.`))] : []),
-      h('ul.futures__list', null, ...said.map(([lead, ...rest]) => h('li', null, h('strong', null, lead), rest.length ? ` ${rest.join(' ')}` : null))),
-      ...(better ? [betterNode(better, looked)] : []),
+      h('ul.futures__list', null, ...said.map(([lead, ...rest], i) => h('li', null, h('strong', null, lead), ...rest.map((x) => h('p', null, x)), i === 0 && better ? betterNode(better, looked) : null))),
       h('p.futures__note', null, caution(d.ensemble, counted, looked)),
       h('details.futures__more', null, h('summary', null, L('D’où vient ce compte', 'Where this count comes from')), ...explain(d).map((x) => h('p', null, x)))
     );
@@ -272,7 +276,7 @@ export function createFutures(o: FuturesInput): FuturesView {
       'p.futures__better',
       null,
       h('span', null, L(`Le départ ${when} tient dans ${f.kept} scénarios sur ${f.total}.`, `The ${when} departure holds in ${f.kept} of ${f.total} scenarios.`)),
-      h('button.btn', { type: 'button', 'data-testid': 'futures-take', onclick: () => o.onTake(f.departureMs) }, icon(ICONS.check), L(`Partir à ${when}`, `Leave at ${when}`))
+      h('button.btn', { type: 'button', 'data-testid': 'futures-take', onclick: () => o.onTake(f.departureMs) }, icon(ICONS.check), sameDay(f.departureMs, looked) ? L(`Partir à ${when}`, `Leave at ${when}`) : L(`Partir ${when}`, `Leave ${when}`))
     );
   }
 

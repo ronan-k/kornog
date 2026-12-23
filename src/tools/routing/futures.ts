@@ -177,6 +177,8 @@ export interface Futures {
   kept: number;
   /** What breaks first most often in the others, and the middle one of those. */
   first: (Break & { count: number }) | null;
+  /** Scenarios that reach the end. */
+  arrived: number;
   /** Arrivals of eight scenarios out of ten, among those that arrive. */
   arrivals: [number, number] | null;
   /** Strongest gust of the passage, the same way; `gustMaxKn`: in the worst scenario. */
@@ -223,7 +225,7 @@ const spread = (values: number[]): [number, number] | null => {
 };
 
 export function countFutures(departureMs: number, runs: ScenarioRun[], limits: DepartureLimits): Futures {
-  const none: Futures = { departureMs, total: runs.length, kept: 0, first: null, arrivals: null, gustKn: null, gustMaxKn: null, gustUnchecked: false, waveUnchecked: false, beyond: true };
+  const none: Futures = { departureMs, total: runs.length, kept: 0, arrived: 0, first: null, arrivals: null, gustKn: null, gustMaxKn: null, gustUnchecked: false, waveUnchecked: false, beyond: true };
   if (!runs.length || runs.some((r) => r.beyond)) return none;
   const breaks = runs.map((r) => firstBreak(r, limits)).filter((b): b is Break => b !== null);
   const kinds = new Map<BreakKind, Break[]>();
@@ -236,6 +238,7 @@ export function countFutures(departureMs: number, runs: ScenarioRun[], limits: D
     ...none,
     beyond: false,
     kept: runs.length - breaks.length,
+    arrived: arrived.length,
     first: main ? { ...byTime[(main.length - 1) >> 1], count: main.length } : null,
     arrivals: spread(arrived.map((d) => d.etaMs)),
     gustKn: spread(gusts),
