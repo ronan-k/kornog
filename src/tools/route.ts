@@ -56,7 +56,7 @@ import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/ti
 import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
 import { CurrentGrid, currentGridRequest, fetchCurrentGrid } from './routing/current';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
-import { departureCandidates, departureLimits, evaluateDeparture, evaluatePlan, judge, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type DepartureOk, type GustFn } from './routing/departures';
+import { departureCandidates, departureLimits, evaluateDeparture, evaluatePlan, judge, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type DepartureOk, type GustFn, type JudgedOk } from './routing/departures';
 import { isDark, legNodes, lightSentence, passageLight } from './routing/daylight';
 import { arrivalDoubt, lightInDoubt, WITHOUT_STREAM, type ArrivalDoubt } from './arrival';
 import { portEnds } from './port-access-view';
