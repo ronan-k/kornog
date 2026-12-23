@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UNITS } from '../../src/data/units';
 import { destination, KM_PER_NM } from '../../src/tools/geo';
+import { DEFAULT_STATE, Store } from '../../src/state/store';
 import { Navigator } from '../../src/tools/nav';
 import { loadSession } from '../../src/tools/nav-session';
 import type { LiveState } from '../../src/tools/position';
@@ -326,5 +327,35 @@ describe('Navigator: one arrival hour', () => {
     }
     // 1 NM done at 10:15, 5 left at 4 kn: 11:30
     expect(text(s.nav, 'nav-eta-end')).toBe(hm('2026-12-22T11:30:00Z'));
+  });
+});
+
+describe('Navigator on a map whose tiles do not come', () => {
+  const onMap = (nav: Navigator, map: unknown) => Object.assign((nav as unknown as { ctx: object }).ctx, { map: { getBearing: () => 0, easeTo: vi.fn(), ...(map as object) }, store: new Store(DEFAULT_STATE) });
+  it('draws the route at once: a style still waiting for its tiles takes layers', () => {
+    const { nav } = setup();
+    const added: string[] = [];
+    const map = {
+      // What MapLibre answers as long as one tile of the basemap is awaited
+      isStyleLoaded: () => false,
+      getSource: () => undefined,
+      getLayer: () => undefined,
+      addSource: vi.fn(),
+      addLayer: (l: { id: string }) => added.push(l.id),
+      on: vi.fn(),
+      off: vi.fn()
+    };
+    onMap(nav, map);
+    nav.start(POINTS);
+    expect(added).toHaveLength(3);
+    nav.stop();
+  });
+
+  it('waits for the next style when there is none', () => {
+    const { nav } = setup();
+    const on = vi.fn();
+    onMap(nav, { isStyleLoaded: () => false, getSource: () => undefined, getLayer: () => undefined, addSource: () => { throw new Error('Style is not done loading.'); }, on, off: vi.fn() });
+    expect(() => nav.start(POINTS)).not.toThrow();
+    expect(on).toHaveBeenCalledWith('style.load', expect.any(Function));
   });
 });

@@ -16,7 +16,7 @@ import type { Store } from '../state/store';
 import { addChartProtocols } from '../layers/chart-tiles';
 import { basemapView } from './chart-view';
 import { setWaterMap } from './water-tiles';
-import { loadBasemap, setPoleFade } from './basemap';
+import { openBasemap, setPoleFade } from './basemap';
 import { watchBasemapTiles } from './tile-fallback';
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
@@ -31,14 +31,15 @@ export function webgl2Available(): boolean {
   }
 }
 
-export async function createMap(container: HTMLElement, store: Store, dark: boolean): Promise<MapLibreMap> {
+/** `late`: the map is there with our plain style; resolves when the real one can be put in its place (see openBasemap). */
+export async function createMap(container: HTMLElement, store: Store, dark: boolean): Promise<{ map: MapLibreMap; late: Promise<void> | null }> {
   if (!protocolAdded) {
     maplibregl.addProtocol('om', omProtocol as Parameters<typeof maplibregl.addProtocol>[1]);
     addChartProtocols(maplibregl.addProtocol);
     protocolAdded = true;
   }
   const s = store.get();
-  const style = await loadBasemap(dark, basemapView(s));
+  const { style, late } = await openBasemap(dark, basemapView(s));
   const map = new maplibregl.Map({
     container,
     style,
@@ -67,7 +68,7 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
   if (s.projection === 'globe') map.setProjection({ type: 'globe' });
   setPoleFade(map, s.projection === 'globe');
   bindCamera(map, store);
-  return map;
+  return { map, late };
 }
 
 /** Keep the state's camera in sync with the map, both ways. */

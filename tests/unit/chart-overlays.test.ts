@@ -299,4 +299,34 @@ describe('coast of the chart when basemap tiles fail', () => {
     vi.advanceTimersByTime(500);
     expect(states.at(-1)!.coast).toBeUndefined();
   });
+
+  it('says that the basemap has not come when no tile of it has answered, and paints all of the chart as unknown', async () => {
+    vi.useFakeTimers();
+    const { map, tile, last } = await chart();
+    const setData = vi.fn();
+    Object.assign(map, { getSource: (id: string) => (id === 'openmaptiles' ? { type: 'vector' } : id === CHART_UNREAD ? { setData } : undefined) });
+    vi.advanceTimersByTime(1000);
+    expect(last().coast).toBeUndefined();
+    vi.advanceTimersByTime(3000);
+    expect(last().coast).toBe('late');
+    const [[west]] = setData.mock.calls.at(-1)![0].features[0].geometry.coordinates;
+    expect(west[0]).toBe(-180);
+    expect(coastNote(last())).toContain('ni la terre ni la mer');
+    tile('sourcedata', 'loaded', 0);
+    vi.advanceTimersByTime(500);
+    expect(last().coast).toBeUndefined();
+    expect(setData.mock.calls.at(-1)![0].features).toEqual([]);
+  });
+
+  it('asks again for the address of the tiles when the network returns', async () => {
+    let online: (s: string) => void = () => undefined;
+    const store = new Store({ ...DEFAULT_STATE, layer: 'chart' });
+    const m = fakeMap(await loadBasemap(false, { chart: true }));
+    const setUrl = vi.fn();
+    Object.assign(m.map, { getStyle: () => ({ sources: { openmaptiles: { type: 'vector', url: 'x' } } }), getSource: (id: string) => (id === 'openmaptiles' ? { type: 'vector', url: 'x', setUrl } : undefined) });
+    const connectivity = { subscribe: (l: (s: string) => void) => ((online = l), () => undefined), onConfirmed: () => () => undefined, confirmedOffline: false, state: 'online', reportSuccess: () => undefined, reportFailure: () => undefined };
+    new ChartOverlays({ store, settings: { dark: () => false }, connectivity } as never, m.map as never);
+    online('online');
+    expect(setUrl).toHaveBeenCalledWith('x');
+  });
 });

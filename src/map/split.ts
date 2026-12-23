@@ -15,7 +15,7 @@ import { getLayer } from '../layers/registry';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { ModelPicker } from '../ui/model-picker';
-import { WEATHER_ANCHOR, loadBasemap, setPoleFade } from './basemap';
+import { WEATHER_ANCHOR, loadBasemap, openBasemap, setPoleFade, type OpenedBasemap } from './basemap';
 import { basemapView } from './chart-view';
 import { watchBasemapTiles } from './tile-fallback';
 
@@ -120,9 +120,10 @@ export class SplitView {
     // The right-hand map's basemap is part of the wait; its weather layers report themselves
     this.ctx.loading.begin('split-basemap');
     const view = basemapView(this.ctx.store.get());
-    let style: Awaited<ReturnType<typeof loadBasemap>>;
+    const dark = this.ctx.settings.dark();
+    let opened: OpenedBasemap;
     try {
-      style = await loadBasemap(this.ctx.settings.dark(), view);
+      opened = await openBasemap(dark, view);
     } catch (e) {
       this.ctx.loading.fail('split-basemap');
       throw e;
@@ -134,7 +135,7 @@ export class SplitView {
     }
     const mapB = new maplibregl.Map({
       container,
-      style,
+      style: opened.style,
       center: mapA.getCenter(),
       zoom: mapA.getZoom(),
       bearing: mapA.getBearing(),
@@ -147,7 +148,8 @@ export class SplitView {
     watchBasemapTiles(mapB);
     try {
       await new Promise<void>((r) => {
-        mapB.once('load', () => r());
+        // Not `load`, which waits for every tile
+        mapB.once('style.load', () => r());
         mapB.once('remove', () => r());
       });
     } finally {
@@ -183,6 +185,18 @@ export class SplitView {
         chart.rebuild();
       })
     );
+    void opened.late?.then(async () => {
+      if (this.mapB !== mapB) return;
+      const now = basemapView(this.ctx.store.get());
+      const real = await loadBasemap(dark, now);
+      if (this.mapB !== mapB) return;
+      mapB.once('style.load', () => {
+        setPoleFade(mapB, this.ctx.store.get().projection === 'globe');
+        this.controllerB?.rebuild();
+        chart.rebuild(now);
+      });
+      mapB.setStyle(real, { diff: false });
+    });
     this.controllerB.subscribe((s) => {
       const failed = s.kind === 'unavailable' || s.kind === 'error';
       this.label.textContent = failed ? (s.reason ?? L('Données indisponibles', 'Data unavailable')) : s.kind === 'ready' ? `${s.model.resolution}` : L('chargement…', 'loading…');

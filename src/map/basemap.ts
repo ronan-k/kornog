@@ -276,8 +276,8 @@ export function restyle(map: Restylable, from: StyleSpecification, to: StyleSpec
 
 /** Show the weather or the chart look on a map whose basemap is loaded. */
 export function setBasemapView(map: Restylable, dark: boolean, from: BasemapView, to: BasemapView): void {
-  const raw = cache.get(dark ? 'dark' : 'light');
-  if (raw) restyle(map, prepareStyle(structuredClone(raw), dark, from), prepareStyle(structuredClone(raw), dark, to));
+  const raw = cache.get(dark ? 'dark' : 'light') ?? PLAIN_STYLE;
+  restyle(map, prepareStyle(structuredClone(raw), dark, from), prepareStyle(structuredClone(raw), dark, to));
 }
 
 type Source = StyleSpecification['sources'][string];
@@ -318,9 +318,8 @@ const cache = new Map<string, StyleSpecification>();
 class Stalled extends Error {}
 const STALLED_MS = 15_000;
 
-async function fetchStyle(url: string): Promise<StyleSpecification> {
-  const give = new AbortController();
-  const timer = setTimeout(() => give.abort(new Stalled(L('Le fond de carte ne répond pas', 'The base map does not answer'))), STALLED_MS);
+async function fetchStyle(url: string, patience = STALLED_MS, give = new AbortController()): Promise<StyleSpecification> {
+  const timer = setTimeout(() => give.abort(new Stalled(L('Le fond de carte ne répond pas', 'The base map does not answer'))), patience);
   try {
     const r = await fetch(url, { signal: give.signal });
     if (!r.ok) throw new Error(L(`Fond de carte indisponible (${r.status})`, `Base map unavailable (${r.status})`));
@@ -340,8 +339,98 @@ export async function loadBasemap(dark: boolean, view: BasemapView = {}): Promis
     });
     cache.set(key, style);
   }
+  return dress(style, dark, view);
+}
+
+function dress(raw: StyleSpecification, dark: boolean, view: BasemapView): StyleSpecification {
   const region = regionProvider();
-  return prepareStyle(region ? pinStyle(style, region) : structuredClone(style), dark, view);
+  return prepareStyle(region ? pinStyle(raw, region) : structuredClone(raw), dark, view);
+}
+
+/**
+ * What the map opens on while the basemap service has not answered: our own colours, and the water of
+ * its tiles, which a saved region or the browser may hold. Same source and layer names as the real
+ * style. No name of a place: names need glyphs of the same service, and a tile waits for them.
+ */
+const PLAIN_STYLE: StyleSpecification = {
+  version: 8,
+  // For the depth figures, on a source of their own
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  sources: { openmaptiles: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
+  layers: [
+    { id: 'background', type: 'background', paint: {} },
+    { id: 'water', type: 'fill', source: 'openmaptiles', 'source-layer': 'water', paint: { 'fill-antialias': true } }
+  ]
+};
+
+/** The map does not wait longer than this for its real style. */
+export const OPEN_WAIT_MS = 1200;
+/** One request of the search that goes on behind: a weak signal can take a minute and still answer. */
+const PATIENT_MS = 60_000;
+const RETRY_FIRST_MS = 5000;
+const RETRY_MAX_MS = 60_000;
+
+const searches = new Map<string, Promise<void>>();
+/** Told when a request ends without a style: the map opens at once then. */
+const refused = new Set<(key: string) => void>();
+
+/** Resolves once the style is there, however long it takes. */
+function searchStyle(key: 'light' | 'dark'): Promise<void> {
+  let search = searches.get(key);
+  if (!search) {
+    search = keepAsking(key).finally(() => searches.delete(key));
+    searches.set(key, search);
+  }
+  return search;
+}
+
+async function keepAsking(key: 'light' | 'dark'): Promise<void> {
+  for (let wait = RETRY_FIRST_MS; !cache.has(key); wait = Math.min(2 * wait, RETRY_MAX_MS)) {
+    let back = () => {};
+    // A request made before the network came back may hang on the dead connection
+    const online = new Promise<void>((resolve) => (back = resolve));
+    const give = new AbortController();
+    const onOnline = () => (give.abort(new Stalled('online')), back());
+    addEventListener('online', onOnline);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      cache.set(key, await fetchStyle(BASEMAP_URLS[key], PATIENT_MS, give));
+    } catch {
+      for (const l of refused) l(key);
+      await Promise.race([online, new Promise((resolve) => (timer = setTimeout(resolve, wait)))]);
+    } finally {
+      clearTimeout(timer);
+      removeEventListener('online', onOnline);
+    }
+  }
+}
+
+export interface OpenedBasemap {
+  style: StyleSpecification;
+  /** The style is the plain one: resolves when `loadBasemap` can give the real one. Null when it is the real one. */
+  late: Promise<void> | null;
+}
+
+/** A style to draw on now. Never fails and never waits long: nothing at sea may hang on the basemap service. */
+export async function openBasemap(dark: boolean, view: BasemapView = {}): Promise<OpenedBasemap> {
+  const key = dark ? 'dark' : 'light';
+  let late: Promise<void> | null = null;
+  if (!cache.has(key)) {
+    late = searchStyle(key);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onRefused: (k: string) => void = () => {};
+    await Promise.race([
+      late,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, OPEN_WAIT_MS);
+        refused.add((onRefused = (k) => k === key && resolve()));
+      })
+    ]);
+    clearTimeout(timer);
+    refused.delete(onRefused);
+  }
+  const real = cache.get(key);
+  return { style: dress(real ?? PLAIN_STYLE, dark, view), late: real ? null : late };
 }
 
 /** The polar blend belongs to the globe only: in Mercator the field simply ends at the map edge. */

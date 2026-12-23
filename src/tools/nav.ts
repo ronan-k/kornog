@@ -202,7 +202,12 @@ export class Navigator {
     document.documentElement.dataset.navigating = 'on';
     const map = this.ctx.map;
     if (map) {
-      if (map.isStyleLoaded()) this.addLayers();
+      // Not `isStyleLoaded`: it says no as long as one tile is awaited, minutes on a weak network
+      try {
+        this.addLayers();
+      } catch {
+        // no style yet: the next one draws the route
+      }
       map.on('style.load', this.onStyle);
     }
     this.unsub = this.live.subscribe((s) => this.onLive(s));

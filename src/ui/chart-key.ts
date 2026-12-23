@@ -47,6 +47,7 @@ export function marksNote({ marks }: DepthState): string {
 
 /** What to know about the coastline on screen; empty when it is drawn at the detail the scale asks for. */
 export function coastNote({ coast }: DepthState): string {
+  if (coast === 'late') return L('Zone grise : la carte n’est pas encore arrivée. Ce gris n’est ni la terre ni la mer. Elle s’affichera dès qu’elle sera là.', 'Grey area: the chart has not arrived yet. This grey is neither land nor sea. It will show as soon as it is here.');
   if (coast === 'none') return L('Zone grise : pas de carte ici (ni connexion, ni zone enregistrée). Ce gris n’est ni la terre ni la mer.', 'Grey area: no chart here (no connection, and no saved area). This grey is neither land nor sea.');
   if (coast === 'coarse') return L('Carte peu détaillée ici : cet endroit n’est pas enregistré à cette échelle. Trait de côte approximatif, des îles et des roches peuvent manquer.', 'Chart with little detail here: this place is not saved at this scale. The coastline is approximate; islands and rocks may be missing.');
   return '';

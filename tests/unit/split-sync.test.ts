@@ -5,7 +5,7 @@ type Status = { kind: string; reason?: string; model?: { resolution: string } };
 const { maps, controllers, pending, FakeMap, FakeController } = vi.hoisted(() => {
   const maps: FakeMap[] = [];
   const controllers: FakeController[] = [];
-  const pending = { resolvers: [] as Array<() => void> };
+  const pending = { resolvers: [] as Array<() => void>, late: null as Promise<void> | null };
 
   class FakeMap {
     removed = false;
@@ -34,6 +34,7 @@ const { maps, controllers, pending, FakeMap, FakeController } = vi.hoisted(() =>
       return 0;
     }
     resize() {}
+    setStyle = vi.fn();
     setProjection() {}
     remove() {
       this.removed = true;
@@ -44,6 +45,7 @@ const { maps, controllers, pending, FakeMap, FakeController } = vi.hoisted(() =>
   class FakeController {
     disposed = false;
     retry = vi.fn();
+    rebuild = vi.fn();
     listener?: (s: Status) => void;
     constructor() {
       controllers.push(this);
@@ -78,7 +80,8 @@ vi.mock('../../src/layers/chart-overlays', () => ({
 vi.mock('../../src/map/basemap', () => ({
   WEATHER_ANCHOR: 'anchor',
   setPoleFade: () => undefined,
-  loadBasemap: () => new Promise((res) => pending.resolvers.push(() => res({ version: 8, sources: {}, layers: [] })))
+  loadBasemap: async () => ({ version: 8, sources: {}, layers: [], metadata: 'real' }),
+  openBasemap: () => new Promise((res) => pending.resolvers.push(() => res({ style: { version: 8, sources: {}, layers: [] }, late: pending.late })))
 }));
 
 import { SplitView } from '../../src/map/split';
@@ -114,6 +117,7 @@ beforeEach(() => {
   maps.length = 0;
   controllers.length = 0;
   pending.resolvers = [];
+  pending.late = null;
   document.body.innerHTML = '';
 });
 
@@ -129,7 +133,7 @@ describe('SplitView sync across the basemap load', () => {
     await finishBasemap(0);
     await finishBasemap(1);
     const created = maps.filter((m) => m !== ctx.map);
-    for (const m of created) m.fire('load');
+    for (const m of created) m.fire('style.load');
     await tick();
     expect(created.filter((m) => !m.removed)).toHaveLength(1);
     expect(controllers).toHaveLength(1);
@@ -152,7 +156,7 @@ describe('SplitView sync across the basemap load', () => {
     await finishBasemap(0);
     const mapB = maps.find((m) => m !== ctx.map)!;
     setSplit(null);
-    mapB.fire('load');
+    mapB.fire('style.load');
     await tick();
     expect(mapB.removed).toBe(true);
     expect(controllers).toHaveLength(0);
@@ -166,7 +170,7 @@ describe('SplitView sync across the basemap load', () => {
     setSplit({ model: 'x' });
     await finishBasemap(0);
     await finishBasemap(1);
-    for (const m of maps.filter((x) => x !== ctx.map)) m.fire('load');
+    for (const m of maps.filter((x) => x !== ctx.map)) m.fire('style.load');
     await tick();
     expect(controllers).toHaveLength(1);
     expect(maps.filter((m) => m !== ctx.map && !m.removed)).toHaveLength(1);
@@ -180,7 +184,7 @@ describe('SplitView status label', () => {
     view.el.append(Object.assign(document.createElement('div'), { className: 'split__map' }));
     await tick();
     await finishBasemap(0);
-    maps.find((m) => m !== ctx.map)!.fire('load');
+    maps.find((m) => m !== ctx.map)!.fire('style.load');
     await tick();
     return { view, controller: controllers[0] };
   }
@@ -204,5 +208,24 @@ describe('SplitView status label', () => {
     controller.listener!({ kind: 'ready', model: { resolution: '1,3 km' } });
     expect(view.el.querySelector('.split__status')!.textContent).toBe('1,3 km');
     expect(retry.hidden).toBe(true);
+  });
+
+  it('opens on the plain style, then takes the real basemap and draws its weather again', async () => {
+    let came = () => {};
+    pending.late = new Promise((r) => (came = r));
+    const { ctx } = makeCtx();
+    new SplitView(ctx as never, document.createElement('div'), {} as never).el.append(Object.assign(document.createElement('div'), { className: 'split__map' }));
+    await tick();
+    await finishBasemap(0);
+    const mapB = maps.find((m) => m !== ctx.map)!;
+    mapB.fire('style.load');
+    await tick();
+    expect(controllers).toHaveLength(1);
+    came();
+    await tick();
+    expect(mapB.setStyle).toHaveBeenCalledWith(expect.objectContaining({ metadata: 'real' }), { diff: false });
+    mapB.fire('style.load');
+    await tick();
+    expect(controllers[0].rebuild).toHaveBeenCalledTimes(1);
   });
 });

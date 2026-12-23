@@ -11,6 +11,7 @@ import { h } from './dom';
 
 /** What to know about the coastline under the weather colours; empty when it is drawn as the scale asks. */
 export function weatherCoastNote({ coast }: Pick<DepthState, 'coast'>): string {
+  if (coast === 'late') return L('Fond de carte pas encore arrivé\u00a0: côtes et îles ne sont pas dessinées. Il s’affichera dès qu’il sera là.', 'The base map has not arrived yet: coasts and islands are not drawn. It will show as soon as it is here.');
   if (coast === 'none') return L('Pas de fond de carte ici (ni connexion, ni zone enregistrée)\u00a0: côtes et îles ne sont pas dessinées sous les couleurs.', 'No base map here (no connection, and no saved area): coasts and islands are not drawn under the colours.');
   if (coast === 'coarse') return L('Fond de carte peu détaillé ici (pas enregistré à cette échelle)\u00a0: trait de côte approximatif, des îles peuvent manquer.', 'Base map with little detail here (not saved at this scale): the coastline is approximate; islands may be missing.');
   return '';

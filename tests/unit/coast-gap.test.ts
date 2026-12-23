@@ -24,6 +24,7 @@ describe('the weather view without a base map', () => {
   it('says the coast is missing, or drawn coarse, and nothing when it is there', () => {
     expect(weatherCoastNote({ coast: 'none' })).toMatch(/côtes et îles ne sont pas dessinées/);
     expect(weatherCoastNote({ coast: 'coarse' })).toMatch(/approximatif/);
+    expect(weatherCoastNote({ coast: 'late' })).toMatch(/pas encore arrivé.*ne sont pas dessinées/);
     expect(weatherCoastNote({})).toBe('');
   });
 

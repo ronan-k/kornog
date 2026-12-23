@@ -23,7 +23,7 @@ import { EarlyWeather, type EarlyStart } from './data/early';
 import { PointClient } from './data/point-client';
 import { RunResolver, storedRunsProvider } from './data/runs';
 import { nearName } from './data/near-name';
-import { WEATHER_ANCHOR, loadBasemap, setBasemapRegionProvider, setPoleFade } from './map/basemap';
+import { WEATHER_ANCHOR, loadBasemap, openBasemap, setBasemapRegionProvider, setPoleFade } from './map/basemap';
 import { firstWeather } from './layers/first-weather';
 import { basemapView, offerChartAtSea } from './map/chart-view';
 import { flyTo } from './map/map';
@@ -580,6 +580,8 @@ async function boot() {
   chrome.append(offlineDialog.el);
   if (offlineAsked) offlineDialog.open();
 
+  /** Set while our plain style stands in for the basemap (see openBasemap). */
+  let basemapLate: Promise<void> | null = null;
   const noMap = !webgl2Available();
   if (noMap) {
     document.documentElement.dataset.nomap = '';
@@ -587,7 +589,9 @@ async function boot() {
     chrome.hidden = true;
   } else {
     try {
-      ctx.map = await createMap(mapHost, store, settings.dark());
+      const opened = await createMap(mapHost, store, settings.dark());
+      ctx.map = opened.map;
+      basemapLate = opened.late;
     } catch (e) {
       console.error(e);
       notices.show({ id: 'basemap', kind: 'error', text: L('Le fond de carte n’a pas pu être chargé. Vérifiez la connexion puis rechargez la page.', 'The base map could not be loaded. Check the connection, then reload the page.'), actions: [{ label: L('Recharger', 'Reload'), run: () => location.reload() }] });
@@ -841,7 +845,8 @@ async function boot() {
       ctx.loading.begin('basemap');
       try {
         const view = basemapView(store.get());
-        const style = await loadBasemap(target, view);
+        // The plain style has nothing to keep: another plain one may take its place
+        const { style, late } = basemapLate ? await openBasemap(target, view) : { style: await loadBasemap(target, view), late: null };
         if (mine !== swapSeq) return;
         // Listen before setStyle so a fast style load cannot be missed
         const loaded = new Promise<void>((resolve) => map.once('style.load', () => resolve()));
@@ -849,6 +854,8 @@ async function boot() {
         await loaded;
         if (mine !== swapSeq) return;
         shown = target;
+        basemapLate = late;
+        takeBasemapWhenItComes();
         setPoleFade(map, store.get().projection === 'globe');
         notices.dismiss('basemap-swap');
         rebuildOverlays(view);
@@ -864,6 +871,11 @@ async function boot() {
         else ctx.loading.end('basemap');
       }
     };
+    const takeBasemapWhenItComes = () => {
+      const awaited = basemapLate;
+      void awaited?.then(() => void (awaited === basemapLate && swapTheme(requested)));
+    };
+    takeBasemapWhenItComes();
     const onTheme = () => {
       applyTheme(settings);
       if (settings.dark() === requested) return;

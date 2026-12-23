@@ -25,14 +25,17 @@ export interface DepthState {
   spacingM: number;
   /** Where the sea marks on screen come from; absent when none are shown. */
   marks?: MarkSource;
-  /** How the coastline on screen falls short of the scale, in either view; absent when it does not. */
-  coast?: Exclude<CoastState, 'exact'>;
+  /** How the coastline on screen falls short of the scale, in either view; `late`: nothing of the basemap has come yet. Absent when it does not. */
+  coast?: Exclude<CoastState, 'exact'> | 'late';
 }
 
 /** Room between two figures, pixels. */
 const SOUNDING_GAP = 78;
 const SOUNDINGS_MIN_ZOOM = 10;
 const SETTLE_MS = 200;
+/** A basemap that has given nothing after this long is said to be missing; it is usually there before. */
+const BASEMAP_LATE_MS = 3000;
+const WHOLE_MAP: FeedTile = { z: 0, x: 0, y: 0 };
 
 export class ChartOverlays {
   private seamarks: SeamarksOverlay;
@@ -52,6 +55,8 @@ export class ChartOverlays {
   private basemap: BasemapWatch;
   private gapsDrawn = '';
   private coastTimer = 0;
+  private lateTimer = 0;
+  private late = false;
   /** Where the boat is, when a position is followed: a tilted chart is judged there. */
   boat: () => { lat: number; lon: number } | null = () => null;
 
@@ -86,6 +91,11 @@ export class ChartOverlays {
         this.coastTimer = window.setTimeout(() => this.readBasemap(), SETTLE_MS);
       })
     );
+    this.lateTimer = window.setTimeout(() => {
+      this.late = true;
+      if (this.basemap.feed.empty) this.reach?.suspect();
+      this.readBasemap();
+    }, BASEMAP_LATE_MS);
     this.sync();
   }
 
@@ -114,6 +124,7 @@ export class ChartOverlays {
     this.seq++;
     clearTimeout(this.timer);
     clearTimeout(this.coastTimer);
+    clearTimeout(this.lateTimer);
     this.map.off('moveend', this.onMove);
     for (const u of this.unsubs) u();
     this.listeners.clear();
@@ -164,8 +175,13 @@ export class ChartOverlays {
     const { feed } = this.basemap;
     const source = this.map.getSource(this.basemap.sourceId() ?? '') as { maxzoom?: number } | undefined;
     const maxZoom = source?.maxzoom ?? FULL_DETAIL_ZOOM;
+    if (this.late && feed.empty) {
+      // The address of the tiles or every tile is still awaited: bare land would be drawn where the sea may be
+      coast = 'late';
+      if (this.view.chart) gaps = [WHOLE_MAP];
+    }
     // Nothing failed and tiles as deep as the service has: nothing to look for, the usual case
-    if (feed.hasFailures || maxZoom < FULL_DETAIL_ZOOM) {
+    else if (feed.hasFailures || maxZoom < FULL_DETAIL_ZOOM) {
       const b = this.map.getBounds();
       const read = feed.stateIn(this.map.getZoom(), { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() }, maxZoom);
       if (read.state !== 'exact') coast = read.state;
@@ -194,6 +210,7 @@ export class ChartOverlays {
   private retry(): void {
     if (this.lost()) return;
     // Basemap tiles that failed stay failed until they are asked for again; each one that loads clears its own mark
+    this.askBasemapAddress();
     const failed = this.basemap.feed.failures();
     const basemap = this.basemap.sourceId();
     if (failed.length && basemap) {
@@ -208,6 +225,18 @@ export class ChartOverlays {
       if (src?.tiles) src.setTiles?.(src.tiles);
     }
     void this.readView();
+  }
+
+  /** Without the address of its tiles the basemap asks for none, and the library does not ask for it twice. */
+  private askBasemapAddress(): void {
+    try {
+      for (const [id, spec] of Object.entries(this.map.getStyle().sources)) {
+        const src = this.map.getSource(id) as { url?: string; tiles?: string[]; setUrl?: (url: string) => void } | undefined;
+        if (spec.type === 'vector' && src?.url && !src.tiles) src.setUrl?.(src.url);
+      }
+    } catch (e) {
+      console.warn('[kornog] basemap address not asked again', e);
+    }
   }
 
   private write(soundings: Sounding[]): void {
