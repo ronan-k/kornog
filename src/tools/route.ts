@@ -55,15 +55,19 @@ import { alongRouteWind, planGrid, seriesFromBlock, WindGrid, type HourlySeries 
 import { CurrentGrid, currentGridRequest, fetchCurrentGrid } from './routing/current';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
 import { departureCandidates, departureLimits, evaluateDeparture, evaluatePlan, judge, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type DepartureOk, type GustFn } from './routing/departures';
-import { isDark, lightSentence, passageLight } from './routing/daylight';
+import { isDark, legNodes, lightSentence, passageLight } from './routing/daylight';
 import { crossings, crossingText, STREAMS_IGNORED, STREAMS_UNDERSTATED, trackNodes, type PassageWind, type RouteNode } from './routing/passages';
 import { fetchRouteWaves } from './routing/waves';
 import { createArriveBefore, latestText, suggestedArrival } from './arrive-before';
-import { renderGates } from './gates-view';
+import { gateText, passageOf, renderGates } from './gates-view';
+import { openBoard, type BoardInput } from './board-view';
+import { loadBoat } from './boat-id';
+import { openShore } from './shore-view';
 import { gateCrossings, gatesOn } from './routing/gates';
 import { fittingDeparture, latestDeparture, MIN_MARGIN_PCT, type Sail } from './routing/timing';
 import { departureLead, limitsText, planLimitsText, renderDepartures, trackNote } from './departure-view';
 import { paddingClearOf } from '../map/fit-padding';
+import '../styles/route-board.css';
 import '../styles/route-coast.css';
 import '../styles/route-tool.css';
 
@@ -340,6 +344,8 @@ interface RouteOption {
   state: Choice['state'];
   body: HTMLElement;
   plan: PlanExport | null;
+  /** What its page to take aboard says, the names and the hour of printing aside. */
+  board: Omit<BoardInput, 'from' | 'to' | 'boatName' | 'nameOf' | 'nowMs'> | null;
   /** The figures of its card. */
   result: { etaMs: number; durationH: number; distKm: number } | null;
   /** What it meets, for the limits; null when it was not sailed at the polars. */
@@ -427,7 +433,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   let coastTimer = 0;
   /** What is followed between the user's points now; null while the coast is being checked. */
   let followed: FollowedRoute | null = null;
-  const newOption = (id: RouteChoice): RouteOption => ({ id, state: 'idle', body: h('div.route__option'), plan: null, result: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null });
+  const newOption = (id: RouteChoice): RouteOption => ({ id, state: 'idle', body: h('div.route__option'), plan: null, board: null, result: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null });
   const options: Record<RouteChoice, RouteOption> = { short: newOption('short'), fast: newOption('fast') };
   /** « Au plus rapide » was pressed here, not only remembered from another day. */
   let pressed = false;
@@ -751,9 +757,38 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     saveBtn.toggleAttribute('data-on', kept);
   }
   const offSaved = saved.subscribe(syncSaved);
-  const shareBtn = h('button.btn', { type: 'button', onclick: () => void shareRoute() }, L('Partager', 'Share'));
+  const shareBtn = h('button.btn', { type: 'button', onclick: () => (chosen().plan ? openShare(!!shareMenu.hidden) : void shareRoute()) }, L('Partager', 'Share'));
+  const shareItem = (text: string, run: () => void) => h('button.btn', { type: 'button', onclick: run }, text);
+  const shareMenu = h('div.route-share', { hidden: true, role: 'group', 'aria-label': L('Partager', 'Share') }, shareItem(L('Lien de la route', 'Link to the route'), () => void shareRoute()), shareItem(L('Fiche de bord, à imprimer', 'Passage sheet, to print'), showBoard), shareItem(L('Prévenir quelqu’un à terre', 'Tell someone ashore'), () => void tellShore()));
+  /** Once there is a plan, the button opens three choices; before, it shares the link. */
+  function openShare(on: boolean) {
+    shareMenu.hidden = !on;
+    if (chosen().plan) shareBtn.setAttribute('aria-expanded', String(on));
+    else shareBtn.removeAttribute('aria-expanded');
+  }
+  function showBoard() {
+    const { board, met } = chosen();
+    if (!board) return;
+    const points = placed();
+    // Judged now: the limits may have changed since the calculation
+    const over = met ? planLimitsText(judge(met, limits()), limits(), units()) : null;
+    openBoard({ ...board, warnings: over ? [{ text: over, danger: true }, ...board.warnings] : board.warnings, from: pointLabel(points[0]), to: pointLabel(points[points.length - 1]), boatName: loadBoat().name, nameOf: (label) => (/^\d+$/.test(label) ? points[Number(label) - 1]?.name : undefined), nowMs: Date.now() }, shareBtn);
+  }
+  async function tellShore() {
+    const { board, plan, id } = chosen();
+    if (!board || !plan) return;
+    const points = placed();
+    const start = points[0];
+    const from = start.here ? (await nameOfPoint(start, ctx.map, mine())) ?? pointLabel({ lat: start.lat, lon: start.lon }) : pointLabel(start);
+    if (stopped || chosen().board !== board) return;
+    const link = routeLink();
+    // Opened hours later, « now » would be another passage: the departure is always written
+    const url = link && !points.some((p) => p.here) ? routeUrl({ ...link, departure: new Date(board.departureMs).toISOString() }) : null;
+    openShore({ model: board.boatModel, from, to: pointLabel(points[points.length - 1]), stops: id === 'fast' ? 0 : points.length - 2, departureMs: board.departureMs, etaMs: board.etaMs, points: plan.points, url }, shareBtn);
+  }
+  const routeUrl = (route: RouteLink | null) => `${location.origin}${location.pathname}?${encodeState({ ...ctx.store.get(), route })}`;
   async function shareRoute() {
-    const url = `${location.origin}${location.pathname}?${encodeState({ ...ctx.store.get(), route: routeLink() })}`;
+    const url = routeUrl(routeLink());
     const hidden = fields.slots().some((p) => p?.here) ? L(' Votre position n’y figure pas : la route partira de la position de qui ouvre le lien.', ' Your position is not in it: the route will start from the position of whoever opens the link.') : '';
     try {
       if ('share' in navigator && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: L(`Itinéraire : ${routeTitle(placed())}`, `Route: ${routeTitle(placed())}`), url });
@@ -771,7 +806,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (!complete()) return null;
     return { points: placed().map((p) => (p.here ? { here: true as const } : p)), ...(when !== 'now' ? { departure: new Date(departure).toISOString() } : {}), ...(chosenId() === 'fast' ? { choice: 'fast' as const } : {}) };
   }
-  const actions = h('div.route-actions', { hidden: true }, navBtn, saveBtn, shareBtn);
+  const actions = h('div.route-actions', { hidden: true }, navBtn, saveBtn, shareBtn, shareMenu);
 
   /** Navigate on the path really followed: the optimised route on screen, else the way round the coast. */
   async function navigate() {
@@ -1231,7 +1266,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     o.abort?.abort();
     o.chart?.destroy();
     clear(o.body);
-    Object.assign(o, { state: 'idle', plan: null, result: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null } satisfies Partial<RouteOption>);
+    Object.assign(o, { state: 'idle', plan: null, board: null, result: null, met: null, seaKnown: false, verdict: null, chart: null, abort: null } satisfies Partial<RouteOption>);
   }
   /** What the figures depend on changed: compute again. */
   function redo() {
@@ -1256,6 +1291,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     renderChoices();
     renderSummaryLine();
     refreshExport();
+    openShare(false);
   }
 
   function choose(id: RouteChoice) {
@@ -1488,6 +1524,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const base = profilePolar(prefs);
     const multiDay = new Date(departure).toDateString() !== new Date(summary.etaMs).toDateString();
     const input = { units: units(), calc, profileLabel: base.label, imported: polarOrigin(prefs) === 'imported', modelBoats: base.boats, edited: isEdited(prefs), settings: sail, marginPct: prefs.marginPct, stepMin: stepMin(), fetchedAt: source.fetchedAt, stale: source.stale, current, coast };
+    const warnings = planWarnings(legs, way, multiDay, !!current);
     const node = renderPlan({
       legs,
       summary,
@@ -1500,7 +1537,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       gates: gatesNode(o, way.nodes, way.sail),
       conditions: o.met,
       placeOf: (label) => (/^\d+$/.test(label) ? placed()[Number(label) - 1]?.name : undefined),
-      warnings: planWarnings(legs, way, multiDay, !!current),
+      warnings,
       onSelect: (leg) => {
         if (!leg) {
           overlay.highlight(null);
@@ -1514,12 +1551,25 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     // Name the models and runs behind the wind, read at the departure as the place forecast does
     const at = legs[0]?.from;
     const line = node.querySelector<HTMLElement>('[data-key="wind"] dd');
-    if (at && line && !source.stale) {
-      void modelsAt(ctx, at, Math.floor(departure / 1000), Math.ceil(summary.etaMs / 1000), Intl.DateTimeFormat().resolvedOptions().timeZone).then((models) => {
-        const row = assumptions({ ...input, models }).find((r) => r.key === 'wind');
+    const models = !at || source.stale ? Promise.resolve(null) : modelsAt(ctx, at, Math.floor(departure / 1000), Math.ceil(summary.etaMs / 1000), Intl.DateTimeFormat().resolvedOptions().timeZone);
+    if (line && !source.stale) {
+      void models.then((told) => {
+        const row = assumptions({ ...input, models: told }).find((r) => r.key === 'wind');
         if (row) line.textContent = row.value;
       });
     }
+    o.board = {
+      boatModel: base.label,
+      legs,
+      ...summary,
+      light: legs.length ? lightSentence(passageLight(legNodes(legs)), timeFmt) : '',
+      units: units(),
+      gates: gateCrossings(way.nodes, { notBeforeMs: Date.now() }).map((c) => gateText(c, passageOf(c, o.met?.passages ?? []), units(), departure)),
+      warnings,
+      fetchedAt: source.fetchedAt,
+      stale: source.stale,
+      models
+    };
     return node;
   }
 

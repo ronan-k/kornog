@@ -22,6 +22,10 @@ const knots = (kn: number, units: UnitPrefs) => streamSpeed(kn / KN_PER_MS, unit
 const over = (r: JudgedOk) => r.breaches.filter((b) => !b.endsWith('Unknown')).map((b) => BREACH_WORDS[b]).join(', ');
 const rough = (p: PassageCrossing | undefined) => !!p && (p.against || p.across || p.windAgainst);
 
+/** What the stream does there at that passage: a route may go through the same pass twice. */
+export const passageOf = (c: GateCrossing, passages: readonly PassageCrossing[]): PassageCrossing | undefined =>
+  passages.filter((x) => x.name === c.gate.name).sort((a, b) => Math.abs((a.fromMs + a.toMs) / 2 - c.atMs) - Math.abs((b.fromMs + b.toMs) / 2 - c.atMs))[0];
+
 /** « Raz de Sein : vous y passez à 14:20, courant contre vous (3,1 nd). Passez entre 11:40 et 12:30. » */
 export function gateText(c: GateCrossing, p: PassageCrossing | undefined, units: UnitPrefs = DEFAULT_UNITS, startMs = c.atMs): string {
   const name = c.gate.name;
@@ -77,7 +81,7 @@ export function renderGates(input: GatesInput): GatesView | null {
   if (!gates.length) return null;
   const units = input.units ?? DEFAULT_UNITS;
   const items = gates.map((c) => {
-    const p = passages.filter((x) => x.name === c.gate.name).sort((a, b) => Math.abs((a.fromMs + a.toMs) / 2 - c.atMs) - Math.abs((b.fromMs + b.toMs) / 2 - c.atMs))[0];
+    const p = passageOf(c, passages);
     const fine = c.state === 'good' && !rough(p);
     return { fine, node: h('li.gates__item', { class: fine ? undefined : 'gates__item--change' }, icon(fine ? ICONS.check : ICONS.alert), h('span', null, gateText(c, p, units, input.startMs))) };
   });

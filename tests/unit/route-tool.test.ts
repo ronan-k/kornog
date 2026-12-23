@@ -83,6 +83,43 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+describe('« Partager » once the route is computed', () => {
+  const button = (t: ReturnType<typeof open>, name: string) => [...t.host.querySelectorAll('button')].find((b) => b.textContent === name)!;
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event('close')); };
+  });
+  it('offers the link, the sheet and the text for someone ashore', async () => {
+    const t = open();
+    await until(() => planOf(t.host));
+    const share = button(t, 'Partager');
+    expect(share.getAttribute('aria-expanded')).toBe('false');
+    expect(t.host.querySelector<HTMLElement>('.route-share')!.hidden).toBe(true);
+    share.click();
+    expect(share.getAttribute('aria-expanded')).toBe('true');
+    expect([...t.host.querySelectorAll('.route-share button')].map((b) => b.textContent)).toEqual(['Lien de la route', 'Fiche de bord, à imprimer', 'Prévenir quelqu’un à terre']);
+
+    button(t, 'Fiche de bord, à imprimer').click();
+    const sheet = document.querySelector('dialog .board')!;
+    expect(sheet.querySelectorAll('tbody tr').length).toBeGreaterThanOrEqual(2);
+    expect(sheet.textContent!.replace(/\s/g, ' ')).toMatch(/10\/14/);
+    document.querySelector<HTMLDialogElement>('dialog')!.close();
+
+    button(t, 'Prévenir quelqu’un à terre').click();
+    const text = document.querySelector('.shore__text')!.textContent!;
+    const eta = t.host.querySelectorAll('.plan__stat--lead dd')[1].textContent!.slice(-5);
+    expect(text).toMatch(new RegExp(`vers ${eta}`));
+    // Leaving « now »: the link carries the hour all the same, whoever opens it later
+    expect(text).toContain('2026-12-22T08');
+    t.close();
+  });
+  it('shares the link at once while there is no plan', () => {
+    const t = open();
+    expect(button(t, 'Partager').hasAttribute('aria-expanded')).toBe(false);
+    t.close();
+  });
+});
+
 describe('charted dangers', () => {
   const across = [{ lat: 48.285, lon: -4.6585 }, { lat: 48.24, lon: -4.6583 }];
   const files = (answer: () => Response) => vi.stubGlobal('fetch', vi.fn(async (u: string | URL) => (String(u).includes('/seamarks/') ? answer() : Promise.reject(new TypeError('no network')))));
