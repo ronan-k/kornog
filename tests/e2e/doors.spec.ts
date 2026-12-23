@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // Few doors, the useful ones first, and nothing further than two taps from the map. Forecasts are mocked.
 
