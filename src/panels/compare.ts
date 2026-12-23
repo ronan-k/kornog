@@ -26,7 +26,8 @@ import {
   type Values
 } from './charts';
 import { fmtConverted, num, yFloor } from './meteogram';
-import { modelWindTable } from './model-wind';
+import { createModelRight, type RightInput } from './model-right';
+import { modelWindTable, type ModelWindTable } from './model-wind';
 import { fetchRun, runText } from './sources';
 
 export const MAX_COMPARE = 6;
@@ -44,6 +45,7 @@ interface CompareData {
   /** Model api id → run initialisation time (UNIX seconds), when known. */
   runs: Record<string, number | null>;
   models: PointModel[];
+  stale: boolean;
 }
 
 /**
@@ -171,9 +173,10 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
       ttlMs: 30 * 60_000
     });
     const runs = Object.fromEntries(await runsP);
-    return { data: { forecast: forecast.data, runs, models }, stale: forecast.stale, fetchedAt: forecast.fetchedAt };
+    return { data: { forecast: forecast.data, runs, models, stale: forecast.stale }, stale: forecast.stale, fetchedAt: forecast.fetchedAt };
   };
 
+  const right = createModelRight(ctx, place);
   const loader = new TabLoader<CompareData>(
     ctx,
     {
@@ -182,7 +185,10 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
       fetch: fetchAll,
       empty: (d) => (!d.forecast.hourly?.time?.length ? L('Pas de prévision disponible pour ce point.', 'No forecast available for this point.') : null),
       onLoaded: (d) => reportZone(cb, d.forecast),
-      draw: (d, body, charts) => drawCompare(ctx, d, body, charts, (sync) => (syncTable = sync))
+      draw: (d, body, charts) => drawCompare(ctx, d, body, charts, (table, input) => {
+          syncTable = table.syncTime;
+          right.show(input, table.note);
+        })
     },
     controls
   );
@@ -193,17 +199,19 @@ export function createCompareTab(ctx: AppContext, place: { lat: number; lon: num
     render: () => loader.render(),
     suspend: () => {
       syncTable = null;
+      right.leave();
       loader.suspend();
     },
     destroy: () => {
       stopTime?.();
       clearTimeout(debounce);
+      right.leave();
       loader.destroy();
     }
   };
 }
 
-async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, charts: ChartGroup, onTable: (sync: () => void) => void): Promise<void> {
+async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, charts: ChartGroup, onTable: (table: ModelWindTable, input: RightInput) => void): Promise<void> {
   const prefs = ctx.settings.get().units;
   const { forecast, models, runs } = d;
   const time = forecast.hourly.time.map(Number);
@@ -231,7 +239,7 @@ async function drawCompare(ctx: AppContext, d: CompareData, body: HTMLElement, c
   // Above the zoom bar, which only moves the charts
   (body.parentElement ?? body).prepend(table.el);
   table.start();
-  onTable(table.syncTime);
+  onTable(table, { of: forecast, time, stale: d.stale, models: models.map((m) => ({ api: m.api, name: shortName(m), speed: get('wind_speed_10m', m), dir: get('wind_direction_10m', m) })) });
 
   const chart = async (title: string, variable: string, kind: UnitKind, transform: (v: Values) => Values, describe: (series: Values[]) => string, rate = false) => {
     const series = models.map((m) => transform(modelSeries(forecast.hourly, variable, m.api, single).map((v) => (v === null ? null : convert(v, kind, prefs)))));

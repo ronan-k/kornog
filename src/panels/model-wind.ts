@@ -59,7 +59,15 @@ export function disagreement(time: number[], models: ModelWind[], now: number, t
   );
 }
 
-export function modelWindTable(ctx: AppContext, time: number[], tz: string, models: ModelWind[]): { el: HTMLElement; start: () => void; syncTime: () => void } {
+export interface ModelWindTable {
+  el: HTMLElement;
+  start: () => void;
+  syncTime: () => void;
+  /** A line above the table and a few words under the name of each model, once they are known. */
+  note: (line: HTMLElement, each: string[]) => void;
+}
+
+export function modelWindTable(ctx: AppContext, time: number[], tz: string, models: ModelWind[]): ModelWindTable {
   const prefs = ctx.settings.get().units;
   const mode = ctx.store.get().palette ?? 'default';
   const surface = token('--color-surface-solid') || '#ffffff';
@@ -70,6 +78,9 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
   const ahead = all.filter((c) => c.t > now - 3600);
   const columns = ahead.length ? ahead : all;
   const unit = unitLabel('speed', prefs);
+
+  let notes: string[] = [];
+  const noteOf = (mi: number) => (notes[mi] ? h('small.model-wind__note', null, notes[mi]) : null);
 
   const syncTime = () => {
     const table = wide.table;
@@ -121,7 +132,7 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
       }
       const rest = view.length - cells.length;
       if (rest > 0) cells.push(h('td.is-absent', { colSpan: rest }, h('span', null, ends[mi] < 0 ? L('Rien pour ce lieu', 'Nothing for this place') : L(`Fin de ${m.name}, ${formatDayHour(time[ends[mi]], tz)}`, `End of ${m.name}, ${formatDayHour(time[ends[mi]], tz)}`))));
-      return row(h('th', { scope: 'row' }, h('span', null, m.name), m.run ? h('small', null, m.run) : null), cells);
+      return row(h('th', { scope: 'row' }, h('span', null, m.name), m.run ? h('small', null, m.run) : null, noteOf(mi)), cells);
     });
     return h(
       'table.wg.wg--models',
@@ -159,5 +170,14 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
       L('Dans chaque case : vent moyen, rafales, provenance du vent. Open-Meteo interpole les heures des modèles dont le pas est de 3 h ou plus. Touchez une colonne pour caler la carte sur cette heure.', 'In each cell: mean wind, gusts, where the wind comes from. Open-Meteo fills in the hours of models with a step of 3 h or more. Tap a column to set the chart to that time.')
     )
   );
-  return { el, start: () => void (columns.length && wide.show(columns, build, 0)), syncTime };
+  const note = (line: HTMLElement, each: string[]) => {
+    notes = each;
+    wide.el.before(line);
+    // The names only: a redraw would take the finger's scroll and the focus
+    [...(wide.table?.tBodies[0]?.rows ?? [])].forEach((r, mi) => {
+      const small = noteOf(mi);
+      if (small) r.cells[0].append(small);
+    });
+  };
+  return { el, note, start: () => void (columns.length && wide.show(columns, build, 0)), syncTime };
 }

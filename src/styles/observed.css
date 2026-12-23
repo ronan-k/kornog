@@ -150,6 +150,27 @@
   color: inherit;
 }
 
+/* Which model was right: one line above the wind of the models */
+.model-right {
+  margin-block-end: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.model-right p {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.model-right p.model-right__limits {
+  margin-block-start: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.model-right a {
+  color: inherit;
+}
+.wg--models tr > th:first-child small.model-wind__note {
+  color: var(--color-text);
+}
+
 /* Stations on the map: a ring and a shadow keep the arrow apart from any colour underneath. */
 .wind-mark {
   position: absolute;
