@@ -111,7 +111,7 @@ test.describe('phone', () => {
     await expect(page.locator('.wg--models')).toBeVisible();
     const choice = page.getByRole('group', { name: 'Interroger les modèles' });
     await choice.getByRole('button', { name: 'Ensembles' }).tap();
-    await expect(page.getByLabel('Seuil de rafales')).toBeVisible();
+    await expect(page.getByTestId('ensemble-advanced')).toBeVisible();
     await expect(page.locator('.wg--models')).toBeHidden();
     await expect(page).toHaveURL(/pt=48\.3,-4\.75,ensembles/);
     await page.reload();

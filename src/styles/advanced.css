@@ -1,5 +1,6 @@
 /* « Réglages avancés »: the same fold at the end of every menu, in the colours of the menu */
 .advanced {
+  min-width: 0;
   border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
 }
 .advanced > summary {
@@ -57,6 +58,8 @@
 }
 /* In the colours of the menu: the cockpit and the race have their own */
 .advanced__reset {
+  max-width: 100%;
+  white-space: normal;
   align-self: flex-start;
   min-height: var(--touch-target);
   border: 1px solid currentColor;

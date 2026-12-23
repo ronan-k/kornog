@@ -72,6 +72,7 @@ for (const phone of [false, true]) {
       await page.goto('./?pt=48.3,-4.75,ensembles');
       const first = page.locator('.point-panel .chart').first();
       await expect(first).toContainText('Rafales > 25 nd : jusqu’à 100 %');
+      await page.getByTestId('ensemble-advanced').locator('summary').click();
       await page.getByLabel('Seuil de rafales').fill('30');
       await page.getByLabel('Seuil de rafales').press('Enter');
       await expect(first).toContainText('Rafales > 30 nd : aucun membre');
@@ -85,6 +86,7 @@ for (const phone of [false, true]) {
       await page.goto('./?pt=48.3,-4.75,window');
       await expect(page.locator('.window-strip__why').nth(1)).toHaveText('trop calme');
       await expect(page.locator('.window-strip__cell.is-danger')).toHaveCount(0);
+      await page.getByTestId('window-advanced').locator('summary').click();
       const own = page.getByLabel('Vent moyen max');
       await own.fill('18');
       await own.press('Enter');

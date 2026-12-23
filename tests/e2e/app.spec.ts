@@ -148,6 +148,7 @@ test('the seamarks come by themselves when zooming in, and the switch turns them
   await expect.poll(() => tiles.length, { timeout: 30_000 }).toBeGreaterThan(0);
   expect(tiles[0]).toMatch(/seamark\/1[1-3]\/\d+\/\d+\.png$/);
   await page.getByRole('button', { name: 'Vent' }).first().click();
+  await page.getByTestId('layers-advanced').locator('summary').click();
   const toggle = page.getByRole('switch', { name: 'Balises et phares (OpenSeaMap)' });
   await expect(toggle).toBeChecked();
   // The switch's input is visually hidden: its label is what a user clicks

@@ -286,6 +286,7 @@
 .nav-hud__field,
 .nav-hud__check {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--space-3);
   min-height: var(--touch-target);
@@ -324,7 +325,11 @@
 .nav-hud__wind-alert .switch input:focus-visible + .switch__track {
   outline: 4px solid var(--cockpit-focus);
 }
+.nav-hud__field {
+  flex-wrap: wrap;
+}
 .nav-hud__field .input {
+  max-width: 100%;
   width: 6rem;
   border-color: var(--cockpit-line);
   background: var(--cockpit-bg);

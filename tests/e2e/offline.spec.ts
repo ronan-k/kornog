@@ -76,6 +76,7 @@ test('a saved region is readable with no network', async ({ page, context }) => 
   await expect(dialog.locator('.offline-dialog__contents')).toContainText('Non compris : les profondeurs');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dialog.png` });
   await dialog.getByLabel('Nom').fill('Rade de Brest');
+  await dialog.getByTestId('offline-advanced').locator('summary').click();
   await dialog.locator('.segmented__opt', { hasText: '24 h' }).click();
   await dialog.getByLabel('Rafales').uncheck();
   await dialog.getByLabel('Vagues').uncheck();
