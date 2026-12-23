@@ -19,6 +19,11 @@ export const DEPTH_ATTRIBUTION = `${L('Profondeurs', 'Depths')} © <a href="http
 /** Id of the layer the weather layers are inserted before. */
 export const WEATHER_ANCHOR = 'kornog-weather-anchor';
 export const COASTLINE = 'kornog-coastline';
+/**
+ * The same tiles, no deeper than zoom 5, for the coast between zooms 6 and 7: at zoom 6 the service cuts
+ * the sea in two along the middle of about twenty tiles, and the cut would be drawn as a shore.
+ */
+export const COAST_SOURCE = 'kornog-coast-5';
 export const POLE_FADE = 'kornog-pole-fade';
 /** Land drawn over the weather field at close zoom, so that the coast separates two surfaces and not two halves of one colour. */
 export const LAND_VEIL = 'kornog-land';
@@ -115,6 +120,11 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
   const isSea = ['in', ['get', 'class'], ['literal', ['ocean', 'sea']]];
   const width = (sea: number[], inland: number[]) =>
     ['interpolate', ['linear'], ['zoom'], 2, ['case', isSea, sea[0], inland[0]], 6, ['case', isSea, sea[1], inland[1]], 10, ['case', isSea, sea[2], inland[2]], 14, ['case', isSea, sea[3], inland[3]]];
+  const base = sources[vectorSource] as { minzoom?: number; maxzoom?: number } | undefined;
+  const uncut = !!base && (base.minzoom ?? 0) <= 5 && (base.maxzoom ?? 14) >= 6;
+  const hiddenAt6 = uncut ? { 'line-opacity': ['step', ['zoom'], 1, 6, 0, 7, 1] } : {};
+  const at6 = (l: LayerSpecification): LayerSpecification[] =>
+    uncut ? [{ ...l, id: `${l.id}-6`, source: COAST_SOURCE, minzoom: 6, maxzoom: 7, paint: { ...l.paint, 'line-opacity': 1 } } as LayerSpecification, l] : [l];
   const coastCasing = {
     id: `${COASTLINE}-casing`,
     type: 'line',
@@ -122,7 +132,7 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
     'source-layer': 'water',
     filter: waterEdge,
     layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': casing, 'line-blur': 0.6, 'line-width': width([1.6, 2.6, 3.6, 4.4], [1, 1.8, 2.6, 3.2]) }
+    paint: { 'line-color': casing, 'line-blur': 0.6, 'line-width': width([1.6, 2.6, 3.6, 4.4], [1, 1.8, 2.6, 3.2]), ...hiddenAt6 }
   } as unknown as LayerSpecification;
   const coastline = {
     id: COASTLINE,
@@ -131,7 +141,7 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
     'source-layer': 'water',
     filter: waterEdge,
     layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': coast, 'line-width': width([0.6, 1, 1.5, 2], [0.4, 0.7, 1, 1.4]) }
+    paint: { 'line-color': coast, 'line-width': width([0.6, 1, 1.5, 2], [0.4, 0.7, 1, 1.4]), ...hiddenAt6 }
   } as unknown as LayerSpecification;
 
   // Past 85 degrees the field stops and the cap colour starts: a hard edge on the globe. Thin rings of the cap
@@ -241,8 +251,8 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
 
   return {
     ...style,
-    sources: { ...sources, ...chartSources, [POLE_FADE]: poleFadeSource as unknown as StyleSpecification['sources'][string] },
-    layers: [...under, veil, anchor, coastCasing, coastline, poleFade, soundings, ...adjusted.slice(firstAbove), seamarksAnchor]
+    sources: { ...sources, ...(uncut ? { [COAST_SOURCE]: { ...base, maxzoom: 5 } as unknown as StyleSpecification['sources'][string] } : {}), ...chartSources, [POLE_FADE]: poleFadeSource as unknown as StyleSpecification['sources'][string] },
+    layers: [...under, veil, anchor, ...at6(coastCasing), ...at6(coastline), poleFade, soundings, ...adjusted.slice(firstAbove), seamarksAnchor]
   };
 }
 

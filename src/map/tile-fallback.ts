@@ -8,6 +8,7 @@
  * the region are never asked for, and the sea keeps the colour of the land. So each failure has the
  * sources looked at again, and what became of every tile is kept for the chart to tell.
  */
+import { COAST_SOURCE } from './basemap';
 import { BasemapFeed, type FeedTile } from './basemap-feed';
 
 interface WatchedMap {
@@ -40,7 +41,7 @@ export function watchBasemapTiles(map: WatchedMap): BasemapWatch {
   let sourceId: string | undefined;
   const onTile = (event: TileEvent | null) => {
     const id = event?.sourceId;
-    if (!event?.tile || id === undefined) return;
+    if (!event?.tile || id === undefined || id === COAST_SOURCE) return;
     if (id !== sourceId) {
       if ((map.getSource?.(id) as { type?: string } | undefined)?.type !== 'vector') return;
       sourceId = id;

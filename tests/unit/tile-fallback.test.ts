@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { COAST_SOURCE } from '../../src/map/basemap';
 import { watchBasemapTiles } from '../../src/map/tile-fallback';
 
 function fakeMap(withUpdate = true) {
@@ -6,7 +7,7 @@ function fakeMap(withUpdate = true) {
   const update = vi.fn();
   const map = {
     on: (_type: never, listener: never) => listeners.push(listener),
-    getSource: (id: string) => (id === 'openmaptiles' ? { type: 'vector' } : id === 'kornog-depth' ? { type: 'raster' } : undefined),
+    getSource: (id: string) => (id === 'openmaptiles' || id === COAST_SOURCE ? { type: 'vector' } : id === 'kornog-depth' ? { type: 'raster' } : undefined),
     ...(withUpdate ? { _update: update } : {})
   };
   const tile = (state: string, sourceId = 'openmaptiles') => ({ sourceId, tile: { state, tileID: { canonical: { z: 10, x: 502, y: 358 } } } });
@@ -35,6 +36,14 @@ describe('watchBasemapTiles', () => {
     fire(tile('errored', 'gone'));
     expect(update).not.toHaveBeenCalled();
     expect(watch.feed.empty).toBe(true);
+  });
+
+  it('never takes the shallow copy that draws the coast around zoom 6 for the basemap', () => {
+    const { map, fire, tile } = fakeMap();
+    const watch = watchBasemapTiles(map);
+    fire(tile('loaded'));
+    fire(tile('loaded', COAST_SOURCE));
+    expect(watch.sourceId()).toBe('openmaptiles');
   });
 
   it('tells its listeners once per change, and a load clears a failure', () => {

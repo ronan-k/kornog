@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StyleSpecification } from 'maplibre-gl';
-import { COASTLINE, POLE_FADE, WEATHER_ANCHOR, loadBasemap, pinStyle, prepareStyle, setBasemapRegionProvider, setPoleFade } from '../../src/map/basemap';
+import { COASTLINE, COAST_SOURCE, POLE_FADE, WEATHER_ANCHOR, loadBasemap, pinStyle, prepareStyle, setBasemapRegionProvider, setPoleFade } from '../../src/map/basemap';
 import type { BasemapRecord } from '../../src/offline/regions';
 
 const style = {
@@ -153,5 +153,30 @@ describe('the basemap speaks French', () => {
     const saved = structuredClone(style);
     (saved.sources.openmaptiles as { attribution?: string }).attribution = 'X';
     expect(credits(saved)).toBe('X');
+  });
+});
+
+describe('the coast around zoom 6', () => {
+  // The service cuts the sea in two along the middle of about twenty tiles of zoom 6 (a line off Bilbao, no shore there)
+  const at = (l: { paint?: unknown }, z: number) => {
+    const [, , before, from, inside, to, after] = (l.paint as { 'line-opacity': [string, unknown, number, number, number, number, number] })['line-opacity'];
+    return z < from ? before : z < to ? inside : after;
+  };
+  it('is drawn from the tiles above, that have no such cut', () => {
+    const out = prepareStyle(structuredClone(style));
+    expect(out.sources[COAST_SOURCE]).toEqual({ ...(out.sources.openmaptiles as object), maxzoom: 5 });
+    for (const id of [COASTLINE, `${COASTLINE}-casing`]) {
+      const own = out.layers.find((l) => l.id === id)!;
+      expect([5.9, 6, 6.9, 7].map((z) => at(own, z))).toEqual([1, 0, 0, 1]);
+      expect(out.layers.find((l) => l.id === `${id}-6`)).toMatchObject({ source: COAST_SOURCE, minzoom: 6, maxzoom: 7 });
+    }
+  });
+  it('stays on the tiles of a saved area that does not hold the ones above', () => {
+    const saved = structuredClone(style);
+    Object.assign(saved.sources.openmaptiles, { minzoom: 6 });
+    const out = prepareStyle(saved);
+    expect(out.sources[COAST_SOURCE]).toBeUndefined();
+    expect(out.layers.filter((l) => l.id.endsWith('-6'))).toEqual([]);
+    expect((out.layers.find((l) => l.id === COASTLINE)!.paint as Record<string, unknown>)['line-opacity']).toBeUndefined();
   });
 });
