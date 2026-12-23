@@ -23,8 +23,11 @@ const NEAR_SLACK_MS = 90 * MIN;
 /** A window is told in steps of five minutes; shorter than ten, nobody can aim at it. */
 const STEP_MS = 5 * MIN;
 const SHORTEST_MS = 10 * MIN;
-/** The hour of passage is known to within this share of the time under way, and never better than five minutes. */
-const TIMING_SHARE = 0.05;
+/**
+ * The hour of passage is known to within this share of the time under way, and never better than five
+ * minutes: half a knot of stream that the plan does not count is a tenth of a cruiser's speed.
+ */
+const TIMING_SHARE = 0.1;
 const TIMING_MIN = 5;
 
 export interface TideWindow {

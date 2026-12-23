@@ -124,7 +124,9 @@ export function leastBadText(r: JudgedOk, limits: DepartureLimits, units: UnitPr
 export function planLimitsText(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS): string | null {
   if (!r.breaches.length) return null;
   const reasons = breachReasons(r, limits, units);
-  const narrows = r.passages.filter((p) => p.against || p.windAgainst || p.across).map((p) => crossingText(p, hm, units));
+  // A pass at the wrong hour is named among the reasons, and told in full in the plan
+  const named = (r.gates ?? []).filter(gateMissed).map((g) => g.gate.name);
+  const narrows = r.passages.filter((p) => (p.against || p.windAgainst || p.across) && !named.includes(p.name)).map((p) => crossingText(p, hm, units));
   const over = r.breaches.some((b) => b !== 'gustUnknown' && b !== 'waveUnknown');
   return glue([over ? L('Ce départ sort des limites :', 'This departure is outside the limits:') : L('Ce départ ne peut pas être vérifié contre les limites :', 'This departure cannot be checked against the limits:'), reasons.length ? `${reasons.join(', ')}.` : '', ...narrows].filter(Boolean).join(' '));
 }
@@ -143,7 +145,8 @@ function breachReasons(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs): 
   return r.breaches.flatMap((b) => said[b]?.() ?? []);
 }
 
-const SHORT: Record<Breach, string> = { wind: L('vent', 'wind'), gust: L('rafales', 'gusts'), wave: L('vagues', 'waves'), night: L('nuit', 'night'), stream: L('courant contraire', 'foul stream'), crossStream: L('courant de travers trop fort', 'cross stream too strong'), windAgainstStream: L('vent contre courant', 'wind against stream'), gate: L('heure du passage', 'hour of the passage'), gustUnknown: L('rafales inconnues', 'gusts unknown'), waveUnknown: L('vagues inconnues', 'waves unknown') };
+/** Each breach in a word or two. */
+export const BREACH_WORDS: Record<Breach, string> = { wind: L('vent', 'wind'), gust: L('rafales', 'gusts'), wave: L('vagues', 'waves'), night: L('nuit', 'night'), stream: L('courant contraire', 'foul stream'), crossStream: L('courant de travers trop fort', 'cross stream too strong'), windAgainstStream: L('vent contre courant', 'wind against stream'), gate: L('heure du passage', 'hour of the passage'), gustUnknown: L('rafales inconnues', 'gusts unknown'), waveUnknown: L('vagues inconnues', 'waves unknown') };
 
 function badge(r: JudgedOk, best: boolean): HTMLElement | null {
   if (best) return h('span.departures__badge.departures__badge--best', null, L('Recommandé', 'Recommended'));
@@ -151,7 +154,7 @@ function badge(r: JudgedOk, best: boolean): HTMLElement | null {
   // Nothing known to be over a limit, but something cannot be checked
   const unknownOnly = r.breaches.every((b) => b.endsWith('Unknown'));
   const overLimit = r.breaches.some((b) => b === 'wind' || b === 'gust' || b === 'wave' || b === 'night');
-  return h('span.departures__badge.departures__badge--over', null, L(`${overLimit ? 'hors limites' : unknownOnly ? 'non vérifiable' : 'déconseillé'} : ${r.breaches.map((b) => SHORT[b]).join(', ')}`, `${overLimit ? 'outside limits' : unknownOnly ? 'cannot be checked' : 'not advised'}: ${r.breaches.map((b) => SHORT[b]).join(', ')}`));
+  return h('span.departures__badge.departures__badge--over', null, L(`${overLimit ? 'hors limites' : unknownOnly ? 'non vérifiable' : 'déconseillé'} : ${r.breaches.map((b) => BREACH_WORDS[b]).join(', ')}`, `${overLimit ? 'outside limits' : unknownOnly ? 'cannot be checked' : 'not advised'}: ${r.breaches.map((b) => BREACH_WORDS[b]).join(', ')}`));
 }
 
 const sub = (text: string) => h('span.departures__sub', null, text);

@@ -112,10 +112,10 @@ describe('a route through a pass', () => {
     expect(c.window!.toMs).toBeLessThan(mid + 2 * H);
   });
   it('a long way from the departure narrows the window, then leaves none', () => {
-    expect(timingErrorMin(1 * H)).toBe(5);
-    expect(timingErrorMin(10 * H)).toBe(30);
+    expect(timingErrorMin(0.5 * H)).toBe(5);
+    expect(timingErrorMin(10 * H)).toBe(60);
     const near = gateCrossings(through(g, 1, mid, 1))[0];
-    const far = gateCrossings(through(g, 1, mid, 6))[0];
+    const far = gateCrossings(through(g, 1, mid, 3))[0];
     expect(far.window!.toMs - far.window!.fromMs).toBeLessThan(near.window!.toMs - near.window!.fromMs);
     const tooFar = gateCrossings(through(g, 1, mid, 20))[0];
     expect(tooFar.state).toBe('tight');

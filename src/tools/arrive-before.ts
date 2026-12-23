@@ -5,7 +5,7 @@
 import { L, LOCALE } from '../i18n';
 import { h, uid } from '../ui/dom';
 import { withMargin } from './polars';
-import type { Breach } from './routing/departures';
+import { BREACH_WORDS } from './departure-view';
 import type { LatestResult } from './routing/timing';
 import '../styles/route-gates.css';
 
@@ -27,19 +27,6 @@ export function suggestedArrival(soonestMs: number): number {
   return six(0) - soonestMs >= 3_600_000 ? six(0) : six(1);
 }
 
-const WHY: Record<Breach, string> = {
-  wind: L('vent', 'wind'),
-  gust: L('rafales', 'gusts'),
-  wave: L('vagues', 'waves'),
-  night: L('nuit', 'night'),
-  stream: L('courant contraire dans un passage', 'foul stream in a narrow passage'),
-  crossStream: L('courant de travers dans un passage', 'cross stream in a narrow passage'),
-  windAgainstStream: L('vent contre courant dans un passage', 'wind against stream in a narrow passage'),
-  gate: L('heure du passage', 'hour of the passage'),
-  gustUnknown: L('rafales inconnues', 'gusts unknown'),
-  waveUnknown: L('vagues inconnues', 'waves unknown')
-};
-
 /** What was found, in one or two sentences. */
 export function latestText(r: LatestResult, byMs: number, marginPct: number): string {
   const { found } = r;
@@ -49,7 +36,7 @@ export function latestText(r: LatestResult, byMs: number, marginPct: number): st
     const late = marginPct > 0 ? L(`, ${time(withMargin(found.departureMs, found.etaMs, marginPct))} avec la marge de ${margin}`, `, ${time(withMargin(found.departureMs, found.etaMs, marginPct))} with the ${margin} margin`) : '';
     return L(`Dernier départ dans vos limites : ${time(found.departureMs)}. Arrivée prévue ${time(found.etaMs)}${late}.`, `Latest departure within your limits: ${time(found.departureMs)}. Expected arrival ${time(found.etaMs)}${late}.`);
   }
-  if (r.inTime > 0) return L(`Aucun départ n’arrive avant ${hm.format(byMs)} dans vos limites : ${r.breaches.slice(0, 3).map((b) => WHY[b]).join(', ')}.`, `No departure arrives before ${hm.format(byMs)} within your limits: ${r.breaches.slice(0, 3).map((b) => WHY[b]).join(', ')}.`);
+  if (r.inTime > 0) return L(`Aucun départ n’arrive avant ${hm.format(byMs)} dans vos limites : ${r.breaches.slice(0, 3).map((b) => BREACH_WORDS[b]).join(', ')}.`, `No departure arrives before ${hm.format(byMs)} within your limits: ${r.breaches.slice(0, 3).map((b) => BREACH_WORDS[b]).join(', ')}.`);
   if (r.soonestMs !== null) {
     const soonest = (sameDay(r.soonestMs, byMs) ? hm : dayHm).format(r.soonestMs);
     return L(`Trop tôt : en partant maintenant ou plus tard, vous arrivez au mieux à ${soonest}${marginPct > 0 ? `, marge de ${margin} comprise` : ''}.`, `Too soon: leaving now or later, the earliest you arrive is ${soonest}${marginPct > 0 ? `, ${margin} margin included` : ''}.`);

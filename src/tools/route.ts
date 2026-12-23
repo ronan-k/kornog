@@ -1183,7 +1183,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     reportNavRoute(plan?.points ?? points, plan?.coast ?? followed?.status);
     lastBtn.hidden = wp.points.length > 0 || !(closedRoute ?? draft);
     // The cards say it better
-    totalLine.classList.toggle('sr-only', complete() && chosen().state === 'ready');
+    totalLine.classList.toggle('sr-only', complete() && (chosen().state === 'ready' || tooLate));
     if (!complete()) {
       const start = !fields.slots()[0];
       totalLine.textContent = wp.points.length
@@ -1337,12 +1337,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     arrive.say(L('Recherche du dernier départ possible…', 'Looking for the latest possible departure…'));
     const none = (text: string, onLimits = false) => {
       tooLate = true;
-      arrive.say('');
+      // Said beside the hour asked, and again where the plan would be
+      arrive.say(text);
       o.state = 'failed';
       clear(o.body);
-      o.body.append(h('div.state.state--error.route__over', { role: 'alert', 'data-testid': 'route-arrive-none' }, text, onLimits ? limitsButton() : null));
+      o.body.append(h('div.state.state--error.route__over', { 'data-testid': 'route-arrive-none' }, text, onLimits ? limitsButton() : null));
       showChosen();
-      if (text) ctx.announce(text);
       return false;
     };
     try {
@@ -1361,7 +1361,6 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         if (!r.found) return none(text, r.inTime > 0);
         departure = r.found.departureMs;
         arrive.say(text);
-        ctx.announce(text);
       }
       depInput.value = localInputValue(departure);
       publish();
@@ -1394,7 +1393,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (view?.wanted && sail) {
       const [mine, planned] = [turn, departure];
       void fittingDeparture(sail, planned, limits(), { notBeforeMs: Date.now(), isCancelled: () => stopped || mine !== turn }).then((found) => {
-        if (!stopped && mine === turn && found?.departureMs !== planned) view.offer(found, planned);
+        if (!stopped && mine === turn && found?.departureMs !== planned) ctx.announce(view.offer(found, planned));
       });
     }
     return view?.root ?? null;
@@ -1434,7 +1433,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     showChosen();
     if (o.state === 'ready' && o === chosen()) {
       // The answer is there: on a phone the fields make room for it, unless one is being used
-      if (!fields.root.contains(document.activeElement)) {
+      if (!fields.root.contains(document.activeElement) && !(when === 'before' && setup.contains(document.activeElement))) {
         setFolded(true);
         if (compact()) {
           askRoom('half');

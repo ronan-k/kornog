@@ -24,6 +24,11 @@ describe('one line per pass', () => {
     const t = say(raz({ atMs: at(12, 5), state: 'good' }), met({ against: false, windAgainst: true, stream: { kn: 2.4, way: 'with', turnMs: null } }));
     expect(t).toContain('Mais vent prévu contre le courant : mer dure.');
   });
+  it('at the hour of the tide, but swept across: never called good', () => {
+    const t = say(raz({ atMs: at(12, 5), state: 'good' }), met({ against: false, across: true, stream: { kn: 3.4, way: 'across', turnMs: null } }));
+    expect(t).toContain('mais courant de travers trop fort pour votre vitesse (3,4 nd)');
+    expect(t).not.toContain('bonne');
+  });
   it('close to the turn, already strong, or too close to the ends', () => {
     expect(say(raz({ state: 'turn' }))).toContain('trop près de la renverse');
     expect(say(raz({ state: 'late' }), met({ against: false, stream: { kn: 5.6, way: 'with', turnMs: null } }))).toContain('courant avec vous mais déjà fort (5,6 nd)');
@@ -62,7 +67,7 @@ describe('the block', () => {
   it('the departure that fits the tide but not the limits is told', () => {
     const v = renderGates({ gates: [raz()], passages: [met()], onLeave: vi.fn() })!;
     v.offer(judged(at(8, 15), ['wind']), at(10, 0));
-    expect(flat(v.root.textContent)).toContain('mais hors de vos limites');
+    expect(flat(v.root.textContent)).toContain('mais hors de vos limites : vent.');
   });
   it('none found: said, without a button', () => {
     const v = renderGates({ gates: [raz()], passages: [met()], onLeave: vi.fn() })!;

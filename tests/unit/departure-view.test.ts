@@ -210,3 +210,13 @@ describe('planLimitsText: the passage plan judged as the departures are', () => 
     expect(of({ maxWaveM: null })).toMatch(/^Ce départ ne peut pas être vérifié contre les limites : vagues inconnues/);
   });
 });
+
+describe('a pass at the wrong hour', () => {
+  it('is named once in the verdict of the plan', () => {
+    const gate = { gate: { name: 'Raz de Sein' }, way: 0, atMs: T0, state: 'against', window: null } as unknown as NonNullable<DepartureOk['gates']>[number];
+    const raz: PassageCrossing = { name: 'Raz de Sein', fromMs: T0, toMs: T0 + H, stream: { kn: 6, way: 'against', turnMs: null }, against: true, windAgainst: false, across: false };
+    const e = ok(0, 4, { passages: [raz], gates: [gate] }) as DepartureOk;
+    const limits = { windMaxKn: 90, gustMaxKn: 90, waveMaxM: 9, daylightOnly: false };
+    expect(planLimitsText(judge(e, limits), limits)!.match(/Raz de Sein/g)).toHaveLength(1);
+  });
+});

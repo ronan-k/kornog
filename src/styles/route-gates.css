@@ -60,8 +60,17 @@
 .gates__sources a {
   color: inherit;
 }
+/* The browser's date field is wider than a phone in large text */
+.arrive :is(.field, .input) {
+  min-width: 0;
+  max-width: 100%;
+}
+.arrive .input {
+  font-size: min(1rem, 6vw);
+}
 .arrive {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 .arrive__note {
