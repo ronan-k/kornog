@@ -217,6 +217,36 @@ describe('PointClient resilience', () => {
     expect((await c.get<{ n: number }>('https://x/t', { cost: 1, ttlMs: 1000 })).data.n).toBe(2);
   });
 
+  it('a request joined by others is asked again for them, once, when the one who started it gives up', async () => {
+    const asked: { signal: AbortSignal; answer: (r: Response) => void }[] = [];
+    const c = new PointClient({
+      cache: new MemoryCache(),
+      storage: new MemStorage(),
+      fetcher: (_u, init) => new Promise((answer, reject) => {
+        const signal = init!.signal!;
+        asked.push({ signal, answer });
+        signal.addEventListener('abort', () => reject(signal.reason));
+      })
+    });
+    const [first, third] = [new AbortController(), new AbortController()];
+    const url = 'https://x/joined';
+    const one = c.get(url, { cost: 1, signal: first.signal }).catch((e) => e.name);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    const two = c.get(url, { cost: 1 });
+    const three = c.get(url, { cost: 1, signal: third.signal }).catch((e) => e.name);
+    const four = c.get(url, { cost: 1 });
+    await new Promise((r) => setTimeout(r));
+    third.abort();
+    first.abort();
+    expect(await one).toBe('AbortError');
+    expect(await three).toBe('AbortError');
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    asked[1].answer(Response.json({ v: 1 }));
+    expect((await two).data).toEqual({ v: 1 });
+    expect((await four).data).toEqual({ v: 1 });
+    expect(asked).toHaveLength(2);
+  });
+
   it('lets a caller abort surface as AbortError, even with a stale entry', async () => {
     const ctl = new AbortController();
     const { c } = await staleClient(async () => {

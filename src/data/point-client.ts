@@ -215,7 +215,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 export class PointClient {
   readonly budget: Budget;
-  private inflight = new Map<string, Promise<Result<unknown>>>();
+  /** With the signal of the caller who started it, which is not that of those who join. */
+  private inflight = new Map<string, { answer: Promise<Result<unknown>>; signal?: AbortSignal }>();
   private listeners = new Set<(e: RateLimitedError) => void>();
 
   constructor(
@@ -254,8 +255,13 @@ export class PointClient {
     if (cached && now - cached.savedAt < (options.ttlMs ?? 30 * 60_000)) {
       return { data: cached.data, stale: this.opts.offline?.() ?? false, fetchedAt: cached.savedAt };
     }
-    const existing = this.inflight.get(url) as Promise<Result<T>> | undefined;
-    return (existing ?? this.ask<T>(url, options, cached)).catch(async (e: unknown) => {
+    const joined = this.inflight.get(url);
+    const again = (e: unknown) => {
+      // The one who started it gave up, not this caller
+      if (!joined?.signal?.aborted || options.signal?.aborted) throw e;
+      return this.join<T>(url, options, cached);
+    };
+    return this.join<T>(url, options, cached).catch(again).catch(async (e: unknown) => {
       // No answer at all: what was kept for a route may still do, as a copy
       const refused = options.signal?.aborted || (e instanceof UpstreamError && e.status < 500);
       const kept = refused ? undefined : await this.opts.cache.near?.<T>(url, options.nearKm);
@@ -264,9 +270,14 @@ export class PointClient {
     });
   }
 
+  /** The request under way for this address, or a new one. */
+  private join<T>(url: string, options: GetOptions, cached: CachedEntry<T> | undefined): Promise<Result<T>> {
+    return (this.inflight.get(url)?.answer as Promise<Result<T>> | undefined) ?? this.ask<T>(url, options, cached);
+  }
+
   private ask<T>(url: string, options: GetOptions, cached: CachedEntry<T> | undefined): Promise<Result<T>> {
     const p = this.fetchAndStore<T>(url, options, cached?.data, cached?.savedAt).finally(() => this.inflight.delete(url));
-    this.inflight.set(url, p as Promise<Result<unknown>>);
+    this.inflight.set(url, { answer: p, signal: options.signal });
     return p;
   }
 
