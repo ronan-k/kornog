@@ -237,6 +237,31 @@
   line-height: 1.4;
 }
 
+/* What changed since the last visit: the unseen sentence keeps the room of the one to come */
+.changes {
+  display: grid;
+  max-width: 75ch;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+.changes[hidden] {
+  display: none;
+}
+.changes > span {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+.changes__room {
+  visibility: hidden;
+}
+.changes__text {
+  font-weight: var(--font-weight-medium);
+}
+.changes__text.is-waiting {
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-muted);
+}
+
 .ribbon {
   display: grid;
   gap: 1px;

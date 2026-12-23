@@ -7,15 +7,17 @@ import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { fetchSpots, MAX_SPOTS, peekSpots, spotList, type Spot, type SpotsAnswer } from '../data/spots';
 import { formatNumber, formatValue } from '../data/units';
-import type { HomePort } from '../state/home';
+import type { HomePlace, HomePort } from '../state/home';
 import type { PanelTab } from '../state/store';
 import type { Favourites } from '../tools/favourites';
 import { clear, h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { attachSheet, type Snap } from '../ui/sheet';
+import { createChangeLine, changeMemory, seenSnapshot, type ChangeLine } from './change-line';
 import { errorState, formatFetchedAt, skeleton } from './charts';
 import { defaultChoice, halfDays, rankSpots, rateHalfDay, type Choice, type Half, type Kind, type Rating } from './half-day';
 import { fillObservedLine } from './observed-line';
+import { fetchSources } from './sources';
 import { createToday, type TodayView } from './today';
 
 const HOUR_MS = 3_600_000;
@@ -46,6 +48,7 @@ export class HomeCard {
   private list = h('ul.spots__list');
   private note = h('p.spots__note.small.muted');
   private today: TodayView | null = null;
+  private changes: ChangeLine | null = null;
   private data: SpotsAnswer | null = null;
   private places: Spot[] = [];
   private choice: Choice | null = null;
@@ -157,7 +160,8 @@ export class HomeCard {
       // The port may have changed: nothing of the old one stays under the new name
       this.data = null;
       this.places = places;
-      this.today = createToday(this.ctx, home, { compact: true, openLimits: () => this.openHome('window') });
+      this.changes = createChangeLine(this.ctx, home);
+      this.today = createToday(this.ctx, home, { compact: true, changes: this.changes.el, openLimits: () => this.openHome('window') });
       this.answer.replaceChildren(this.today.el);
       fillObservedLine(this.today.observed, this.ctx, home);
     }
@@ -165,6 +169,7 @@ export class HomeCard {
     this.seaFailed = false;
     this.refreshing = true;
     clear(this.problem);
+    this.changes!.begin(this.zone());
     this.draw();
     const copy = this.data ? null : await peekSpots(this.ctx.client, places);
     if (mine !== this.seq) return;
@@ -188,12 +193,29 @@ export class HomeCard {
       this.seaFailed = failed && !this.data.sea;
       this.refreshing = false;
       this.draw();
+      void this.compare(home, mine);
     } catch (e) {
       if (mine !== this.seq) return;
       this.refreshing = false;
+      this.changes!.settle(null, this.zone());
       this.problem.replaceChildren(errorState(this.ctx, e, () => void this.load()));
       this.draw(true);
     }
+  }
+
+  private zone(): string {
+    return this.data?.weather.data[0]?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+
+  /** What moved at the port since the last visit. A copy is not news: only a live answer is compared. */
+  private async compare(home: HomePlace, mine: number) {
+    const { weather, sea } = this.data!;
+    const changes = this.changes!;
+    if (weather.stale || !changeMemory().wanted(home)) return changes.settle(null, this.zone());
+    const forecast = weather.data[0];
+    const sources = await fetchSources(this.ctx, home, { time: forecast.hourly.time.map(Number), wind: forecast.hourly.wind_speed_10m, fetchedAt: weather.fetchedAt });
+    if (mine !== this.seq) return;
+    changes.settle(seenSnapshot(home, forecast, sea && !sea.stale ? sea.data[0] : null, sources, weather.fetchedAt), this.zone());
   }
 
   private draw(failed = false) {
@@ -211,6 +233,7 @@ export class HomeCard {
       rest: 'ready',
       wind: 'ready'
     });
+    this.changes!.refresh();
     this.drawDate();
     this.drawSpots();
   }

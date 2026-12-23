@@ -82,7 +82,9 @@ export class PointPanel {
   /** `nameNear`: name of a known place close to coordinates, for a place opened on the map. */
   constructor(
     private ctx: AppContext,
-    private nameNear: (lat: number, lon: number) => string | null = () => null
+    private nameNear: (lat: number, lon: number) => string | null = () => null,
+    /** The home port and the favourites: their forecast is remembered from one visit to the next. */
+    private kept?: { is: (lat: number, lon: number) => boolean; subscribe: (f: () => void) => () => void }
   ) {
     const titleId = uid('point-title');
     this.title = h('h2.point-panel__title', { id: titleId, tabindex: '-1' });
@@ -304,7 +306,9 @@ export class PointPanel {
   }
 
   private callbacks(place: Place): PlaceCallbacks {
+    const { kept } = this;
     return {
+      kept: kept && { is: () => kept.is(place.lat, place.lon), subscribe: kept.subscribe },
       onZone: (tz, abbreviation) => {
         if (this.place !== place) return;
         this.zone.textContent = L(`Heure locale : ${tz.replace(/_/g, ' ')}${abbreviation && abbreviation !== tz ? ` (${abbreviation})` : ''}`, `Local time: ${tz.replace(/_/g, ' ')}${abbreviation && abbreviation !== tz ? ` (${abbreviation})` : ''}`);

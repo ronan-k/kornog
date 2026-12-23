@@ -51,6 +51,10 @@ export interface TodayOptions {
   compact?: boolean;
   /** Opens the limits; the Fenêtre tab of the open place by default. */
   openLimits?: () => void;
+  /** What changed since the last visit: right under the day's sentence, from the first drawing. */
+  changes?: HTMLElement;
+  /** Hours to pass the sill of this place, when its height has been typed: under the tides. */
+  sill?: (zone: string) => HTMLElement | null;
   /** Kept with the sources: models behind the table and the curves. */
   provenance?: HTMLElement[];
 }
@@ -109,6 +113,7 @@ export function createToday(ctx: AppContext, place: { lat: number; lon: number }
     clear(more);
     if (!data.forecast?.hourly?.time?.length) {
       day.append(h('div.today__now', { 'aria-busy': 'true' }, h('div.skeleton.today__tile'), h('div.today__facts', null, waiting(16), waiting(12), waiting(14))), h('p.today__sentence', null, waiting(40)));
+      if (options.changes) day.append(options.changes);
       return;
     }
     draw(day, more, ctx, place, data, data.forecast, options);
@@ -159,11 +164,14 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
         }))
       )
     );
+  if (options.changes) el.append(options.changes);
   if (present >= 0 && !options.compact) el.append(ribbon(ctx, s, present, tz, picked === null ? -1 : i));
   const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz, focus, options.openLimits) : null;
   if (outing) el.append(outing);
   if (outing && options.compact && !outing.classList.contains('is-ok')) el.append(nextWindow(ctx, forecast, d.sea!, now, tz));
   el.append(events(d, place, now, tz));
+  const sill = options.sill?.(tz);
+  if (sill) el.append(sill);
   const stream = d.sea && !options.compact ? streamSentence(place.lat, place.lon, now, tz, prefs) : null;
   if (stream) el.append(h('p.today__stream', null, glue(stream)));
   if (d.sea) el.append(caveat());

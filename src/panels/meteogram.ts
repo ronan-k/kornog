@@ -43,6 +43,7 @@ import { createForecastTable } from './table-view';
 import { fetchSources, modelsBetween, sourceText, withRun, WAVE_MODEL, type Sources } from './sources';
 import { TimeWindow } from './time-window';
 import { fromCompass } from './sailing';
+import { changeMemory, createChangeLine, seenSnapshot } from './change-line';
 import { createToday } from './today';
 import { createObserved } from './observed';
 import { fillObservedLine } from './observed-line';
@@ -335,7 +336,9 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const strip = h('div.day-strip-host');
   const sourceNote = h('p.forecast-source');
   const table = createForecastTable(ctx, place);
-  const today = createToday(ctx, place, { provenance: [table.provenance, sourceNote] });
+  const changes = createChangeLine(ctx, place);
+  const changesNote = h('p.today__source', { hidden: true });
+  const today = createToday(ctx, place, { changes: changes.el, provenance: [changesNote, table.provenance, sourceNote] });
   fillObservedLine(today.observed, ctx, place);
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
@@ -393,6 +396,37 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   /** Set when the sea request failed: asks again. */
   let retrySea: (() => void) | null = null;
 
+  /**
+   * The home port and the favourites: what moved since the last visit, once the wind, the sea and the
+   * models are known. A copy is not news: only a live answer is compared and kept.
+   */
+  let settled: Result<ForecastResponse> | null = null;
+  const snapshot = () => {
+    const wind = phases.wind.result;
+    if (!wind || wind.stale || !sources) return null;
+    return seenSnapshot(place, mergeForecast(wind.data, phases.rest.result?.data ?? null) as never, seaStale ? null : (sea as never), sources, wind.fetchedAt);
+  };
+  const compareSeen = () => {
+    if (cb?.kept?.is()) {
+      const wind = phases.wind.result;
+      const zone = wind?.data.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (phases.wind.error) changes.settle(null, zone);
+      else if (wind && settled !== wind && sources !== undefined && seaSettled) {
+        settled = wind;
+        changes.settle(snapshot(), zone);
+      }
+    }
+    changes.refresh();
+    changesNote.textContent = changes.detail() ?? '';
+    changesNote.hidden = !changesNote.textContent;
+  };
+  if (cb?.kept?.is()) changes.begin(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  // Starred while its forecast is on screen: kept from now on, with nothing to compare yet
+  const stopKept = cb?.kept?.subscribe(() => {
+    const seen = !disposed && seaSettled && cb.kept!.is() ? snapshot() : null;
+    if (seen) changeMemory().keep(seen);
+  });
+
   const draw = () => {
     if (disposed || suspended) return;
     charts.destroy();
@@ -413,6 +447,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     const status = (p: Phase) => (phases[p].result ? 'ready' : phases[p].error ? 'failed' : 'pending');
     const shared = { forecast: merged as ForecastResponse | null, sea, seaSettled, retrySea, sources, rest: status('rest') } as const;
     today.update({ ...shared, wind: status('wind') });
+    compareSeen();
     table.update(shared);
     clear(strip);
     clear(sourceNote);
@@ -453,6 +488,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     const status = (p: Phase) => (phases[p].result ? 'ready' : phases[p].error ? 'failed' : 'pending');
     const shared = { forecast: merged, sea, seaSettled, retrySea, sources, rest: status('rest') } as const;
     today.update({ ...shared, wind: status('wind') });
+    compareSeen();
     table.update(shared);
     paintSources();
   };
@@ -558,6 +594,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     },
     destroy: () => {
       disposed = true;
+      stopKept?.();
       stopTime();
       stopPalette();
       clearInterval(ticker);

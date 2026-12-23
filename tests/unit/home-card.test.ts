@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadSnapshots, saveSnapshot } from '../../src/data/forecast-changes';
 import { API, NetworkError } from '../../src/data/point-client';
+import { changeMemory } from '../../src/panels/change-line';
 import { HomeCard } from '../../src/panels/home-card';
 import { HomePort } from '../../src/state/home';
 import { SettingsStore } from '../../src/state/settings';
@@ -76,6 +78,8 @@ afterEach(() => {
   card.close();
   vi.useRealTimers();
 });
+/** Without the question « which model? », asked for the port only. */
+const spotCalls = () => get.mock.calls.filter(([url]) => !String(url).includes('models='));
 const rows = () => [...card.el.querySelectorAll<HTMLElement>('.spot')];
 const pick = (label: string) => [...card.el.querySelectorAll<HTMLElement>('.segmented__opt')].find((l) => text(l).startsWith(label))!.querySelector('input')!.click();
 
@@ -193,7 +197,7 @@ describe('« Où naviguer ? »', () => {
 
   it('compares every spot from one request, the best fit first', async () => {
     await start();
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(spotCalls()).toHaveLength(2);
     expect(rows().map((r) => text(r.querySelector('.spot__name')))).toEqual(['Camaret', 'Brest', 'Molène']);
     expect(rows()[0].getAttribute('aria-label')).toBe('Camaret. 4 h favorables. Vent 12 nd, rafales 17 nd, mer 1,2 m.');
     expect(rows()[1].getAttribute('aria-label')).toMatch(/^Brest, mon port\. 2 h favorables, sinon trop fort/);
@@ -204,7 +208,7 @@ describe('« Où naviguer ? »', () => {
     await start();
     pick('Demain');
     pick('Après-midi');
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(spotCalls()).toHaveLength(2);
     expect(rows().map((r) => text(r.querySelector('.spot__name')))).toEqual(['Camaret', 'Brest', 'Molène']);
     expect(rows()[1].dataset.kind).toBe('danger');
     rows()[0].click();
@@ -224,5 +228,54 @@ describe('« Où naviguer ? »', () => {
     favs.remove(favs.list()[0].id);
     await settle();
     expect(rows()).toHaveLength(2);
+  });
+});
+
+describe('what changed since the last visit', () => {
+  const NIGHT = NOW - 12 * HOUR;
+  const seen = () => saveSnapshot({
+    lat: 48.38,
+    lon: -4.49,
+    seenAt: NIGHT,
+    hours: Array.from({ length: 110 }, (_, i) => ({ t: NIGHT - (NIGHT % HOUR) + i * HOUR, wind: 6, gust: 9, dir: 270, wave: 1.2, rain: 0, day: true, model: 'AROME', run: NIGHT - 4 * HOUR, waveModel: 'MFWAM', waveRun: NIGHT }))
+  });
+  const withModels = (stale = false) => async (url: string) => {
+    if (url.includes('meta.json')) return { data: { last_run_initialisation_time: NOW - 4 * HOUR }, stale: false, fetchedAt: NOW * 1000 };
+    if (url.includes('models=')) return { data: { hourly: { time, wind_speed_10m_meteofrance_arome_seamless: weather(48.38).hourly.wind_speed_10m } }, stale: false, fetchedAt: NOW * 1000 };
+    return { ...(await live(url)), stale };
+  };
+  const line = () => card.el.querySelector<HTMLElement>('.changes')!;
+  const long = async () => {
+    for (let i = 0; i < 8; i++) await settle();
+  };
+  beforeEach(() => {
+    localStorage.clear();
+    changeMemory().newVisit();
+    gusts.set(48.38, (i) => (i === 40 ? 14 : 9));
+    get.mockImplementation(withModels());
+  });
+  afterEach(() => localStorage.clear());
+
+  it('holds its place from the first drawing, then tells the change', async () => {
+    seen();
+    card.open();
+    expect(line().hidden).toBe(false);
+    expect(text(line().querySelector('.changes__text'))).toMatch(/^Comparaison avec la prévision vue hier/);
+    await long();
+    expect(text(line().querySelector('.changes__text'))).toMatch(/^Depuis hier 21 h 20 : .*rafales 17 → 27 nd demain vers 16 h/);
+  });
+  it('says nothing the first time, and remembers', async () => {
+    card.open();
+    await long();
+    expect(line().hidden).toBe(true);
+    expect(loadSnapshots(48.38, -4.49)).toHaveLength(1);
+  });
+  it('neither compares nor keeps a copy', async () => {
+    seen();
+    get.mockImplementation(withModels(true));
+    card.open();
+    await long();
+    expect(text(line().querySelector('.changes__text'))).toBe('');
+    expect(loadSnapshots(48.38, -4.49)).toHaveLength(1);
   });
 });

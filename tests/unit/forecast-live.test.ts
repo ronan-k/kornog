@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RateLimitedError, UpstreamError } from '../../src/data/point-client';
 import { DEFAULT_UNITS } from '../../src/data/units';
+import { loadSnapshots, saveSnapshot } from '../../src/data/forecast-changes';
+import { changeMemory } from '../../src/panels/change-line';
 import { createForecastTab, mergeForecast, type ForecastResponse } from '../../src/panels/meteogram';
 
 vi.mock('uplot', () => ({
@@ -169,6 +171,52 @@ describe('stale banner of the Prévision tab', () => {
     await until(() => seaCard(tab));
     expect(seaCard(tab)).toBe(true);
     expect(tab.el.querySelector('.tab-stale')).toBeNull();
+    tab.destroy();
+  });
+});
+
+describe('what changed, in the panel of a kept place', () => {
+  const listeners = new Set<() => void>();
+  const kept = (is: () => boolean) => ({ kept: { is, subscribe: (f: () => void) => (listeners.add(f), () => void listeners.delete(f)) } });
+  const START = Math.floor(Date.now() / 1000 / HOUR) * HOUR;
+  const t = times(120, START);
+  const wind = t.map((_, i) => 6 + (i % 7) / 10);
+  const seen = (gust: number) => ({ lat: 48, lon: -4, seenAt: START - 10 * HOUR, hours: t.map((x, i) => ({ t: x, wind: wind[i], gust, dir: 270, wave: null, rain: 0, day: true, model: 'AROME', run: START - 14 * HOUR, waveModel: 'MFWAM', waveRun: null })) });
+  const ctx = () => {
+    const { ctx } = harness(null, 'ok');
+    ctx.client.get = vi.fn(async (url: string) => {
+      const ok = (data: unknown) => ({ data, stale: false, fetchedAt: Date.now() });
+      if (url.includes('meta.json')) return ok({ last_run_initialisation_time: START - 2 * HOUR });
+      if (url.includes('meteofrance_arome')) return ok({ hourly: { time: t, wind_speed_10m_meteofrance_arome_seamless: wind } });
+      if (url.includes('marine')) throw new UpstreamError(400, 'inland');
+      return ok({ ...base, hourly: { time: t, wind_speed_10m: wind, wind_gusts_10m: t.map(() => 16), wind_direction_10m: t.map(() => 270), temperature_2m: t.map(() => 15) } });
+    }) as never;
+    return ctx as never;
+  };
+  const said = (el: HTMLElement) => el.querySelector('.changes__text')?.textContent ?? '';
+
+  it('shows the line for the home port or a favourite, with the detail in the fold', async () => {
+    localStorage.clear();
+    changeMemory().newVisit();
+    saveSnapshot(seen(8));
+    const tab = createForecastTab(ctx(), { lat: 48, lon: -4 }, kept(() => true));
+    await until(() => /^Depuis/.test(said(tab.el)));
+    expect(said(tab.el)).toMatch(/rafales 8,0\s→\s16\sm\/s/);
+    expect(tab.el.querySelector('.today-more')!.textContent).toMatch(/Kornog ne signale pas un écart/);
+    tab.destroy();
+    expect(listeners.size).toBe(0);
+  });
+  it('neither shows nor keeps anything for another place, until it is starred', async () => {
+    localStorage.clear();
+    changeMemory().newVisit();
+    let starred = false;
+    const tab = createForecastTab(ctx(), { lat: 48, lon: -4 }, kept(() => starred));
+    await until(() => /AROME/.test(tab.el.querySelector('.today__source:not([hidden])')?.textContent ?? ''));
+    expect(tab.el.querySelector<HTMLElement>('.changes')!.hidden).toBe(true);
+    expect(loadSnapshots(48, -4)).toHaveLength(0);
+    starred = true;
+    listeners.forEach((f) => f());
+    expect(loadSnapshots(48, -4)).toHaveLength(1);
     tab.destroy();
   });
 });

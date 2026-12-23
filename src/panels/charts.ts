@@ -721,6 +721,8 @@ export function mapTime(ctx: AppContext): number | null {
 export interface PlaceCallbacks {
   /** Called with the response's time zone (IANA name and abbreviation) once known. */
   onZone?: (tz: string, abbreviation?: string) => void;
+  /** Whether the place is the home port or a favourite, and when that changes. */
+  kept?: { is: () => boolean; subscribe: (f: () => void) => () => void };
 }
 
 /** Report the time zone of an Open-Meteo response. */

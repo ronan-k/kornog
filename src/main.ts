@@ -230,7 +230,13 @@ async function boot() {
   // Point panel and tools work without the map
   const favourites = new Favourites();
   const nameNear = (lat: number, lon: number) => nearName(lat, lon, [...(home.get() ? [home.get()!] : []), ...favourites.list()]);
-  const panel = new PointPanel(ctx, nameNear);
+  const panel = new PointPanel(ctx, nameNear, {
+    is: (lat, lon) => home.is(lat, lon) || favourites.has(lat, lon),
+    subscribe: (f) => {
+      const stops = [home.subscribe(f), favourites.subscribe(f)];
+      return () => stops.forEach((stop) => stop());
+    }
+  });
   panel.headerActions.append(createHomeToggle(ctx, home, nameNear), createFavouriteToggle(ctx, favourites, nameNear));
   let stopTool: (() => void) | null = null;
   const toolHost = h('div.tool-host');
