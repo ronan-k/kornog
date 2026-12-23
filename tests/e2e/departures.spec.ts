@@ -9,7 +9,7 @@ const T0 = Math.floor(Date.now() / 3_600_000) * H - 6 * H;
 /** End of the calm, unix seconds: one day from now. */
 const CALM_END = T0 + 30 * H;
 
-async function mockForecast(page: Page) {
+async function mockForecast(page: Page, { waveM = 0.5, calmEnd = CALM_END } = {}) {
   await page.route(/open-meteo\.com\/v1\/(forecast|marine)/, (route) => {
     const url = new URL(route.request().url());
     const lats = (url.searchParams.get('latitude') ?? '0').split(',');
@@ -17,11 +17,11 @@ async function mockForecast(page: Page) {
     const vars = (url.searchParams.get('hourly') ?? '').split(',').filter(Boolean);
     const time = Array.from({ length: HOURS }, (_, i) => T0 + i * H);
     const value = (name: string, t: number) => {
-      const calm = t < CALM_END;
+      const calm = t < calmEnd;
       if (/direction/.test(name)) return 45; // from the north-east: abeam of a route heading south-east
       if (/gusts/.test(name)) return calm ? 2 : 8;
       if (/wind_speed/.test(name)) return calm ? 1 : 6; // m/s: about 2 kn, then 12 kn
-      if (/wave_height/.test(name)) return 0.5;
+      if (/wave_height/.test(name)) return waveM;
       if (/temperature/.test(name)) return 9;
       return 0;
     };
@@ -115,4 +115,20 @@ test('departure planner: 31 kn gusts by night are never recommended to a careful
   await expect(lead).toContainText(/rafales jusqu’à 14\snœuds/);
   await expect(page.locator('.departures__limits')).toContainText('Vos limites');
   await expect(page.locator('.departures details tbody tr').filter({ hasText: '31 nd' }).filter({ hasText: 'Recommandé' })).toHaveCount(0);
+});
+
+test('the polar passage plan says the waves over the limit, as « Tous les départs » would (persona re-test)', async ({ page }) => {
+  await mockForecast(page, { waveM: 3, calmEnd: 0 });
+  await page.goto('./?c=47.5,-3.5,8');
+  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Météo sur un itinéraire' }).click();
+  for (const [x, y] of [[800, 250], [900, 350]] as [number, number][]) {
+    await page.locator('.map canvas').first().click({ position: { x, y } });
+    await page.waitForTimeout(150);
+  }
+  await expect(page.locator('.tool__point')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Calculer l’arrivée aux polaires' }).click();
+  const over = page.getByTestId('route-over-limits');
+  await expect(over).toContainText(/Ce départ sort des limites : vagues 3,0\sm pour/, { timeout: 30_000 });
+  await expect(over.getByRole('button', { name: 'Modifier les limites' })).toBeVisible();
 });
