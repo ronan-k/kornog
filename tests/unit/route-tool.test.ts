@@ -601,6 +601,25 @@ describe('return trip', () => {
   });
 });
 
+describe('a result that comes while the form is being touched, on a phone', () => {
+  beforeEach(() => document.documentElement.setAttribute('data-compact', ''));
+  afterEach(() => document.documentElement.removeAttribute('data-compact'));
+
+  it('does not fold the form under the finger, only once it is left alone', async () => {
+    const t = open();
+    const folded = () => t.host.querySelector('.tool')!.hasAttribute('data-folded');
+    // A tap gives no focus to a button on an iPhone
+    const touch = () => t.host.querySelector('.route__setup')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    touch();
+    await until(() => planOf(t.host));
+    touch();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(folded()).toBe(false);
+    await until(folded);
+    t.close();
+  });
+});
+
 describe('« Choisir » on a phone', () => {
   const folded = (t: ReturnType<typeof open>) => t.host.querySelector('.tool')!.hasAttribute('data-folded');
   const field = (t: ReturnType<typeof open>) => t.host.querySelector<HTMLInputElement>('.route__when-field input[type="datetime-local"]')!;

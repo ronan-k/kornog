@@ -520,6 +520,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     offSaved();
     overlay.destroy();
     wp.destroy();
+    clearTimeout(foldTimer);
     clear(host);
     setRouteZone(null);
     unsubscribeSettings();
@@ -635,6 +636,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const depField = h('label.field.route__when-field', { for: depId, hidden: when !== 'pick' }, L('Heure de départ', 'Departure time'), depInput);
   /** « Choisir » was tapped and no date set yet: on a phone the form stays open on its date. */
   let dateAsked = false;
+  /** The last touch of the form, and the fold that waits for it to be left alone. */
+  const FOLD_QUIET_MS = 1200;
+  let touchedAt = -Infinity;
+  let foldTimer = 0;
   /** Phones: under the form of a route that has both its places, the way on is its result; the cross of the sheet closes. */
   const seeResult = h('button.btn.btn--primary.route__see', { type: 'button', hidden: true, onclick: () => showResult() }, L('Voir le résultat', 'See the result'));
   panel.actions.append(seeResult);
@@ -1335,6 +1340,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   }
 
   const setup = h('div.route__setup', null, myBoat.root, h('div.route__when', null, whenGroup.root, plannerBtn), depField, arrive.root);
+  for (const el of [fields.root, setup]) el.addEventListener('pointerdown', () => (touchedAt = performance.now()));
   const advanced = h(
     'details.route__fold',
     { 'data-testid': 'route-advanced' },
@@ -1680,12 +1686,24 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     }
     showChosen();
     if (o.state === 'ready' && o === chosen()) {
-      // The answer is there: on a phone the fields make room for it, unless one is being used
-      const using = document.activeElement;
-      if (!dateAsked && using !== depInput && !fields.root.contains(using) && !(when === 'before' && setup.contains(using))) foldOnResult();
+      foldIfFree();
     }
   }
+  /** The answer is there: on a phone the fields make room for it, unless one is being used. */
+  function foldIfFree() {
+    const using = document.activeElement;
+    if (!dateAsked && using !== depInput && !fields.root.contains(using) && !(when === 'before' && setup.contains(using))) foldOnResult();
+  }
   function foldOnResult() {
+    clearTimeout(foldTimer);
+    const wait = touchedAt + FOLD_QUIET_MS - performance.now();
+    // Never under the finger: the next touch would fall on something else
+    if (compact() && wait > 0) {
+      foldTimer = window.setTimeout(() => {
+        if (chosen()?.state === 'ready') foldIfFree();
+      }, wait);
+      return;
+    }
     setFolded(true);
     if (!compact()) return;
     askRoom('half');
