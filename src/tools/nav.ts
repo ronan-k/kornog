@@ -124,6 +124,7 @@ export class Navigator {
 
   constructor(private ctx: AppContext, private live: LivePosition) {
     this.nextEvent = new NextEvent(ctx, live, () => this.ahead(), 'nav-next-event');
+    if (live.turnBack) live.turnBack.route = () => (this.active && !this.finished ? { points: this.points.slice(this.next), behind: this.points.slice(0, this.next).reverse() } : null);
     this.el = this.build();
     this.el.hidden = true;
     live.covers.add(this.el);
@@ -623,6 +624,7 @@ export class Navigator {
       r.alerts,
       h('div.nav-hud__hero', null, tile(L('Relèvement', 'Bearing'), 'bearing', 'nav-bearing', true), tile(L('Distance', 'Distance'), 'dist', 'nav-dist', true)),
       this.nextEvent.el,
+      this.live.turnBack?.view('nav-turn-back'),
       h('div.nav-hud__xte', null, h('span.nav-hud__label', null, L('Écart de route', 'Cross-track error')), r.xte, h('div.nav-hud__xte-row', null, h('span', null, L('Bâbord', 'Port')), r.bar, h('span', null, L('Tribord', 'Starboard')))),
       h('div.nav-hud__grid', null,
         h('div.nav-hud__tile', null, h('span.nav-hud__label', null, L('Arrivée point', 'ETA waypoint')), r.etaWp, r.toWp),

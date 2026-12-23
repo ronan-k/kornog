@@ -63,6 +63,7 @@ export class Cockpit {
   private seq: Record<Phase, number> = { wind: 0, rest: 0, sea: 0 };
   private body: HTMLElement;
   private nextEvent: NextEvent;
+  private turnBack: HTMLElement | null;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private nightBtn: HTMLButtonElement;
   private closeBtn: HTMLButtonElement;
@@ -76,11 +77,13 @@ export class Cockpit {
     this.nightBtn = h('button.cockpit__btn', { type: 'button', 'aria-pressed': String(this.night), onclick: () => this.setNight(!this.night) }, icon(ICONS.moon), h('span', null, L('Mode nuit', 'Night mode')));
     this.body = h('div.cockpit__body');
     this.nextEvent = new NextEvent(ctx, live, routeAhead, 'cockpit-next-event');
+    this.turnBack = live.turnBack?.view('cockpit-turn-back') ?? null;
     this.el = h(
       'section.cockpit',
       { hidden: true, role: 'region', 'aria-label': L('Vue cockpit', 'Cockpit view'), 'data-testid': 'cockpit', 'data-night': String(this.night) },
       h('header.cockpit__bar', null, h('h2.cockpit__title', null, 'Cockpit'), h('div.cockpit__actions', null, live.mob?.button(), this.nightBtn, this.closeBtn)),
       this.nextEvent.el,
+      this.turnBack,
       this.body
     );
     this.button = h(
@@ -183,6 +186,7 @@ export class Cockpit {
   /** It is about the boat: without the GPS there is nothing to tell. */
   private showNextEvent(force = false): void {
     this.nextEvent.el.hidden = this.liveState.status === 'off';
+    if (this.turnBack) this.turnBack.hidden = this.liveState.status === 'off';
     if (!this.nextEvent.el.hidden) this.nextEvent.update(force);
   }
 

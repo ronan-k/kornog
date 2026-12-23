@@ -99,18 +99,45 @@
 :root:is([data-navigating='on'], [data-cockpit='on']) .notice :is(button, a) {
   color: var(--cockpit-fg);
 }
-/* Over the map: left edge, clear of the search above and of the timeline below */
+/* It stays in sight when the screen scrolls */
+.cockpit > .cockpit__bar,
+.nav-hud__head > .nav-hud__top {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 2;
+  background: var(--cockpit-bg);
+  box-shadow: 0 calc(-1 * var(--space-4)) 0 var(--cockpit-bg);
+}
+/* What takes the focus does not hide behind it */
+.cockpit,
+.nav-hud {
+  scroll-padding-top: calc(var(--touch-vital) + var(--space-4));
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .cockpit > .cockpit__bar {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + var(--space-1));
+    right: max(var(--space-3), env(safe-area-inset-right));
+  }
+}
+/* Over the map: under the search box, above the highest the panels of a phone come */
 .mob-float {
   position: fixed;
   z-index: calc(var(--z-overlay) + 3);
-  top: 30dvh;
+  top: calc(env(safe-area-inset-top) + var(--space-3) + var(--touch-target) + var(--space-3));
   left: calc(env(safe-area-inset-left) + var(--space-3));
 }
 :root:is([data-navigating='on'], [data-cockpit='on']) .mob-float {
   display: none;
 }
+@media (max-width: 899px) {
+  :root:not([data-navigating='on'], [data-cockpit='on']):has(.mob-float:not([hidden])) .notices {
+    top: calc(env(safe-area-inset-top) + 3 * var(--space-3) + var(--touch-target) + var(--touch-vital));
+  }
+}
 @media (min-width: 900px) {
   .mob-float {
+    top: 30dvh;
     left: calc(var(--rail-width) + var(--space-5));
   }
 }

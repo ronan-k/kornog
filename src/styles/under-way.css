@@ -82,12 +82,100 @@
   border-top: 1px solid var(--cockpit-line);
 }
 
+/* ---------- Rentrer avant ---------- */
+.turn-back__form {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+}
+.turn-back [hidden] {
+  display: none;
+}
+.turn-back__form .next-event__list {
+  padding: 0;
+}
+.turn-back__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.turn-back__when legend {
+  padding: 0;
+  font-weight: var(--font-weight-bold);
+}
+.turn-back__radio,
+.turn-back__time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--cockpit-touch);
+}
+.turn-back__radio input {
+  width: var(--space-5);
+  height: var(--space-5);
+  margin: 0;
+  accent-color: var(--cockpit-gust);
+}
+.turn-back__field {
+  display: grid;
+  gap: var(--space-1);
+  font-weight: var(--font-weight-bold);
+}
+.turn-back__form :is(.input, .select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--cockpit-touch);
+  border: 2px solid var(--cockpit-line);
+  background: var(--cockpit-bg);
+  color: var(--cockpit-fg);
+  font: inherit;
+}
+:is(.cockpit, .nav-hud) .turn-back__form {
+  color-scheme: dark;
+}
+.turn-back__form .input[type='time'] {
+  width: 8rem;
+}
+.turn-back__form :is(input, select, button):focus-visible {
+  outline: 4px solid var(--cockpit-focus);
+  outline-offset: 2px;
+}
+.turn-back__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.turn-back__go {
+  flex: 1;
+  background: var(--cockpit-fg);
+  color: var(--cockpit-bg);
+}
+.turn-back__error {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+  color: var(--cockpit-gust);
+}
+/* In the light panel of the live position: its own colours */
+.live .turn-back {
+  --cockpit-tile: transparent;
+  --cockpit-fg: var(--color-text);
+  --cockpit-bg: var(--color-surface-solid);
+  --cockpit-muted: var(--color-text-muted);
+  --cockpit-line: var(--color-border-strong);
+  --cockpit-gust: var(--color-danger);
+  border-width: 1px;
+}
+
 /* Lying phone: the buttons stand at the top right, the line beside them */
 @media (orientation: landscape) and (max-height: 500px) {
-  .cockpit > .next-event {
+  .cockpit > .next-event:not(.turn-back) {
     margin-right: 21rem;
   }
-  .cockpit > .next-event:not([hidden]) + .cockpit__body > .cockpit__meta {
+  .cockpit > .next-event:not([hidden]) ~ .cockpit__body > .cockpit__meta {
     max-width: none;
     min-height: 0;
   }

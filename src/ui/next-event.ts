@@ -25,6 +25,9 @@ const EVERY_MS = 10_000;
 /** Without a route, the narrows are looked for this far on the course. */
 const COURSE_NM = 15;
 
+/** French puts a space before « : » and the like: it must not open a line. */
+export const tieMarks = (s: string): string => s.replace(/ ([:;!?»%])/g, '\u00a0$1');
+
 /** What the navigation knows of the route: null when none is under way. */
 export interface RouteAhead {
   points: LatLon[];
@@ -127,16 +130,17 @@ export class NextEvent {
   }
 
   private draw(o: Outlook): void {
-    if (this.line.textContent !== o.line) this.line.textContent = o.line;
-    if (this.detail.textContent !== o.detail) this.detail.textContent = o.detail;
+    const [line, detail] = [tieMarks(o.line), tieMarks(o.detail)];
+    if (this.line.textContent !== line) this.line.textContent = line;
+    if (this.detail.textContent !== detail) this.detail.textContent = detail;
     this.el.dataset.tone = o.tone;
-    const items = o.events.map((e) => [e.text, e.source]);
+    const items = o.events.map((e) => [tieMarks(e.text), e.source]);
     const key = JSON.stringify([items, o.notes]);
     if (key === this.listKey) return;
     this.listKey = key;
     this.list.replaceChildren(
       ...items.map(([text, source]) => h('li', null, h('strong', null, text), h('span', null, source))),
-      ...o.notes.map((n) => h('li', null, h('span', null, n))),
+      ...o.notes.map((n) => h('li', null, h('span', null, tieMarks(n)))),
       h('li', null, h('span', null, L('Les 12 prochaines heures, d’après des prévisions : la mer décide.', 'The next 12 hours, from forecasts: the sea decides.')))
     );
   }

@@ -81,6 +81,8 @@ export interface Outlook {
 }
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** A figure never leaves its unit at the end of a line. */
+const tied = (s: string) => s.replace(/ /g, '\u00a0');
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** « 13:00 », « 01:00 demain », by the clock of the place. */
@@ -151,8 +153,8 @@ export function outlook(o: OutlookInput): Outlook {
     const crossing = (kind: 'gust' | 'wind', series: (number | null)[], limit: number) => {
       const i = hoursAhead(f.time, nowSec, LIST_H).find((k) => isNum(series[k]) && series[k]! > limit);
       if (i === undefined) return;
-      const v = formatValue(series[i], 'speed', o.units);
-      const max = formatValue(limit, 'speed', o.units);
+      const v = tied(formatValue(series[i], 'speed', o.units));
+      const max = tied(formatValue(limit, 'speed', o.units));
       const atMs = Math.max(now, f.time[i] * 1000);
       const when = atMs === now ? L('en ce moment', 'now') : L(`à ${at(atMs)}`, `at ${at(atMs)}`);
       const bound = o.limits.chosen ? L(`votre limite de ${max}`, `your limit of ${max}`) : L(`la limite par défaut de ${max}`, `the default limit of ${max}`);

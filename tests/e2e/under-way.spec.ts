@@ -97,3 +97,24 @@ test('the cockpit tells the next event, with the forecast it comes from', async 
   await next.getByRole('button').click();
   await expect(next.getByRole('list')).toContainText('Les 12 prochaines heures');
 });
+
+test('« Rentrer avant » gives the last moment to turn back, with the button of a man overboard in sight', async ({ page, context }) => {
+  await context.setGeolocation({ latitude: 47.79, longitude: -4.3, accuracy: 8 });
+  await gpsOn(page, './?c=47.75,-4.3,10');
+  await context.setGeolocation({ latitude: 47.7, longitude: -4.4, accuracy: 8 });
+  await page.keyboard.press('c');
+  const back = page.getByTestId('cockpit-turn-back');
+  await back.getByRole('button', { name: /Rentrer avant/ }).click();
+  // An hour far enough whatever the time the test runs at
+  const at = new Date(Date.now() + 10 * 3_600_000).toISOString().slice(11, 13);
+  await back.getByLabel('Heure de retour').fill(`${at}:00`);
+  await back.getByTestId('cockpit-turn-back-start').click();
+  await expect(back).toContainText('Demi-tour au plus tard à', { timeout: 30_000 });
+  await expect(back).toContainText('de marge avant');
+  const bar = (await page.getByTestId('cockpit').getByTestId('mob-button').boundingBox())!;
+  await page.getByTestId('cockpit').evaluate((e) => (e.scrollTop = 500));
+  // The vital button does not scroll away
+  expect((await page.getByTestId('cockpit').getByTestId('mob-button').boundingBox())!.y).toBeLessThanOrEqual(bar.y);
+  await expect(page.getByTestId('cockpit').getByTestId('mob-button')).toBeInViewport({ ratio: 0.9 });
+  expect((await new AxeBuilder({ page }).include('.cockpit').analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
+});

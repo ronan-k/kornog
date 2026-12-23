@@ -15,6 +15,7 @@ import { ICONS } from '../ui/icons';
 import { createBoatFields } from './boat-id';
 import { bearing, haversine, rad } from './geo';
 import { MobControl } from './mob-ui';
+import { TurnBackControl } from '../ui/turn-back-ui';
 
 /** iOS asks twice, for Safari then for the site: one refusal blocks everything, silently, from then on. */
 /** Below this speed (about 1 kn) a course is GPS jitter, not a heading. */
@@ -150,6 +151,8 @@ export class LivePosition {
   anchored = false;
   /** Man overboard, set by the live controls: the GPS and the screen stay on until it is over. */
   mob: MobControl | null = null;
+  /** « Rentrer avant », set by the live controls: one goal, shown by each screen used under way. */
+  turnBack: TurnBackControl | null = null;
   /**
    * Opens the anchor tool: how much chain (for the place given, else the one chosen or the boat's),
    * or the watch when an anchor is down. Set by the anchor controls.
@@ -417,6 +420,7 @@ const ANCHOR_ICON = '<circle cx="12" cy="5" r="2"/><path d="M12 7v13M8 11h8M4 14
  */
 export function createLiveControls(ctx: AppContext, live: LivePosition): { button: DocumentFragment; readout: HTMLElement } {
   live.mob = new MobControl(ctx, live);
+  live.turnBack = new TurnBackControl(ctx, live);
   const titled = (text: string) => (live.supported ? text : L('La localisation n’est pas disponible sur cet appareil', 'Location is not available on this device'));
   const button = h(
     'button.btn.btn--icon.surface',
@@ -474,6 +478,7 @@ export function createLiveControls(ctx: AppContext, live: LivePosition): { butto
     accuracy,
     error,
     h('div.live__actions', null, follow, wake, retry, stop),
+    live.turnBack.view('live-turn-back'),
     createBoatFields(),
     h('p.live__privacy', null, L('Votre position reste sur cet appareil : Kornog ne l’envoie nulle part.', 'Your position stays on this device: Kornog sends it nowhere.'))
   );
