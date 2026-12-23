@@ -12,7 +12,7 @@ import { streamSpeed } from '../../panels/tide-view';
 import type { Narrows } from '../../data/stream-atlas';
 import { bearing, destination, haversine, KM_PER_NM, rad, type LatLon } from '../geo';
 import { windText } from '../route-wind';
-import { timingErrorMin } from './gates';
+import { gateCrossings, gateMissed, timingErrorMin } from './gates';
 import type { TrackPoint } from './timestep';
 
 const HOUR = 3_600_000;
@@ -137,7 +137,26 @@ function heldIn(n: Narrows, inside: Sample[], startMs: number): Pick<PassageCros
   return t - end > timingErrorMin(end - startMs) * 60_000 ? { held: 'late', heldFromMs: core[0].tMs } : {};
 }
 
-function crossing(n: Narrows, inside: Sample[], wind: PassageWind, startMs: number): PassageCrossing {
+/**
+ * A pass taken at its hour is judged by that hour, not by the share of the boat's speed: the atlas gives
+ * one stream for its strongest cell, and laid over the approaches, where the course turns, it is on the
+ * beam at every good hour of the Raz de Sein. One danger the hour does not cover remains: a cross stream
+ * faster than the boat in the pass itself. Undefined when no hour rules here, or when it is missed.
+ */
+function sweptAtItsHour(n: Narrows, inside: Sample[], nodes: RouteNode[]): { kn: number; way: 'across'; at: Sample } | null | undefined {
+  const [from, to] = [inside[0].tMs, inside[inside.length - 1].tMs];
+  const here = gateCrossings(nodes).filter((g) => g.gate.name === n.name && g.atMs >= from && g.atMs <= to);
+  if (!here.length || here.some(gateMissed)) return undefined;
+  for (const g of here) {
+    const at = inside.reduce((a, b) => (Math.abs(b.tMs - g.atMs) < Math.abs(a.tMs - g.atMs) ? b : a));
+    const s = along(n, g.atMs, at.heading);
+    const kn = s ? Math.sqrt(Math.max(0, s.kn ** 2 - s.along ** 2)) : 0;
+    if (kn > SLACK_KN && kn > at.boatKn) return { kn, way: 'across', at };
+  }
+  return null;
+}
+
+function crossing(n: Narrows, inside: Sample[], wind: PassageWind, nodes: RouteNode[]): PassageCrossing {
   const base = { name: n.name, fromMs: inside[0].tMs, toMs: inside[inside.length - 1].tMs };
   let top: { kn: number; way: 'against' | 'with' | 'across'; at: Sample } | null = null;
   /** The strongest contrary stream: told first when it is what makes the passage unwise. */
@@ -158,8 +177,10 @@ function crossing(n: Narrows, inside: Sample[], wind: PassageWind, startMs: numb
     // The wind is named from where it blows, the stream to where it runs: opposed when they agree
     if (w && w.twsKn >= ROUGH_WIND_KN && s.kn >= ROUGH_STREAM_KN && Math.cos(rad(w.twd - s.to)) > 0.5) windAgainst = true;
   }
-  const t = against ? contrary! : top!;
-  return { ...base, stream: { kn: t.kn, way: t.kn < SLACK_KN ? 'slack' : t.way, turnMs: turnAfter(n, t.at.tMs) }, against, windAgainst, across: swept, ...(against ? heldIn(n, inside, startMs) : {}) };
+  const ruled = swept ? sweptAtItsHour(n, inside, nodes) : undefined;
+  if (ruled === null) swept = false;
+  const t = against ? contrary! : (ruled ?? top!);
+  return { ...base, stream: { kn: t.kn, way: t.kn < SLACK_KN ? 'slack' : t.way, turnMs: turnAfter(n, t.at.tMs) }, against, windAgainst, across: swept, ...(against ? heldIn(n, inside, nodes[0].tMs) : {}) };
 }
 
 /** The narrows met along the way, in order. */
@@ -169,7 +190,7 @@ export function crossings(nodes: RouteNode[], wind: PassageWind): PassageCrossin
   let inside: Sample[] = [];
   const flush = () => {
     const n = current;
-    if (n && inside.some((s) => haversine(s.p, n) <= n.reachKm * THROUGH_SHARE)) out.push(crossing(n, inside, wind, nodes[0].tMs));
+    if (n && inside.some((s) => haversine(s.p, n) <= n.reachKm * THROUGH_SHARE)) out.push(crossing(n, inside, wind, nodes));
     inside = [];
   };
   for (const s of samples(nodes)) {
@@ -207,4 +228,4 @@ export const STREAMS_IGNORED = L(`L’heure d’arrivée ne tient pas compte de 
 export const STREAMS_SOURCE = L(`Courants donnés au plus fort du passage (${SOURCE}).`, `Streams given at the strongest point of the passage (${SOURCE}).`);
 /** With the optimiser, which sails in the ocean model's current. */
 export const STREAMS_UNDERSTATED = L(`L’heure d’arrivée compte le courant du modèle, bien plus faible que ces courants, donnés au plus fort du passage (${SOURCE}).`, `The arrival time counts the model’s current, much weaker than these streams, given at the strongest point of the passage (${SOURCE}).`);
-export const streamRule = (units: UnitPrefs): string => L(`Un passage est déconseillé avec plus de ${speed(STREAM_AGAINST_KN, units)} de courant contraire, un courant contraire ou de travers de plus de la moitié de la vitesse du bateau, ou au moins ${windText(ROUGH_WIND_KN, units)} de vent contre au moins ${speed(ROUGH_STREAM_KN, units)} de courant. Le courant n’entre pas dans la durée : contraire et fort, il retire l’heure d’arrivée. Il n’est vérifié que dans les passages connus (${SOURCE}).`, `A narrow passage is not advised with more than ${speed(STREAM_AGAINST_KN, units)} of foul stream, a foul or cross stream of more than half the boat’s speed, or at least ${windText(ROUGH_WIND_KN, units)} of wind against at least ${speed(ROUGH_STREAM_KN, units)} of stream. The stream is not counted in the duration: strong and foul, it takes the time of arrival away. It is only checked in the passages Kornog knows (${SOURCE}).`);
+export const streamRule = (units: UnitPrefs): string => L(`Un passage est déconseillé avec plus de ${speed(STREAM_AGAINST_KN, units)} de courant contraire, un courant contraire ou de travers de plus de la moitié de la vitesse du bateau, ou au moins ${windText(ROUGH_WIND_KN, units)} de vent contre au moins ${speed(ROUGH_STREAM_KN, units)} de courant. À la bonne heure d’un passage dont Kornog donne les heures, le courant de travers n’est retenu que s’il dépasse la vitesse du bateau. Le courant n’entre pas dans la durée : contraire et fort, il retire l’heure d’arrivée. Il n’est vérifié que dans les passages connus (${SOURCE}).`, `A narrow passage is not advised with more than ${speed(STREAM_AGAINST_KN, units)} of foul stream, a foul or cross stream of more than half the boat’s speed, or at least ${windText(ROUGH_WIND_KN, units)} of wind against at least ${speed(ROUGH_STREAM_KN, units)} of stream. At the right hour of a passage whose hours Kornog gives, a cross stream only counts when it is faster than the boat. The stream is not counted in the duration: strong and foul, it takes the time of arrival away. It is only checked in the passages Kornog knows (${SOURCE}).`);

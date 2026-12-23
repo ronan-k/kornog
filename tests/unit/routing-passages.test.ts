@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_UNITS } from '../../src/data/units';
 import { haversine, KM_PER_NM } from '../../src/tools/geo';
+import { gateCrossings } from '../../src/tools/routing/gates';
+import { judge, type DepartureOk } from '../../src/tools/routing/departures';
 import { crossings, crossingText, trackNodes, type RouteNode } from '../../src/tools/routing/passages';
 
 const H = 3_600_000;
@@ -111,6 +113,46 @@ describe('crossings of the known passages', () => {
   it('reads as one line', () => {
     expect(crossingText(crossings(south(AGAINST), calm)[0], hm).replace(/\s/g, ' ')).toMatch(/^Raz de Sein de 00:4\d à 02:1\d : courant \d,\d nd contre, renverse vers 0\d:\d\d\.$/);
     expect(crossingText(crossings(south(WITH), () => ({ twsKn: 18, twd: 190 }))[0], hm).replace(/\s/g, ' ')).toMatch(/courant \d,\d nd portant, renverse vers \d\d:\d\d, vent contre courant : mer dure\.$/);
+  });
+});
+
+describe('inside a pass whose hours are known, those hours decide', () => {
+  const DAY = paris('2026-12-20T00:00');
+  const CAMARET = [{ lat: 48.28, lon: -4.6 }, { lat: 48.29, lon: -4.66 }, { lat: 48.05, lon: -4.78 }, { lat: 47.99, lon: -4.6 }];
+  const FOUR = [{ lat: 48.3, lon: -4.75 }, { lat: 48.36, lon: -4.82 }, { lat: 48.55, lon: -4.78 }];
+  /** The passage every quarter of an hour over a month of tides, with what the gate says of it. */
+  const month = (pts: { lat: number; lon: number }[], kn: number) =>
+    Array.from({ length: 29 * 96 }, (_, i) => {
+      let t = DAY + (i * H) / 4;
+      const nodes = pts.map((p, k) => ({ ...p, tMs: k ? (t += (haversine(pts[k - 1], p) / KM_PER_NM / kn) * H) : t }));
+      const gate = gateCrossings(nodes)[0];
+      return { nodes, gate, state: gate.state, pass: crossings(nodes, calm).find((c) => c.name === gate.gate.name)! };
+    });
+
+  it('Camaret - Audierne: no good hour is called too strong on the beam, and the judge agrees', () => {
+    for (const pts of [CAMARET, CAMARET.slice().reverse(), FOUR]) {
+      const right = month(pts, 5).filter((x) => x.state === 'good' || x.state === 'tight');
+      expect(right.length).toBeGreaterThan(20);
+      expect(right.filter((x) => x.pass.across)).toEqual([]);
+      const { gate, pass } = right[0];
+      const d = { ok: true, departureMs: 0, etaMs: 1, durationH: 5, maxWindKn: 10, maxGustKn: 12, gustGaps: 0, maxWaveM: 0.5, waveGaps: 0, light: { departureDark: false, arrivalDark: false, darkMs: 0, durationMs: 1, sunset: null, sunrise: null }, passages: [pass], gates: [gate], beatingShare: 0, motorH: 0 } as unknown as DepartureOk;
+      expect(judge(d, { windMaxKn: 20, gustMaxKn: 28, waveMaxM: 2, daylightOnly: false }).breaches).toEqual([]);
+    }
+  });
+  it('at the wrong hour the cross stream is still told', () => {
+    const wrong = month(CAMARET, 5).filter((x) => x.state === 'late' || x.state === 'against');
+    expect(wrong.some((x) => x.pass.across)).toBe(true);
+  });
+  it('a boat slower than what crosses it in the pass itself is still warned at a good hour, with that figure', () => {
+    // Half a knot of way: carried across the pass whatever the tide table says
+    const nodes = (t: number) => [{ lat: 48.0395, lon: -4.763, tMs: t }, { lat: 48.0385, lon: -4.763, tMs: t + (0.0010 * 60 / 0.5) * H }];
+    const good = Array.from({ length: 29 * 96 }, (_, i) => nodes(DAY + (i * H) / 4)).map((n) => ({ gate: gateCrossings(n)[0], pass: crossings(n, calm)[0] })).filter((x) => x.gate?.state === 'good');
+    const swept = good.filter((x) => x.pass.across);
+    expect(swept.length).toBeGreaterThan(0);
+    for (const x of swept) {
+      expect(x.pass.stream!.way).toBe('across');
+      expect(x.pass.stream!.kn).toBeGreaterThan(0.5);
+    }
   });
 });
 

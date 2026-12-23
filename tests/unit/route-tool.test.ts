@@ -301,8 +301,10 @@ describe('passage plan through the Raz de Sein', () => {
     const t = open(RAZ);
     await until(() => t.host.querySelector('.gates'));
     if (!/bonne heure de marée/.test(t.text('.gates'))) {
-      await until(() => t.host.querySelector('.gates__answer:not([hidden])'));
-      const leave = t.host.querySelector<HTMLButtonElement>('[data-testid="route-gates-leave"]')!;
+      // Beside its hours, or above them when another departure does better
+      const button = () => t.host.querySelector<HTMLButtonElement>('.gates__answer:not([hidden]) button, [data-testid="route-gates-hours"] button');
+      await until(button);
+      const leave = button()!;
       leave.click();
       await until(() => /bonne heure de marée/.test(t.text('.gates')));
     }
