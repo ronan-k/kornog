@@ -16,6 +16,7 @@ import { formatDay } from './charts';
 import { currentIndex, daySentence, nextTides, seaState, summaryScope, sunEvents, WET_MM } from './day-summary';
 import { dayOutlooks, daySamples, type DayOutlook } from './day-outlook';
 import { daysAhead } from './days-ahead';
+import { laterLine } from './later';
 import type { MarineResponse } from './marine';
 import { cleanSeries, localHour, tableSeries, type TableResponse, type TableSeries } from './table-model';
 import { officialLink } from './official';
@@ -47,8 +48,9 @@ export interface TodayData {
 
 export interface TodayOptions {
   /**
-   * The home card: the present hour whatever the timeline is on, no ribbon and no provenance, and
-   * the days after today above the sentence that tells the hours left.
+   * The home card: the present hour whatever the timeline is on, the wind three hours later in
+   * place of the ribbon, no provenance, and the days after today above the sentence that tells the
+   * hours left.
    */
   compact?: boolean;
   /** A day of « Jours suivants » is tapped; the timeline moves to it by default. */
@@ -149,6 +151,10 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
   const i = picked === null ? present : currentIndex(s.time, wind, picked);
 
   el.append(h('div.today__now', null, windTile(ctx, s, i, d, tz, picked === null ? null : dayWord(picked, now, tz)), facts(s, i, d, prefs, at)));
+
+  // « Et dans trois heures ? » is answered on the card itself; the place panel has its hours
+  const later = options.compact && d.wind === 'ready' ? laterLine(s, i, tz, prefs) : null;
+  if (later) el.append(later);
 
   // The day in one sentence. Another day picked on the timeline: that day, named, from its midnight,
   // never today's sentence under a tile of Saturday (persona re-test)

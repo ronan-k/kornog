@@ -90,7 +90,7 @@ const SHIFT_STEP = 2 * HOUR;
 /** Mean wind of a gale, Beaufort. */
 const GALE_FORCE = 8;
 /** Under 8 kt a change of direction changes little; under 5 kt it means nothing. */
-const DIR_WIND = 8 / KN_PER_MS;
+export const DIR_WIND = 8 / KN_PER_MS;
 const LIGHT = 5 / KN_PER_MS;
 
 const known = (v: number | null): v is number => typeof v === 'number' && Number.isFinite(v);

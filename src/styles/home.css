@@ -128,6 +128,23 @@
 .home .today__tile:not(.skeleton) {
   cursor: pointer;
 }
+/* Three hours from now. A change: a bar, and the figures before and after in bold */
+.today__later {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+  font-variant-numeric: tabular-nums;
+}
+.today__later.is-change {
+  padding: 1px var(--space-2);
+  border-left: 3px solid var(--color-warning);
+  background: var(--color-warning-soft);
+}
+.today__later strong {
+  font-weight: var(--font-weight-bold);
+}
+.today__step {
+  white-space: nowrap;
+}
 .home__date {
   margin: 0;
   font-size: var(--font-size-xs);

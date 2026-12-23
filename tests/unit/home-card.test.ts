@@ -21,7 +21,12 @@ const memory = () => {
   const m = new Map<string, string>();
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
 };
-const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+/** As seen: the words kept for screen readers are left out. */
+const text = (el: Element | null) => {
+  const copy = el?.cloneNode(true) as Element | undefined;
+  copy?.querySelectorAll('.today__later .sr-only, strong > .sr-only').forEach((x) => x.remove());
+  return (copy?.textContent ?? '').replace(/\s+/g, ' ').trim();
+};
 const settle = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve();
 };
@@ -112,6 +117,48 @@ describe('home card', () => {
     card.open();
     await settle();
     expect(text(card.el.querySelector('.today__when'))).toBe('Maintenant, 9 h');
+  });
+
+  it('gives the wind, the gusts and the direction three hours from now, with the hour, right under the present', async () => {
+    card.open();
+    await settle();
+    const later = card.el.querySelector('.today__later')!;
+    expect(text(later)).toBe('À 12 h : 12 nd, rafales 17, d’O');
+    expect(later.classList.contains('is-change')).toBe(false);
+    expect(later.compareDocumentPosition(card.el.querySelector('.today__outing')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('makes a change stand out in figures, not by its colour alone', async () => {
+    gusts.set(48.38, (i) => (i >= 11 ? 18 : 9));
+    card.open();
+    await settle();
+    const later = card.el.querySelector('.today__later')!;
+    expect(later.classList.contains('is-change')).toBe(true);
+    expect([...later.querySelectorAll('strong')].map(text)).toEqual(['12 → 23 nd', '17 → 35']);
+    // A screen reader has words for the arrow
+    expect(later.querySelector('.sr-only')!.textContent).toBe(' puis ');
+  });
+
+  it('gives the squall between now and then with its hour', async () => {
+    gusts.set(48.38, (i) => (i === 11 ? 18 : 9));
+    card.open();
+    await settle();
+    expect(text(card.el.querySelector('.today__later'))).toBe('À 12 h : 12 nd, rafales 17 (35 à 11 h), d’O');
+    expect(card.el.querySelector('.today__later')!.classList.contains('is-change')).toBe(true);
+  });
+
+  it('says the later wind is unknown when the forecast stops', async () => {
+    gusts.set(48.38, (i) => (i >= 11 ? NaN : 9));
+    card.open();
+    await settle();
+    expect(text(card.el.querySelector('.today__later'))).toBe('À 12 h : vent inconnu');
+  });
+
+  it('gives forces, and nothing else, to who reads the wind in Beaufort', async () => {
+    settings.update({ units: { ...settings.get().units, speed: 'bft' } });
+    card.open();
+    await settle();
+    expect(text(card.el.querySelector('.today__later'))).toBe('À 12 h : F4, rafales F5, d’O');
   });
 
   const days = () => [...card.el.querySelectorAll<HTMLElement>('.days-ahead__day')];
