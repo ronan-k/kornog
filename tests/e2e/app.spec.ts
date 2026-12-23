@@ -178,8 +178,8 @@ test('the cockpit view opens and closes with C and shows the wind', async ({ pag
   // A half-width figure stays on one line: « 1 029 h / Pa » was seen on a 1440 x 900 screen
   const pressure = cockpit.locator('.cockpit__tile', { hasText: 'Pression' }).locator('.cockpit__value');
   await expect(pressure).toHaveText(/\d.*hPa/, { timeout: 45_000 });
-  const lines = await pressure.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
-  expect(lines).toBeLessThanOrEqual(1);
+  // Asked again when a new figure has just taken the place of the one measured
+  await expect.poll(() => pressure.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))).toBe(1);
   // Touch targets are at least 48 px
   for (const b of await cockpit.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await page.keyboard.press('c');
