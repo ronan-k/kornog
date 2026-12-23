@@ -51,6 +51,8 @@ function setup(point: { lat: number; lon: number } | null = BREST) {
 }
 
 beforeEach(() => {
+  // The coast of the night outlook: no network in unit tests
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
   localStorage.clear();
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
@@ -70,6 +72,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 
@@ -99,7 +102,7 @@ describe('« combien de chaîne ? »', () => {
     const { scope, flush } = setup();
     scope.open();
     await flush();
-    expect(requests.some((u) => u.includes('marine'))).toBe(false);
+    expect(requests.some((u) => u.includes('sea_level'))).toBe(false);
   });
 
   it('wind missing: says so and counts force 7', async () => {
@@ -201,6 +204,25 @@ describe('« combien de chaîne ? »', () => {
     // At most 30 + 10; the depth takes a little off
     expect(orders[0].radiusM).toBeGreaterThan(37);
     expect(orders[0].radiusM).toBeLessThanOrEqual(40);
+  });
+
+  it('tells the coming night where the boat lies, before anything is typed, with one sea request', async () => {
+    const { scope, flush } = setup();
+    scope.open();
+    await flush();
+    const night = scope.el.querySelector<HTMLElement>('[data-testid="scope-night"]')!;
+    expect(night.hidden).toBe(false);
+    expect(text(night)).toMatch(/Cette nuit au mouillage.*Vent.*rafales 21 nd/);
+    expect(requests.filter((u) => u.includes('marine'))).toHaveLength(1);
+    expect(requests.filter((u) => u.includes('api.open-meteo.com/v1/forecast'))).toHaveLength(1);
+  });
+
+  it('without a position or a chosen place, no night', async () => {
+    state = { ...state, fix: null };
+    const { scope, flush } = setup(null);
+    scope.open();
+    await flush();
+    expect(scope.el.querySelector<HTMLElement>('[data-testid="scope-night"]')!.hidden).toBe(true);
   });
 
   it('a refused start stays said when the next position redraws the window: nobody must believe it watches', async () => {

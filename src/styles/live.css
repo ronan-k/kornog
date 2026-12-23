@@ -903,6 +903,25 @@ html[data-cockpit='on'] body {
   gap: var(--space-2);
   font-size: var(--font-size-sm);
 }
+/* The coming night: a heading, four short lines, what is not known */
+.scope__night {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.scope__night h3 {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+.scope__night-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
 .scope__circle-row {
   display: flex;
   align-items: center;

@@ -204,5 +204,9 @@ export function createNightBlock(redraw: () => void, readTile: ReadTile = liveTi
     say(caveat, t.caveat);
     if (lines.textContent !== t.lines.join('')) lines.replaceChildren(...t.lines.map((l) => h('p', null, l)));
   }
-  return { el, update };
+  /** A coast that could not be read is asked again. */
+  const reopen = () => {
+    if (typeof coast?.value === 'object' && coast.value.state === 'unreadable') coast = null;
+  };
+  return { el, update, reopen };
 }

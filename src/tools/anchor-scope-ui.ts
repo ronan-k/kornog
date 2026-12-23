@@ -14,6 +14,7 @@ import { dialogShell } from '../ui/dialogs';
 import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { RADII_M, type AnchorLine } from './anchor';
+import { createNightBlock } from './anchor-night-view';
 import { checkInput, planAnchor, planRadius, realRatio, stayEnd, stayTide, stayWind, THIN_M, type AnchorPlan, type Boat, type FieldName, type Sounder, type Stay, type StayTide, type StayWind } from './anchor-scope';
 import { haversine } from './geo';
 import type { LivePosition } from './position';
@@ -26,6 +27,8 @@ const WIND_PATIENCE_MS = 4000;
 /** The GPS moved this far: tide and wind of another place. */
 const SAME_PLACE_KM = 2;
 const TTL_MS = 60 * 60_000;
+/** Today and the next two days: any coming night. */
+const SWELL_DAYS = 3;
 
 export interface Place {
   lat: number;
@@ -48,7 +51,9 @@ const m1 = (v: number) => `${metres.format(Math.abs(v) < 0.05 ? 0 : v)} m`;
 /** Terms are shown to 10 cm: rounded up first, so that the sum shown is the sum made. */
 const up10 = (v: number) => Math.ceil(v * 10 - 1e-6) / 10;
 
-const seaLevelUrl = ({ lat, lon }: Place) => buildUrl(API.marine, { latitude: lat.toFixed(4), longitude: lon.toFixed(4), hourly: ['sea_level_height_msl'], forecast_days: WIND_DAYS, timezone: 'auto', timeformat: 'unixtime' });
+const SWELL_VARIABLES = ['swell_wave_height', 'swell_wave_period', 'swell_wave_direction'];
+/** One sea request: the swell of the night, and the sea level where no port gives the tide. */
+const seaUrl = ({ lat, lon }: Place, level: boolean) => buildUrl(API.marine, { latitude: lat.toFixed(4), longitude: lon.toFixed(4), hourly: level ? ['sea_level_height_msl', ...SWELL_VARIABLES] : SWELL_VARIABLES, forecast_days: level ? WIND_DAYS : SWELL_DAYS, timezone: 'auto', timeformat: 'unixtime' });
 
 const KEPT_FIELDS = ['bow', 'length', 'draught', 'aboard', 'sensor'] as const;
 
@@ -73,6 +78,8 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
   let readAt = 0;
   let wind: Loaded = { state: 'pending' };
   let sea: Loaded = { state: 'pending' };
+  let swell: Loaded = { state: 'pending' };
+  const night = createNightBlock(() => el.open && render());
   let patience: ReturnType<typeof setTimeout> | undefined;
   let waited = false;
   let loadId = 0;
@@ -228,7 +235,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     onAlarmOnly();
   } }, L('Alarme seule, sans calcul', 'Alarm only, no calculation'));
 
-  const el = dialogShell(L('Combien de chaîne ?', 'How much chain?'), card, h('div.scope__grid', null, depthField, sounderField, sensorField), stays.row, places.row, hand, boatBox, result, how, alarmOnly);
+  const el = dialogShell(L('Combien de chaîne ?', 'How much chain?'), card, h('div.scope__grid', null, depthField, sounderField, sensorField), stays.row, places.row, hand, boatBox, result, night.el, how, alarmOnly);
   el.classList.add('scope');
   el.dataset.testid = 'scope';
 
@@ -289,8 +296,12 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     };
     read(forecastWindUrl(at.lat, at.lon), WIND_VARIABLES.length, (v) => (wind = v));
     // A port has its own tide; for enclosed waters the model is no help
-    if (nearestPort(at.lat, at.lon) || enclosedWater(at.lat, at.lon)) sea = { state: 'failed' };
-    else read(seaLevelUrl(at), 1, (v) => (sea = v));
+    const port = nearestPort(at.lat, at.lon) !== null;
+    if (enclosedWater(at.lat, at.lon)) sea = swell = { state: 'failed' };
+    else if (port) {
+      sea = { state: 'failed' };
+      read(seaUrl(at, false), SWELL_VARIABLES.length, (v) => (swell = v));
+    } else read(seaUrl(at, true), 1 + SWELL_VARIABLES.length, (v) => (sea = swell = v));
     render();
   }
 
@@ -309,6 +320,23 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     if (sea.state === 'pending') return { wind: w, tide: null };
     const model = sea.state === 'ok' ? { time: series(sea.data, 'time').map(Number), level: series(sea.data, 'sea_level_height_msl') } : null;
     return { wind: w, tide: stayTide(place.lat, place.lon, model?.time.length ? model : null, from, to) };
+  }
+
+  /** The coming night where the boat lies, or at the place looked at. */
+  function drawNight() {
+    const fix = live.state.fix;
+    const w = wind.state === 'ok' ? wind : null;
+    const m = swell.state === 'ok' ? swell : null;
+    const old = [w, m].filter((x) => x?.stale).map((x) => x!.fetchedAt / 1000);
+    night.update({
+      at: !place ? null : usePoint && point ? point : (fix ?? point),
+      zone: zone(),
+      units: ctx.settings.get().units,
+      forecast: wind.state,
+      wind: w && { time: series(w.data, 'time').map(Number), speed: series(w.data, 'wind_speed_10m'), dir: series(w.data, 'wind_direction_10m'), gust: series(w.data, 'wind_gusts_10m') },
+      swell: m && { time: series(m.data, 'time').map(Number), height: series(m.data, 'swell_wave_height'), period: series(m.data, 'swell_wave_period'), dir: series(m.data, 'swell_wave_direction') },
+      savedAt: old.length ? Math.min(...old) : null
+    });
   }
 
   /* ---------- Drawing ---------- */
@@ -334,6 +362,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
   }
 
   function render() {
+    drawNight();
     const b = boat();
     sensorField.hidden = b.sounder !== 'sensor';
     const known = [
@@ -459,6 +488,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
       watchError.hidden = true;
       boatBox.open = KEPT_FIELDS.some((k) => k !== 'sensor' && value(k) === null);
       place = null;
+      night.reopen();
       if (!el.open) el.showModal();
       locate();
       // With a finger the keyboard would come up before anything is read
