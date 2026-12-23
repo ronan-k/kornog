@@ -1,11 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from './fixtures';
+import { expect, test, type Page } from './fixtures';
 
-// These tests talk to the real open data services (Open-Meteo, OpenFreeMap): they need network.
+// The map files and the basemap come from the real open data services: these tests need network. The
+// forecast at a place is that of the tests (open-meteo.ts).
 
 /** Uncaught errors and console errors from our own code. A third-party tile or radar frame that
  * fails to load is the network's business, not a bug, so resource load failures are left out. */
-function collectErrors(page: import('./fixtures').Page): string[] {
+function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -104,16 +105,24 @@ test('a layer change shows the map loading bar until the layer is ready', async 
   await expect(page.locator('main#map')).not.toHaveAttribute('aria-busy', 'true');
 });
 
-test('the Fenêtre tab shows window cards or says which limit blocks', async ({ page }) => {
+const windowLimits = (page: Page, window: Record<string, number | boolean>) =>
+  page.addInitScript((w) => localStorage.setItem('kornog.settings.v1', JSON.stringify({ window: w, windowChosen: true })), window);
+const ANY_WEATHER = { windMin: 0, windMax: 30, gustMax: 40, waveMax: 5, rainMax: 20, durationH: 3, daylightOnly: false };
+
+test('the Fenêtre tab says which limit blocks', async ({ page }) => {
+  await windowLimits(page, { ...ANY_WEATHER, windMax: 0.5 });
+  await page.goto('./?pt=48.38,-4.49,window');
+  await expect(page.locator('.window-none')).toContainText(/^Aucun créneau : .*vent/);
+  await expect(page.locator('.window-card')).toHaveCount(0);
+});
+
+test('the Fenêtre tab shows window cards', async ({ page }) => {
   const errors = collectErrors(page);
+  await windowLimits(page, ANY_WEATHER);
   await page.goto('./?pt=48.38,-4.49,window');
   await expect(page.getByRole('tab', { name: 'Fenêtre' })).toHaveAttribute('aria-selected', 'true');
-  const cards = page.locator('.window-card');
-  const none = page.locator('.window-none');
-  // Whichever the real forecast gives, the panel must settle on one of the two honest answers
-  await expect(cards.first().or(none)).toBeVisible({ timeout: 45_000 });
-  if (await none.isVisible()) await expect(none).toContainText(/^Aucun créneau : /);
-  else await expect(cards.first()).toContainText(/\d{2}:\d{2}–\d{2}:\d{2}|→/);
+  await expect(page.locator('.window-card').first()).toContainText(/\d{2}:\d{2}–\d{2}:\d{2}|→/);
+  await expect(page.locator('.window-none')).toHaveCount(0);
   await expect(page.locator('.window-strip__row')).not.toHaveCount(0);
   // A card is named by all it shows: nothing serious for a screen reader or a voice command
   const { violations } = await new AxeBuilder({ page }).include('.point-panel').analyze();
