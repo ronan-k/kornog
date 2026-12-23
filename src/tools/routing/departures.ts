@@ -8,6 +8,7 @@ import { KN_PER_MS } from '../../data/units';
 import type { WindowLimits } from '../../panels/window';
 import { parseStoredObject, safeStorage } from '../../state/storage';
 import { KM_PER_NM, type LatLon } from '../geo';
+import { mostlyCalm, windsAlong } from './calm';
 import { inTheDark, passageLight, type PassageLight } from './daylight';
 import { gateCrossings, gateMissed, type GateCrossing } from './gates';
 import { crossings, trackNodes, type PassageCrossing } from './passages';
@@ -57,6 +58,8 @@ export interface DepartureOk {
   /** Share of the passage time spent tacking (0-1). */
   beatingShare: number;
   motorH: number;
+  /** Mean wind at even times along the way, knots: what « trop calme » is read on. */
+  windsKn?: number[];
 }
 
 export interface DepartureFail {
@@ -70,13 +73,15 @@ export type DepartureEval = DepartureOk | DepartureFail;
 
 /** The limits a departure is judged on, in knots and metres. */
 export interface DepartureLimits {
+  /** Under it the passage is « trop calme »: told, never forbidden. */
+  windMinKn?: number;
   windMaxKn: number;
   gustMaxKn: number;
   waveMaxM: number;
   daylightOnly: boolean;
 }
 
-export const departureLimits = (l: WindowLimits): DepartureLimits => ({ windMaxKn: l.windMax * KN_PER_MS, gustMaxKn: l.gustMax * KN_PER_MS, waveMaxM: l.waveMax, daylightOnly: l.daylightOnly });
+export const departureLimits = (l: WindowLimits): DepartureLimits => ({ windMinKn: l.windMin * KN_PER_MS, windMaxKn: l.windMax * KN_PER_MS, gustMaxKn: l.gustMax * KN_PER_MS, waveMaxM: l.waveMax, daylightOnly: l.daylightOnly });
 
 /**
  * What forbids recommending a departure: outside the limits, unknown (which cannot be inside them),
@@ -88,6 +93,8 @@ export type JudgedOk = DepartureOk & {
   breaches: Breach[];
   /** How far outside the limits, 0 when inside: only used to order the departures that do not fit. */
   excess: number;
+  /** Less wind than the sailor wants most of the way: possible, probably under engine. */
+  calm: boolean;
 };
 export type JudgedDeparture = JudgedOk | DepartureFail;
 
@@ -135,7 +142,7 @@ export function evaluateDeparture(input: SweepInput, departureMs: number, gustAt
   const light = passageLight([{ ...input.points[0], tMs: departureMs }, ...res.legs.map((l) => ({ ...input.points[l.index + 1], tMs: l.endMs }))]);
   const nodes = trackNodes(input.points, res.track);
   const passages = crossings(nodes, input.wind);
-  return { ok: true, departureMs, etaMs: res.etaMs, durationH, maxWindKn, maxGustKn, gustGaps, maxWaveM, waveGaps, light, passages, gates: gateCrossings(nodes), beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0, motorH };
+  return { ok: true, departureMs, etaMs: res.etaMs, durationH, maxWindKn, maxGustKn, gustGaps, maxWaveM, waveGaps, light, passages, gates: gateCrossings(nodes), beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0, motorH, windsKn: windsAlong(nodes, input.wind) };
 }
 
 /** A plan already sailed (the optimised route) read as a departure, so that the same limits judge it. */
@@ -163,7 +170,8 @@ export function evaluatePlan(legs: PlanLeg[], wind: SweepInput['wind'], waveAt: 
     passages: crossings(nodes, wind),
     gates: gateCrossings(nodes),
     beatingShare: durationH > 0 ? Math.min(1, beatingH / durationH) : 0,
-    motorH: legs.reduce((s, l) => s + l.motorH, 0)
+    motorH: legs.reduce((s, l) => s + l.motorH, 0),
+    windsKn: windsAlong(nodes, wind)
   };
 }
 
@@ -195,13 +203,13 @@ export function judge(d: DepartureOk, l: DepartureLimits): JudgedOk {
   if (waveUnknown) breaches.push('waveUnknown');
   // A passage all in the dark, a bad narrows or a value unknown weighs as much as twice the limit
   const dark = night ? (d.light.durationMs > 0 ? d.light.darkMs / d.light.durationMs : 1) : 0;
-  return { ...d, breaches, excess: wind + gust + wave + dark + (stream ? 1 : 0) + (d.passages.some((p) => p.held === 'stopped') ? 1 : 0) + (across ? 1 : 0) + (windAgainst ? 1 : 0) + (gate ? 1 : 0) + (gustUnknown ? 1 : 0) + (waveUnknown ? 1 : 0) };
+  return { ...d, breaches, excess: wind + gust + wave + dark + (stream ? 1 : 0) + (d.passages.some((p) => p.held === 'stopped') ? 1 : 0) + (across ? 1 : 0) + (windAgainst ? 1 : 0) + (gate ? 1 : 0) + (gustUnknown ? 1 : 0) + (waveUnknown ? 1 : 0), calm: mostlyCalm(d.windsKn, l.windMinKn) };
 }
 
 const minutes = (d: DepartureOk) => Math.round(d.durationH * 60);
-/** Inside the limits first, by time; then the closest to the limits; the earliest when equal. */
+/** Inside the limits first, those with wind enough before the calm ones, by time; then the closest to the limits; the earliest when equal. */
 export const byPreference = (a: JudgedOk, b: JudgedOk): number =>
-  Number(a.breaches.length > 0) - Number(b.breaches.length > 0) || a.excess - b.excess || minutes(a) - minutes(b) || a.departureMs - b.departureMs;
+  Number(a.breaches.length > 0) - Number(b.breaches.length > 0) || (a.breaches.length || b.breaches.length ? 0 : Number(a.calm) - Number(b.calm)) || a.excess - b.excess || minutes(a) - minutes(b) || a.departureMs - b.departureMs;
 
 export function judgeDepartures(evals: DepartureEval[], limits: DepartureLimits): DepartureVerdict {
   const results = evals.map((e): JudgedDeparture => (e.ok ? judge(e, limits) : e));

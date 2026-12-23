@@ -346,6 +346,110 @@
 .today__limits:hover {
   text-decoration: underline;
 }
+/* ---------- The next days: one word and the wind by day ---------- */
+.days-ahead {
+  container: days-ahead / inline-size;
+}
+.days-ahead__title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-muted);
+}
+.days-ahead__title strong {
+  color: var(--color-text);
+}
+.days-ahead__list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  list-style: none;
+}
+.days-ahead__list > li + li {
+  border-left: 1px solid var(--color-border);
+}
+.days-ahead__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: var(--touch-target);
+  padding: var(--space-1) 0;
+  border: 0;
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  text-align: center;
+  cursor: pointer;
+}
+.days-ahead__day:hover {
+  background: var(--color-surface-hover);
+}
+.days-ahead__day:focus-visible {
+  outline-offset: -3px;
+}
+.days-ahead__day[aria-pressed='true'] {
+  background: var(--color-surface-solid);
+  box-shadow: inset 0 -3px 0 var(--color-accent-fill);
+}
+.days-ahead__name {
+  white-space: nowrap;
+}
+.days-ahead__word {
+  padding-inline: var(--space-1);
+  font-weight: var(--font-weight-bold);
+}
+.days-ahead__day:is([data-kind='good'], [data-kind='part']) .days-ahead__word {
+  color: var(--color-success);
+}
+.days-ahead__day[data-kind='near'] .days-ahead__word {
+  color: var(--color-warning);
+}
+.days-ahead__day[data-kind='danger'] .days-ahead__word,
+.days-ahead__tail {
+  color: var(--color-danger);
+}
+/* The winds stand on one line whatever the words above */
+.days-ahead__wind {
+  margin-top: auto;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Seven days on a 320 px phone: 44 px each */
+@container days-ahead (min-width: 16rem) and (max-width: 19.5rem) {
+  .days-ahead__list {
+    margin-inline: calc(-1 * var(--space-2));
+  }
+}
+/* Large text: one line a day */
+@container days-ahead (max-width: 16rem) {
+  .days-ahead__list {
+    grid-auto-flow: row;
+  }
+  .days-ahead__list > li + li {
+    border-top: 1px solid var(--color-border);
+    border-left: 0;
+  }
+  .days-ahead__day {
+    flex-flow: row wrap;
+    gap: 0 var(--space-2);
+    padding-inline: var(--space-2);
+    text-align: left;
+  }
+  .days-ahead__wind {
+    margin: 0 0 0 auto;
+  }
+}
+
 .today__events {
   display: grid;
   grid-auto-flow: column;
@@ -400,6 +504,13 @@ button.day-strip__day {
 }
 button.day-strip__day:hover {
   border-color: var(--color-border-strong);
+}
+button.day-strip__day[aria-pressed='true'] {
+  background: var(--color-surface-solid);
+  box-shadow: inset 0 -3px 0 var(--color-accent-fill);
+}
+.day-strip__from {
+  display: block;
 }
 
 /* ---------- Hour-by-hour table ---------- */

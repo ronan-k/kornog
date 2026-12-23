@@ -264,6 +264,9 @@
 .route-verdict--neutral .icon {
   color: inherit;
 }
+.route-verdict--calm .icon {
+  color: var(--color-text-muted);
+}
 .plan__stat--lead dd {
   font-size: var(--font-size-lg);
 }

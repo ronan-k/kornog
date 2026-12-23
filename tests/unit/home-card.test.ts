@@ -114,18 +114,40 @@ describe('home card', () => {
     expect(text(card.el.querySelector('.today__when'))).toBe('Maintenant, 9 h');
   });
 
-  it('names the next good window when the coming hours have none, or says there is none', async () => {
-    gusts.set(48.38, (i) => (i < 60 ? 20 : 9));
+  const days = () => [...card.el.querySelectorAll<HTMLElement>('.days-ahead__day')];
+
+  it('shows the six days after today, up to the weekend, each with one word and its wind by day', async () => {
+    // Calm until Wednesday noon, a gale on Saturday; a gust front every night, which is nobody's outing
+    gusts.set(48.38, (i) => (i % 24 < 5 ? 22 : i < 60 ? 5 : i >= 120 && i < 144 ? 20 : 9));
     card.open();
     await settle();
-    expect(text(card.el.querySelector('.today__outing'))).toMatch(/^Hors limites : /);
-    expect(text(card.el.querySelector('.today__next'))).toMatch(/^Prochain créneau dans les limites : Mer\. 3, 12:00–20:00/);
-    gusts.set(48.38, () => 20);
-    settings.update({});
-    card.close();
+    expect(days().map((d) => text(d.querySelector('.days-ahead__name')))).toEqual(['mar. 2', 'mer. 3', 'jeu. 4', 'ven. 5', 'sam. 6', 'dim. 7']);
+    expect(days().map((d) => text(d.querySelector('.days-ahead__word')))).toEqual(['calme', '12–20 h', 'bon', 'bon', 'fort', 'bon']);
+    expect(text(days()[0].querySelector('.days-ahead__wind'))).toBe('6');
+    expect(text(days()[4].querySelector('.days-ahead__wind'))).toBe('26');
+    expect(days()[4].getAttribute('aria-label')).toBe('sam. 6 : trop fort. Vent de jour 26 nd, d’O, rafales 39 nd.');
+    // The row says it: no second line for the next window
+    expect(card.el.querySelector('.today__next')).toBeNull();
+  });
+
+  it('opens a day in one tap, on the hour to look at', async () => {
+    gusts.set(48.38, (i) => (i < 60 ? 5 : 9));
     card.open();
     await settle();
-    expect(text(card.el.querySelector('.today__next'))).toBe('Aucun créneau dans les limites sur 7 jours.');
+    days()[1].click();
+    expect(openPlace).toHaveBeenCalledWith(expect.objectContaining({ name: 'Brest' }), 'forecast', '2026-06-03T12:00:00.000Z');
+  });
+
+  it('gives the wind of the days without a verdict when the sea could not be loaded', async () => {
+    get.mockImplementation(async (url: string) => {
+      if (url.startsWith(API.marine)) throw new NetworkError('x');
+      return live(url);
+    });
+    card.open();
+    await settle();
+    expect(days()).toHaveLength(6);
+    expect(card.el.querySelector('.days-ahead__word')).toBeNull();
+    expect(text(days()[0].querySelector('.days-ahead__wind'))).toBe('12');
   });
 
   it('shows the last copy while the new one comes, and says it is a copy', async () => {

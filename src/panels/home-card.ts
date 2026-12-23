@@ -145,9 +145,9 @@ export class HomeCard {
     else if (Math.floor(Date.now() / HOUR_MS) !== this.drawnHour) this.draw();
   }
 
-  private openHome(tab: PanelTab) {
+  private openHome(tab: PanelTab, time: string | null = null) {
     const home = this.o.home.get();
-    if (home) this.o.openPlace(home, tab, null);
+    if (home) this.o.openPlace(home, tab, time);
   }
 
   private async load() {
@@ -162,7 +162,7 @@ export class HomeCard {
       this.data = null;
       this.places = places;
       this.changes = createChangeLine(this.ctx, home);
-      this.today = createToday(this.ctx, home, { compact: true, changes: this.changes.el, sill: (zone) => sillLine(this.ctx, home, zone), openLimits: () => this.openHome('window') });
+      this.today = createToday(this.ctx, home, { compact: true, changes: this.changes.el, sill: (zone) => sillLine(this.ctx, home, zone), openLimits: () => this.openHome('window'), onDay: (d) => this.openHome('forecast', new Date(d.at * 1000).toISOString()) });
       this.answer.replaceChildren(this.today.el);
       fillObservedLine(this.today.observed, this.ctx, home);
     }

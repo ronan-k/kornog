@@ -8,7 +8,7 @@ import type uPlot from 'uplot';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, type Result } from '../data/point-client';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
-import { beaufort, compass, convert, toBase, formatValue, GROUPING, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
+import { beaufort, compass, convert, formatValue, GROUPING, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import { clear, debounced, h, token } from '../ui/dom';
 import type { MarineResponse } from './marine';
 import { drawSeaCard, fetchSea } from './sea-card';
@@ -42,12 +42,13 @@ import { createZoomBar } from './chart-zoom';
 import { createForecastTable } from './table-view';
 import { fetchSources, modelsBetween, sourceText, withRun, WAVE_MODEL, type Sources } from './sources';
 import { TimeWindow } from './time-window';
+import { dayOutlooks, daySamples, turnText } from './day-outlook';
+import { windRange } from './days-ahead';
 import { fromCompass } from './sailing';
 import { changeMemory, createChangeLine, seenSnapshot } from './change-line';
 import { createToday } from './today';
 import { createObserved } from './observed';
 import { fillObservedLine } from './observed-line';
-import { classifyHour, dayReason, samplesFromResponses } from './window';
 
 export interface ForecastResponse extends OpenMeteoHourly {
   elevation?: number;
@@ -338,7 +339,16 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const table = createForecastTable(ctx, place);
   const changes = createChangeLine(ctx, place);
   const changesNote = h('p.today__changes-note', { hidden: true });
-  const today = createToday(ctx, place, { changes: changes.el, provenance: [changesNote, table.provenance, sourceNote] });
+  /** The day chosen on every part of the tab: the tile and its sentence, the table, the graphs. */
+  const showDay = (t: number, day: string, at: number | null) => {
+    ctx.store.update({ time: at === null ? null : new Date(at * 1000).toISOString() });
+    win.showDay(t);
+    table.scrollToDay(day);
+  };
+  const today = createToday(ctx, place, {
+    onDay: (d) => showDay(d.at, d.day, d.day === dayKey(Date.now() / 1000, d.zone) ? null : d.at),
+    changes: changes.el, provenance: [changesNote, table.provenance, sourceNote]
+  });
   fillObservedLine(today.observed, ctx, place);
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
@@ -359,6 +369,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const followSoon = debounced(() => {
     if (suspended) return;
     windSentence?.();
+    markDay();
     // The tile of « Aujourd’hui » shows the hour of the timeline
     today.refresh();
     table.syncTime();
@@ -470,9 +481,11 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
       errorFor: (p) => phases[p].error,
       sea,
       strip,
-      onDay: (t, day) => {
-        win.showDay(t);
-        table.scrollToDay(day);
+      place,
+      onDay: (t, day, at) => {
+        showDay(t, day, at);
+        // The answer for that day is at the top of the panel, far above this strip
+        today.el.scrollIntoView?.({ block: 'start', behavior: ctx.settings.reducedMotion() ? 'auto' : 'smooth' });
       },
       onWindSentence: (fn) => (windSentence = fn)
     }).then(paintSources).catch((err) => {
@@ -480,6 +493,14 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
       clear(content);
       content.append(h('div.state.state--error', { role: 'alert' }, h('p', null, L('Ce graphique n’a pas pu être affiché.', 'This graph could not be displayed.'))));
     });
+  };
+
+  /** The day of the timeline, marked on the strip as on the days above. */
+  const markDay = () => {
+    const zone = (phases.wind.result ?? phases.rest.result)?.data.timezone;
+    if (!zone) return;
+    const day = dayKey(mapTime(ctx) ?? Date.now() / 1000, zone);
+    for (const b of strip.querySelectorAll<HTMLElement>('.day-strip__day')) b.setAttribute('aria-pressed', String(b.dataset.day === day));
   };
 
   const refreshHead = () => {
@@ -495,6 +516,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
 
   /** Names of the models on the day cards and above the charts. */
   const paintSources = () => {
+    markDay();
     const tz = (phases.wind.result ?? phases.rest.result)?.data.timezone;
     if (disposed || suspended || !tz) return;
     for (const el of strip.querySelectorAll<HTMLElement>('.day-strip__model')) el.textContent = sources ? modelsBetween(sources.segments, Number(el.dataset.from), Number(el.dataset.from) + 24 * 3600) || L('modèle inconnu', 'model unknown') : '';
@@ -616,8 +638,9 @@ interface DrawState {
   sea: MarineResponse | null;
   /** Where the 16-day summary goes: above the table, outside the charts. */
   strip: HTMLElement;
-  /** A day of the summary was chosen: its first hour and its key. */
-  onDay: (t: number, day: string) => void;
+  /** A day of the summary was chosen: its first hour, its key and the hour to look at (null: now). */
+  onDay: (t: number, day: string, at: number | null) => void;
+  place: { lat: number; lon: number };
   onWindSentence: (fn: () => void) => void;
 }
 
@@ -685,19 +708,36 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
   const haveWind = !state.pending.wind && !state.failed.wind;
   const hole = (phase: Phase) => h('span.skeleton.skeleton--text', { 'aria-hidden': 'true' }, state.failed[phase] ? '—' : '');
 
-  // Each day against the sailor's limits, once wind, rain and waves are all there
-  const samples = state.sea && haveWind && haveRest ? samplesFromResponses(response, state.sea, Date.now() / 1000) : [];
+  // Each day by its daylight, by the one rule of `day-outlook`; judged once wind, rain and waves are all there
+  const dayOf = (t: number) => dayKey(t, tz || zone.offset, zone.offset);
   const limits = ctx.settings.get().window;
-  const verdictOf = (start: number): string => {
-    const key = dayKey(start, tz || zone.offset, zone.offset);
-    const day = samples.filter((x) => dayKey(x.t, tz || zone.offset, zone.offset) === key);
-    // Past the end of the wave model there is nothing to judge
-    return day.some((x) => x.wave !== null) ? dayReason(day.map((x) => classifyHour(x, limits))) : '';
+  const now = Date.now() / 1000;
+  const whole = new Map(haveWind ? dayOutlooks(daySamples(response, state.sea, state.place, 0), limits, tz || zone.offset).map((d) => [d.day, d]) : []);
+  const ahead = new Map(state.sea && haveWind && haveRest ? dayOutlooks(daySamples(response, state.sea, state.place, now), limits, tz || zone.offset).map((d) => [d.day, d]) : []);
+  const seaKnown = new Set((state.sea?.hourly.time ?? []).filter((_, i) => typeof state.sea!.hourly.wave_height?.[i] === 'number').map((x) => dayOf(Number(x))));
+  // Past the end of the wave model there is nothing to judge
+  const verdictOf = (start: number): string => (seaKnown.has(dayOf(start)) ? (ahead.get(dayOf(start))?.reason ?? '') : '');
+  const blow = (v: number | null) => (v === null ? '—' : formatValue(v, 'speed', prefs));
+  const windOf = (start: number): (HTMLElement | string)[] => {
+    const d = whole.get(dayOf(start));
+    if (!d?.wind) return ['—'];
+    const from = turnText(d.dirs);
+    return [
+      // An arrow is one direction: a shift is written
+      d.dirs.length === 1 ? h('span.day-strip__arrow', { 'aria-hidden': 'true', style: `transform: rotate(${Math.round(d.dirs[0] + 180)}deg)` }, '↑') : '',
+      h('strong', null, `${windRange(d.wind, prefs)}\u00a0${unitLabel('speed', prefs)}`),
+      h('span.day-strip__force', null, ` F${beaufort(d.wind[1])}`),
+      from ? h('span.day-strip__from', null, from) : ''
+    ];
+  };
+  const gustOf = (start: number): string => {
+    const d = whole.get(dayOf(start));
+    return `${blow(d?.gust ?? null)}${d?.nightGust ? L(`, nuit ${blow(d.nightGust)}`, `, night ${blow(d.nightGust)}`) : ''}`;
   };
 
   // Daily summary row
   state.strip.append(
-    h('p.day-strip__caption', null, L('Jour par jour, de minuit à minuit : vent et rafales au plus fort.', 'Day by day, midnight to midnight: strongest wind and gusts.')),
+    h('p.day-strip__caption', null, L('Jour par jour : vent et rafales du lever au coucher du soleil, températures et pluie de minuit à minuit.', 'Day by day: wind and gusts from sunrise to sunset, temperatures and rain from midnight to midnight.')),
     h(
       'ol.day-strip',
       { 'aria-label': L('Jour par jour : choisir un jour pour l’afficher dans le tableau et les graphiques', 'Day by day: choose a day to show it in the table and the graphs') },
@@ -705,7 +745,7 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
         h(
           'li',
           null,
-          h('button.day-strip__day', { type: 'button', onclick: () => state.onDay(d.start, dayKey(d.start, zone.tz || zone.offset, zone.offset)) },
+          h('button.day-strip__day', { type: 'button', dataset: { day: dayOf(d.start) }, onclick: () => state.onDay(d.start, dayOf(d.start), dayOf(d.start) === dayOf(now) ? null : (whole.get(dayOf(d.start))?.at ?? d.start + 12 * 3600)) },
           h('span.day-strip__name', null, formatDay(d.start, tz)),
           // The sentence above speaks of the hours left; this card of the whole day
           h('span.day-strip__scope', null, di === 0 ? L('jour entier', 'whole day') : ''),
@@ -713,16 +753,9 @@ async function drawMeteogram(ctx: AppContext, response: ForecastResponse, body: 
           h(
             'span.day-strip__wind',
             null,
-            haveWind && d.wind !== null
-              ? [
-                  d.windDir !== null ? h('span.day-strip__arrow', { 'aria-hidden': 'true', style: `transform: rotate(${Math.round(d.windDir + 180)}deg)` }, '↑') : '',
-                  h('strong', null, s(d.wind)),
-                  h('span.day-strip__force', null, ` F${beaufort(toBase(d.wind, 'speed', prefs))}`),
-                  d.windDir !== null ? h('span.sr-only', null, ` ${fromCompass(d.windDir)}`) : ''
-                ]
-              : hole('wind')
+            haveWind ? windOf(d.start) : hole('wind')
           ),
-          h('span.day-strip__gust', null, L('rafales ', 'gusts '), haveWind ? s(d.gust) : hole('wind')),
+          h('span.day-strip__gust', null, L('rafales ', 'gusts '), haveWind ? gustOf(d.start) : hole('wind')),
           h('span.day-strip__temps', null, haveRest ? [h('span.day-strip__min', null, t(d.min)), h('span.day-strip__max', null, t(d.max))] : hole('rest')),
           h('span.day-strip__rain', null, h('span.sr-only', null, L('Précipitations ', 'Precipitation ')), haveRest ? p(d.precipitation) : hole('rest')),
           verdictOf(d.start) ? h('span.day-strip__verdict', null, h('span.sr-only', null, L('Selon vos limites : ', 'Against your limits: ')), verdictOf(d.start)) : null,

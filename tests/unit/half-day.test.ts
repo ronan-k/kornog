@@ -49,7 +49,7 @@ describe('a spot over a half-day', () => {
     expect(rate(spot({ day: (h) => h >= 10 && h < 17 }), 'am', '2026-06-04')).toMatchObject({ kind: 'good', text: '3 h favorables' });
   });
   it('tells too calm from too strong', () => {
-    expect(rate(spot({ wind: 1, gust: 2 }))).toMatchObject({ kind: 'calm', text: 'trop peu de vent' });
+    expect(rate(spot({ wind: 1, gust: 2 }))).toMatchObject({ kind: 'calm', text: 'trop calme' });
     expect(rate(spot({ gust: 20 }))).toMatchObject({ kind: 'danger', text: 'trop fort : rafales' });
   });
   it('never judges a sea it does not know, but still says the wind is too strong', () => {

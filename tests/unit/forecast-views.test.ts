@@ -237,8 +237,10 @@ describe('today follows the timeline', () => {
     expect(facts).toContain('2,6 m');
     expect(facts).toContain('21');
     expect(facts).toMatch(/Pluie3/);
-    // The hours ahead still start from the present, with the chosen one marked when it is among them
-    expect(t.el.querySelectorAll('.ribbon__hour.is-picked')).toHaveLength(0);
+    // The ribbon is the day picked, from its midnight, never tonight under tomorrow's tile
+    const hours = [...t.el.querySelectorAll('.ribbon__hour')];
+    expect(text(hours[0])).toBe('0');
+    expect(hours.findIndex((x) => x.classList.contains('is-picked'))).toBe(15);
     // The sentence and the verdict speak of the day picked and name it, never today's under tomorrow's tile
     expect(text(t.el.querySelector('.today__sentence'))).toMatch(/^Demain\. Vent/);
     const outing = t.el.querySelector('.today__outing');
@@ -249,6 +251,23 @@ describe('today follows the timeline', () => {
     expect(tileAt('2026-06-01T14:00:00Z').querySelectorAll('.ribbon__hour.is-picked')).toHaveLength(1);
     expect(text(tileAt('2026-06-01T14:00:00Z').querySelector('.today__when'))).toBe('Aujourd’hui, 14 h');
     expect(text(tileAt('2026-06-03T06:00:00Z').querySelector('.today__when'))).toBe('Mer. 3, 6 h');
+  });
+
+  it('puts the days under the verdict, today first, and a tap moves the timeline to the day', () => {
+    const { ctx, update } = context();
+    const t = createToday(ctx, place);
+    const draw = () => t.update({ forecast: forecast({ is_day: time.map((_, i) => Number(i % 24 > 6 && i % 24 < 20)) }) as never, sea: sea as never, seaSettled: true, rest: 'ready', wind: 'ready', sources: null });
+    draw();
+    const days = () => [...t.el.querySelectorAll<HTMLElement>('.days-ahead__day')];
+    expect(days().map((d) => text(d.querySelector('.days-ahead__name')))).toEqual(['Auj.', 'mar. 2', 'mer. 3']);
+    expect(days()[0].getAttribute('aria-pressed')).toBe('true');
+    days()[1].click();
+    expect(update).toHaveBeenCalledWith({ time: '2026-06-02T13:00:00.000Z' });
+    timeline = '2026-06-02T13:00:00Z';
+    draw();
+    expect(days().map((d) => d.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    days()[0].click();
+    expect(update).toHaveBeenLastCalledWith({ time: null });
   });
 
   it('says so when the forecast has nothing for the hour chosen', () => {

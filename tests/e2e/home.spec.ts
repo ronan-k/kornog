@@ -109,6 +109,24 @@ for (const [name, use] of [['phone', PHONE], ['desktop', { viewport: { width: 14
     });
   });
 
+test('the next days stand on the card, and a tap shows the day', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page);
+  await known(page);
+  await page.goto('./');
+  const days = page.locator('.home .days-ahead__day');
+  await expect(days).toHaveCount(6);
+  // Seen without a scroll: the last row of the days ends above the edge of the card
+  const [card, last] = [await page.locator('.home').boundingBox(), await days.last().boundingBox()];
+  expect(last!.y + last!.height).toBeLessThan(card!.y + card!.height);
+  expect(last!.height).toBeGreaterThanOrEqual(44);
+  const name = (await days.nth(2).locator('.days-ahead__name').textContent())!;
+  await days.nth(2).click();
+  await expect(page.locator('.point-panel__title')).toHaveText('Brest');
+  await expect(page.locator('.point-panel .today__when')).toContainText(name, { ignoreCase: true });
+  await expect(page.locator('.point-panel .days-ahead__day[aria-pressed="true"] .days-ahead__name')).toHaveText(name);
+});
+
 test('a chosen half-day opens the spot at that time', async ({ page }) => {
   await mock(page);
   await known(page);

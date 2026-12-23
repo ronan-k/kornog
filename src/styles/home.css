@@ -128,9 +128,6 @@
 .home .today__tile:not(.skeleton) {
   cursor: pointer;
 }
-.today__next {
-  font-size: var(--font-size-sm);
-}
 .home__date {
   margin: 0;
   font-size: var(--font-size-xs);

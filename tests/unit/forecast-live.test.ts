@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RateLimitedError, UpstreamError } from '../../src/data/point-client';
+import { DEFAULT_WINDOW_LIMITS } from '../../src/panels/window';
 import { DEFAULT_UNITS } from '../../src/data/units';
 import { loadSnapshots, saveSnapshot } from '../../src/data/forecast-changes';
 import { changeMemory } from '../../src/panels/change-line';
@@ -70,7 +71,7 @@ function harness(timeIso: string | null, restOutcome: 'pending' | 'ok') {
   const ctx = {
     client: { get },
     loading: { begin: vi.fn(), end: vi.fn(), fail: vi.fn() },
-    settings: { get: () => ({ units: { ...DEFAULT_UNITS, speed: 'ms' } }), dark: () => false },
+    settings: { get: () => ({ units: { ...DEFAULT_UNITS, speed: 'ms' }, window: DEFAULT_WINDOW_LIMITS }), dark: () => false },
     store: {
       get: () => state,
       on: (_keys: string[], fn: (s: unknown, c: Set<string>) => void) => {

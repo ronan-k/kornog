@@ -11,8 +11,9 @@ import { h, uid } from '../ui/dom';
 import { limitsText } from './departure-view';
 import { departureLimits } from './routing/departures';
 
-type Key = 'windMax' | 'gustMax' | 'waveMax';
+type Key = 'windMin' | 'windMax' | 'gustMax' | 'waveMax';
 const FIELDS: { key: Key; label: string; kind: UnitKind; step: string }[] = [
+  { key: 'windMin', label: L('Vent moyen min', 'Min mean wind'), kind: 'speed', step: '1' },
   { key: 'windMax', label: L('Vent moyen max', 'Max mean wind'), kind: 'speed', step: '1' },
   { key: 'gustMax', label: L('Rafales max', 'Max gusts'), kind: 'speed', step: '1' },
   { key: 'waveMax', label: L('Vagues max', 'Max waves'), kind: 'waveHeight', step: '0.1' }

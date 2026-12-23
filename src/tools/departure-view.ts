@@ -70,9 +70,16 @@ const glue = (s: string) => s.replace(/(\d) (?=(?:nœuds|nd|knots|kn|km\/h|m\/s|
 const capital = (s: string) => `${s[0].toUpperCase()}${s.slice(1)}`;
 const calculable = (results: JudgedDeparture[]) => results.filter((r): r is JudgedOk => r.ok);
 
-/** « vent moyen 12 nd, rafales 17 nd, vagues 0,8 m, de jour uniquement » */
+/** « vent moyen 5 à 12 nd, rafales 17 nd, vagues 0,8 m, de jour uniquement » */
 export function limitsText(l: DepartureLimits, units: UnitPrefs): string {
-  return glue(L(`vent moyen ${windText(l.windMaxKn, units)}, rafales ${windText(l.gustMaxKn, units)}, vagues ${waves(l.waveMaxM, units)}, ${l.daylightOnly ? 'de jour uniquement' : 'nuit acceptée'}`, `mean wind ${windText(l.windMaxKn, units)}, gusts ${windText(l.gustMaxKn, units)}, waves ${waves(l.waveMaxM, units)}, ${l.daylightOnly ? 'daylight only' : 'night accepted'}`));
+  return glue(L(`vent moyen ${l.windMinKn ? `${windNumber(l.windMinKn, units)} à ` : ''}${windText(l.windMaxKn, units)}, rafales ${windText(l.gustMaxKn, units)}, vagues ${waves(l.waveMaxM, units)}, ${l.daylightOnly ? 'de jour uniquement' : 'nuit acceptée'}`, `mean wind ${l.windMinKn ? `${windNumber(l.windMinKn, units)} to ` : ''}${windText(l.windMaxKn, units)}, gusts ${windText(l.gustMaxKn, units)}, waves ${waves(l.waveMaxM, units)}, ${l.daylightOnly ? 'daylight only' : 'night accepted'}`));
+}
+
+const calmWhy = (limits: DepartureLimits, units: UnitPrefs) => L(`moins de ${windText(limits.windMinKn!, units)} sur la plus grande partie du trajet, moteur probable.`, `under ${windText(limits.windMinKn!, units)} most of the way, engine likely.`);
+
+/** A passage inside the limits with too little wind for the sailor: possible, and said so; null when there is wind. */
+export function calmText(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS): string | null {
+  return r.calm && !r.breaches.length ? glue(L(`Possible, mais trop calme : ${calmWhy(limits, units)}`, `Possible, but too calm: ${calmWhy(limits, units)}`)) : null;
 }
 
 /** What each departure meets: mean wind, gusts, waves, what is unknown being said. */
@@ -96,7 +103,9 @@ export function departureLead(v: DepartureVerdict, limits: DepartureLimits, unit
   if (!ok.length) return L(`Aucun départ n’est calculable sur les ${period} : voir la raison de chaque départ ci-dessous.`, `No departure can be calculated over the ${period}: see the reason for each departure below.`);
   if (v.recommended) {
     const unknown = v.recommended.passages.filter((p) => !p.stream).map((p) => p.name);
-    return glue(L(`Départ conseillé ${passage(v.recommended)} ${conditions(v.recommended, units)}${unknown.length ? ` Sous réserve du courant, non connu de Kornog : ${unknown.join(', ')}.` : ''}${track ? ` ${track}` : ''}`, `Recommended departure ${passage(v.recommended)} ${conditions(v.recommended, units)}${unknown.length ? ` Subject to the tidal stream, which Kornog does not know: ${unknown.join(', ')}.` : ''}${track ? ` ${track}` : ''}`));
+    const calm = v.recommended.calm;
+    const tooCalm = calm ? L(` Trop calme : ${calmWhy(limits, units)}`, ` Too calm: ${calmWhy(limits, units)}`) : '';
+    return glue(L(`Départ ${calm ? 'possible' : 'conseillé'} ${passage(v.recommended)} ${conditions(v.recommended, units)}${tooCalm}${unknown.length ? ` Sous réserve du courant, non connu de Kornog : ${unknown.join(', ')}.` : ''}${track ? ` ${track}` : ''}`, `${calm ? 'Possible' : 'Recommended'} departure ${passage(v.recommended)} ${conditions(v.recommended, units)}${tooCalm}${unknown.length ? ` Subject to the tidal stream, which Kornog does not know: ${unknown.join(', ')}.` : ''}${track ? ` ${track}` : ''}`));
   }
   const why: Record<Breach, string> = {
     wind: L(`vent moyen au-dessus de ${windWords(limits.windMaxKn, units)}`, `mean wind above ${windWords(limits.windMaxKn, units)}`),
@@ -160,8 +169,8 @@ function breachReasons(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs): 
 export const BREACH_WORDS: Record<Breach, string> = { wind: L('vent', 'wind'), gust: L('rafales', 'gusts'), wave: L('vagues', 'waves'), night: L('nuit', 'night'), stream: L('courant contraire', 'foul stream'), crossStream: L('courant de travers trop fort', 'cross stream too strong'), windAgainstStream: L('vent contre courant', 'wind against stream'), gate: L('heure du passage', 'hour of the passage'), gustUnknown: L('rafales inconnues', 'gusts unknown'), waveUnknown: L('vagues inconnues', 'waves unknown') };
 
 function badge(r: JudgedOk, best: boolean): HTMLElement | null {
-  if (best) return h('span.departures__badge.departures__badge--best', null, L('Recommandé', 'Recommended'));
-  if (!r.breaches.length) return null;
+  if (best && !r.calm) return h('span.departures__badge.departures__badge--best', null, L('Recommandé', 'Recommended'));
+  if (!r.breaches.length) return r.calm ? h('span.departures__badge', null, L('trop calme', 'too calm')) : null;
   // Nothing known to be over a limit, but something cannot be checked
   const unknownOnly = r.breaches.every((b) => b.endsWith('Unknown'));
   const overLimit = r.breaches.some((b) => b === 'wind' || b === 'gust' || b === 'wave' || b === 'night');

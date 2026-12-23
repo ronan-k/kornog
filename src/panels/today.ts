@@ -14,19 +14,20 @@ import { dayStart, nextDayStart } from './time-window';
 import { cellColours } from './cell-colour';
 import { formatDay } from './charts';
 import { currentIndex, daySentence, nextTides, seaState, summaryScope, sunEvents, WET_MM, whenLabel } from './day-summary';
+import { dayOutlooks, daySamples, noWindowKind, type DayOutlook } from './day-outlook';
+import { daysAhead } from './days-ahead';
 import type { MarineResponse } from './marine';
 import { cleanSeries, localHour, tableSeries, type TableResponse, type TableSeries } from './table-model';
 import { officialLink } from './official';
 import { fromCompass } from './sailing';
 import { approxClock, coefficientLabel, streamSentence } from './tide-view';
 import { segmentAt, withRun, WAVE_MODEL, type Sources } from './sources';
-import { findWindows, limitingFactorSummary, samplesFromResponses } from './window';
-import { windowTitle } from './window-tab';
+import { classifyHour, findWindows, limitingFactorSummary, nogoKind, samplesFromResponses } from './window';
 
 const HOUR = 3600;
 const RIBBON_H = 24;
-/** How far the home card looks for a good window. */
-const NEXT_DAYS = 7;
+/** Days shown after today: far enough for the coming weekend from any day. */
+const NEXT_DAYS = 6;
 
 export interface TodayData {
   /** Wind and weather, whichever has arrived; null while nothing has. */
@@ -46,9 +47,11 @@ export interface TodayData {
 export interface TodayOptions {
   /**
    * The home card: the present hour whatever the timeline is on, no ribbon and no provenance, and
-   * the next good window further ahead when the coming hours have none.
+   * the days after today above the sentence that tells the hours left.
    */
   compact?: boolean;
+  /** A day of « Jours suivants » is tapped; the timeline moves to it by default. */
+  onDay?: (d: DayOutlook) => void;
   /** Opens the limits; the Fenêtre tab of the open place by default. */
   openLimits?: () => void;
   /** What changed since the last visit: right under the day's sentence, from the first drawing. */
@@ -152,9 +155,10 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
   const from = focus ?? now;
   const scope = summaryScope(now, tz);
   const label = focus !== null ? dayWord(focus, now, tz) : L(scope.label === 'Aujourd’hui' ? 'D’ici minuit' : scope.label, scope.label === 'Today' ? 'Until midnight' : scope.label);
-  if (d.wind === 'ready')
-    el.append(
-      h(
+  const sentence =
+    d.wind !== 'ready'
+      ? null
+      : h(
         'p.today__sentence',
         null,
         h('strong', null, `${label}. `),
@@ -162,18 +166,23 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
           speed: (v) => formatValue(v, 'speed', prefs),
           rain: (v) => formatValue(v, 'precipitation', prefs)
         }))
-      )
-    );
+      );
+  const days = nextDays(ctx, place, d, forecast, options, at, now, tz);
+  if (days && !options.compact) el.append(days);
+  if (sentence && !options.compact) el.append(sentence);
   if (options.changes) el.append(options.changes);
-  if (present >= 0 && !options.compact) el.append(ribbon(ctx, s, present, tz, picked === null ? -1 : i));
   const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz, focus, options.openLimits) : null;
   if (outing) el.append(outing);
-  if (outing && options.compact && !outing.classList.contains('is-ok')) el.append(nextWindow(ctx, forecast, d.sea!, now, tz));
+  if (days && options.compact) el.append(days);
   el.append(events(d, place, now, tz));
+  if (sentence && options.compact) el.append(sentence);
   const sill = options.sill?.(tz);
   if (sill) el.append(sill);
   const stream = d.sea && !options.compact ? streamSentence(place.lat, place.lon, now, tz, prefs) : null;
   if (stream) el.append(h('p.today__stream', null, glue(stream)));
+  // The hours of the day on screen: the present and what follows, or the day picked from its midnight
+  const first = focus === null ? present : s.time.findIndex((t) => t >= focus);
+  if (first >= 0 && !options.compact) el.append(ribbon(ctx, s, first, tz, picked === null ? -1 : i));
   if (d.sea) el.append(caveat());
   if (outing) more.append(limitsLine(ctx));
   if (i >= 0) more.append(sourceLine(d, s.time[i]));
@@ -268,7 +277,7 @@ function seaNow(d: TodayData, prefs: UnitPrefs, now: number): (Node | string | n
   return [h('strong', null, formatValue(v, 'waveHeight', prefs)), ` ${seaState(v)}`, more ? h('span.today__more', null, more) : null];
 }
 
-/** Next 24 hours: hour marks, wind and gusts on the wind palette, rain. The table below has the detail. */
+/** 24 hours: hour marks, wind and gusts on the wind palette, rain. The table below has the detail. */
 function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picked = -1): HTMLElement {
   const prefs = ctx.settings.get().units;
   const mode = ctx.store.get().palette ?? 'default';
@@ -334,8 +343,8 @@ function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineRespons
     // At night nobody asks why: the reason is looked for in the hours that could have been sailed
     const usable = limits.daylightOnly ? samples.filter((x) => x.day) : samples;
     const { blockers } = findWindows(usable, limits);
-    // Too little wind is a dull day, not a danger: said so only when nothing else is in the way
-    verdict = day + cap(blockers[0]?.factor === 'windMin' && blockers.every((b) => b.factor === 'windMin' || b.factor === 'night') ? (mine ? L('Trop calme pour vous : ', 'Too calm for you: ') : L('Trop calme : ', 'Too calm: ')) : mine ? L('Hors de vos limites : ', 'Outside your limits: ') : L('Hors limites : ', 'Outside the limits: '));
+    // Too little wind is a dull day, not a danger: the same reading as the word of the days
+    verdict = day + cap(noWindowKind(usable.map((x) => classifyHour(x, limits)).filter((v) => nogoKind(v.blockers) !== 'night')) === 'calm' ? (mine ? L('Trop calme pour vous : ', 'Too calm for you: ') : L('Trop calme : ', 'Too calm: ')) : mine ? L('Hors de vos limites : ', 'Outside your limits: ') : L('Hors limites : ', 'Outside the limits: '));
     text = limitingFactorSummary(blockers, limits, usable.length, {
       speed: (v) => formatValue(v, 'speed', prefs),
       wave: (v) => formatValue(v, 'waveHeight', prefs),
@@ -354,14 +363,15 @@ function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineRespons
   );
 }
 
-/** The coming hours have none: the first good window of the week, or that there is none. */
-function nextWindow(ctx: AppContext, forecast: TableResponse, sea: MarineResponse, now: number, tz: string): HTMLElement {
-  const settings = ctx.settings.get();
-  const samples = samplesFromResponses(forecast, sea, now).filter((x) => x.t < now + NEXT_DAYS * 24 * HOUR);
-  const next = findWindows(samples, settings.window).windows.sort((a, b) => a.start - b.start)[0];
-  const mine = settings.windowChosen;
-  if (!next) return h('p.today__next', null, mine ? L(`Aucun créneau dans vos limites sur ${NEXT_DAYS} jours.`, `No window within your limits in the next ${NEXT_DAYS} days.`) : L(`Aucun créneau dans les limites sur ${NEXT_DAYS} jours.`, `No window within the limits in the next ${NEXT_DAYS} days.`));
-  return h('p.today__next', null, h('strong', null, mine ? L('Prochain créneau dans vos limites : ', 'Next window within your limits: ') : L('Prochain créneau dans les limites : ', 'Next window within the limits: ')), windowTitle(next, tz));
+/** « Jours suivants », once wind, rain and sea have answered: a word is never shown before its reasons are known. */
+function nextDays(ctx: AppContext, place: { lat: number; lon: number }, d: TodayData, forecast: TableResponse, options: TodayOptions, at: number, now: number, tz: string): HTMLElement | null {
+  if (d.wind !== 'ready' || d.rest === 'pending' || !d.seaSettled) return null;
+  const { units: prefs, window: limits } = ctx.settings.get();
+  const today = dayKey(now, tz);
+  const days = dayOutlooks(daySamples(forecast, d.sea, place, now), limits, tz).filter((x) => x.wind && !(options.compact && x.day === today));
+  if (!days.length) return null;
+  const onPick = options.onDay ?? ((x: DayOutlook) => ctx.store.update({ time: x.day === today ? null : new Date(x.at * 1000).toISOString() }));
+  return daysAhead(days.slice(0, options.compact ? NEXT_DAYS : NEXT_DAYS + 1), { prefs, today, picked: options.compact ? undefined : dayKey(at, tz), judged: !!d.sea && d.rest === 'ready', onPick });
 }
 
 /** What the lines above leave out: « in your limits » must not read as « safe ». */

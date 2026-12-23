@@ -83,7 +83,7 @@ for (const phone of [false, true]) {
     test('windows: too little wind is not danger, and a cautious profile exists', async ({ page }) => {
       await mock(page, 4);
       await page.goto('./?pt=48.3,-4.75,window');
-      await expect(page.locator('.window-strip__why').nth(1)).toHaveText('trop peu de vent');
+      await expect(page.locator('.window-strip__why').nth(1)).toHaveText('trop calme');
       await expect(page.locator('.window-strip__cell.is-danger')).toHaveCount(0);
       const own = page.getByLabel('Vent moyen max');
       await own.fill('18');

@@ -71,7 +71,7 @@ import { openShore } from './shore-view';
 import { gateCrossings, gateMissed, gatesOn } from './routing/gates';
 import { passHours, steadySail } from './routing/pass-hours';
 import { fittingDeparture, latestDeparture, MIN_MARGIN_PCT, type Sail } from './routing/timing';
-import { departureLead, limitsText, planLimitsText, renderDepartures, trackNote } from './departure-view';
+import { calmText, departureLead, limitsText, planLimitsText, renderDepartures, trackNote } from './departure-view';
 import { keepInSight, type Sight } from '../map/keep-in-sight';
 import type { Padding } from '../map/fit-padding';
 import '../styles/route-board.css';
@@ -746,7 +746,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const said: string[] = [];
     for (const o of Object.values(options)) if (o.met && o.verdict) o.verdict.replaceWith((o.verdict = verdictNode(o)));
     const plan = chosen();
-    if (plan.met) said.push(planLimitsText(judge(plan.met, limits()), limits(), units()) ?? L('Le plan affiché est dans les limites.', 'The plan shown is within the limits.'));
+    if (plan.met) said.push(planLimitsText(judge(plan.met, limits()), limits(), units()) ?? calmText(judge(plan.met, limits()), limits(), units()) ?? L('Le plan affiché est dans les limites.', 'The plan shown is within the limits.'));
     if (shownSweep) said.push(redrawSweep());
     renderChoices();
     if (said.length) ctx.announce(L(`Limites changées. ${said.join(' ')}`, `Limits changed. ${said.join(' ')}`));
@@ -762,6 +762,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   function verdictNode(o: RouteOption): HTMLElement {
     const over = o.met ? planLimitsText(judge(o.met, limits()), limits(), units()) : null;
     if (over) return h('div.state.state--error.route__over', { role: 'alert', 'data-testid': 'route-over-limits' }, over, ' ', limitsButton());
+    const calm = o.met ? calmText(judge(o.met, limits()), limits(), units()) : null;
+    if (calm) return h('p.route-verdict.route-verdict--calm', null, icon(ICONS.minus), h('span', null, h('strong', null, calm), ' ', limitsButton()));
     const own = ctx.settings.get().windowChosen;
     // A tick would read « all is well », tide included
     const wary = o.met && portsAt(o.met.departureMs, o.doubt ? null : o.met.etaMs)?.caution;
@@ -1377,12 +1379,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       if (o.state !== 'ready' || !o.result) return { id, title: TITLE[id], state: o.state, main: o.state === 'failed' ? L('Impossible', 'Not possible') : L('À calculer', 'To calculate'), detail: o.state === 'failed' ? L('voir pourquoi', 'see why') : steps };
       const judged = o.met ? judge(o.met, limits()) : null;
       const known = judged?.breaches.some((b) => b !== 'gustUnknown' && b !== 'waveUnknown');
-      const note = !judged ? undefined : !judged.breaches.length ? L('dans les limites', 'within limits') : known ? L('hors limites', 'outside limits') : L('limites non vérifiables', 'limits cannot be checked');
+      const note = !judged ? undefined : !judged.breaches.length ? (judged.calm ? L('possible, trop calme', 'possible, too calm') : L('dans les limites', 'within limits')) : known ? L('hors limites', 'outside limits') : L('limites non vérifiables', 'limits cannot be checked');
       const wary = judged && !judged.breaches.length ? portsAt(judged.departureMs, judged.etaMs)?.caution : null;
       const even = notFaster();
       const title = !even ? TITLE[id] : id === 'fast' ? L('Route optimisée', 'Optimised route') : L('Au plus court et au plus rapide', 'Shortest and fastest');
       if (o.doubt) return { id, title, state: 'ready', main: o.doubt.blocked ? L('Pas d’arrivée', 'No arrival') : L('Arrivée non fiable', 'Arrival not reliable'), detail: [L(`courant contraire ${o.doubt.where}`, `foul stream ${o.doubt.where}`), formatNauticalMiles(o.result.distKm), steps ?? ''].filter(Boolean).join(' · '), note, fits: judged ? false : undefined };
-      return { id, title, state: 'ready', main: formatDuration(o.result.durationH), detail: [L(`arr. ${clock(o.result.etaMs)}`, `arr. ${clock(o.result.etaMs)}`), formatNauticalMiles(o.result.distKm), steps ?? (even && id === 'fast' ? L('pas plus rapide ici', 'no faster here') : '')].filter(Boolean).join(' · '), note: wary?.short ?? note, fits: wary ? undefined : !judged || (judged.breaches.length && !known) ? undefined : !judged.breaches.length };
+      return { id, title, state: 'ready', main: formatDuration(o.result.durationH), detail: [L(`arr. ${clock(o.result.etaMs)}`, `arr. ${clock(o.result.etaMs)}`), formatNauticalMiles(o.result.distKm), steps ?? (even && id === 'fast' ? L('pas plus rapide ici', 'no faster here') : '')].filter(Boolean).join(' · '), note: wary?.short ?? note, fits: wary || (judged?.calm && !judged.breaches.length) ? undefined : !judged || (judged.breaches.length && !known) ? undefined : !judged.breaches.length };
     });
     const best = bestChoice();
     choices.show(best ? [...list, best] : list, chosenId());
@@ -1398,8 +1400,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (r.departureMs === departure) return null;
     return { id: 'best', title, state: 'ready', main: clock(r.departureMs), detail: L(`${formatDuration(r.durationH)} · arr. ${clock(r.etaMs)}`, `${formatDuration(r.durationH)} · arr. ${clock(r.etaMs)}`), ...bestNote(r) };
   }
-  function bestNote(r: DepartureOk): Pick<Choice, 'note' | 'fits'> {
+  function bestNote(r: JudgedOk): Pick<Choice, 'note' | 'fits'> {
     const wary = portsAt(r.departureMs, r.etaMs)?.caution;
+    if (!wary && r.calm) return { note: L('possible, trop calme', 'possible, too calm') };
     return wary ? { note: wary.short } : { note: L('dans les limites', 'within limits'), fits: true };
   }
   function takeBest() {

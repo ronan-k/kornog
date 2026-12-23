@@ -140,7 +140,7 @@ export function nogoKind(blockers: Factor[]): NogoKind {
 
 const DANGER_WORD: Partial<Record<Factor, string>> = L({ windMax: 'vent', gust: 'rafales', wave: 'mer' }, { windMax: 'wind', gust: 'gusts', wave: 'sea' });
 
-/** The day in a few words, from its daylight hours when it has any: « trop peu de vent ». */
+/** The day in a few words, from its daylight hours when it has any: « trop calme ». */
 export function dayReason(day: Pick<HourVerdict, 'status' | 'blockers'>[]): string {
   const light = day.filter((v) => !v.blockers.includes('night'));
   if (!light.length) return day.some((v) => nogoKind(v.blockers) === 'danger') ? L('nuit, et trop fort', 'night, and too strong') : L('nuit', 'night');
@@ -156,7 +156,7 @@ export function dayReason(day: Pick<HourVerdict, 'status' | 'blockers'>[]): stri
     if (top === 'danger') {
       const words = (['windMax', 'gust', 'wave'] as const).filter((f) => bad.some((v) => v.blockers.includes(f))).map((f) => DANGER_WORD[f]);
       why = L(`trop fort : ${words.join(', ')}`, `too strong: ${words.join(', ')}`);
-    } else why = L({ missing: 'données manquantes', rain: 'pluie', calm: 'trop peu de vent' }, { missing: 'missing data', rain: 'rain', calm: 'too little wind' })[top as 'missing' | 'rain' | 'calm'];
+    } else why = L({ missing: 'données manquantes', rain: 'pluie', calm: 'trop calme' }, { missing: 'missing data', rain: 'rain', calm: 'too calm' })[top as 'missing' | 'rain' | 'calm'];
     // Danger is told even when it is not the main reason
     if (top !== 'danger' && count('danger')) why += L(`, et trop fort ${count('danger')} h`, `, and too strong for ${count('danger')} h`);
   }

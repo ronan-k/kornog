@@ -22,6 +22,7 @@ function make() {
 describe('limits in the route panel', () => {
   it('are the ones of the Fenêtre tab, said to be the default ones until chosen', () => {
     const { f, field, settings, type } = make();
+    expect(field('Vent moyen min').value).toBe('8');
     expect(field('Vent moyen max').value).toBe('20');
     expect(field('Rafales max').value).toBe('25');
     expect(field('Vagues max').value).toBe('2');
@@ -29,7 +30,7 @@ describe('limits in the route panel', () => {
     type('Rafales max', '17');
     expect(settings.get().window.gustMax * KN_PER_MS).toBeCloseTo(17, 6);
     f.sync();
-    expect(f.root.querySelector('summary')!.textContent!.replace(/\s/g, ' ')).toBe('Vos limites : vent moyen 20 nd, rafales 17 nd, vagues 2,0 m, de jour uniquement');
+    expect(f.root.querySelector('summary')!.textContent!.replace(/\s/g, ' ')).toBe('Vos limites : vent moyen 8 à 20 nd, rafales 17 nd, vagues 2,0 m, de jour uniquement');
   });
   it('switch the daylight rule', () => {
     const { f, field, settings } = make();
@@ -48,7 +49,7 @@ describe('limits in the route panel', () => {
   it('open on demand with the first field ready', () => {
     const { f, field } = make();
     document.body.append(f.root);
-    const focus = vi.spyOn(field('Vent moyen max'), 'focus');
+    const focus = vi.spyOn(field('Vent moyen min'), 'focus');
     f.open();
     expect(f.root.open).toBe(true);
     expect(focus).toHaveBeenCalled();

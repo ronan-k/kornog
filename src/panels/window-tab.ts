@@ -16,15 +16,14 @@ import { convert, formatNumber, formatValue, toBase, unitLabel, type UnitKind, t
 import { h, uid } from '../ui/dom';
 import { formatDay, reportZone, TabLoader, type OpenMeteoHourly, type PlaceCallbacks, type TabView } from './charts';
 import { officialNote } from './official';
+import { daySamples, dayWords } from './day-outlook';
 import {
   CAUTIOUS_LIMITS,
   classifyHour,
-  dayReason,
   DEFAULT_WINDOW_LIMITS,
   findWindows,
   limitingFactorSummary,
   nogoKind,
-  samplesFromResponses,
   type Factor,
   type HourStatus,
   type HourVerdict,
@@ -49,7 +48,7 @@ interface WindowData {
 }
 
 export const FACTOR_LABEL: Record<Factor, string> = {
-  windMin: L('vent trop faible', 'too little wind'),
+  windMin: L('trop calme', 'too calm'),
   windMax: L('vent trop fort', 'too much wind'),
   gust: L('rafales', 'gusts'),
   wave: L('mer', 'sea'),
@@ -63,11 +62,18 @@ const STATUS_LABEL: Record<HourStatus, string> = { ok: L('Favorable', 'Good'), m
 /** Why an hour is out: too much and too little wind must not look the same. */
 const KIND_LABEL: Record<NogoKind, string> = {
   danger: L('Trop fort : vent, rafales ou mer', 'Too strong: wind, gusts or sea'),
-  calm: L('Trop peu de vent', 'Too little wind'),
+  calm: L('Trop calme', 'Too calm'),
   rain: L('Pluie', 'Rain'),
   night: L('Nuit', 'Night'),
   missing: L('Donnée manquante', 'No data')
 };
+
+/** The verdict of an hour in words. Too calm is said as such: it is no refusal. */
+function hourWords(v: Pick<HourVerdict, 'status' | 'blockers' | 'limiting'>): string {
+  if (v.status === 'ok') return STATUS_LABEL.ok;
+  if (v.status === 'nogo' && v.blockers.every((f) => f === 'windMin')) return KIND_LABEL.calm;
+  return `${STATUS_LABEL[v.status]}${L(' : ', ': ')}${(v.status === 'nogo' ? v.blockers : [v.limiting!]).map((f) => FACTOR_LABEL[f]).join(', ')}`;
+}
 
 const cellClass = (v: Pick<HourVerdict, 'status' | 'blockers'>) => (v.status === 'nogo' ? `is-nogo is-${nogoKind(v.blockers)}` : `is-${v.status}`);
 
@@ -169,7 +175,7 @@ export function createWindowTab(ctx: AppContext, place: { lat: number; lon: numb
       },
       empty: (d) => (d.forecast?.hourly?.time?.length ? null : L('Pas de prévision pour ce point.', 'No forecast for this point.')),
       onLoaded: (d) => reportZone(cb, d.forecast),
-      draw: (d, body) => drawWindows(ctx, d, limits(), body)
+      draw: (d, body) => drawWindows(ctx, place, d, limits(), body)
     },
     controls.el
   );
@@ -324,10 +330,10 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
   return { el, sync };
 }
 
-function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTMLElement): void {
+function drawWindows(ctx: AppContext, place: { lat: number; lon: number }, d: WindowData, l: WindowLimits, body: HTMLElement): void {
   const prefs = ctx.settings.get().units;
   const tz = d.forecast.timezone || 'UTC';
-  const samples = samplesFromResponses(d.forecast, d.marine, Date.now() / 1000);
+  const samples = daySamples(d.forecast, d.marine, place, Date.now() / 1000);
   if (!samples.length) {
     body.append(h('div.state', { role: 'status' }, h('p', null, L('Pas de prévision à venir pour ce point.', 'No forecast ahead for this point.'))));
     return;
@@ -339,7 +345,7 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
 
   const seaMissing = samples.every((s) => s.wave === null);
   const cards = h('ol.window-cards', { 'aria-label': L('Meilleurs créneaux', 'Best windows') });
-  const strip = createStrip(ctx, samples, status, tz);
+  const strip = createStrip(ctx, samples, status, tz, l);
 
   if (windows.length) {
     windows.slice(0, TOP).forEach((w) => {
@@ -378,9 +384,8 @@ function drawWindows(ctx: AppContext, d: WindowData, l: WindowLimits, body: HTML
     );
   }
   // A good wind says nothing of a race running at six knots
-  const place = ctx.store.get().point;
-  const stream = place ? streamSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs) : null;
-  if (place && stream)
+  const stream = streamSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs);
+  if (stream)
     body.append(h('p.window-stream', { role: 'note' }, h('strong', null, L('Le courant n’est pas dans ces créneaux. ', 'These windows leave out the tidal stream. ')), L(`${stream} ${slackSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs) ?? ''} Voir l’onglet Mer.`, `${stream} ${slackSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs) ?? ''} See the Sea tab.`)));
   if (seaMissing) body.append(h('p.small.muted', null, L('Pas de données de mer pour ce point : l’état de la mer ne peut pas être vérifié, ces heures sont donc écartées.', 'No sea data for this point: the sea state cannot be checked, so these hours are ruled out.')));
   body.append(h('h3.window-heading', null, L(`Les ${DAYS} prochains jours, heure par heure`, `The next ${DAYS} days, hour by hour`)), strip.el, legend(), officialNote(L('Un créneau « favorable » ne tient compte que de vos limites. Avant de sortir, lisez le', 'A “good” window only takes your limits into account. Before you go out, read the')), table(ctx, samples, status, tz));
@@ -391,16 +396,12 @@ function legend(): HTMLElement {
   return h('ul.window-legend', { 'aria-label': L('Légende', 'Key') }, item('is-ok', L('Favorable', 'Good')), item('is-marginal', L('Limite (à moins de 10 % d’un seuil)', 'Borderline (within 10% of a limit)')), ...(['danger', 'calm', 'rain', 'night', 'missing'] as NogoKind[]).map((k) => item(`is-nogo is-${k}`, KIND_LABEL[k])));
 }
 
-function summaryOfDay(cells: Pick<HourVerdict, 'status' | 'blockers'>[]): string {
-  const n = (s: HourStatus) => cells.filter((c) => c.status === s).length;
-  return L(`${n('ok')} h favorables, ${n('marginal')} h limites, ${n('nogo')} h hors limites (${dayReason(cells)})`, `${n('ok')} h good, ${n('marginal')} h borderline, ${n('nogo')} h outside limits (${dayReason(cells)})`);
-}
-
 function createStrip(
   ctx: AppContext,
   samples: HourSample[],
   status: Map<number, HourVerdict & { sample: HourSample }>,
-  tz: string
+  tz: string,
+  limits: WindowLimits
 ): { el: HTMLElement; highlight: (w: Window | null) => void } {
   const prefs = ctx.settings.get().units;
   const byDay = new Map<string, HourSample[]>();
@@ -410,21 +411,19 @@ function createStrip(
   }
   const cells = new Map<number, HTMLElement>();
   const rows = [...byDay.values()].map((day) => {
-    const verdicts = day.map((s) => status.get(s.t)!);
     // Leave room for the hours already over today, so each hour sits in its column
     const lead = localHour(day[0].t, tz);
     const row = h(
       'div.window-strip__row',
-      { role: 'img', 'aria-label': L(`${capital(formatDay(day[0].t, tz))} : ${summaryOfDay(verdicts)}`, `${capital(formatDay(day[0].t, tz))}: ${summaryOfDay(verdicts)}`) },
+      { role: 'img', 'aria-label': L(`${capital(formatDay(day[0].t, tz))} : ${dayWords(day, limits)}`, `${capital(formatDay(day[0].t, tz))}: ${dayWords(day, limits)}`) },
       h('span.window-strip__day', { 'aria-hidden': 'true' }, capital(formatDay(day[0].t, tz))),
       h('span.window-strip__cells', { 'aria-hidden': 'true' }, lead > 0 ? h('span.window-strip__gap', { style: { flexGrow: String(lead) } }) : null, ...day.map((s) => {
         const v = status.get(s.t)!;
-        const reason = v.status === 'ok' ? '' : ` (${v.status === 'nogo' ? v.blockers.map((f) => FACTOR_LABEL[f]).join(', ') : FACTOR_LABEL[v.limiting!]})`;
-        const cell = h('span', { class: `window-strip__cell ${cellClass(v)}`, title: L(`${clock(s.t, tz)} : ${STATUS_LABEL[v.status]}${reason}${s.wind === null ? '' : ` · vent ${formatValue(s.wind, 'speed', prefs)}`}`, `${clock(s.t, tz)}: ${STATUS_LABEL[v.status]}${reason}${s.wind === null ? '' : ` · wind ${formatValue(s.wind, 'speed', prefs)}`}`) });
+        const cell = h('span', { class: `window-strip__cell ${cellClass(v)}`, title: L(`${clock(s.t, tz)} : ${hourWords(v)}${s.wind === null ? '' : ` · vent ${formatValue(s.wind, 'speed', prefs)}`}`, `${clock(s.t, tz)}: ${hourWords(v)}${s.wind === null ? '' : ` · wind ${formatValue(s.wind, 'speed', prefs)}`}`) });
         cells.set(s.t, cell);
         return cell;
       })),
-      h('span.window-strip__why', { 'aria-hidden': 'true' }, dayReason(verdicts))
+      h('span.window-strip__why', { 'aria-hidden': 'true' }, dayWords(day, limits))
     );
     return row;
   });
@@ -450,7 +449,6 @@ function table(ctx: AppContext, samples: HourSample[], status: Map<number, HourV
     const v = (x: number | null, kind: UnitKind, rate = false) => (x === null ? '—' : formatValue(x, kind, prefs, rate));
     const rows = samples.map((s) => {
       const r = status.get(s.t)!;
-      const why = r.status === 'ok' ? '' : `${L(' : ', ': ')}${(r.status === 'nogo' ? r.blockers : [r.limiting!]).map((f) => FACTOR_LABEL[f]).join(', ')}`;
       return h(
         'tr',
         { class: cellClass(r) },
@@ -459,7 +457,7 @@ function table(ctx: AppContext, samples: HourSample[], status: Map<number, HourV
         h('td', null, v(s.gust, 'speed')),
         h('td', null, v(s.wave, 'waveHeight')),
         h('td', null, v(s.rain, 'precipitation', true)),
-        h('td', null, `${STATUS_LABEL[r.status]}${why}`)
+        h('td', null, hourWords(r))
       );
     });
     holder.append(

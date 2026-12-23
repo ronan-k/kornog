@@ -162,7 +162,9 @@ test.describe('phone (390x844)', () => {
     await expect(page.locator('.point-panel')).toHaveAttribute('data-snap', 'half');
     await expect(page.locator('.today__events')).toContainText('Pleine mer');
     await page.waitForTimeout(400);
-    const end = await page.locator('.today').boundingBox();
+    // The next days and the answer first; the ribbon of the hours comes after, above the table that repeats it
+    await expect(page.locator('.point-panel .days-ahead__day')).toHaveCount(7);
+    const end = await page.locator('.today__events').boundingBox();
     expect(end!.y + end!.height).toBeLessThanOrEqual(844);
     // All seven tabs are in sight, and nothing is wider than the page
     await expect(page.getByRole('tab', { name: 'Air' })).toBeInViewport({ ratio: 1 });
