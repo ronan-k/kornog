@@ -81,8 +81,8 @@ function answer(url: string, windy = 5) {
   }
   return Array.from({ length: n }, () => ({ hourly }));
 }
-function open(get = async (url: string): Promise<unknown> => answer(url)) {
-  const input = { points: [A, B], polar: FLAT, efficiency: 1, settings: { tackLossS: 0, gybeLossS: 0 } };
+function open(get = async (url: string): Promise<unknown> => answer(url), points = [A, B]) {
+  const input = { points, polar: FLAT, efficiency: 1, settings: { tackLossS: 0, gybeLossS: 0 } };
   const forecast = (t: number) => evaluateDeparture({ ...input, wind: () => ({ twsKn: 10, twd: 90 }) }, t, () => 14, KM, () => 0.5);
   const evals = Array.from({ length: 24 }, (_, i) => forecast(at(8 + i)));
   const opts: FuturesInput = {
@@ -130,6 +130,17 @@ describe('createFutures', () => {
     expect(t.text()).toContain('Vagues : une seule prévision, la même pour tous les scénarios.');
     expect(t.text()).toMatch(/se ressemblent encore/);
     expect(t.text()).toMatch(/AROME/);
+  });
+  it('a narrows whose stream is not known is said with the count', async () => {
+    const T = { lat: 47.46, lon: -3.08 };
+    const through = open(undefined, [destination(T, 180, 6 * KM_PER_NM), destination(T, 0, 6 * KM_PER_NM)]);
+    through.press();
+    await until(() => through.view.root.querySelector('.futures__list'));
+    expect(through.text()).toMatch(/Sous réserve du courant, non connu de Kornog : [^.]*Teignouse/);
+    const clear = open();
+    clear.press();
+    await until(() => clear.view.root.querySelector('.futures__list'));
+    expect(clear.text()).not.toContain('Sous réserve du courant');
   });
   it('offers a departure that keeps many more scenarios, and takes it in one tap without asking again', async () => {
     const t = open();

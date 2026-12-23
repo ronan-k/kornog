@@ -60,7 +60,7 @@ import { departureCandidates, departureLimits, evaluateDeparture, evaluatePlan, 
 import { isDark, legNodes, lightSentence, passageLight } from './routing/daylight';
 import { arrivalDoubt, lightInDoubt, WITHOUT_STREAM, type ArrivalDoubt } from './arrival';
 import { portEnds } from './port-access-view';
-import { crossings, crossingText, STREAMS_IGNORED, STREAMS_SOURCE, STREAMS_UNDERSTATED, trackNodes, type PassageWind, type RouteNode } from './routing/passages';
+import { crossings, crossingText, STREAMS_IGNORED, STREAMS_SOURCE, STREAMS_UNDERSTATED, trackNodes, unknownStreams, type PassageWind, type RouteNode } from './routing/passages';
 import { fetchRouteWaves } from './routing/waves';
 import { createArriveBefore, latestText, suggestedArrival } from './arrive-before';
 import { gateText, passageOf, renderGates } from './gates-view';
@@ -1403,7 +1403,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const judged = o.met ? judge(o.met, limits()) : null;
       const known = judged?.breaches.some((b) => b !== 'gustUnknown' && b !== 'waveUnknown');
       const note = !judged ? undefined : !judged.breaches.length ? (judged.calm ? L('possible, trop calme', 'possible, too calm') : L('dans les limites', 'within limits')) : known ? L('hors limites', 'outside limits') : L('limites non vérifiables', 'limits cannot be checked');
-      const wary = judged && !judged.breaches.length ? portsAt(judged.departureMs, judged.etaMs)?.caution : null;
+      const unknown = judged && !judged.breaches.length && unknownStreams(judged.passages).length ? { short: L('courant non connu dans un passage', 'stream not known in a passage') } : null;
+      const wary = unknown ?? (judged && !judged.breaches.length ? portsAt(judged.departureMs, judged.etaMs)?.caution : null);
       const even = notFaster();
       const title = !even ? TITLE[id] : id === 'fast' ? L('Route optimisée', 'Optimised route') : L('Au plus court et au plus rapide', 'Shortest and fastest');
       if (o.doubt) return { id, title, state: 'ready', main: o.doubt.blocked ? L('Pas d’arrivée', 'No arrival') : L('Arrivée non fiable', 'Arrival not reliable'), detail: [L(`courant contraire ${o.doubt.where}`, `foul stream ${o.doubt.where}`), formatNauticalMiles(o.result.distKm), steps ?? ''].filter(Boolean).join(' · '), note, fits: judged ? false : undefined };

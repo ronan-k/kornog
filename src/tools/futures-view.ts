@@ -14,6 +14,7 @@ import { KM_PER_NM, pathLength, samplePolyline, type LatLon } from './geo';
 import { windNumber, windText } from './route-wind';
 import { judge, type DepartureEval, type DepartureLimits, type JudgedDeparture, type JudgedOk, type SweepInput, type WaveFn } from './routing/departures';
 import { chooseEnsemble, clearlyBetter, countFutures, ENSEMBLES, futurePlaces, futuresRequest, pickDepartures, sailScenarios, scenariosFrom, type BreakKind, type Ensemble, type EnsembleBlock, type Futures, type Place, type Scenario, type ScenarioRun } from './routing/futures';
+import { streamReserve } from './routing/passages';
 import type { Sail } from './routing/timing';
 import '../styles/futures.css';
 
@@ -284,11 +285,13 @@ export function createFutures(o: FuturesInput): FuturesView {
   /** What the count does not say, always in sight. */
   function caution(e: Ensemble, all: Futures[], looked: number): string {
     const known = all.filter((f) => !f.beyond);
+    const met = o.sail(looked);
     return [
       L(`Un compte de scénarios, pas une garantie. Ensemble ${e.label}, maille de ${e.gridKm}\u00a0km : elle lisse les rafales et les effets de côte, ce compte peut donc être trop optimiste près de terre.`, `A count of scenarios, not a guarantee. ${e.label} ensemble, ${e.gridKm}\u00a0km grid: it smooths gusts and coastal effects, so this count can be too optimistic near land.`),
+      met.ok ? streamReserve(met.passages) : '',
       known.some((f) => f.gustUnchecked) ? L('Rafales non vérifiées sur tout ou partie du trajet : cet ensemble ne les donne pas ici.', 'Gusts not checked over all or part of the route: this ensemble does not give them here.') : '',
       known.some((f) => f.waveUnchecked) ? L('Vagues non vérifiées sur tout ou partie du trajet.', 'Waves not checked over all or part of the route.') : L('Vagues : une seule prévision, la même pour tous les scénarios.', 'Waves: a single forecast, the same for every scenario.'),
-      etaOf(o.sail(looked)) - Date.now() < ALIKE_MS ? L('À moins d’un jour, les scénarios se ressemblent encore : leur accord ne prouve pas que la prévision est juste.', 'Less than a day ahead, the scenarios are still much alike: their agreement does not prove the forecast right.') : ''
+      etaOf(met) - Date.now() < ALIKE_MS ? L('À moins d’un jour, les scénarios se ressemblent encore : leur accord ne prouve pas que la prévision est juste.', 'Less than a day ahead, the scenarios are still much alike: their agreement does not prove the forecast right.') : ''
     ].filter(Boolean).join(' ');
   }
 

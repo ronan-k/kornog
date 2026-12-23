@@ -346,6 +346,12 @@ describe('the tide at the ports', () => {
     expect(t.text('[data-choice="short"]')).not.toContain('dans les limites');
     t.close();
   });
+  it('no green tick through a narrows whose stream is not known: the card says so', async () => {
+    const t = await leaving([{ lat: 47.51, lon: -3.05 }, { lat: 47.41, lon: -3.1 }], '2026-12-26T09:30Z');
+    expect(t.text('[data-choice="short"]')).toContain('courant non connu dans un passage');
+    expect(t.text('[data-choice="short"]')).not.toContain('dans les limites');
+    t.close();
+  });
   it('near high water at both ends, nothing is added', async () => {
     const t = await leaving([ROCHELLE, RE], '2027-01-02T10:00Z');
     expect(t.host.querySelector('[data-testid="route-port-access"]')).toBeNull();

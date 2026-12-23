@@ -19,6 +19,10 @@ describe('latestText', () => {
     const found = { departureMs: at(10, 8, 15), etaMs: at(10, 16, 30) } as JudgedOk;
     expect(flat(latestText({ ...none({}), found, inTime: 1 }, at(10, 18), 10))).toBe('Dernier départ dans vos limites : 08:15. Arrivée prévue 16:30, 17:19 avec la marge de 10 %.');
   });
+  it('a narrows whose stream is not known is said with the departure, never passed over', () => {
+    const found = { departureMs: at(10, 8, 15), etaMs: at(10, 16, 30), passages: [{ name: 'Teignouse', stream: null }, { name: 'Raz de Sein', stream: { kn: 1 } }] } as unknown as JudgedOk;
+    expect(flat(latestText({ ...none({}), found, inTime: 1 }, at(10, 18), 0))).toBe('Dernier départ dans vos limites : 08:15. Arrivée prévue 16:30. Sous réserve du courant, non connu de Kornog : Teignouse.');
+  });
   it('none in the limits, with what stands in the way', () => {
     const t = flat(latestText(none({ inTime: 40, breaches: ['gate', 'wind'], soonestMs: at(10, 12) }), at(10, 18), 10));
     expect(t).toBe('Aucun départ n’arrive avant 18:00 dans vos limites : heure du passage, vent.');

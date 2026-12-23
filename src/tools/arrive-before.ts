@@ -6,6 +6,7 @@ import { L, LOCALE } from '../i18n';
 import { h, uid } from '../ui/dom';
 import { withMargin } from './polars';
 import { BREACH_WORDS } from './departure-view';
+import { streamReserve } from './routing/passages';
 import type { LatestResult } from './routing/timing';
 import '../styles/route-gates.css';
 
@@ -34,7 +35,9 @@ export function latestText(r: LatestResult, byMs: number, marginPct: number): st
   if (found) {
     const time = (ms: number) => (sameDay(ms, byMs) ? hm : dayHm).format(ms);
     const late = marginPct > 0 ? L(`, ${time(withMargin(found.departureMs, found.etaMs, marginPct))} avec la marge de ${margin}`, `, ${time(withMargin(found.departureMs, found.etaMs, marginPct))} with the ${margin} margin`) : '';
-    return L(`Dernier départ dans vos limites : ${time(found.departureMs)}. Arrivée prévue ${time(found.etaMs)}${late}.`, `Latest departure within your limits: ${time(found.departureMs)}. Expected arrival ${time(found.etaMs)}${late}.`);
+    const reserve = streamReserve(found.passages);
+    const text = L(`Dernier départ dans vos limites : ${time(found.departureMs)}. Arrivée prévue ${time(found.etaMs)}${late}.`, `Latest departure within your limits: ${time(found.departureMs)}. Expected arrival ${time(found.etaMs)}${late}.`);
+    return reserve ? `${text} ${reserve}` : text;
   }
   if (r.inTime > 0) return L(`Aucun départ n’arrive avant ${hm.format(byMs)} dans vos limites : ${r.breaches.slice(0, 3).map((b) => BREACH_WORDS[b]).join(', ')}.`, `No departure arrives before ${hm.format(byMs)} within your limits: ${r.breaches.slice(0, 3).map((b) => BREACH_WORDS[b]).join(', ')}.`);
   if (r.soonestMs !== null) {

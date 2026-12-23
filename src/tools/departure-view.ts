@@ -13,7 +13,7 @@ import { arrivalDoubt, WITHOUT_STREAM } from './arrival';
 import { windNumber, windText, windUnit, windWords } from './route-wind';
 import { inTheDark, nightNote } from './routing/daylight';
 import { gateMissed } from './routing/gates';
-import { crossingText, streamRule, streamWords } from './routing/passages';
+import { crossingText, streamReserve, streamRule, streamWords } from './routing/passages';
 import { byPreference, type Breach, type DepartureLimits, type DepartureVerdict, type JudgedDeparture, type JudgedOk } from './routing/departures';
 
 export interface DepartureViewInput extends DepartureVerdict {
@@ -102,10 +102,10 @@ export function departureLead(v: DepartureVerdict, limits: DepartureLimits, unit
   const ok = calculable(v.results);
   if (!ok.length) return L(`Aucun départ n’est calculable sur les ${period} : voir la raison de chaque départ ci-dessous.`, `No departure can be calculated over the ${period}: see the reason for each departure below.`);
   if (v.recommended) {
-    const unknown = v.recommended.passages.filter((p) => !p.stream).map((p) => p.name);
+    const reserve = streamReserve(v.recommended.passages);
     const calm = v.recommended.calm;
     const tooCalm = calm ? L(` Trop calme : ${calmWhy(limits, units)}`, ` Too calm: ${calmWhy(limits, units)}`) : '';
-    return glue(L(`Départ ${calm ? 'possible' : 'conseillé'} ${passage(v.recommended)} ${conditions(v.recommended, units)}${tooCalm}${unknown.length ? ` Sous réserve du courant, non connu de Kornog : ${unknown.join(', ')}.` : ''}${track ? ` ${track}` : ''}`, `${calm ? 'Possible' : 'Recommended'} departure ${passage(v.recommended)} ${conditions(v.recommended, units)}${tooCalm}${unknown.length ? ` Subject to the tidal stream, which Kornog does not know: ${unknown.join(', ')}.` : ''}${track ? ` ${track}` : ''}`));
+    return glue(L(`Départ ${calm ? 'possible' : 'conseillé'} ${passage(v.recommended)} ${conditions(v.recommended, units)}${tooCalm}${reserve && ` ${reserve}`}${track ? ` ${track}` : ''}`, `${calm ? 'Possible' : 'Recommended'} departure ${passage(v.recommended)} ${conditions(v.recommended, units)}${tooCalm}${reserve && ` ${reserve}`}${track ? ` ${track}` : ''}`));
   }
   const why: Record<Breach, string> = {
     wind: L(`vent moyen au-dessus de ${windWords(limits.windMaxKn, units)}`, `mean wind above ${windWords(limits.windMaxKn, units)}`),
