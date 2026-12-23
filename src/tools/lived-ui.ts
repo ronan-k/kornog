@@ -36,7 +36,7 @@ const SPREAD_PCT = 15;
 const MAX_MISSING = 3;
 
 const WHERE: Record<LivedPoint, string> = { upwind: L('Au près', 'Upwind'), reach: L('Au travers', 'On a reach'), downwind: L('Au portant', 'Downwind') };
-const pct = (v: number) => L(`${Math.round(v)} %`, `${Math.round(v)}%`);
+const pct = (v: number) => L(`${Math.round(v)}\u00a0%`, `${Math.round(v)}%`);
 const sails = (n: number) => (n === 1 ? L('1 sortie', '1 sail') : L(`${n} sorties`, `${n} sails`));
 
 function time(seconds: number): string {
@@ -96,7 +96,7 @@ export function createLivedPanel(deps: LivedPanelDeps): { root: HTMLElement; ref
     const parts = [`${sails(f.sails)}, ${time(f.seconds)}`];
     if (hi - lo >= SPREAD_PCT) parts.push(L(`de ${Math.round(lo)} à ${pct(hi)} selon les sorties`, `${Math.round(lo)} to ${pct(hi)} depending on the sail`));
     if (f.streamUnknown) parts.push(L('courant inconnu', 'stream unknown'));
-    return h('li', null, h('span.lived__figure', null, L(`${place(f, units())} : ${pct(f.percent)} ${ofWhat(p)}`, `${place(f, units())}: ${pct(f.percent)} ${ofWhat(p)}`)), h('span.lived__detail', null, parts.join(' · ')));
+    return h('li', null, h('span.lived__figure', null, L(`${place(f, units())}\u00a0: ${pct(f.percent)} ${ofWhat(p)}`, `${place(f, units())}: ${pct(f.percent)} ${ofWhat(p)}`)), h('span.lived__detail', null, parts.join(' · ')));
   }
 
   function refresh() {
@@ -114,16 +114,16 @@ export function createLivedPanel(deps: LivedPanelDeps): { root: HTMLElement; ref
     clear(body);
 
     if (ready.length) body.append(h('ul.lived__list', null, ...ready.map((f) => readyLine(f, p))));
-    if (short.length) body.append(h('ul.lived__list.lived__list--short', null, ...short.map((f) => h('li', null, L(`${place(f, units())} : ${missing(f)}`, `${place(f, units())}: ${missing(f)}`)))));
-    if (failed && waits) body.append(h('div.lived__wait', null, h('p', null, L(`Vent de ${sails(waits)} pas encore lu : il faut une connexion.`, `Wind of ${sails(waits)} not read yet: it needs a connection.`)), button(L('Réessayer', 'Try again'), () => void read())));
+    if (short.length) body.append(h('ul.lived__list.lived__list--short', null, ...short.map((f) => h('li', null, L(`${place(f, units())}\u00a0: ${missing(f)}`, `${place(f, units())}: ${missing(f)}`)))));
+    if (failed && waits) body.append(h('div.lived__wait', null, h('p', null, L(`Vent de ${sails(waits)} pas encore lu\u00a0: il faut une connexion.`, `Wind of ${sails(waits)} not read yet: it needs a connection.`)), button(L('Réessayer', 'Try again'), () => void read())));
 
     if (ready.length || on) {
       const crew = p.lived && on ? p.lived.before.efficiency : p.efficiency;
-      body.append(note(L('Vitesse GPS comparée au vent prévu, pas au vent du mât ; courant déduit là où il est connu.', 'GPS speed against the forecast wind, not the masthead’s; stream taken off where it is known.')), actions(p, ready, on, crew));
+      body.append(note(L('Vitesse GPS comparée au vent prévu, pas au vent du mât\u00a0; courant déduit là où il est connu.', 'GPS speed against the forecast wind, not the masthead’s; stream taken off where it is known.')), actions(p, ready, on, crew));
     } else if (!all.length) {
-      body.append(note(L(`Enregistrez vos sorties (« Ma position », « Journal de bord ») : après ${MIN_SAILS} sorties, Kornog compare votre vitesse à la polaire.`, `Record your sails (“My position”, “Logbook”): after ${MIN_SAILS} sails, Kornog compares your speed with the polar.`)));
+      body.append(note(L(`Enregistrez vos sorties («\u00a0Ma position\u00a0», «\u00a0Journal de bord\u00a0»)\u00a0: après ${MIN_SAILS} sorties, Kornog compare votre vitesse à la polaire.`, `Record your sails (“My position”, “Logbook”): after ${MIN_SAILS} sails, Kornog compares your speed with the polar.`)));
     } else if (!figures.length && !waits) {
-      body.append(note(L('Rien de mesurable pour ce bateau : il faut un vent de force 3 à 7 et le même cap pendant 6 minutes.', 'Nothing to measure for this boat: it takes a wind of force 3 to 7 and one course for 6 minutes.')));
+      body.append(note(L('Rien de mesurable pour ce bateau\u00a0: il faut un vent de force 3 à 7 et le même cap pendant 6 minutes.', 'Nothing to measure for this boat: it takes a wind of force 3 to 7 and one course for 6 minutes.')));
     }
     if (all.length) body.append(how(sailCount(all) - sailCount(mine), sailCount(mine.filter((s) => s.wind === null))));
   }
@@ -144,28 +144,29 @@ export function createLivedPanel(deps: LivedPanelDeps): { root: HTMLElement; ref
       return h(
         'div.lived__ask',
         { role: 'group', 'aria-label': L('Au-dessus de la polaire', 'Above the polar') },
-        h('p', null, L(`Vous avez mesuré jusqu’à ${pct(top)} : ${thanWhat(p)}. Un courant ou un vent mal connus suffisent à l’expliquer, et l’arrivée serait annoncée trop tôt.`, `You measured up to ${pct(top)}: ${thanWhat(p)}. A stream or a wind not well known is enough to explain it, and the arrival would be announced too early.`)),
-        h('div.lived__actions', null, button(L('Rester à 100 %', 'Stay at 100%'), () => use(false), true), button(L(`Compter ${pct(top)}`, `Count on ${pct(top)}`), () => use(true)))
+        h('p', null, L(`Vous avez mesuré jusqu’à ${pct(top)}\u00a0: ${thanWhat(p)}. Un courant ou un vent mal connus suffisent à l’expliquer, et l’arrivée serait annoncée trop tôt.`, `You measured up to ${pct(top)}: ${thanWhat(p)}. A stream or a wind not well known is enough to explain it, and the arrival would be announced too early.`)),
+        h('div.lived__actions', null, button(L('Rester à 100\u00a0%', 'Stay at 100%'), () => use(false), true), button(L(`Compter ${pct(top)}`, `Count on ${pct(top)}`), () => use(true)))
       );
-    const elsewhere = note(L(`Pour les autres allures et vents : ${crewWords(crew)}, comme avant.`, `For other points of sail and winds: ${crewWords(crew)}, as before.`));
+    const elsewhere = note(L(`Pour les autres allures et vents\u00a0: ${crewWords(crew)}, comme avant.`, `For other points of sail and winds: ${crewWords(crew)}, as before.`));
     if (!on) return h('div.lived__do', null, h('div.lived__actions', null, button(L('Appliquer à tous les calculs', 'Use in every calculation'), start, true)), elsewhere);
     const above = p.lived!.cells.flat().some((c) => c !== null && c > 1);
     const moved = list.length > 0 && JSON.stringify(applyLived(p, list, above).lived!.cells) !== JSON.stringify(p.lived!.cells);
-    const back = button(L(`Revenir au réglage « ${crewWords(crew)} »`, `Back to “${crewWords(crew)}”`), () => after(withoutLived(p), L('Vitesse mesurée retirée des calculs.', 'Measured speed no longer used.')));
+    const back = button(L(`Revenir au réglage «\u00a0${crewWords(crew)}\u00a0»`, `Back to “${crewWords(crew)}”`), () => after(withoutLived(p), L('Vitesse mesurée retirée des calculs.', 'Measured speed no longer used.')));
     return h('div.lived__do', null, h('p.lived__on', null, L('Appliquée à tous les calculs.', 'Used in every calculation.')), h('div.lived__actions', null, moved ? button(L('Mettre à jour', 'Update'), start, true) : null, back), elsewhere);
   }
 
   function how(others: number, tooOld: number): HTMLElement {
     const rules = [
-      L(`Un chiffre demande ${MIN_SAILS} sorties et ${time(MIN_S)} en tout. C’est la médiane des sorties : une seule sortie faussée ne le déplace guère.`, `A figure takes ${MIN_SAILS} sails and ${time(MIN_S)} in all. It is the median of the sails: one that went wrong hardly moves it.`),
-      L('Sont écartés : les 10 premières et dernières minutes, les virements et la minute qui suit, les arrêts, les caps ou vitesses instables, le vent sous 8 nœuds ou au-dessus de 30, un courant de plus de 2 nœuds.', 'Left out: the first and last 10 minutes, tacks and the minute after them, stops, unsteady courses or speeds, wind under 8 knots or over 30, a stream of more than 2 knots.'),
-      L('Le moteur n’est reconnu que face au vent : aux autres allures, une sortie au moteur compte comme de la voile.', 'The engine is only recognised straight into the wind: on other courses, motoring counts as sailing.'),
+      L(`Un chiffre demande ${MIN_SAILS} sorties et ${time(MIN_S)} en tout. C’est la médiane des sorties\u00a0: une seule sortie faussée ne le déplace guère.`, `A figure takes ${MIN_SAILS} sails and ${time(MIN_S)} in all. It is the median of the sails: one that went wrong hardly moves it.`),
+      L('Sont écartés\u00a0: les 10 premières et dernières minutes, les virements et la minute qui suit, les arrêts, les caps ou vitesses instables, le vent sous 8 nœuds ou au-dessus de 30, un courant de plus de 2 nœuds.', 'Left out: the first and last 10 minutes, tacks and the minute after them, stops, unsteady courses or speeds, wind under 8 knots or over 30, a stream of more than 2 knots.'),
+      L('Le courant vient de l’atlas du Shom dans les passages connus, ailleurs d’un modèle à mailles de 8 km. Près des côtes ce modèle en manque une partie\u00a0: un demi-nœud oublié peut fausser un chiffre de 10 points.', 'The stream comes from the Shom atlas in the known narrows, elsewhere from a model with an 8 km grid. Near the coast that model misses part of it: half a knot missed can put a figure wrong by 10 points.'),
+      L('Le moteur n’est reconnu que face au vent\u00a0: aux autres allures, une sortie au moteur compte comme de la voile.', 'The engine is only recognised straight into the wind: on other courses, motoring counts as sailing.'),
       L('Tout reste sur cet appareil. Seuls le jour et un lieu arrondi à 10 km environ sont demandés au service météo.', 'Everything stays on this device. Only the day and a place rounded to about 10 km are asked of the weather service.')
     ];
     if (others > 0) rules.push(L(`${sails(others)} avec un autre bateau, non comptée${others > 1 ? 's' : ''} ici.`, `${sails(others)} with another boat, not counted here.`));
-    if (tooOld > 0) rules.push(L(`${sails(tooOld)} sans vent connu : la prévision n’est gardée que 3 mois.`, `${sails(tooOld)} without a known wind: the forecast is only kept for 3 months.`));
+    if (tooOld > 0) rules.push(L(`${sails(tooOld)} sans vent connu\u00a0: la prévision n’est gardée que 3 mois.`, `${sails(tooOld)} without a known wind: the forecast is only kept for 3 months.`));
     const forget = () => {
-      if (!window.confirm(L('Oublier les vitesses mesurées jusqu’ici ? La trace du journal de bord n’est pas effacée.', 'Forget the speeds measured so far? The track in the logbook is not deleted.'))) return;
+      if (!window.confirm(L('Oublier les vitesses mesurées jusqu’ici\u00a0? La trace du journal de bord n’est pas effacée.', 'Forget the speeds measured so far? The track in the logbook is not deleted.'))) return;
       resetLived(storage, Date.now());
       after(null, L('Vitesses mesurées oubliées.', 'Measured speeds forgotten.'));
     };

@@ -4,6 +4,9 @@ import { anchorLine, createAnchorLogControls, interruptionLine } from '../../src
 import { destination, KM_PER_NM } from '../../src/tools/geo';
 import { gpxFileName, Logbook, MAX_POINTS, segments, toGpx, trackStats } from '../../src/tools/logbook';
 import type { Fix, LivePosition, LiveState } from '../../src/tools/position';
+import { storedSamples } from '../../src/tools/lived-store';
+import { BUILTIN_POLARS } from '../../src/tools/polars';
+import { record } from './lived-helpers';
 import type { AppContext } from '../../src/app';
 
 const T0 = Date.UTC(2026, 11, 22, 20, 0);
@@ -318,6 +321,22 @@ describe('anchor and logbook controls', () => {
     saveAnchor(localStorage, { ...HOME, radiusM: 50, setAt: T0 });
     const el = createAnchorLogControls(ctx, live, null);
     expect(byId(el)('anchor-line').hidden).toBe(true);
+  });
+
+  it('keeps the measured speeds when recording stops, with the boat of the day, and when the track is deleted', () => {
+    const points = record({ polar: BUILTIN_POLARS[2], share: 0.8, wind: { kn: 12, from: 270 }, t0: T0 - 3_600_000, legs: [{ twa: 95, min: 50 }] });
+    localStorage.setItem('kornog.logbook', JSON.stringify({ recording: true, points: points.map((p) => [p.lat, p.lon, p.t]) }));
+    localStorage.setItem('kornog.polar.v1', JSON.stringify({ profile: 'sport-25' }));
+    const el = createAnchorLogControls(ctx, live, null);
+    byId(el)('log-record').click();
+    const kept = storedSamples(localStorage);
+    expect(kept.length).toBeGreaterThan(3);
+    expect(kept.every((s) => s.boat === 'sport-25')).toBe(true);
+    vi.stubGlobal('confirm', () => true);
+    byId(el)('log-clear').click();
+    vi.unstubAllGlobals();
+    expect(new Logbook(localStorage).points).toEqual([]);
+    expect(storedSamples(localStorage)).toEqual(kept);
   });
 
   it('drops the anchor at the boat, shows the alarm when it drags, and weighs it', () => {
