@@ -89,6 +89,17 @@ describe('the last moment to turn back', () => {
     expect(turnBack(input({ current: () => foul }))).toMatchObject({ ok: false, kind: 'current', message: expect.stringContaining('courant') });
   });
 
+  it('tells the part of the way back whose stream is not known', () => {
+    const gap = (current?: TurnBackInput['current']) => {
+      const r = turnBack(input({ current }));
+      return r.ok && r.streamGap;
+    };
+    expect(gap(() => ({ kn: 1, to: 90 }))).toBe('none');
+    expect(gap(() => null)).toBe('all');
+    expect(turnBack(input({ deadlineMs: NOW + 0.5 * H, current: () => null }))).toMatchObject({ kind: 'late', streamGap: 'all' });
+    // Known near home only
+    expect(gap((p) => (p.lat < HOME.lat + 0.05 ? { kn: 1, to: 90 } : null))).toBe('part');
+  });
 
   it('turns back before the wind drops, even if it would come back later', () => {
     // No wind data between 12:00 and 13:00: leaving after 11:00 minus the way back meets it

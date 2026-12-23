@@ -295,6 +295,18 @@ describe('the turn-back control', () => {
     expect(plain(s.view.textContent)).not.toContain('calme');
   });
 
+  it('never says that the current is counted where it is not known', async () => {
+    const all = setup(false, 6, () => 0.5);
+    await sailing(all);
+    expect(plain(all.view.textContent)).toContain('Courant du modèle compté ; il sous-estime');
+    const part = setup(false, 6, (t) => (t < 3 * 3600 ? 0.5 : null));
+    await sailing(part);
+    expect(plain(part.view.textContent)).toContain('Courant inconnu sur une partie du retour, compté nul là ; il peut retarder le retour.');
+    expect(plain(part.view.textContent)).not.toContain('Courant du modèle compté');
+    const none = setup(false, 6, (t) => (t < 0 ? 0.5 : null));
+    await sailing(none);
+    expect(plain(none.view.textContent)).toContain('Courant non pris en compte : pas de prévision ici.');
+  });
 
   it('forgets the goal of a past outing', () => {
     localStorage.setItem(TURN_BACK_KEY, JSON.stringify({ ...goal, deadlineMs: NOW - 13 * H }));

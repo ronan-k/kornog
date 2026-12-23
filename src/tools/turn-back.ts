@@ -8,7 +8,8 @@
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from './geo';
 import type { Polar, SailSettings } from './polars';
 import type { CurrentFn } from './routing/current';
-import { timeStepRoute, type TimeStepResult } from './routing/timestep';
+import { trackNodes } from './routing/passages';
+import { timeStepRoute, type TimeStepResult, type TrackPoint } from './routing/timestep';
 import type { WindFn } from './routing/wind';
 
 const MIN = 60_000;
@@ -46,6 +47,9 @@ export interface Blow {
   gustGap: boolean;
 }
 
+/** Where the stream of the way back is not known, and was therefore counted as none. */
+type StreamGap = 'none' | 'part' | 'all';
+
 export type TurnBackResult =
   | {
       ok: true;
@@ -59,9 +63,10 @@ export type TurnBackResult =
       track: { distKm: number; tMs: number }[];
       /** What stops the search, when it is not the hour. */
       because: TurnBackFail | null;
+      streamGap?: StreamGap;
       blow?: Blow;
     }
-  | { ok: false; kind: 'margin' | 'late'; etaMs: number; blow?: Blow }
+  | { ok: false; kind: 'margin' | 'late'; etaMs: number; blow?: Blow; streamGap?: StreamGap }
   | { ok: false; kind: TurnBackFail; message: string };
 
 /** The whole line sailed back: from the far end of the way out, by here, to home. */
@@ -104,11 +109,18 @@ export function turnBack(o: TurnBackInput): TurnBackResult {
     return { windKn, gustKn: known.length ? Math.max(windKn, ...known) : null, gustGap: known.length < gusts.length };
   };
 
+  /** Without a stream there, the engine counts slack water: that must be said. */
+  const streamGap = (track: TrackPoint[], points: LatLon[]): StreamGap => {
+    const nodes = trackNodes(points, track);
+    const unknown = nodes.filter((n) => !o.current?.(n, n.tMs)).length;
+    return unknown === 0 ? 'none' : unknown === nodes.length ? 'all' : 'part';
+  };
+
   const now = back(o.now);
   const first = now.r;
   if (!first.ok) return { ok: false, kind: first.error.kind, message: first.error.message };
-  if (first.etaMs > o.deadlineMs) return { ok: false, kind: 'late', etaMs: first.etaMs, blow: blow(first, now.from) };
-  if (first.etaMs > o.deadlineMs - o.marginMs) return { ok: false, kind: 'margin', etaMs: first.etaMs, blow: blow(first, now.from) };
+  if (first.etaMs > o.deadlineMs) return { ok: false, kind: 'late', etaMs: first.etaMs, blow: blow(first, now.from), streamGap: streamGap(first.track, now.points) };
+  if (first.etaMs > o.deadlineMs - o.marginMs) return { ok: false, kind: 'margin', etaMs: first.etaMs, blow: blow(first, now.from), streamGap: streamGap(first.track, now.points) };
 
   /** Last minute from which home is reached by `byMs`, and why a later one is not good. */
   const last = (byMs: number, from: number): { at: number; because: TurnBackFail | null } => {
@@ -134,7 +146,7 @@ export function turnBack(o: TurnBackInput): TurnBackResult {
   const limit = last(o.deadlineMs, safe.at);
   const { r, points, from } = back(safe.at);
   if (!r.ok) return { ok: false, kind: r.error.kind, message: r.error.message };
-  return { ok: true, leaveMs: safe.at, limitMs: limit.at, etaMs: r.etaMs, back: points, track: r.track, because: safe.because, blow: blow(r, from) };
+  return { ok: true, leaveMs: safe.at, limitMs: limit.at, etaMs: r.etaMs, back: points, track: r.track, because: safe.because, streamGap: streamGap(r.track, points), blow: blow(r, from) };
 }
 
 /** The next time the clock of a place shows « 17:30 », ms; null when it is not an hour. */
