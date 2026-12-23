@@ -121,6 +121,14 @@ a {
 .btn--icon:hover {
   background: var(--color-surface-hover);
 }
+/* A main action stays the main one when only its icon fits */
+.btn--icon.btn--primary {
+  background: var(--color-accent-fill);
+  border-color: var(--color-accent-fill);
+}
+.btn--icon.btn--primary:hover {
+  background: var(--color-accent-fill-hover);
+}
 .btn[aria-pressed='true'],
 .btn[aria-checked='true'],
 .btn[aria-current='true'] {

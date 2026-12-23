@@ -82,8 +82,10 @@
   .point-panel__actions {
     gap: 0;
   }
-  .point-panel__route-toggle {
+  .point-panel__actions .point-panel__route-toggle {
     display: inline-flex;
+    width: calc(1.25 * var(--touch-target));
+    margin-right: var(--space-1);
   }
   .point-panel__route:not(.is-open) {
     display: none;

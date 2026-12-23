@@ -52,7 +52,10 @@ test.describe('phone', () => {
     };
     await page.locator('.search input').fill('le palais');
     await tap(page.getByRole('option', { name: /Le Palais/ }).first());
-    await tap(page.getByRole('button', { name: 'Itinéraire vers ce lieu' }));
+    const go = page.getByRole('button', { name: 'Itinéraire vers ce lieu' });
+    // The main action of a place looks like one, even as an icon
+    expect(await go.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+    await tap(go);
     // Nothing else to press: my port is the departure and the result comes by itself
     await expect(plan(page)).toBeVisible();
     expect(taps).toBeLessThanOrEqual(3);
