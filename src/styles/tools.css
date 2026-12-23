@@ -542,7 +542,7 @@
 }
 .polar > summary,
 .polar__pro > summary,
-.plan__assumptions > summary {
+:is(.plan__assumptions, .plan__legs) > summary {
   min-height: var(--touch-target);
   display: flex;
   align-items: center;
@@ -765,6 +765,14 @@
   gap: var(--space-3);
   width: 100%;
   font-variant-numeric: tabular-nums;
+}
+/* No gap to pay for while folded */
+.plan__legs[open] > :not(summary) {
+  margin-bottom: var(--space-3);
+}
+.plan__brief {
+  margin: 0;
+  font-size: var(--font-size-sm);
 }
 .plan__stats {
   display: grid;

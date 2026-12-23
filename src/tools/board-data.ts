@@ -54,6 +54,7 @@ export function boardTides(p: LatLon, tMs: number): BoardTides | null {
   return { port: near.port.name, minutes: near.port.minutes, list: all.slice(Math.max(0, next - 1), Math.max(0, next - 1) + 3) };
 }
 
+export const JOINED_NOTE = L('Petits virages le long de la côte réunis, à 90 m au plus du tracé ; tracé complet sur la carte et dans le GPX.', 'Small turns along the coast are joined, within 90 m of the track; full track on the map and in the GPX.');
 /** How far from the path followed a straight line on the sheet may pass: a third of the usual distance to the coast. */
 export const JOIN_NM = 0.05;
 

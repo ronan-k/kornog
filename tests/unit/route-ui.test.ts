@@ -97,13 +97,41 @@ describe('plan view', () => {
     const el = renderPlan({ legs: late, summary: summarize(late, dep + shift, 50), assumptions: [], distUnit: 'NM', multiDay: false, onSelect: vi.fn() });
     expect(el.querySelector('.plan__light')!.textContent).toContain('Avec la marge, l’arrivée se ferait de nuit.');
   });
-  it('lists the warnings it is given, above the figures', () => {
+  it('lists the dangers above the legs, the other notes under them', () => {
     const el = renderPlan({ legs, summary: summarize(legs, dep, 0), assumptions: [], distUnit: 'NM', multiDay: false, onSelect: vi.fn(), warnings: [{ text: 'Raz de Sein de 14:39 à 15:23 : courant 3,1 nd contre.', danger: true }, { text: 'Une note.' }] });
     const items = [...el.querySelectorAll('.plan__warnings li')];
     expect(items.map((x) => x.textContent)).toEqual(['Raz de Sein de 14:39 à 15:23 : courant 3,1 nd contre.', 'Une note.']);
     expect(items.map((x) => x.classList.contains('plan__warning--danger'))).toEqual([true, false]);
-    expect(el.querySelector('.plan__warnings')!.compareDocumentPosition(el.querySelector('.plan__stats')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const [danger, note] = el.querySelectorAll('.plan__warnings');
+    expect(danger.compareDocumentPosition(el.querySelector('.plan__legs')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector('.plan__legs')!.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(build().querySelector('.plan__warnings')).toBeNull();
+  });
+  it('first what matters: hours, sun, one line of figures; the legs are folded', () => {
+    const el = build();
+    const fold = el.querySelector<HTMLDetailsElement>('details.plan__legs')!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')!.textContent).toBe('Détail des tronçons (2)');
+    expect(fold.querySelector('table')).not.toBeNull();
+    const before = [...el.children].slice(0, [...el.children].indexOf(fold));
+    expect(before.map((x) => x.className.split(' ')[0])).toEqual(['plan__stats', 'plan__light', 'plan__brief']);
+    expect(before[0].textContent).toMatch(/^Départ.*Arrivée/);
+    expect(before[2].textContent!.replace(/\s/g, ' ')).toMatch(/^\d h \d\d · \d+,\d+ NM · vent jusqu’à \d+ nd$/);
+  });
+  it('joins the small turns along the coast as the sheet does, and says so', () => {
+    // Four turns on one straight line, then the sailor's own point
+    const at = (k: number) => destination(START, 0, k * KM_PER_NM);
+    const pts = [START, at(1), at(2), at(3), at(4)];
+    const r = timeStepRoute({ points: pts, departureMs: dep, polar: wide, efficiency: 1, wind: () => ({ twsKn: 12, twd: 90 }) });
+    if (!r.ok) throw new Error('should be ok');
+    const many = legsFromTimeStep(pts, r.legs, ['1', '1a', '1b', '1c', '2']);
+    const onSelect = vi.fn();
+    const el = renderPlan({ legs: many, summary: summarize(many, dep, 0), assumptions: [], distUnit: 'NM', multiDay: false, onSelect });
+    expect([...el.querySelectorAll('.plan__go')].map((x) => x.textContent)).toEqual(['→2']);
+    expect(el.textContent).toContain('Petits virages le long de la côte réunis');
+    expect(el.textContent).not.toMatch(/→1[a-c]/);
+    el.querySelector<HTMLButtonElement>('.plan__go')!.click();
+    expect(onSelect.mock.lastCall![0]).toMatchObject({ from: many[0].from, to: many[3].to });
   });
   it('selects a leg on click, again to deselect, and reports it', () => {
     const onSelect = vi.fn();

@@ -79,7 +79,9 @@ describe('my routes', () => {
 
 describe('names in the plan and the GPX', () => {
   const H = 3_600_000;
-  const leg = (index: number, over: Partial<PlanLeg>): PlanLeg => ({ index, from: { lat: 47, lon: -3 }, to: { lat: 47.1, lon: -3 }, distKm: 11, cumKm: 11, startMs: index * H, endMs: (index + 1) * H, durationH: 1, headingDeg: 0, twsKn: 10, maxTwsKn: 12, gustKn: 15, twa: 90, side: 'babord', pointOfSail: 'travers', boatKn: 6, alongKn: 6, mode: 'direct', motor: false, motorH: 0, maneuvers: { tacks: 0, gybes: 0 }, lostS: 0, ...over });
+  // Turns too wide to be joined
+  const P = [{ lat: 47, lon: -3 }, { lat: 47.1, lon: -3 }, { lat: 47.1, lon: -2.9 }, { lat: 47, lon: -2.9 }];
+  const leg = (index: number, over: Partial<PlanLeg>): PlanLeg => ({ index, from: P[index], to: P[index + 1], distKm: 11, cumKm: 11, startMs: index * H, endMs: (index + 1) * H, durationH: 1, headingDeg: 0, twsKn: 10, maxTwsKn: 12, gustKn: 15, twa: 90, side: 'babord', pointOfSail: 'travers', boatKn: 6, alongKn: 6, mode: 'direct', motor: false, motorH: 0, maneuvers: { tacks: 0, gybes: 0 }, lostS: 0, ...over });
   const legs = [leg(0, { toName: '1a' }), leg(1, { toName: '1b', gustKn: 30, twsKn: 20, maxTwsKn: 22 }), leg(2, { toName: '2' })];
   const plan = () => renderPlan({ legs, summary: summarize(legs, 0, 0), assumptions: [], distUnit: 'NM', multiDay: false, onSelect: vi.fn(), placeOf: (n) => (n === '2' ? 'Le Palais' : undefined) });
   it('« Tronçon le plus dur » is named as in the table', () => {

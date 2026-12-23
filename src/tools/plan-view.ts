@@ -1,5 +1,6 @@
 /**
- * The passage plan as a sailor reads it: a summary header, then one row per leg (passage time,
+ * The passage plan as a sailor reads it: first what decides (the hours with their tide, the passes,
+ * the warnings), then, folded, one row per leg, the small turns joined as on the sheet (passage time,
  * true heading, distance, wind and gusts, wind angle with tack, point of sail, polar speed, flags)
  * with units in the header, and the list of assumptions behind it. On a narrow panel the
  * secondary columns fold into a detail line under the row.
@@ -12,6 +13,7 @@ import { ICONS } from '../ui/icons';
 import type { DepartureOk } from './routing/departures';
 import { KM_PER_MILE, KM_PER_NM } from './geo';
 import { lightInDoubt, WITHOUT_STREAM, type ArrivalDoubt } from './arrival';
+import { boardLegs, JOINED_NOTE } from './board-data';
 import { windNumber, windText, windUnit } from './route-wind';
 import { isDark, inTheDark, legNodes, lightSentence, passageLight } from './routing/daylight';
 import { SIDE_LABEL, type PlanLeg, type PlanSummary } from './routing/plan';
@@ -109,13 +111,26 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
   /** No hour once a contrary stream has made them all doubtful. */
   const at = (ms: number, text: string) => (doubt && ms > doubt.fromMs ? '—' : text);
 
+  const rows = boardLegs(legs);
+
   /* Header */
-  const stats = h(
+  const lead = h(
     'dl.plan__stats',
     null,
     statTile(L('Départ', 'Departure'), dayHm.format(s.departureMs), input.tides?.departure ?? undefined, true),
     doubt ? statTile(L('Arrivée', 'Arrival'), doubt.blocked ? L('impossible à cette heure', 'not possible at that time') : L('non fiable', 'not reliable'), L(`courant contraire ${doubt.where}`, `foul stream ${doubt.where}`), true) : statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), input.tides?.arrival ?? undefined, true),
-    s.marginPct > 0 && !doubt ? statTile(L(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, `Arrival with ${int0.format(s.marginPct)}% margin`), dayHm.format(s.etaMarginMs)) : null,
+    s.marginPct > 0 && !doubt ? statTile(L(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, `Arrival with ${int0.format(s.marginPct)}% margin`), dayHm.format(s.etaMarginMs)) : null
+  );
+  const brief = [
+    `${formatDurationH(s.durationH)}${doubt ? ` ${WITHOUT_STREAM}` : ''}`,
+    `${distNumber(s.distKm, distUnit)} ${distUnit}`,
+    L(`vent jusqu’à ${windText(s.maxTwsKn, units)}`, `wind up to ${windText(s.maxTwsKn, units)}`),
+    s.maxGustKn !== null && L(`rafales ${windText(s.maxGustKn, units)}`, `gusts ${windText(s.maxGustKn, units)}`),
+    c && (c.maxWaveM === null ? L('mer inconnue', 'sea unknown') : L(`vagues jusqu’à ${formatValue(c.maxWaveM, 'waveHeight', units)}${c.waveGaps > 0 ? ' (en partie inconnues)' : ''}`, `waves up to ${formatValue(c.maxWaveM, 'waveHeight', units)}${c.waveGaps > 0 ? ' (partly unknown)' : ''}`))
+  ].filter((x) => !!x).join(' · ');
+  const stats = h(
+    'dl.plan__stats',
+    null,
     statTile(L('Durée', 'Duration'), formatDurationH(s.durationH), [doubt ? WITHOUT_STREAM : '', input.boat ?? ''].filter(Boolean).join(' · ') || undefined),
     statTile(L('Distance', 'Distance'), `${distNumber(s.distKm, distUnit)} ${distUnit}`),
     statTile(L('Vitesse moyenne', 'Average speed'), L(`${kn1.format(s.avgKn)} nd`, `${kn1.format(s.avgKn)} kn`)),
@@ -123,7 +138,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     c ? statTile(L('Mer', 'Sea'), c.maxWaveM === null ? L('inconnue', 'unknown') : L(`jusqu’à ${formatValue(c.maxWaveM, 'waveHeight', units)}`, `up to ${formatValue(c.maxWaveM, 'waveHeight', units)}`), c.maxWaveM !== null && c.waveGaps > 0 ? L('en partie inconnue', 'partly unknown') : undefined) : null,
     c ? statTile(L('À louvoyer', 'Tacking'), L(`${int0.format(c.beatingShare * 100)} % du temps`, `${int0.format(c.beatingShare * 100)}% of the time`)) : null,
     c ? statTile(L('Au moteur', 'Under engine'), c.motorH > 0.05 && s.durationH > 0 ? L(`${int0.format((100 * c.motorH) / s.durationH)} % du temps`, `${int0.format((100 * c.motorH) / s.durationH)}% of the time`) : L('non', 'no'), c.motorH > 0.05 ? formatDurationH(c.motorH) : undefined) : null,
-    s.worst ? statTile(L('Tronçon le plus dur', 'Hardest leg'), `→${legs[s.worst.index]?.toName ?? s.worst.index + 2}`, `${s.worst.gust ? L('rafales ', 'gusts ') : ''}${windText(s.worst.windKn, units)}, ${POINT_OF_SAIL_LABEL[s.worst.pointOfSail]}`) : null
+    s.worst ? statTile(L('Tronçon le plus dur', 'Hardest leg'), `→${rows.find((l) => l.index >= s.worst!.index)?.toName ?? s.worst.index + 2}`, `${s.worst.gust ? L('rafales ', 'gusts ') : ''}${windText(s.worst.windKn, units)}, ${POINT_OF_SAIL_LABEL[s.worst.pointOfSail]}`) : null
   );
 
   const shares = SAIL_ORDER.map((pos) => s.shares.find((x) => x.pos === pos)).filter((x): x is NonNullable<typeof x> => !!x);
@@ -155,11 +170,11 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     input.onSelect(leg);
   };
 
-  const bodies = legs.map((l) => {
+  const bodies = rows.map((l, i) => {
     const flags = legFlags(l);
     const detailId = uid('plan-detail');
-    const goBtn = h('button.plan__go', { type: 'button', 'aria-pressed': 'false', 'aria-label': L(`Tronçon ${l.index + 1}, arrivée au point ${l.toName ?? l.index + 2} : afficher sur la carte et à l’heure de passage`, `Leg ${l.index + 1}, arrival at waypoint ${l.toName ?? l.index + 2}: show on the map at the time you pass`), title: L('Afficher ce tronçon sur la carte et à son heure de passage', 'Show this leg on the map at the time you pass') }, `→${l.toName ?? l.index + 2}`);
-    const more = h('button.plan__more', { type: 'button', 'aria-expanded': 'false', 'aria-controls': detailId, 'aria-label': L(`Détails du tronçon ${l.index + 1}`, `Details of leg ${l.index + 1}`) }, '+');
+    const goBtn = h('button.plan__go', { type: 'button', 'aria-pressed': 'false', 'aria-label': L(`Tronçon ${i + 1}, arrivée au point ${l.toName ?? l.index + 2} : afficher sur la carte et à l’heure de passage`, `Leg ${i + 1}, arrival at waypoint ${l.toName ?? l.index + 2}: show on the map at the time you pass`), title: L('Afficher ce tronçon sur la carte et à son heure de passage', 'Show this leg on the map at the time you pass') }, `→${l.toName ?? l.index + 2}`);
+    const more = h('button.plan__more', { type: 'button', 'aria-expanded': 'false', 'aria-controls': detailId, 'aria-label': L(`Détails du tronçon ${i + 1}`, `Details of leg ${i + 1}`) }, '+');
     const row = h(
       'tr.plan__row',
       null,
@@ -239,20 +254,32 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     h('dl.plan__dl.plan__dl--stack', null, ...input.assumptions.map((a) => h('div', a.key ? { 'data-key': a.key } : null, h('dt', null, a.label), h('dd', null, a.value))))
   );
 
+  const list = (items: PlanWarning[], label: string) => (items.length ? h('ul.plan__warnings', { 'aria-label': label }, ...items.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null);
+  const warnings = input.warnings ?? [];
+
   return h(
     'div.plan',
     null,
+    lead,
     doubt ? h('p.arrival-doubt', { 'data-testid': 'route-arrival-doubt' }, icon(ICONS.alert), h('span', null, doubt.text)) : null,
     ...(input.access ?? []),
     // The hours of a pass come before the weather: they are asked for, whatever the waves
     input.gates ?? null,
     input.verdict ?? null,
-    input.warnings?.length ? h('ul.plan__warnings', { 'aria-label': L('À savoir avant de partir', 'What to know before you leave') }, ...input.warnings.map((w) => h('li', { class: w.danger ? 'plan__warning--danger' : undefined }, w.text))) : null,
-    stats,
+    list(warnings.filter((w) => w.danger), L('À savoir avant de partir', 'What to know before you leave')),
     lightNode(legs, s, doubt),
-    h('div.plan__scroll', null, table),
-    h('div.plan__sail', null, h('p.plan__caption.small', null, L('Allures (part du temps de navigation)', 'Points of sail (share of the time under way)')), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
-    h('p.plan__key.muted.small', null, L('Route vraie : direction du tronçon par rapport au nord géographique ; au louvoyage, ce n’est pas le cap à tenir. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.', 'True course: direction of the leg from geographic north; when beating, not the heading to steer. Port: port tack, Stbd: starboard tack. Wind: average over the leg, then the strongest gust; the strongest wind of the passage is at the top of the plan. “To”: tap a leg to see it on the map and set the timeline to the time you pass.')),
+    h('p.plan__brief', null, brief),
+    h(
+      'details.plan__legs',
+      null,
+      h('summary', null, L(`Détail des tronçons (${rows.length})`, `Leg by leg (${rows.length})`)),
+      stats,
+      h('div.plan__scroll', null, table),
+      rows.length < legs.length ? h('p.plan__key.muted.small', null, JOINED_NOTE) : null,
+      h('div.plan__sail', null, h('p.plan__caption.small', null, L('Allures (part du temps de navigation)', 'Points of sail (share of the time under way)')), bar, legend, facts.length ? h('p.small.muted', null, facts.join(' · ')) : null),
+      h('p.plan__key.muted.small', null, L('Route vraie : direction du tronçon par rapport au nord géographique ; au louvoyage, ce n’est pas le cap à tenir. Bb : bâbord amures, Tb : tribord amures. Vent : moyenne sur le tronçon, puis rafale la plus forte ; le vent le plus fort du trajet est en tête du plan. « Vers » : touchez un tronçon pour le voir sur la carte et placer la frise à son heure de passage.', 'True course: direction of the leg from geographic north; when beating, not the heading to steer. Port: port tack, Stbd: starboard tack. Wind: average over the leg, then the strongest gust; the strongest wind of the passage is at the top of the plan. “To”: tap a leg to see it on the map and set the timeline to the time you pass.'))
+    ),
+    list(warnings.filter((w) => !w.danger), L('Limites de ces contrôles', 'Limits of these checks')),
     assumptionList
   );
 }

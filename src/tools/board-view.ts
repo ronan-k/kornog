@@ -9,7 +9,7 @@ import { POINT_OF_SAIL_LABEL } from '../panels/sailing';
 import { dialogShell } from '../ui/dialogs';
 import { h } from '../ui/dom';
 import { WITHOUT_STREAM, type ArrivalDoubt } from './arrival';
-import { boardLegs, boardTides, forecastEnd, rescueLine } from './board-data';
+import { boardLegs, boardTides, forecastEnd, JOINED_NOTE, rescueLine } from './board-data';
 import { frenchWaters } from './french-waters';
 import { KM_PER_NM, type LatLon } from './geo';
 import { formatDm } from './mob';
@@ -146,7 +146,7 @@ export function renderBoard(input: BoardInput): HTMLElement {
     h('div.board__call', null, h('p.board__expiry', null, L('Prévision à renouveler après ', 'Renew the forecast after '), h('strong', null, tied(dayHm.format(end.ms))), why ? h('span', null, ` (${why})`) : null),
     h('p.board__rescue', null, rescueLine(frenchWaters([legs[0].from, ...legs.map((l) => l.to)])))),
     legsNode(input),
-    boardLegs(legs).length < legs.length ? h('p.board__model', null, L('Petits virages le long de la côte réunis, à 90 m au plus du tracé ; tracé complet dans l’app et le GPX.', 'Small turns along the coast are joined, within 90 m of the track; full track in the app and the GPX.')) : null,
+    boardLegs(legs).length < legs.length ? h('p.board__model', null, JOINED_NOTE) : null,
     h('p.board__light', null, input.light),
     passes.length ? h('section.board__passes', null, h('h3', null, L('Passages à courant', 'Tidal passages')), h('ul', null, ...passes.map((g) => h('li', null, g.text)))) : null,
     tidesNode(input),

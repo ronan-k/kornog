@@ -1018,6 +1018,11 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return followed!;
   }
 
+  /** A plan carries the dangers of its own track: they are not said a second time under it. */
+  function sayHazardsOnce() {
+    for (const p of coastBox.querySelectorAll<HTMLElement>('.route__hazard')) p.hidden = !!chosen().board;
+    if (followed) coastBox.hidden = ![...coastBox.children].some((x) => !(x as HTMLElement).hidden);
+  }
   function showFollowed(f: FollowedRoute) {
     followed = f;
     overlay.setWay(f.added > 0 || (goRound && f.answer?.ok && f.answer.snaps.length > 0) ? { points: f.points, added: f.points.filter((_, i) => !/^\d+$/.test(f.names[i])) } : null);
@@ -1030,7 +1035,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       if (followed !== f) return;
       coastBox.hidden = false;
       if (report.hazards.length || report.unread || report.outside) coastBox.classList.add('route__coast--warn');
-      coastBox.prepend(...hazardSentences(report, f.names).map((t) => h('p', null, t)));
+      coastBox.prepend(...hazardSentences(report, f.names).map((t) => h('p.route__hazard', null, t)));
+      sayHazardsOnce();
       if (report.hazards.length) ctx.announce(hazardSentences(report, f.names)[0]);
     });
     // A track found without all the marks may already carry a plan: that goes too
@@ -1343,6 +1349,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     renderChoices();
     renderSummaryLine();
     refreshExport();
+    sayHazardsOnce();
     openShare(false);
   }
 
@@ -1619,7 +1626,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         overlay.highlight(leg.from, leg.to);
         ctx.store.update({ time: new Date(leg.endMs).toISOString() });
         const passed = (l: PlanLeg) => `${dayTimeFmt.format(l.endMs)}${doubt && l.endMs > doubt.fromMs ? ` (${WITHOUT_STREAM})` : ''}`;
-        ctx.announce(L(`Tronçon ${leg.index + 1} affiché sur la carte. Arrivée au point ${leg.toName ?? leg.index + 2} ${passed(leg)} ; la frise est placée à cette heure.`, `Leg ${leg.index + 1} shown on the map. Arrival at waypoint ${leg.toName ?? leg.index + 2} ${passed(leg)}; the timeline is set to that time.`));
+        ctx.announce(L(`Tronçon affiché sur la carte. Arrivée au point ${leg.toName ?? leg.index + 2} ${passed(leg)} ; la frise est placée à cette heure.`, `Leg shown on the map. Arrival at waypoint ${leg.toName ?? leg.index + 2} ${passed(leg)}; the timeline is set to that time.`));
       }
     });
     // Name the models and runs behind the wind, read at the departure as the place forecast does
