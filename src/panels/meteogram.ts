@@ -45,6 +45,7 @@ import { TimeWindow } from './time-window';
 import { fromCompass } from './sailing';
 import { createToday } from './today';
 import { createObserved } from './observed';
+import { fillObservedLine } from './observed-line';
 import { classifyHour, dayReason, samplesFromResponses } from './window';
 
 export interface ForecastResponse extends OpenMeteoHourly {
@@ -335,6 +336,7 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const sourceNote = h('p.forecast-source');
   const table = createForecastTable(ctx, place);
   const today = createToday(ctx, place, { provenance: [table.provenance, sourceNote] });
+  fillObservedLine(today.observed, ctx, place);
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
   const content = h('div.tab-content');

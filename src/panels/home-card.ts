@@ -15,6 +15,7 @@ import { ICONS } from '../ui/icons';
 import { attachSheet, type Snap } from '../ui/sheet';
 import { errorState, formatFetchedAt, skeleton } from './charts';
 import { defaultChoice, halfDays, rankSpots, rateHalfDay, type Choice, type Half, type Kind, type Rating } from './half-day';
+import { fillObservedLine } from './observed-line';
 import { createToday, type TodayView } from './today';
 
 const HOUR_MS = 3_600_000;
@@ -158,6 +159,7 @@ export class HomeCard {
       this.places = places;
       this.today = createToday(this.ctx, home, { compact: true, openLimits: () => this.openHome('window') });
       this.answer.replaceChildren(this.today.el);
+      fillObservedLine(this.today.observed, this.ctx, home);
     }
     this.title.replaceChildren(icon(ICONS.home), h('span', null, home.name));
     this.seaFailed = false;
