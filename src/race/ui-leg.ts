@@ -113,7 +113,9 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
       // On a reach the wind no longer matters: the speed toward the mark does
       vmg.el.firstElementChild!.textContent = reach ? L('Vers la marque', 'Towards the mark') : (free ? free.twa > 90 : t?.mode === 'run') ? L('VMG portant', 'Downwind VMG') : free ? L('VMG au vent', 'Upwind VMG') : 'VMG';
       angle.el.firstElementChild!.textContent = session.data.wind?.source === 'forecast' ? L('Angle au vent prévu', 'Angle to forecast wind') : L('Angle au vent', 'Wind angle');
-      toMark.el.hidden = lay.el.hidden = !mark || !markTarget(mark);
+      const placed = mark !== undefined && markTarget(mark) !== null;
+      toMark.el.hidden = lay.el.hidden = !placed;
+      key.dataset.free = String(!placed);
       if (reach) vmg.set(l!.vmcKn === null ? '—' : num(l!.vmcKn, 1), L('nd', 'kn'), '');
       else vmg.set(p ? num(p.vmgKn, 1) : '—', p ? L('nd', 'kn') : '', t?.vmgKn ? L(`cible ${num(t.vmgKn, 1)}${session.data.current ? ' sur l’eau' : ''}`, `target ${num(t.vmgKn, 1)}${session.data.current ? ' through the water' : ''}`) : '');
       const tone: Tone = p?.percent == null ? 'plain' : p.percent >= 97 ? 'good' : p.percent < 88 ? 'warn' : 'plain';

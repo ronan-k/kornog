@@ -277,7 +277,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
   const closeButton = top(L('Fermer', 'Close'), ICONS.close, () => close(), 'race-close');
   // The race covers the map and its emergency button: it has its own, and one more over the lock
   const mobs = [h('div.race-mob', { hidden: true }, live.mob?.button()), h('div.race-mob', { hidden: true }, live.mob?.button())];
-  const bar = h('header.race-bar', null, strip, mobs[0], mapButton.b, nightButton.b, lockButton.b, closeButton.b);
+  const bar = h('header.race-bar', null, strip, mobs[0], h('div.race-tops', null, mapButton.b, nightButton.b, lockButton.b, closeButton.b));
 
   /* ---------- body, tabs, messages ---------- */
   const body = h('div.race-body', { id: 'race-body', role: 'tabpanel', tabindex: '-1' }, Object.values(views).map((v) => v.el));
@@ -478,6 +478,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     const text = s.remainingMs === null ? L('Chrono', 'Timer') : s.phase === 'finished' ? L('Terminée', 'Finished') : formatClock(s.remainingMs);
     if (strip.textContent !== text) strip.textContent = text;
     strip.dataset.phase = s.phase;
+    strip.dataset.size = text.length > 6 ? 'hours' : text.length > 5 ? 'tens' : '';
   }
 
   function tick(): void {

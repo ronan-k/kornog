@@ -331,6 +331,40 @@ test('screens have no accessibility fault, by day and by night', async ({ page }
   }
 });
 
+test('man overboard stands in the top row, at full size, and takes nothing from the figures', async ({ page }) => {
+  await rig(page);
+  await open(page);
+  await page.getByTestId('race-go').click();
+  const mob = page.getByTestId('mob-button').filter({ visible: true });
+  for (const [width, height, text] of [[390, 844, 100], [320, 568, 100], [390, 844, 200], [320, 640, 200], [844, 390, 100]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((t) => (document.documentElement.style.fontSize = `${t}%`), text);
+    for (const tab of ['start', 'leg', 'course']) {
+      await page.getByTestId(`race-tab-${tab}`).click();
+      const at = `${tab} ${width} ${text} %`;
+      const m = (await mob.boundingBox())!;
+      const bar = (await page.locator('.race-bar').boundingBox())!;
+      const label = await mob.locator('.hold__label').evaluate((e) => ({ cut: e.scrollWidth - e.clientWidth, h: e.clientHeight }));
+      expect(m.height, at).toBeGreaterThanOrEqual(64);
+      expect(m.width, at).toBeGreaterThanOrEqual(64);
+      expect(m.x + m.width, at).toBeLessThanOrEqual(width);
+      expect(m.y - bar.y, at).toBeLessThan(12);
+      expect(label.cut, at).toBeLessThanOrEqual(0);
+      expect(label.h, at).toBeGreaterThan(0);
+      if (text === 100 && width === 390) expect(bar.height, at).toBeLessThan(80);
+    }
+  }
+  // The clock long after the gun keeps to the same row
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
+  for (const s of [900, 3600]) {
+    await page.evaluate((x) => (window as unknown as Rig).__sleep(x), s);
+    await page.getByTestId('race-tab-leg').click();
+    await expect(page.getByTestId('race-strip')).toHaveText(s === 900 ? /^\+1\d:\d\d$/ : /^\+1:1\d:\d\d$/);
+    expect((await page.locator('.race-bar').boundingBox())!.height, `${s} s`).toBeLessThan(80);
+  }
+});
+
 test('long times fit, alerts follow from screen to screen, and the leg reads without scrolling in landscape', async ({ page }) => {
   await page.addInitScript(() => {
     const k = 'kornog.race.v1';
