@@ -78,6 +78,7 @@ describe('Navigator without network', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(client.get.mock.calls[0]).toMatchObject([expect.any(String), { nearKm: expect.any(Number) }]);
     expect(nav.el.textContent).toMatch(/Prévision hors ligne du 22 décembre à \d\d:00, à 3.NM d’ici/);
+    expect(nav.el.textContent).toContain('d’ouest, 270°');
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beaufort, compass, convert, DEFAULT_UNITS, formatNumber, formatValue, toBase, windFromUV } from '../../src/data/units';
+import { beaufort, compass, windFromText, convert, DEFAULT_UNITS, formatNumber, formatValue, toBase, windFromUV } from '../../src/data/units';
 
 const p = { ...DEFAULT_UNITS, speed: 'kmh' as const };
 
@@ -73,5 +73,11 @@ describe('sailing values at the edges', () => {
   it('converts knots both ways', () => {
     expect(convert(10, 'speed', kt)).toBeCloseTo(19.438, 2);
     expect(toBase(convert(7.5, 'speed', kt), 'speed', kt)).toBeCloseTo(7.5, 6);
+  });
+});
+
+describe('where the wind comes from, in a sentence', () => {
+  it('is said as a sailor says it', () => {
+    expect([270, 0, 45, 90, 180, 247, 359].map(windFromText)).toEqual(['d’ouest', 'du nord', 'du nord-est', 'd’est', 'du sud', 'd’ouest-sud-ouest', 'du nord']);
   });
 });

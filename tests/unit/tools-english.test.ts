@@ -14,6 +14,10 @@ afterEach(() => {
 });
 
 describe('the tools in English', () => {
+  it('says where the wind comes from as one says it', async () => {
+    const { windFromText } = await import('../../src/data/units');
+    expect([270, 45].map(windFromText)).toEqual(['from the west', 'from the northeast']);
+  });
   it('says why the search stopped in the page’s language, whatever the worker wrote', async () => {
     const atMs = Date.UTC(2026, 5, 1, 12);
     const answer = (error: object): IsochroneResult => ({ ok: false, error: { message: 'Texte du worker', ...error }, isochrones: [] }) as unknown as IsochroneResult;

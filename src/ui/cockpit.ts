@@ -8,7 +8,7 @@ import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { estimateCost, type Result } from '../data/point-client';
 import { forecastWindUrl, keptText, NEAR_KM, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
-import { beaufort, compass, convert, unitLabel } from '../data/units';
+import { beaufort, compass, convert, unitLabel, windFromText } from '../data/units';
 import { fmtConverted, forecastRestUrl, mergeForecast, num, prepareMeteogram, REST_VARIABLES, type ForecastResponse } from '../panels/meteogram';
 import { marineUrl } from '../panels/marine';
 import { formatDayHour, formatHour } from '../panels/charts';
@@ -399,7 +399,7 @@ export class Cockpit {
                 c.direction === null ? h('span.cockpit__cellarrow', null, '—') : h('span.cockpit__cellarrow', { 'aria-hidden': 'true' }, arrowSvg(c.direction + 180)),
                 h('span.cockpit__cellspeed', null, c.speed === null ? '—' : fmtConverted(c.speed, 'speed', prefs)),
                 h('span.cockpit__cellgust', null, c.gust === null ? '—' : L(`raf. ${num(c.gust, 0)}`, `gust ${num(c.gust, 0)}`)),
-                c.direction === null ? null : h('span.sr-only', null, L(`vent d’${compass(c.direction)}`, `wind from ${compass(c.direction)}`))
+                c.direction === null ? null : h('span.sr-only', null, L(`vent ${windFromText(c.direction)}`, `wind ${windFromText(c.direction)}`))
               )
             )
           )
@@ -424,7 +424,7 @@ export class Cockpit {
     const height = (v: number | null) => (v === null ? '—' : fmtConverted(convert(v, 'waveHeight', prefs), 'waveHeight', prefs));
     const period = get('swell_wave_period') ?? get('wave_period');
     const from = get('swell_wave_direction') ?? get('wave_direction');
-    const parts = [L(`houle ${height(swell)}`, `swell ${height(swell)}`), period === null ? null : `${num(period, 0)} s`, from === null ? null : L(`de ${compass(from)}`, `from ${compass(from)}`)].filter(Boolean);
+    const parts = [L(`houle ${height(swell)}`, `swell ${height(swell)}`), period === null ? null : `${num(period, 0)} s`, from === null ? null : L(`${/^[EO]/.test(compass(from)) ? 'd’' : 'de '}${compass(from)}`, `from ${compass(from)}`)].filter(Boolean);
     void tz;
     return this.tile(L('Mer', 'Sea'), height(wave), parts.join(', '));
   }

@@ -8,7 +8,7 @@ import { L, LOCALE } from '../i18n';
 import type { GeoJSONSource } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { estimateCost } from '../data/point-client';
-import { beaufort, compass, KN_PER_MS } from '../data/units';
+import { beaufort, KN_PER_MS, windFromText } from '../data/units';
 import { forecastWindUrl, keptText, NEAR_KM, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { showChartForNavigation } from '../map/chart-view';
 import { type ForecastResponse } from '../panels/meteogram';
@@ -515,7 +515,7 @@ export class Navigator {
       const w = this.wind;
       const f = beaufort(w.twsKn / KN_PER_MS);
       const parts = [`force ${f} (${beaufortName(f)})`];
-      if (w.dirFrom !== null) parts.push(L(`du ${compass(w.dirFrom)} ${deg3(w.dirFrom)}`, `from ${compass(w.dirFrom)} ${deg3(w.dirFrom)}`));
+      if (w.dirFrom !== null) parts.push(`${windFromText(w.dirFrom)}, ${deg3(w.dirFrom)}`);
       const cog = this.state?.motion?.cogDeg ?? null;
       if (w.dirFrom !== null && cog !== null) {
         const twa = trueWindAngle(cog, w.dirFrom);

@@ -211,6 +211,16 @@ export function compass(degrees: number): string {
   return COMPASS[i];
 }
 
+const COMPASS_WORDS = L(
+  ['nord', 'nord-nord-est', 'nord-est', 'est-nord-est', 'est', 'est-sud-est', 'sud-est', 'sud-sud-est', 'sud', 'sud-sud-ouest', 'sud-ouest', 'ouest-sud-ouest', 'ouest', 'ouest-nord-ouest', 'nord-ouest', 'nord-nord-ouest'],
+  ['north', 'north-northeast', 'northeast', 'east-northeast', 'east', 'east-southeast', 'southeast', 'south-southeast', 'south', 'south-southwest', 'southwest', 'west-southwest', 'west', 'west-northwest', 'northwest', 'north-northwest']
+);
+/** Where the wind comes from, in a sentence: « d’ouest », « du nord-est ». */
+export function windFromText(degrees: number): string {
+  const word = COMPASS_WORDS[Math.round((((degrees % 360) + 360) % 360) / 22.5) % 16];
+  return L(/^[eo]/.test(word) ? `d’${word}` : `du ${word}`, `from the ${word}`);
+}
+
 /** Wind speed (m/s) and meteorological direction (degrees the wind blows from) from u/v components. */
 export function windFromUV(u: number, v: number): { speed: number; direction: number } {
   const speed = Math.hypot(u, v);
