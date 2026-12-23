@@ -80,6 +80,7 @@ export function createHelpDialog(openAbout: () => void): HTMLDialogElement {
     section(
       L('Nœuds et Beaufort', 'Knots and Beaufort'),
       h('p', null, L('Un nœud (nd) est un mille marin par heure, soit 1,85 km/h. La force Beaufort (F) range le vent moyen de 0 à 12. L’unité se change dans les Réglages.', 'One knot (kn) is one nautical mile per hour, or 1.85 km/h. Beaufort force (F) ranks the mean wind from 0 to 12. You can change the unit in Settings.')),
+      h('p', null, L('Une rafale est une hausse brève du vent, de quelques secondes, au-dessus du vent moyen.', 'A gust is a brief rise of the wind, a few seconds long, above the mean wind.')),
       h('p', null, L('La direction dit d’où vient le vent : un vent de NO vient du nord-ouest. Les rafales peuvent dépasser le vent moyen de 40 %, parfois plus.', 'The direction says where the wind comes from: a NW wind blows from the north-west. Gusts can be 40% stronger than the mean wind, sometimes more.')),
       beaufortTable()
     ),
@@ -91,6 +92,11 @@ export function createHelpDialog(openAbout: () => void): HTMLDialogElement {
         [b(L('Carte : ', 'Chart: ')), L('terre, mer, profondeurs et balises, sans couleur météo. C’est une aide, pas une carte marine officielle.', 'land, sea, depths and marks, without weather colours. It is an aid, not an official nautical chart.')],
         [b(L('Ensembles : ', 'Ensembles: ')), L('la probabilité de précipitations, tirée de plusieurs calculs du même modèle.', 'the chance of precipitation, taken from several runs of the same model.')],
         [b(L('Radar et satellite : ', 'Radar and satellite: ')), L('des observations récentes, pas une prévision.', 'recent observations, not a forecast.')]
+      ),
+      list(
+        [b(L('Houle\u00a0: ', 'Swell: ')), L('La houle, ce sont des vagues longues et régulières, levées par un vent lointain, qui continuent quand le vent est tombé.', 'Swell is long, regular waves raised by a distant wind, which carry on after the wind has dropped.')],
+        [b(L('Période\u00a0: ', 'Period: ')), L('La période est le nombre de secondes entre deux crêtes qui passent au même endroit\u00a0: plus elle est longue, plus la vague porte d’énergie.', 'The period is the number of seconds between two crests passing the same spot: the longer it is, the more energy the wave carries.')],
+        [b(L('Coefficient de marée\u00a0: ', 'Tidal coefficient: ')), L('Le coefficient de marée (en France, de 20 à 120) dit l’ampleur de la marée\u00a0: vers 95, en vive-eau, l’eau monte, descend et court bien plus que vers 45, en morte-eau.', 'The tidal coefficient (used in France, from 20 to 120) says how big the tide is: around 95, at springs, the water rises, falls and runs far more than around 45, at neaps.')]
       ),
       h('p', null, L('La légende, près de la frise, donne l’échelle des couleurs. Sur téléphone, la flèche à côté d’Outils ouvre aussi le choix du modèle.', 'The legend, near the timeline, gives the colour scale. On a phone, the arrow next to Tools also opens the choice of model.'))
     ),

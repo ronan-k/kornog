@@ -27,6 +27,20 @@ describe('help', () => {
     expect(titles).toEqual(expect.arrayContaining(['Les gestes', 'Nœuds et Beaufort', 'Les couches', 'Jusqu’où croire une prévision', 'Kornog sur l’écran d’accueil']));
   });
 
+  it('defines the words of the sea in one sentence each, in French and in English', async () => {
+    const read = async (lang: 'fr' | 'en') => {
+      localStorage.setItem('kornog.lang.v1', lang);
+      vi.resetModules();
+      const { createHelpDialog: create } = await import('../../src/ui/help');
+      return create(() => undefined).textContent!;
+    };
+    const fr = await read('fr');
+    for (const sentence of [/Un nœud \(nd\) est/, /Une rafale est /, /La houle, ce sont /, /La période est /, /Le coefficient de marée .* dit /]) expect(fr).toMatch(sentence);
+    const en = await read('en');
+    for (const sentence of [/One knot \(kn\) is/, /A gust is /, /Swell is /, /The period is /, /The tidal coefficient .* says /]) expect(en).toMatch(sentence);
+    localStorage.clear();
+  });
+
   it('leads to the sources and licences', () => {
     const about = vi.fn();
     const dialog = createHelpDialog(about);
