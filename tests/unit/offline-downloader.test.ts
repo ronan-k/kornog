@@ -9,7 +9,7 @@ import { forecastWindUrl } from '../../src/data/wind-request';
 import { marineUrl } from '../../src/panels/marine';
 import { Downloader, selectPlaces, type DownloaderDeps, type PlanRequest } from '../../src/offline/downloader';
 import { PinnedBlockCache, blockCacheUrl } from '../../src/offline/pinned-blocks';
-import { pin } from '../../src/offline/pinned-responses';
+import { pin, PinnedResponseCache, type PinnedCaches } from '../../src/offline/pinned-responses';
 import {
   BASEMAP_ASSETS,
   REGION_LIMITS,
@@ -815,6 +815,35 @@ describe('a route kept for the sea', () => {
     const kept = t.store.get(plan.manifest.id)!;
     expect(kept.savedAt).toBe(NOW);
     expect(t.caches.urls(kept.id)).toContain(new URL(ALONG).href);
+  });
+
+  // Asked another day, the plan has other addresses: more days of forecast
+  const LATER = ALONG.replace(/forecast_days=\d+/, 'forecast_days=9');
+  const reader = (t: ReturnType<typeof setup>) => new PinnedResponseCache({ get: async () => undefined, set: async () => {} }, t.store, t.caches as unknown as PinnedCaches);
+
+  it('renewed another day and cut, still gives the forecast kept before, then only the new one', async () => {
+    expect(LATER).not.toBe(ALONG);
+    const t = setup();
+    const plan = await t.downloader.planRoute(route);
+    await t.downloader.start(plan);
+    const { lat, lon } = t.store.get(plan.manifest.id)!.places[0];
+    const found = async () => Promise.all([reader(t).near(LATER), reader(t).near(forecastWindUrl(lat + 0.01, lon), 5)]).then((l) => l.map((e) => e?.savedAt));
+    expect(await found()).toEqual([NOW, NOW]);
+
+    t.world.now += 24 * HOUR;
+    t.world.pointAnswer = () => new Error('cut');
+    const later = { ...route, answers: [{ url: LATER, cost: 2 }] };
+    // Twice: a second failure must not lose what the first one kept
+    for (let i = 0; i < 2; i++) expect((await t.downloader.start(await t.downloader.planRoute(later))).status).toBe('incomplete');
+    expect(await found()).toEqual([NOW, NOW]);
+    // And after the app is opened again
+    expect(new RegionStore(t.storage).get(plan.manifest.id)?.previousUrls).toContain(ALONG);
+
+    t.world.pointAnswer = () => ({});
+    expect((await t.downloader.start(await t.downloader.planRoute(later))).status).toBe('complete');
+    expect(await found()).toEqual([t.world.now, t.world.now]);
+    expect(t.caches.urls(plan.manifest.id)).not.toContain(new URL(ALONG).href);
+    expect(t.store.get(plan.manifest.id)!.previousUrls).toBeUndefined();
   });
 
   it('keeps the two last routes, and the one being sailed', async () => {

@@ -4,7 +4,7 @@
  */
 import type { CachedEntry, ResponseCache } from '../data/cache';
 import { haversine } from '../tools/geo';
-import { regionCacheName } from './regions';
+import { forecastUrls, regionCacheName } from './regions';
 import type { RegionStore } from './store';
 
 /** Save time of a pinned response, epoch milliseconds. */
@@ -65,7 +65,7 @@ export class PinnedResponseCache implements ResponseCache {
     const found: { region: string; url: string; km: number; savedAt: number }[] = [];
     for (const r of this.store.list()) {
       if (r.erased) continue;
-      for (const url of [...(r.route?.answers ?? []).map((a) => a.url), ...r.places.flatMap((p) => p.urls)]) {
+      for (const url of forecastUrls(r)) {
         const kept = requestOf(url);
         if (kept.what !== asked.what) continue;
         const km = kept.where === asked.where ? 0 : kept.at && asked.at ? haversine(kept.at, asked.at) : Infinity;

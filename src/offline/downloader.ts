@@ -33,6 +33,7 @@ import {
   estimateTilesBytes,
   rasterTiles,
   rawVariableCount,
+  forecastUrls,
   regionBytes,
   regionCacheName,
   regionTiles,
@@ -337,6 +338,7 @@ export class Downloader {
       }));
     }
     manifest.update = { startedAt: this.deps.now(), weatherBytes: 0 };
+    manifest.previousUrls = forecastUrls(stored);
     return this.size('update', manifest, { atmosphere, waves });
   }
 
@@ -354,7 +356,11 @@ export class Downloader {
       route: { track: track.map((p) => ({ lat: round(p.lat), lon: round(p.lon) })), answers: answers.map((a) => ({ ...a })) },
       places: routePlaces(track).map((p) => ({ ...p, urls: [] }))
     };
-    if (held) manifest.update = { startedAt: now, weatherBytes: 0 };
+    if (held) {
+      manifest.update = { startedAt: now, weatherBytes: 0 };
+      // The list above is that of the new forecast: what is on the device is under the one before
+      manifest.previousUrls = forecastUrls(held);
+    }
     const plan = emptyPlan(held ? 'update' : 'create', manifest, null);
     if (!this.deps.caches || !this.deps.store.available) return { ...plan, refusal: 'unsupported' };
     // The number of tiles is bounded along the track: only a box that means nothing is refused
@@ -970,6 +976,7 @@ export class Downloader {
     manifest.sources = sources;
     delete manifest.nextSources;
     delete manifest.update;
+    delete manifest.previousUrls;
     // Readers follow the new list before anything is deleted
     this.save(run);
 
@@ -1009,5 +1016,6 @@ function forgetStored(manifest: RegionManifest): void {
   manifest.complete = false;
   for (const source of [...manifest.sources, ...(manifest.nextSources ?? [])]) for (const file of source.files) file.variables = [];
   for (const place of manifest.places) place.urls = [];
+  delete manifest.previousUrls;
   if (manifest.update) manifest.update.weatherBytes = 0;
 }

@@ -153,9 +153,16 @@ export interface RegionManifest {
   stopReason?: string;
   /** Present while an update is unfinished: when it began and the weather bytes it has stored. */
   update?: { startedAt: number; weatherBytes: number };
+  /** Forecast requests kept before an unfinished update: readable until it succeeds. */
+  previousUrls?: string[];
 }
 
 export const regionCacheName = (id: string): string => `${OFFLINE_CACHE_PREFIX}${id}`;
+
+/** The forecast requests a region may hold an answer to, those of its present list first. */
+export const forecastUrls = ({ route, places, previousUrls = [] }: Pick<RegionManifest, 'route' | 'places' | 'previousUrls'>): string[] => [
+  ...new Set([...(route?.answers ?? []).map((a) => a.url), ...places.flatMap((p) => p.urls), ...previousUrls])
+];
 
 /* Tiles */
 

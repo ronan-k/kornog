@@ -216,7 +216,8 @@ const checkManifest = shape({
   erased: isBoolean,
   persisted: isBoolean,
   stopReason: optional(isString),
-  update: optional(shape({ startedAt: isNumber, weatherBytes: isNumber }))
+  update: optional(shape({ startedAt: isNumber, weatherBytes: isNumber })),
+  previousUrls: optional(listOf(isString))
 } satisfies Record<keyof RegionManifest, Check>);
 
 function isManifest(v: unknown): v is RegionManifest {
