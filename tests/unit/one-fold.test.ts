@@ -4,6 +4,7 @@ import { CAUTIOUS_LIMITS, DEFAULT_WINDOW_LIMITS } from '../../src/panels/window'
 import { createWindowTab } from '../../src/panels/window-tab';
 import { DEFAULT_SETTINGS, SettingsStore } from '../../src/state/settings';
 import { DEFAULT_STATE, Store } from '../../src/state/store';
+import { createAnchorLogControls } from '../../src/tools/anchor-log-ui';
 import { createSettingsDialog } from '../../src/ui/dialogs';
 import { LayerDrawer } from '../../src/ui/drawer';
 
@@ -140,5 +141,31 @@ describe('Layers', () => {
   it('counts only what the view shown can change', async () => {
     const { drawer } = build({ layer: 'chart', particles: false, isolines: 'pressure', depths: false });
     expect(title(fold(drawer))).toBe('Réglages avancés · 1 modifié');
+  });
+});
+
+describe('« Ma position » and its anchor watch', () => {
+  it('folds the radius and the screen, says the radius before the anchor goes down', () => {
+    const state = { status: 'active', fix: { lat: 48, lon: -5, t: Date.now(), accuracy: 5 }, motion: null, error: null, following: false, wakeLock: false };
+    const setWakeLock = vi.fn(async (on: boolean) => void (state.wakeLock = on));
+    const live = { state, wakeLockSupported: true, anchored: false, setWakeLock, setAnchored: vi.fn(), subscribe: (l: (s: unknown) => void) => (l(state), () => undefined), covers: new Set() };
+    const root = createAnchorLogControls({ ...context(), map: null } as never, live as never, null);
+    document.body.append(root);
+    expect(inSight(root)).toEqual([]);
+    const f = fold(root);
+    expect(root.lastElementChild).toBe(f);
+    const status = () => plain(root.querySelector('[data-testid="anchor-status"]')!.textContent);
+    expect(status()).toContain('Alarme au-delà de 50 m.');
+    const radius = f.querySelector('select')!;
+    radius.value = '120';
+    radius.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(title(f)).toBe('Réglages avancés · 1 modifié');
+    expect(status()).toContain('Alarme au-delà de 120 m.');
+    const wake = [...f.querySelectorAll('button')].find((b) => b.textContent === 'Écran allumé')!;
+    wake.click();
+    expect(setWakeLock).toHaveBeenCalledWith(true, true);
+    reset(f);
+    expect(status()).toContain('Alarme au-delà de 50 m.');
+    expect(title(f)).toBe('Réglages avancés');
   });
 });

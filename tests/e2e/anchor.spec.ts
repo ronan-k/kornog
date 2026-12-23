@@ -109,7 +109,12 @@ async function mockWeather(page: Page, gust: number, seaLevel: (h: number) => nu
   await page.route(/api\.open-meteo\.com\/v1\/forecast/, (r) => r.fulfill({ contentType: 'application/json', body: series(new URL(r.request().url()), (n) => (/gust/.test(n) ? gust * 0.514444 : /direction/.test(n) ? 240 : 6)) }));
   await page.route(/marine-api\.open-meteo\.com\/v1\/marine/, (r) => r.fulfill({ contentType: 'application/json', body: series(new URL(r.request().url()), (n, i) => (/sea_level/.test(n) ? seaLevel(i) : 1)) }));
 }
+const openFold = async (page: Page) => {
+  const fold = page.getByTestId('scope-advanced');
+  if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator('summary').click();
+};
 async function fillBoat(page: Page, aboard = '60') {
+  await openFold(page);
   await page.getByTestId('scope-bow').fill('1,2');
   await page.getByTestId('scope-length').fill('10');
   await page.getByTestId('scope-draught').fill('1,8');
@@ -191,6 +196,7 @@ test.describe('how much chain, on a phone', () => {
     await mockWeather(page, 21);
     await page.goto('./?c=48.39,-4.49,15');
     await openTool(page);
+    await openFold(page);
     for (const id of ['scope-sounder', 'scope-line']) {
       // The longest choice, its two paddings and the arrow of the system
       const short = await page.getByTestId(id).evaluate((s: HTMLSelectElement) => {

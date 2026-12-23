@@ -656,7 +656,7 @@ async function boot() {
     const live = new LivePosition(ctx, map);
     chart.boat = () => live.state.fix;
     const liveControls = createLiveControls(ctx, live);
-    liveControls.readout.insertBefore(createAnchorLogControls(ctx, live, map), liveControls.readout.querySelector('.live__privacy'));
+    liveControls.readout.append(createAnchorLogControls(ctx, live, map));
     const cockpit = new Cockpit(ctx, live, [chrome, mapHost]);
     app.append(cockpit.el);
     offerChartAtSea(ctx, live);
@@ -917,7 +917,7 @@ async function boot() {
     chrome.hidden = true;
     const live = new LivePosition(ctx, null);
     const liveControls = createLiveControls(ctx, live);
-    liveControls.readout.insertBefore(createAnchorLogControls(ctx, live, null), liveControls.readout.querySelector('.live__privacy'));
+    liveControls.readout.append(createAnchorLogControls(ctx, live, null));
     const page = h('div.nomap');
     const cockpit = new Cockpit(ctx, live, [page]);
     app.append(cockpit.el);

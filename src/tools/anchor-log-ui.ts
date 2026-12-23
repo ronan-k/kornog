@@ -10,6 +10,7 @@ import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
 import { safeStorage } from '../state/storage';
+import { advancedFold } from '../ui/advanced';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { anchorHealth, AnchorWatch, DEFAULT_RADIUS_M, loadAnchor, RADII_M, saveAnchor, STALE_MS, type AnchorLine, type AnchorState, type Interruption } from './anchor';
@@ -182,6 +183,8 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   const stored = loadAnchor(storage);
   if (stored) watch.set(stored);
   let radiusM = stored?.radiusM ?? DEFAULT_RADIUS_M;
+  /** The radius nobody chose: the usual one, or the one worked out with the chain. */
+  let usualM = stored?.line ? stored.radiusM : DEFAULT_RADIUS_M;
   let ticker: number | null = null;
   let lastAnnounced: string | null = null;
   let dropNote = '';
@@ -223,13 +226,14 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   /* ---------- Mouillage ---------- */
   const radius = h(
     'select.anchor__radius',
-    { 'aria-label': L('Rayon du cercle d’évitage', 'Radius of the swinging circle'), onchange: () => {
-      radiusM = Number(radius.value);
-      watch.setRadius(radiusM);
-      if (watch.anchor) saveAnchor(storage, watch.anchor);
-      refresh();
-    } }
+    { 'aria-label': L('Rayon du cercle d’évitage', 'Radius of the swinging circle'), onchange: () => setRadius(Number(radius.value)) }
   );
+  const setRadius = (r: number) => {
+    radiusM = r;
+    watch.setRadius(r);
+    if (watch.anchor) saveAnchor(storage, watch.anchor);
+    refresh();
+  };
   const listRadii = () => radius.replaceChildren(...[...new Set([...RADII_M, radiusM])].sort((a, b) => a - b).map((r) => h('option', { value: String(r), selected: r === radiusM }, `${r} m`)));
   listRadii();
   const anchorStatus = h('p.anchor__status', { 'data-testid': 'anchor-status' });
@@ -271,6 +275,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
       radiusM = before;
       return false;
     }
+    usualM = radiusM;
     listRadii();
     anchorSection.open = true;
     refresh();
@@ -290,7 +295,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
   };
   const showPreview = (at: Place, r: number) => {
     preview = { ...at, radiusM: r };
-    radiusM = r;
+    radiusM = usualM = r;
     listRadii();
     // Where the anchor goes down, or the question comes back
     anchorSection.open = true;
@@ -324,7 +329,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     'details.live__more',
     { open: Boolean(stored) },
     h('summary', null, L('Mouillage', 'Anchor')),
-    h('div.anchor__row', null, h('label.small', null, L('Rayon ', 'Radius '), radius), drop, howMuch, weigh, testSound),
+    h('div.anchor__row', null, drop, howMuch, weigh, testSound),
     anchorStatus,
     h('p.live__sub', null, L('Gardez Kornog ouvert, écran allumé et téléphone branché : verrouillé, ou avec une autre app au premier plan, le téléphone coupe le GPS de la page et l’alarme NE SONNE PLUS. Ne remplace pas une veille.', 'Keep Kornog open, the screen on and the phone plugged in: when it is locked, or with another app in front, the phone cuts off the page’s GPS and the alarm NO LONGER SOUNDS. It does not replace an anchor watch.'))
   );
@@ -373,7 +378,16 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     h('p.live__sub', null, L('La trace reste sur cet appareil (un point par minute ou tous les 15 m) ; l’export GPX s’ouvre dans les traceurs et les autres apps de navigation.', 'The track stays on this device (one point a minute or every 15 m); the GPX export opens in chartplotters and other navigation apps.'))
   );
 
-  const root = h('div.anchor-log', null, health, gap, anchorSection, logSection);
+  const wake = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', onclick: () => void live.setWakeLock(!live.state.wakeLock, true) }, L('Écran allumé', 'Screen on'));
+  const advanced = advancedFold(
+    { testid: 'live-advanced', changed: () => Number(radiusM !== usualM), reset: () => {
+      setRadius(usualM);
+      listRadii();
+    } },
+    h('label.anchor__row', null, L('Alarme de mouillage au-delà de', 'Anchor alarm beyond'), radius),
+    h('div.anchor__row', null, wake)
+  );
+  const root = h('div.anchor-log', null, health, gap, anchorSection, logSection, advanced.root);
   /** Anchor down: its watch. Otherwise the question that comes first. */
   live.openAnchor = (at) => {
     if (live.state.status === 'off' || live.state.status === 'error') live.start();
@@ -398,8 +412,8 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     drop.disabled = !live.state.fix;
     testSound.hidden = !a;
     weigh.hidden = !a;
-    anchorStatus.textContent = a ? (watching ? anchorLine(s, a.radiusM) : L('Mouillage enregistré.', 'Anchor position saved.')) : dropNote || (live.state.fix ? L('À l’aplomb de l’ancre, touchez « Mouiller ici ».', 'When you are right above the anchor, tap “Drop anchor here”.') : L('Attente de la position GPS…', 'Waiting for the GPS position…'));
-    if (watching && s.imprecise) anchorStatus.textContent += L(` Position imprécise (±${Math.round(s.accuracyM ?? 0)} m) : agrandissez le cercle.`, ` Position not accurate (±${Math.round(s.accuracyM ?? 0)} m): make the circle larger.`);
+    anchorStatus.textContent = a ? (watching ? anchorLine(s, a.radiusM) : L('Mouillage enregistré.', 'Anchor position saved.')) : dropNote || (live.state.fix ? L('À l’aplomb de l’ancre, touchez « Mouiller ici ».', 'When you are right above the anchor, tap “Drop anchor here”.') + L(` Alarme au-delà de ${radiusM} m.`, ` Alarm beyond ${radiusM} m.`) : L('Attente de la position GPS…', 'Waiting for the GPS position…'));
+    if (watching && s.imprecise) anchorStatus.textContent += L(` Position imprécise (±${Math.round(s.accuracyM ?? 0)} m) : agrandissez le cercle (réglages avancés).`, ` Position not accurate (±${Math.round(s.accuracyM ?? 0)} m): make the circle larger (advanced settings).`);
     anchorStatus.classList.toggle('anchor__status--alarm', Boolean(a) && (s.status === 'dragging' || s.status === 'no-signal'));
     const sounding = watching && s.alarm;
     // The alert text changes with the state only, so screen readers do not repeat it at every fix
@@ -432,6 +446,10 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     const key = a ? s.status : null;
     if (key && key !== lastAnnounced && (key === 'dragging' || key === 'no-signal')) ctx.announce(anchorLine(s, a!.radiusM));
     lastAnnounced = key;
+
+    advanced.sync();
+    wake.setAttribute('aria-pressed', String(live.state.wakeLock));
+    wake.parentElement!.hidden = !live.wakeLockSupported || !live.state.fix;
 
     const st = log.stats;
     record.setAttribute('aria-pressed', String(log.recording));

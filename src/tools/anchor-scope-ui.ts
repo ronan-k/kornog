@@ -10,6 +10,7 @@ import { enclosedWater, nearestPort } from '../data/tides';
 import { beaufort, formatValue } from '../data/units';
 import { forecastWindUrl, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { parseStoredObject, safeStorage } from '../state/storage';
+import { advancedFold } from '../ui/advanced';
 import { dialogShell } from '../ui/dialogs';
 import { h, icon, uid } from '../ui/dom';
 import { ICONS } from '../ui/icons';
@@ -160,17 +161,19 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     h('option', { value: 'chain' }, L('tout chaîne', 'all chain')),
     h('option', { value: 'mixed' }, L('chaîne + câblot', 'chain + rope'))
   );
-  const boatText = h('span.scope__boat-text');
-  const boatBox = h('details.scope__boat', null,
-    h('summary', null, h('span', null, L('Mon bateau', 'My boat')), boatText),
+  /** In sight until it is known, then in the fold. */
+  const boatBox = h('div.scope__boat', null,
+    h('h3', null, L('Mon bateau', 'My boat')),
     h('div.scope__grid', null,
       field('bow', L('Davier au-dessus de l’eau', 'Bow roller above the water'), ex(1.2)),
       field('length', L('Longueur du bateau', 'Length of the boat'), ex(10)),
-      field('draught', L('Tirant d’eau', 'Draught'), ex(1.8)),
-      field('aboard', L('Longueur de ligne à bord', 'Length of line on board'), ex(50)),
-      h('label.field.scope__field', null, h('span', null, L('Ligne de mouillage', 'Anchor line')), line)
+      field('draught', L('Tirant d’eau', 'Draught'), ex(1.8))
     )
   );
+  const boatSlot = h('div');
+  const boatFolded = h('div');
+  const boatKnown = () => (['bow', 'length', 'draught'] as const).every((k) => value(k) !== null);
+  const assumed = h('p.scope__note', { 'data-testid': 'scope-assumed' });
 
   const handWhy = h('p.scope__note');
   const hand = h('div.scope__hand', { hidden: true, 'data-testid': 'scope-tide-hand' }, handWhy,
@@ -223,7 +226,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
   const result = h('div.scope__result', null,
     low,
     h('div.scope__circle-row', null, circle, onPreview ? preview : null),
-    h('div.scope__grid', null, field('out', L('Filé en réalité', 'Really veered'), ''), h('label.field.scope__field', null, h('span', null, L('Alarme au-delà de', 'Alarm beyond')), radiusSelect)),
+    h('div.scope__grid', null, field('out', L('Filé en réalité', 'Really veered'), '')),
     watchError,
     watch,
     watchNote,
@@ -246,7 +249,27 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     onAlarmOnly();
   } }, L('Alarme seule, sans calcul', 'Alarm only, no calculation'));
 
-  const el = dialogShell(L('Combien de chaîne ?', 'How much chain?'), card, night.jump, h('div.scope__grid', null, depthField, sounderField, sensorField), stays.row, places.row, hand, boatBox, result, night.el, how, alarmOnly);
+  const advanced = advancedFold(
+    {
+      testid: 'scope-advanced',
+      changed: () => [sounder.value !== 'surface', stay() !== 'morning', line.value !== 'chain', radiusChosen !== null && radiusChosen !== (plan && suggested())].filter(Boolean).length,
+      reset: () => {
+        sounder.value = 'surface';
+        line.value = 'chain';
+        stays.radios[1].checked = true;
+        changed();
+      }
+    },
+    h('div.scope__grid', null, sounderField, sensorField),
+    stays.row,
+    boatFolded,
+    h('div.scope__grid', null,
+      field('aboard', L('Longueur de ligne à bord', 'Length of line on board'), ex(50)),
+      h('label.field.scope__field', null, h('span', null, L('Ligne de mouillage', 'Anchor line')), line)),
+    h('label.field.scope__field', null, h('span', null, L('Alarme au-delà de', 'Alarm beyond')), radiusSelect)
+  );
+
+  const el = dialogShell(L('Combien de chaîne ?', 'How much chain?'), card, night.jump, depthField, boatSlot, assumed, places.row, hand, result, night.el, how, alarmOnly, advanced.root);
   el.classList.add('scope');
   el.dataset.testid = 'scope';
 
@@ -377,12 +400,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     drawNight();
     const b = boat();
     sensorField.hidden = b.sounder !== 'sensor';
-    const known = [
-      b.lengthM !== null ? `${short1.format(b.lengthM)} m` : null,
-      b.draughtM !== null ? L(`tirant ${short1.format(b.draughtM)} m`, `draught ${short1.format(b.draughtM)} m`) : null,
-      b.aboardM !== null ? L(`ligne ${short1.format(b.aboardM)} m`, `line ${short1.format(b.aboardM)} m`) : L('ligne à bord ?', 'line on board?')
-    ];
-    boatText.textContent = known.filter(Boolean).join(' · ');
+    sayAssumed(b);
 
     const from = Math.round((readAt || Date.now()) / 1000);
     const to = stayEnd(stay(), Math.round(Date.now() / 1000), zone());
@@ -413,6 +431,24 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     aground.hidden = true;
     card.classList.remove('is-aground');
     retry.hidden = true;
+  }
+
+  /** The length depends on them, and their controls are folded: said in a line. */
+  function sayAssumed(b: Boat) {
+    const m = (v: number) => `${short1.format(v)}\u00a0m`;
+    const known = boatFolded.contains(boatBox);
+    const from = { surface: L('depuis la surface', 'from the surface'), keel: L('depuis la quille', 'from the keel'), sensor: L('depuis la sonde', 'from the sensor') }[b.sounder];
+    const long = { '4h': L('séjour de 4 h', 'stay of 4 h'), morning: L('séjour jusqu’à demain 9 h', 'stay until 9 am tomorrow'), '24h': L('séjour de 24 h', 'stay of 24 h'), '48h': L('séjour de 48 h', 'stay of 48 h') }[stay()];
+    const list = [
+      L(`profondeur ${from}`, `depth ${from}`),
+      long,
+      known && b.lengthM !== null ? L(`bateau de ${m(b.lengthM)}`, `boat of ${m(b.lengthM)}`) : null,
+      known && b.draughtM !== null ? L(`tirant ${m(b.draughtM)}`, `draught ${m(b.draughtM)}`) : null,
+      known && b.bowM !== null ? L(`davier ${m(b.bowM)}`, `bow roller ${m(b.bowM)}`) : null,
+      known ? (b.aboardM !== null ? L(`${m(b.aboardM)} de ligne à bord`, `${m(b.aboardM)} of line on board`) : L('longueur de ligne à bord inconnue', 'length of line on board unknown')) : null,
+      b.line === 'chain' ? L('tout chaîne', 'all chain') : L('chaîne et câblot', 'chain and rope')
+    ].filter(Boolean).join(', ');
+    say(assumed, L(`Compté\u00a0: ${list}.`, `Counted: ${list}.`));
   }
 
   function draw(p: AnchorPlan, b: Boat) {
@@ -462,7 +498,8 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     const r = suggested();
     const veered = outM();
     const ratio = veered !== p.advised.lengthM ? L(` Avec ${short1.format(veered)} m, rapport de ${short1.format(realRatio(veered, p.heightM))} pour 1.`, ` With ${short1.format(veered)} m, the ratio is ${short1.format(realRatio(veered, p.heightM))} to 1.`) : '';
-    say(circle, r === null ? L('Cette longueur n’atteint pas le fond.', 'This length does not reach the bottom.') : L(`Cercle d’évitage : ${r} m autour de l’ancre, bateau compris.${ratio}`, `Swinging circle: ${r} m around the anchor, boat included.${ratio}`));
+    const rings = r !== null && radius() !== r ? L(` L’alarme sonne au-delà de ${radius()} m.`, ` The alarm sounds beyond ${radius()} m.`) : '';
+    say(circle, r === null ? L('Cette longueur n’atteint pas le fond.', 'This length does not reach the bottom.') : L(`Cercle d’évitage : ${r} m autour de l’ancre, bateau compris.${ratio}${rings}`, `Swinging circle: ${r} m around the anchor, boat included.${ratio}${rings}`));
     preview.hidden = r === null || !(place || live.state.fix);
     watch.disabled = radiusSelect.disabled = r === null;
     if (r !== null) {
@@ -523,7 +560,9 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
       radiusChosen = null;
       watchError.textContent = '';
       watchError.hidden = true;
-      boatBox.open = KEPT_FIELDS.some((k) => k !== 'sensor' && value(k) === null);
+      (boatKnown() ? boatFolded : boatSlot).append(boatBox);
+      advanced.root.open = sounder.value === 'sensor' && value('sensor') === null;
+      advanced.sync();
       place = null;
       night.reopen();
       if (!el.open) el.showModal();

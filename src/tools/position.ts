@@ -459,7 +459,6 @@ export function createLiveControls(ctx: AppContext, live: LivePosition): { butto
   const accuracy = h('span.live__sub');
   const error = h('p.live__error', { role: 'alert', hidden: true });
   const follow = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', onclick: () => live.setFollowing(!live.state.following) }, L('Suivre', 'Follow'));
-  const wake = h('button.btn.live__btn', { type: 'button', 'aria-pressed': 'false', hidden: !live.wakeLockSupported, onclick: () => void live.setWakeLock(!live.state.wakeLock, true) }, L('Écran allumé', 'Screen on'));
   const stop = h('button.btn.live__btn', { type: 'button', onclick: () => live.stop(true) }, L('Arrêter', 'Stop'));
   const retry = h('button.btn.live__btn', { type: 'button', hidden: true, onclick: () => (live.stop(true), live.start()) }, L('Réessayer', 'Try again'));
   const anchorShortcut = h('button.btn.btn--icon.live__icon', { type: 'button', 'aria-label': L('Ouvrir le mouillage', 'Open the anchor watch'), title: L('Mouillage', 'Anchor'), onclick: () => live.openAnchor?.() }, icon(ANCHOR_ICON));
@@ -478,7 +477,7 @@ export function createLiveControls(ctx: AppContext, live: LivePosition): { butto
     ),
     accuracy,
     error,
-    h('div.live__actions', null, follow, wake, retry, stop),
+    h('div.live__actions', null, follow, retry, stop),
     live.turnBack.view('live-turn-back'),
     h('p.live__privacy', null, L('Votre position reste sur cet appareil : Kornog ne l’envoie nulle part.', 'Your position stays on this device: Kornog sends it nowhere.'))
   );
@@ -507,8 +506,6 @@ export function createLiveControls(ctx: AppContext, live: LivePosition): { butto
     error.textContent = s.error ?? '';
     follow.setAttribute('aria-pressed', String(s.following));
     follow.hidden = !s.fix;
-    wake.setAttribute('aria-pressed', String(s.wakeLock));
-    wake.hidden = !live.wakeLockSupported || !s.fix;
     retry.hidden = s.status !== 'error';
     stop.hidden = s.status === 'error' || s.status === 'off';
     stop.textContent = live.anchored ? L('Arrêter la position et l’alarme', 'Stop the position and the alarm') : L('Arrêter', 'Stop');

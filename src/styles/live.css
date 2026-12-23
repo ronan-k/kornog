@@ -906,41 +906,37 @@ html[data-cockpit='on'] body {
   flex-direction: column;
   gap: var(--space-3);
 }
-.scope__boat,
 .scope__how {
   border-top: 1px solid var(--color-border);
 }
 .scope__boat {
-  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
-.scope__boat[open] {
-  padding-bottom: var(--space-3);
+.scope__boat h3 {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
 }
-.scope :is(.scope__boat, .scope__how) > summary {
+.scope__how > summary {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  column-gap: var(--space-3);
   min-height: var(--touch-target);
   cursor: pointer;
   font-weight: var(--font-weight-medium);
 }
-.scope :is(.scope__boat, .scope__how) > summary::after {
+.scope__how > summary::after {
   content: '';
   width: 0.5em;
   height: 0.5em;
-  margin: 0 var(--space-1) 0 auto;
+  margin: 0 var(--space-2) 0 auto;
   border: solid currentColor;
   border-width: 0 2px 2px 0;
   rotate: 45deg;
 }
-.scope :is(.scope__boat, .scope__how)[open] > summary::after {
+.scope__how[open] > summary::after {
   rotate: -135deg;
-}
-.scope__boat-text {
-  font-weight: var(--font-weight-regular);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
 }
 .scope__how ul {
   margin: 0;

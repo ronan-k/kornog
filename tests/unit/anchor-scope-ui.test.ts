@@ -98,6 +98,61 @@ describe('« combien de chaîne ? »', () => {
     expect(text(q('answer'))).toContain(`Mouillez ${Math.ceil(5 * (10.2 + rise) - 1e-6)} m`);
   });
 
+  describe('asks only what it needs', () => {
+    const sight = (scope: { el: HTMLElement }) => [...scope.el.querySelectorAll<HTMLElement>('input, select')].filter((e) => !e.closest('details') && !e.closest('[hidden]')).map((e) => e.dataset.testid);
+    const fold = (scope: { el: HTMLElement }) => scope.el.querySelector<HTMLDetailsElement>('details.advanced')!;
+
+    it('the first time the depth and the boat, then the depth alone; what is assumed is said', async () => {
+      const { scope, q, type, flush, boat } = setup();
+      scope.open();
+      await flush();
+      expect(sight(scope)).toEqual(['scope-depth', 'scope-bow', 'scope-length', 'scope-draught']);
+      expect(fold(scope).open).toBe(false);
+      expect(fold(scope).parentElement!.lastElementChild).toBe(fold(scope));
+      expect(fold(scope).querySelector('details')).toBeNull();
+      boat();
+      type('depth', '9');
+      await flush();
+      expect(sight(scope)).toEqual(['scope-depth', 'scope-bow', 'scope-length', 'scope-draught', 'scope-out']);
+      expect(text(q('assumed'))).toBe('Compté : profondeur depuis la surface, séjour jusqu’à demain 9 h, tout chaîne.');
+      scope.el.close();
+      scope.open();
+      await flush();
+      expect(sight(scope)).toEqual(['scope-depth', 'scope-out']);
+      expect(text(q('assumed'))).toBe('Compté : profondeur depuis la surface, séjour jusqu’à demain 9 h, bateau de 10 m, tirant 1,8 m, davier 1,2 m, 80 m de ligne à bord, tout chaîne.');
+      expect(text(fold(scope).querySelector('summary'))).toBe('Réglages avancés');
+    });
+
+    it('says what was changed, the circle of the alarm, and puts the defaults back without losing the boat', async () => {
+      const { scope, q, type, flush, boat } = setup();
+      scope.open();
+      boat();
+      type('depth', '9');
+      await flush();
+      q<HTMLSelectElement>('sounder').value = 'keel';
+      q('sounder').dispatchEvent(new Event('change', { bubbles: true }));
+      const radius = q<HTMLSelectElement>('radius');
+      radius.value = '120';
+      radius.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(text(fold(scope).querySelector('summary'))).toBe('Réglages avancés · 2 modifiés');
+      expect(text(q('assumed'))).toContain('depuis la quille');
+      expect(text(q('circle'))).toContain('L’alarme sonne au-delà de 120 m.');
+      fold(scope).querySelector<HTMLButtonElement>('.advanced__reset')!.click();
+      expect(text(fold(scope).querySelector('summary'))).toBe('Réglages avancés');
+      expect(q('sounder').value).toBe('surface');
+      expect(q('length').value).toBe('10');
+      expect(text(q('circle'))).not.toContain('120 m');
+    });
+
+    it('opens the fold on a sensor whose depth is missing', async () => {
+      localStorage.setItem('kornog.anchor-boat.v1', JSON.stringify({ bow: '1', length: '10', draught: '1', sounder: 'sensor' }));
+      const { scope, flush } = setup();
+      scope.open();
+      await flush();
+      expect(fold(scope).open).toBe(true);
+    });
+  });
+
   it('a boat that touches: that is the headline, with the hour and the depth to look for; the chain comes after, muted', async () => {
     const { scope, q, type, flush, boat } = setup();
     scope.open();
