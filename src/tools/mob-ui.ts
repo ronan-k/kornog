@@ -12,14 +12,12 @@ import { createHoldButton } from '../ui/hold-button';
 import { ICONS } from '../ui/icons';
 import { createBoatFields, loadBoat } from './boat-id';
 import { putMark } from './log-marks';
-import { ageText, distanceText, formatDm, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix, type MobState } from './mob';
+import { ageText, COARSE_M, distanceText, formatDm, loadMob, markMob, mobReadout, saveMob, sinceText, takeAfter, withFix, type MobState } from './mob';
 import { distressCall, type CallLang } from './mob-words';
 import type { Fix, LivePosition, LiveState } from './position';
 
 const MOB_ICON = '<circle cx="12" cy="7" r="3"/><path d="M12 10v4M12 12l-5-3M12 12l5-3"/><path d="M2 17c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/><path d="M2 21c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/>';
 const ARROW = '<path d="M12 2l7 19-7-5-7 5z" fill="currentColor"/>';
-/** A wider error than this is told as a warning: the position may come from the phone network. */
-const COARSE_M = 50;
 const TITLE = L('Homme à la mer', 'Man overboard');
 
 const degrees = (deg: number) => `${String(Math.round(deg) % 360).padStart(3, '0')}°`;
@@ -245,6 +243,7 @@ export class MobControl {
   private sideLine(m: MobState, w: ReturnType<typeof mobReadout>): string {
     if (!m.fix) return L('Aucune place marquée pour l’instant', 'No place marked yet');
     if (w.silent && w.fixAgeMs !== null) return L('GPS muet : direction et distance inconnues', 'GPS silent: direction and distance unknown');
+    if (w.coarse) return L('Position trop imprécise pour une direction', 'Position not accurate enough for a direction');
     if (w.near) return L('Tout près, dans l’erreur du GPS : cherchez des yeux', 'Very close, within the GPS error: look around you');
     if (w.bearing === null) return L('Direction inconnue sans position récente du bateau', 'Direction unknown without a recent position of the boat');
     return w.relative === null ? L('Flèche depuis le nord : cap du bateau inconnu', 'Arrow from north: the boat’s course is not known') : sideText(w.relative);

@@ -88,6 +88,16 @@ describe('the way back', () => {
     expect(r.near).toBe(true);
     expect(r.bearing).toBeNull();
   });
+  it('a coarse position gives no direction, and is never told as very close', () => {
+    const away = (km: number, accuracy: number) => mobReadout(m, { fix: fix(destination(SPOT, 90, km), T0 + 60_000, accuracy), motion: sailing(90) }, T0 + 60_000);
+    // 1,5 km and 3 km away, known within 2 km
+    for (const km of [0.01, 1.5, 3]) expect(away(km, 2000), `${km}`).toMatchObject({ coarse: true, near: false, bearing: null, distM: null, relative: null });
+    // Far enough for the error to turn the arrow by less than 30 degrees
+    expect(away(5, 2000)).toMatchObject({ coarse: false, near: false });
+    expect(away(5, 2000).bearing).toBeCloseTo(270, 0);
+    // The error of the mark counts as much as that of the boat
+    expect(mobReadout(markMob(T0, fix(SPOT, T0, 2000)), { fix: fix(SPOT, T0 + 1000), motion: sailing(90) }, T0 + 1000)).toMatchObject({ coarse: true, near: false });
+  });
   it('says nothing about a way back without a marked place', () => {
     const r = mobReadout(markMob(T0, null), { fix: null, motion: null }, T0 + 5000);
     expect(r).toMatchObject({ bearing: null, distM: null, near: false, fixAgeMs: null });

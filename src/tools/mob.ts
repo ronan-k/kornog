@@ -16,6 +16,8 @@ export const FRESH_MS = 15_000;
 export const LOST_MS = 120_000;
 /** Once the boat may have moved this far since its last position, direction and distance are unknown. */
 const DRIFT_M = 40;
+/** A wider error than this is told as a warning: the position may come from the phone network. */
+export const COARSE_M = 50;
 /** The speed counted when it is not known: 8 knots, m/s. */
 const CRUISE_MS = 8 / KN_PER_MS;
 
@@ -69,6 +71,8 @@ export interface MobReadout {
   relative: number | null;
   /** The place is closer than the error of the GPS: a bearing would be a guess. */
   near: boolean;
+  /** The error of a coarse position could turn the arrow by more than 30 degrees: no direction, no distance. */
+  coarse: boolean;
   fixAgeMs: number | null;
   /** The last position is no longer the present one: nothing above is known. */
   silent: boolean;
@@ -80,10 +84,12 @@ export function mobReadout(m: MobState, live: { fix: Fix | null; motion: Motion 
   const age = live.fix ? Math.max(0, nowMs - live.fix.t) : null;
   const knots = live.motion?.sogKt ?? null;
   const silent = age === null || age > freshFor(knots === null ? null : knots / KN_PER_MS);
-  const out: MobReadout = { bearing: null, distM: null, relative: null, near: false, fixAgeMs: age, silent, last: null };
+  const out: MobReadout = { bearing: null, distM: null, relative: null, near: false, coarse: false, fixAgeMs: age, silent, last: null };
   if (!m.fix || !live.fix || age === null || age > LOST_MS) return out;
   const distM = haversine(live.fix, m.fix) * 1000;
-  const near = distM <= Math.max(live.fix.accuracy, m.fix.accuracy);
+  const errorM = Math.max(live.fix.accuracy, m.fix.accuracy);
+  if (errorM > COARSE_M && distM < 2 * errorM) return { ...out, coarse: !silent };
+  const near = distM <= errorM;
   const to = near ? null : bearing(live.fix, m.fix);
   if (silent) return to === null ? out : { ...out, last: { bearing: to, distM } };
   const cog = live.motion?.moving ? live.motion.cogDeg : null;

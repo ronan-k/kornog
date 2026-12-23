@@ -24,8 +24,8 @@ function setup() {
   };
   const ctx = { map: null, announce: vi.fn(), settings: { reducedMotion: () => true } };
   const mob = new MobControl(ctx as never, live as never);
-  const fix = (p: { lat: number; lon: number }, cogDeg: number | null = 90) => {
-    live.state = { ...live.state, status: 'active', fix: { ...p, accuracy: 6, t: Date.now(), speed: null, heading: null }, motion: { sogKt: 5, cogDeg, moving: cogDeg !== null, source: 'device' } };
+  const fix = (p: { lat: number; lon: number }, cogDeg: number | null = 90, accuracy = 6) => {
+    live.state = { ...live.state, status: 'active', fix: { ...p, accuracy, t: Date.now(), speed: null, heading: null }, motion: { sogKt: 5, cogDeg, moving: cogDeg !== null, source: 'device' } };
     for (const l of [...listeners]) l(live.state);
   };
   const button = mob.button();
@@ -128,6 +128,14 @@ describe('with someone overboard', () => {
     vi.advanceTimersByTime(20_000);
     expect($('mob-bearing').textContent).toBe('—');
     expect($('mob-fix').textContent).toBe('GPS muet depuis 20\u00a0s. À ce moment-là : marque au 180°, à 500 m.');
+  });
+  it('says that a coarse position cannot give a direction', () => {
+    const s = start();
+    vi.advanceTimersByTime(60_000);
+    s.fix(destination(SPOT, 90, 1.5), 90, 2000);
+    expect($('mob-side').textContent).toBe('Position trop imprécise pour une direction');
+    expect($('mob-distance').textContent).toBe('—');
+    expect($('mob-fix').textContent).toContain('± 2000 m');
   });
   it('is not ended by closing the screen: the figures stay on a bar', () => {
     const s = start();
