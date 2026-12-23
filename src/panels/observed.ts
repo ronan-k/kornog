@@ -201,6 +201,8 @@ export function createObserved(ctx: AppContext, place: { lat: number; lon: numbe
     const controls = () => [...body.querySelectorAll<HTMLElement>('summary, a, button')];
     const focused = controls().indexOf(document.activeElement as HTMLElement);
     clear(body);
+    // Keeps its height while it reads: what is below must not move under the finger
+    el.toggleAttribute('data-loading', !stations && !failed && !offline());
     if (offline()) return void body.append(say(L('Pas d’observation sans réseau.', 'No observation without a network.')));
     if (!stations) return void body.append(failed ? say(L('Observations indisponibles pour le moment.', 'Observations are unavailable for now.'), true) : say(L('Recherche des stations proches…', 'Looking for nearby stations…')));
     const list = near();

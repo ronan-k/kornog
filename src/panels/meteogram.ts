@@ -338,9 +338,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
   const content = h('div.tab-content');
-  const main = h('div.forecast', null, today.el, table.el, strip, h('section.forecast-charts', { 'aria-label': L('Graphiques', 'Graphs') }, bar.el, sourceNote, content));
+  const main = h('div.forecast', null, today.el, table.el, createObserved(ctx, place).el, strip, h('section.forecast-charts', { 'aria-label': L('Graphiques', 'Graphs') }, bar.el, sourceNote, content));
   el.append(banner, problem, main);
-  today.el.firstElementChild!.after(createObserved(ctx, place).el);
   /** Rewrites the wind card's « at the displayed hour » sentence. */
   let windSentence: (() => void) | null = null;
   const newCharts = () => new ChartGroup({ window: win, selected: () => mapTime(ctx) });

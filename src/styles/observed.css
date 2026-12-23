@@ -12,6 +12,11 @@
   margin: 0;
   font-size: var(--font-size-md);
 }
+/* About the height of a settled block */
+.observed[data-loading] {
+  min-height: 12.5rem;
+  align-content: start;
+}
 .observed__body {
   display: grid;
   gap: var(--space-1);
