@@ -95,3 +95,18 @@ test('the days of the place are 44 px wide at 320 px', async ({ page }) => {
   await shot(page, 'days-320');
   expect(await outside(page, '.point-panel .days-ahead__day')).toEqual([]);
 });
+
+for (const [width, height] of [[768, 1024], [820, 1180], [1024, 768], [1180, 820]] as const)
+  test(`tablet ${width}x${height}: the ruler of the timeline is wide enough to slide on, nothing covers the legend nor the credits`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('./?pt=48.3,-4.75');
+    await expect(page.locator('.timeline__ruler')).toBeVisible();
+    await expect(page.locator('.point-panel')).toBeVisible();
+    await expect.poll(async () => (await page.locator('.timeline__ruler').boundingBox())!.width).toBeGreaterThan(250);
+    const box = async (s: string) => (await page.locator(s).first().boundingBox())!;
+    const [bottom, panel, credits] = [await box('.bottom'), await box('.point-panel'), await box('.maplibregl-ctrl-attrib')];
+    expect(panel.y + panel.height).toBeLessThanOrEqual(bottom.y);
+    expect(credits.y + credits.height).toBeLessThanOrEqual(bottom.y);
+    const cut = await page.locator('.timeline__time').evaluate((e) => e.scrollWidth > e.clientWidth + 1);
+    expect(cut).toBe(false);
+  });

@@ -19,7 +19,7 @@
   pointer-events: auto;
 }
 /* Above the bars of the bottom, whose height follows their content; a low screen has no room to give for it */
-@media (min-width: 1000px) and (min-height: 700px) {
+@media (min-width: 768px) and (min-height: 700px) {
   .point-panel {
     bottom: max(calc(var(--timeline-height) + 3 * var(--space-3)), min(calc(var(--bottom-h, 0px) + 2 * var(--space-3)), 40%));
   }

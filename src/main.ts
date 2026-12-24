@@ -802,7 +802,7 @@ async function boot() {
       detailsButton.setAttribute('aria-expanded', String(open));
     } }, icon(ICONS.chevron));
     const bottom = h('div.bottom', null, h('div.bottom__actions', null, drawer.mobileButton, toolsButton, detailsButton), liveControls.readout, observations.el, picker.note, new SeaGapNote(ctx, controller).el, new CoastGapNote(ctx, chart).el, h('div.bottom__row', null, timeline.el, picker.chip, legend.el, chartKey.el));
-    new ResizeObserver(() => chrome.style.setProperty('--bottom-h', `${bottom.offsetHeight}px`)).observe(bottom);
+    new ResizeObserver(() => document.documentElement.style.setProperty('--bottom-h', `${bottom.offsetHeight}px`)).observe(bottom);
     // Phones: the layer drawer is a bottom sheet too
     attachSheet(drawer.drawer, 'half');
     // With the point panel open the toolbar slides left of it (wide screens, see shell.css). Where it

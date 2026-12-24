@@ -1571,3 +1571,24 @@ input[type='file']::file-selector-button {
   position: absolute;
   inset: -5px 0;
 }
+
+/* Tablets: side by side, the model and the legend left the ruler of the timeline no width at all */
+@media (min-width: 768px) and (max-width: 1199px) {
+  :root:not([data-compact]) .bottom__row {
+    flex-wrap: wrap;
+  }
+  :root:not([data-compact]) .timeline {
+    flex: 1 0 100%;
+  }
+  :root:not([data-compact]) .legend {
+    flex: 1 1 280px;
+    width: auto;
+  }
+  /* Said by the model beside it */
+  :root:not([data-compact]) :is(.legend__source, .legend__moving) {
+    display: none;
+  }
+  :root:not([data-compact]) #app .maplibregl-ctrl-bottom-left {
+    bottom: calc(max(var(--foot-h), var(--bottom-h, 0px)) + 2 * var(--space-3));
+  }
+}
