@@ -258,3 +258,35 @@ test.describe('a message above the buttons', () => {
     expect(Math.abs((await drop.boundingBox())!.y - before)).toBeLessThan(2);
   });
 });
+
+test('chain form on a phone: the fields stay under the finger while the figures are typed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockWeather(page, 21);
+  await page.goto('./?c=48.39,-4.49,15');
+  await page.getByRole('button', { name: 'Outils', exact: true }).click();
+  await page.getByRole('button', { name: 'Mouillage : chaîne et alarme' }).click();
+  await expect(page.getByTestId('scope-depth')).toBeVisible();
+  // The night's forecast is there: what moves next is the typing
+  await page.waitForTimeout(1500);
+  const top = (name: string) => page.getByTestId(`scope-${name}`).evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  const moved: string[] = [];
+  for (const [name, value] of [['depth', '6'], ['bow', '1.2'], ['length', '10'], ['draught', '1.8']] as const) {
+    const field = page.getByTestId(`scope-${name}`);
+    await field.click();
+    const before = await top(name);
+    await field.pressSequentially(value, { delay: 60 });
+    await page.waitForTimeout(300);
+    const after = await top(name);
+    if (Math.abs(after - before) > 2) moved.push(`${name} ${before} > ${after}`);
+  }
+  expect(moved).toEqual([]);
+  // The keyboard put away, the answer is in sight, clear of the title
+  await page.waitForTimeout(800);
+  await page.getByTestId('scope-draught').evaluate((e: HTMLElement) => e.blur());
+  const answer = page.getByTestId('scope-answer');
+  await expect(answer).toHaveText(/\d+ m/);
+  await expect.poll(() => answer.evaluate((e) => {
+    const b = e.getBoundingClientRect();
+    return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + 4));
+  })).toBe(true);
+});

@@ -90,6 +90,9 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
   let outTouched = false;
   /** « OK » was pressed: on a short screen the field is far below what it changes. */
   let bringUp = false;
+  /** The answer grew above the field being typed in, and was left out of sight for it. */
+  let pushedUp = false;
+  let pressedAt = -Infinity;
 
   /* ---------- Fields ---------- */
   const inputs = {} as Record<FieldName, HTMLInputElement>;
@@ -103,7 +106,17 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
       radiusChosen = null;
       // An error goes as soon as it is mended, and appears only once the field is left
       if (!err.hidden) check(name);
+      const before = input.getBoundingClientRect().top;
       render();
+      const grown = input.getBoundingClientRect().top - before;
+      if (grown) el.scrollTop += grown;
+      if (grown > 0) pushedUp = true;
+    });
+    // The keyboard is put away: the answer is what they want to see. A tap elsewhere keeps its place.
+    input.addEventListener('blur', () => {
+      if (!pushedUp || performance.now() - pressedAt < 700) return;
+      pushedUp = false;
+      (aground.hidden ? answer : aground).scrollIntoView?.({ block: 'nearest' });
     });
     input.addEventListener('change', () => {
       check(name);
@@ -271,6 +284,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
 
   const el = dialogShell(L('Combien de chaîne ?', 'How much chain?'), card, night.jump, depthField, boatSlot, assumed, places.row, hand, result, night.el, how, alarmOnly, advanced.root);
   el.classList.add('scope');
+  el.addEventListener('pointerdown', () => (pressedAt = performance.now()));
   el.dataset.testid = 'scope';
 
   for (const k of KEPT_FIELDS) inputs[k].value = savedText(k);

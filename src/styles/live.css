@@ -815,6 +815,10 @@ html[data-cockpit='on'] body {
 .scope {
   max-height: min(92dvh, 860px);
 }
+.scope {
+  /* The form holds its own place while an answer grows above the field (Safari has no anchoring) */
+  overflow-anchor: none;
+}
 .scope .dialog__body {
   padding-top: var(--space-3);
 }
@@ -833,6 +837,7 @@ html[data-cockpit='on'] body {
   background: var(--color-surface-sunken);
 }
 .scope__answer {
+  scroll-margin: calc(var(--touch-target) + var(--space-6));
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-tight);
@@ -865,6 +870,8 @@ html[data-cockpit='on'] body {
   color: var(--color-text-muted);
 }
 .scope__card.is-empty .scope__answer {
+  /* What is still asked for shortens from two lines to one: the fields do not move for it */
+  min-height: 2lh;
   font-size: var(--font-size-md);
 }
 .scope__why {
