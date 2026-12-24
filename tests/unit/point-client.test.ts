@@ -267,6 +267,17 @@ describe('PointClient resilience', () => {
     expect(await p).toBeInstanceOf(NetworkError);
   });
 
+  it('waits longer for a service known to be slow', async () => {
+    vi.useFakeTimers();
+    const c = new PointClient({ cache: new MemoryCache(), storage: new MemStorage(), fetcher: hang, sleep: async () => {} });
+    let end: unknown = null;
+    void c.get('https://x/slow', { cost: 1, timeoutMs: 90_000 }).catch((e) => (end = e));
+    await vi.advanceTimersByTimeAsync(80_000);
+    expect(end).toBeNull();
+    await vi.advanceTimersByTimeAsync(10_001);
+    expect(end).toBeInstanceOf(NetworkError);
+  });
+
   it('serves the stale entry when the request times out', async () => {
     vi.useFakeTimers();
     const { c } = await staleClient(hang, 'https://x/h2');

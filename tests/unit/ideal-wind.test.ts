@@ -71,6 +71,15 @@ describe('the past', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     expect(await readPast(client(() => { throw new NetworkError('x'); }), GRID, NOW - DAY, NOW, NOW)).toEqual({ ok: false, why: 'slow' });
   });
+  it('leaves the archive the minute it takes the first time a day is asked, and only the archive', async () => {
+    const past = client(served);
+    await readPast(past, GRID, NOW - 200 * DAY, NOW - 200 * DAY, NOW);
+    const patience = (c: typeof past, host: string) => c.get.mock.calls.find(([u]) => u.includes(host))![1].timeoutMs;
+    expect(patience(past, 'historical')).toBeGreaterThanOrEqual(60_000);
+    const recent = client(served);
+    await readPast(recent, GRID, NOW - DAY, NOW, NOW);
+    expect(patience(recent, '//api.')).toBeUndefined();
+  });
   it('has none before the archive, and asks nothing', async () => {
     const c = client(served);
     expect(await readPast(c, GRID, Date.UTC(2020, 5, 1), Date.UTC(2020, 5, 1, 6), NOW)).toEqual({ ok: false, why: 'no-wind' });

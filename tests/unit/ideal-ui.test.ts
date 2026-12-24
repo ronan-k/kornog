@@ -145,6 +145,21 @@ describe('the panel', () => {
     expect(by('ideal-gap')).toBeNull();
     expect(document.activeElement).toBe(by('ideal-marks'));
   });
+  it('says that an old race takes longer to read', async () => {
+    savePolarPrefs(chooseBoat(defaultPrefs(), POLAR));
+    const never = { get: () => new Promise(() => undefined), budget: { waitFor: () => 0 } } as never;
+    const said = () => document.body.textContent!;
+    open(slow.map((p) => ({ ...p, t: p.t - 200 * 24 * HOUR })), never);
+    by('ideal-go')!.click();
+    await vi.waitFor(() => expect(said()).toContain('Lecture du vent de ce jour-là'), 3000);
+    expect(said()).toContain('jusqu’à une minute');
+    panel!.destroy();
+    document.body.replaceChildren();
+    open(slow.map((p) => ({ ...p, t: p.t - slow[0].t + Date.now() - 48 * HOUR })), never);
+    by('ideal-go')!.click();
+    await vi.waitFor(() => expect(said()).toContain('Lecture du vent de ce jour-là'), 3000);
+    expect(said()).not.toContain('jusqu’à une minute');
+  });
   it('says why it refuses and keeps the question', async () => {
     savePolarPrefs(chooseBoat(defaultPrefs(), POLAR));
     open(slow, client(3));

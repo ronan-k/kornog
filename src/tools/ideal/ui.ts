@@ -16,6 +16,7 @@ import { IdealOverlay } from './overlay';
 import { RaceJudge, type Answer, type Judged, type JudgeDeps } from './run';
 import { between, MAX_MARKS, outings, placeAt, trackRefusal } from './track';
 import { at, doubt, findingText, findingTitle, headline, placeName, refusalText, shares, timesText } from './words';
+import { fromArchive } from './wind';
 import '../../styles/ideal.css';
 
 const DAY = 86_400_000;
@@ -200,7 +201,8 @@ export function createIdealPanel(deps: IdealPanelDeps): IdealPanel {
       form.append(cancel);
       cancel.focus({ preventScroll: true });
     }
-    const words = { wind: L('Lecture du vent de ce jour-là…', 'Reading the wind of that day…'), coast: L('Lecture du trait de côte…', 'Reading the coastline…'), route: L('Recherche de la route idéale…', 'Looking for the ideal route…') };
+    const old = fromArchive(points[0].t, Date.now()) ? L(' Pour une course de plus de trois mois, jusqu’à une minute la première fois.', ' For a race more than three months old, up to a minute the first time.') : '';
+    const words = { wind: L('Lecture du vent de ce jour-là…', 'Reading the wind of that day…') + old, coast: L('Lecture du trait de côte…', 'Reading the coastline…'), route: L('Recherche de la route idéale…', 'Looking for the ideal route…') };
     let step: keyof typeof words = 'wind';
     let late = false;
     const wait = window.setTimeout(() => {

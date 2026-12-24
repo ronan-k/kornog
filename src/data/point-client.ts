@@ -196,6 +196,8 @@ export interface GetOptions {
   nearKm?: number;
   /** Asked by the app itself, in the background: a refusal is not announced again. */
   quiet?: boolean;
+  /** How long the service may take, when it is known to be slow (15 s otherwise). */
+  timeoutMs?: number;
 }
 
 export interface Result<T> {
@@ -283,7 +285,7 @@ export class PointClient {
     return p;
   }
 
-  private async fetchAndStore<T>(url: string, { cost, signal, quiet }: GetOptions, staleData?: T, staleAt?: number): Promise<Result<T>> {
+  private async fetchAndStore<T>(url: string, { cost, signal, quiet, timeoutMs = REQUEST_TIMEOUT_MS }: GetOptions, staleData?: T, staleAt?: number): Promise<Result<T>> {
     const stale = (): Result<T> | undefined => (staleData !== undefined ? { data: staleData, stale: true, fetchedAt: staleAt ?? 0 } : undefined);
     if (cost > 0) {
       // Too long to wait for: why, and null when the request may wait its turn
@@ -308,7 +310,7 @@ export class PointClient {
     }
     let response: Response;
     try {
-      response = await (this.opts.fetcher ?? ((u, i) => fetch(u, i)))(url, { signal: withTimeout(signal, REQUEST_TIMEOUT_MS) });
+      response = await (this.opts.fetcher ?? ((u, i) => fetch(u, i)))(url, { signal: withTimeout(signal, timeoutMs) });
     } catch (e) {
       // A caller abort must surface; a timeout (our own signal fired, the caller's did not) is a network failure.
       if (signal?.aborted) throw e;

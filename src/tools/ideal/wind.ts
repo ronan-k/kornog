@@ -17,6 +17,8 @@ export const ARCHIVE_FROM = Date.UTC(2022, 0, 1);
 /** Degrees between two places asked, about 20 km north to south. */
 const SPACING = 0.2;
 const MAX_SIDE = 4;
+/** Measured: 36 s the first time a day is asked of the archive, 0.3 s afterwards. */
+const ARCHIVE_TIMEOUT_MS = 90_000;
 /** The past does not change; that of this morning still may. */
 const TTL_MS = DAY;
 
@@ -46,8 +48,9 @@ function request(base: string, hourly: string[], g: Grid, from: number, to: numb
   return { url, cost: estimateCost({ locations: at.length, variables: hourly.length, days: Math.round((Date.parse(end) - Date.parse(start)) / DAY) + 1 }) };
 }
 
+export const fromArchive = (from: number, now: number): boolean => now - from >= RECENT_MS;
 /** On the coast the nearest cell is often on land, where the wind is weaker. */
-export const windRequest = (g: Grid, from: number, to: number, now: number) => request(now - from < RECENT_MS ? API.forecast : API.pastForecast, ['wind_speed_10m', 'wind_direction_10m'], g, from, to, { cell_selection: 'sea' });
+export const windRequest = (g: Grid, from: number, to: number, now: number) => request(fromArchive(from, now) ? API.pastForecast : API.forecast, ['wind_speed_10m', 'wind_direction_10m'], g, from, to, { cell_selection: 'sea' });
 export const streamRequest = (g: Grid, from: number, to: number) => request(API.marine, ['ocean_current_velocity', 'ocean_current_direction'], g, from, to);
 
 export type PastRefusal = 'no-wind' | 'quota' | 'offline' | 'slow';
@@ -58,8 +61,8 @@ type Block = { hourly?: HourlyBlockLike & Parameters<typeof currentSeriesFromBlo
 /** The wind there was, and the stream when the quota lets it through at once. */
 export async function readPast(client: PointClient, g: Grid, from: number, to: number, now: number, signal?: AbortSignal): Promise<Past> {
   if (from < ARCHIVE_FROM) return { ok: false, why: 'no-wind' };
-  const ask = async ({ url, cost }: { url: string; cost: number }): Promise<Block[]> => {
-    const { data } = await client.get<Block | Block[]>(url, { cost, signal, ttlMs: TTL_MS });
+  const ask = async ({ url, cost }: { url: string; cost: number }, timeoutMs?: number): Promise<Block[]> => {
+    const { data } = await client.get<Block | Block[]>(url, { cost, signal, ttlMs: TTL_MS, timeoutMs });
     return Array.isArray(data) ? data : [data];
   };
   const n = g.lats.length * g.lons.length;
@@ -69,7 +72,7 @@ export async function readPast(client: PointClient, g: Grid, from: number, to: n
   const streams = spare ? ask(stream).catch(() => null) : Promise.resolve(null);
   let winds: Block[];
   try {
-    winds = await ask(wind);
+    winds = await ask(wind, fromArchive(from, now) ? ARCHIVE_TIMEOUT_MS : undefined);
   } catch (e) {
     signal?.throwIfAborted();
     // The archive answers late at times, and refuses several questions at once: neither the quota nor the network
