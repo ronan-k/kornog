@@ -14,6 +14,21 @@
 html[data-race='on'] .night-veil {
   display: none;
 }
+/* Safari takes the colour of its bars from what is fixed along the edges of the page, not from the page once it
+   is open: white bars over a red screen at night. Two lines are enough (see paintBars in ui/night.ts). */
+.night-edge {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: var(--z-progress);
+  height: 4px;
+  background: var(--color-bg);
+}
+.night-edge--bottom {
+  inset: auto 0 0;
+}
+.night-edge[data-show='night'] {
+  background: #000;
+}
 html[data-night='on'],
 html[data-night='on'] body {
   background: var(--cockpit-bg);

@@ -14,6 +14,7 @@ import { loadPolarPrefs, resolvePolar, sailSettings } from '../tools/polars';
 import type { LivePosition } from '../tools/position';
 import { CurrentGrid, fetchCurrentGrid } from '../tools/routing/current';
 import { h, icon } from '../ui/dom';
+import { paintBars } from '../ui/night';
 import { ICONS } from '../ui/icons';
 import { briefingRequest, buildBriefing, modelsFromResponse, type BriefingResponse, type ModelWind } from './briefing';
 import { firstBeat, type FirstBeat } from './first-beat';
@@ -537,6 +538,7 @@ export function mountRace(ctx: AppContext, live: LivePosition, map: MapLibreMap 
     nightButton.b.setAttribute('aria-pressed', String(night));
     veil.hidden = !(opened && night);
     document.documentElement.toggleAttribute('data-race-night', opened && night);
+    paintBars();
     // Android paints its bars in this colour: white bands would undo the night mode (Safari keeps its own)
     if (themeColor) themeColor.content = opened && night ? '#000000' : dayColor;
     if (changed) drawing.repaint();
