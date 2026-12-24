@@ -447,7 +447,8 @@ async function boot() {
   chrome.append(topLeft, homeQuestion.el, homeCard.el, startNote.el, panel.el, settingsDialog, helpDialog, aboutDialog);
 
   if (opening.home && !cardIsOff()) homeCard.open();
-  else homeQuestion.askOnce();
+  // A comparison was sent to be looked at, and its models are where the question stands
+  else if (!store.get().split) homeQuestion.askOnce();
 
   // Before the map too: Back closes the place, and the address keeps it for a reload
   const back = new BackGuard(window, closables, () => `${location.pathname}?${encodeState(store.get())}`);

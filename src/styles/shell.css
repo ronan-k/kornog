@@ -846,9 +846,18 @@
 :root[data-split='on'] .bottom__row > .model-chip {
   display: none;
 }
-@media (max-width: 1019px) {
+/* The tools are a column there, under the top row */
+@media (max-width: 1199px) {
   .split__side--b {
     top: var(--space-3);
+  }
+}
+/* No room beside the search in the left half: under it, beside the layers */
+@media (min-width: 768px) and (max-width: 1299px) {
+  .split__side--a {
+    top: calc(2 * var(--space-3) + var(--touch-target));
+    left: calc(var(--space-3) + var(--rail-width) + var(--space-2));
+    max-width: calc(var(--split) - var(--rail-width) - 3 * var(--space-3));
   }
 }
 :root[data-compact] .split__side--a {

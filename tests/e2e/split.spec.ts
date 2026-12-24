@@ -80,3 +80,32 @@ test.describe('phone', () => {
     await expect(page.locator('.split')).toBeHidden();
   });
 });
+
+for (const [width, height] of [[768, 1024], [820, 1180], [1024, 768], [1180, 820], [1280, 800]] as const)
+  test(`split view ${width}x${height}: each model is chosen over its own map, and nothing covers it`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(COMPARE);
+    const chips = page.locator('.split__side .model-chip');
+    await expect(chips).toHaveCount(2);
+    const half = width / 2;
+    await expect.poll(async () => (await chips.first().boundingBox())!.x + (await chips.first().boundingBox())!.width).toBeLessThanOrEqual(half);
+    expect((await chips.last().boundingBox())!.x).toBeGreaterThanOrEqual(half);
+    for (const chip of await chips.all()) {
+      await expect.poll(() => chip.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return [[r.left + 6, r.top + 6], [r.right - 6, r.top + 6], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6]].every(([x, y]) => e.contains(document.elementFromPoint(x, y)));
+      })).toBe(true);
+    }
+  });
+
+test.describe('first opening', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('a comparison opened from a link is not covered by the question about the port', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(COMPARE);
+    await expect(page.locator('.split__side .model-chip')).toHaveCount(2);
+    await page.waitForTimeout(500);
+    await expect(page.locator('.home-question')).toBeHidden();
+  });
+});
