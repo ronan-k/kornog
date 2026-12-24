@@ -67,7 +67,7 @@ describe('the tools in English', () => {
     const { formatLatLon } = await import('../../src/tools/geo');
     expect(legFlags(LEG as never)).toEqual(['engine']);
     expect([xteSide(1), xteSide(-1), xteSide(0)]).toEqual(['starboard', 'port', 'centre']);
-    expect(formatLatLon(48.38, -4.49)).toBe('48°22.80′ N, 4°29.40′ W');
+    expect(formatLatLon(48.38, -4.49)).toBe('48°22.80′\u00a0N, 4°29.40′\u00a0W');
   });
 
   it('reads a typed decimal comma or point', async () => {

@@ -5,12 +5,12 @@ import { expect, test, type Page } from './fixtures';
 
 test.use({ geolocation: { latitude: 48.36, longitude: -4.6, accuracy: 10 }, permissions: ['geolocation'] });
 
-/** "48,3912° N, 4,5011° O" -> { lat, lon } */
+/** "48°23,47′ N, 4°30,07′ O" -> { lat, lon } */
 function parse(text: string): { lat: number; lon: number } {
-  const m = text.match(/([\d,]+)° ([NS]), ([\d,]+)° ([EO])/);
+  const m = text.match(/(\d+)°([\d,]+)′\s([NS]), (\d+)°([\d,]+)′\s([EO])/);
   if (!m) throw new Error(`unreadable coordinates: ${text}`);
-  const n = (s: string) => Number(s.replace(',', '.'));
-  return { lat: n(m[1]) * (m[2] === 'S' ? -1 : 1), lon: n(m[3]) * (m[4] === 'O' ? -1 : 1) };
+  const n = (deg: string, min: string) => Number(deg) + Number(min.replace(',', '.')) / 60;
+  return { lat: n(m[1], m[2]) * (m[3] === 'S' ? -1 : 1), lon: n(m[4], m[5]) * (m[6] === 'O' ? -1 : 1) };
 }
 
 async function layRoute(page: Page) {
@@ -36,11 +36,11 @@ test('navigation: HUD shows bearing and distance, then the boat arrives at the l
   // A real GPS fix gives a bearing in degrees and a distance in NM
   await expect(page.getByTestId('nav-bearing')).toHaveText(/^\d{3}°$/);
   await expect(page.getByTestId('nav-dist')).toContainText('NM');
-  await expect(hud.locator('.nav-hud__where')).toContainText('Vers l’arrivée');
+  await expect(hud.locator('.nav-hud__where')).toContainText('C’est l’arrivée');
   // The boat reaches the waypoint
   await context.setGeolocation({ latitude: wp2.lat + 0.0002, longitude: wp2.lon, accuracy: 5 });
   await expect(page.getByTestId('nav-wp')).toContainText('Arrivée');
-  await expect(page.getByTestId('nav-alerts')).toContainText('Arrivée au point 2');
+  await expect(page.getByTestId('nav-alerts')).toContainText('Vous êtes à l’arrivée');
   // A press of a second: a tap must not end a navigation
   await page.getByTestId('nav-stop').hover();
   await page.mouse.down();
@@ -61,7 +61,7 @@ test('navigation: reaching a middle waypoint advances to the next leg', async ({
   }
   const pts = (await page.locator('.tool__point .tool__coords').allTextContents()).map(parse);
   await page.getByTestId('route-navigate').click();
-  await expect(page.locator('.nav-hud__where')).toContainText('Vers le point 2');
+  await expect(page.locator('.nav-hud__where')).toContainText('Ensuite, l’arrivée');
   await context.setGeolocation({ latitude: pts[1].lat, longitude: pts[1].lon, accuracy: 5 });
-  await expect(page.locator('.nav-hud__where')).toContainText('Vers l’arrivée');
+  await expect(page.locator('.nav-hud__where')).toContainText('C’est l’arrivée');
 });

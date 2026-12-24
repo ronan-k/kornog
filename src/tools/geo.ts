@@ -164,7 +164,8 @@ function degMin(v: number): string {
   return `${Math.floor(hundredths / 6000)}°${minutes.format((hundredths % 6000) / 100)}′`;
 }
 
-/** « 45°45,84′ N, 4°50,14′ E », as on a chart (O for west in French). A hundredth of a minute is 18 m. */
+/** « 45°45,84′ N, 4°50,14′ E », as on a chart (O for west in French). A hundredth of a minute is 18 m.
+ * Broken between the two on a narrow screen, never before the letter. */
 export function formatLatLon(lat: number, lon: number): string {
-  return `${degMin(lat)} ${lat < 0 ? 'S' : 'N'}, ${degMin(lon)} ${lon < 0 ? L('O', 'W') : 'E'}`;
+  return `${degMin(lat)}\u00a0${lat < 0 ? 'S' : 'N'}, ${degMin(lon)}\u00a0${lon < 0 ? L('O', 'W') : 'E'}`;
 }

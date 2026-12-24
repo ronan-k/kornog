@@ -292,8 +292,8 @@ test.describe('text at 200 %', () => {
       await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '200%')));
       await mock(page);
       await page.goto('./');
-      // The bar under the card takes its full height with the legend: judged before, the card has more room
-      await expect(page.locator('.bottom .legend')).toBeVisible();
+      // The bar under the card takes its full height with the hour: judged before, the card has more room
+      await expect(page.locator('.timeline__time')).not.toHaveText('—');
       await expect(page.locator('.timeline__ruler')).toBeVisible();
       await page.waitForTimeout(600);
       for (const part of ['.today__speed strong', '.today__gust'])

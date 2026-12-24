@@ -296,6 +296,7 @@ export class PointPanel {
     const coords = formatLatLon(point.lat, point.lon);
     const name = point.name ?? this.nameNear(point.lat, point.lon);
     this.title.textContent = name ?? coords;
+    this.title.classList.toggle('is-coords', !name);
     // « Saint-Malo » exists on several coasts: say which one was found
     this.region.textContent = (point.name && point.region) || '';
     this.coords.textContent = name ? coords : '';

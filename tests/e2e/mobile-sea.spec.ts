@@ -54,7 +54,7 @@ test.describe('phone bottom sheet (390x844)', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   for (const tool of ['measure', 'route'] as const) {
-    test(`${tool}: the sheet opens, its handle cycles the snaps and Terminer closes it`, async ({ page }) => {
+    test(`${tool}: the sheet opens, its handle cycles the snaps and its one way out closes it`, async ({ page }) => {
       await mockOpenMeteo(page, () => true);
       await page.goto('./?c=48.4,-4.55,10');
       await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
@@ -88,7 +88,8 @@ test.describe('phone bottom sheet (390x844)', () => {
       await page.mouse.move(x, y - 150, { steps: 6 });
       await page.mouse.up();
       await expect(sheet).not.toHaveAttribute('data-snap', 'peek');
-      await sheet.getByRole('button', { name: 'Terminer' }).click();
+      // No route yet: the cross alone
+      await sheet.getByRole('button', { name: tool === 'route' ? 'Fermer l’outil' : 'Terminer' }).click();
       await expect(sheet).toBeHidden();
       await expect(page.locator(`.toolbar [data-tool="${tool}"]`)).toHaveAttribute('aria-pressed', 'false');
     });
