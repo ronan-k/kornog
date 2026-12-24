@@ -90,6 +90,14 @@ export class Favourites {
     this.commit();
   }
 
+  rename(id: string, name: string): void {
+    const to = name.trim().slice(0, 200);
+    if (!to) return;
+    this.refresh();
+    this.items = this.items.map((f) => (f.id === id ? { ...f, name: to } : f));
+    this.commit();
+  }
+
   exportJson(): string {
     return JSON.stringify({ app: 'kornog', version: 1, favourites: this.items }, null, 2);
   }
@@ -196,6 +204,9 @@ function whenDetached(el: HTMLElement, cleanup: () => void): () => boolean {
   };
 }
 
+/** Saved where no name was found: its name is its position, in the language of that day. */
+const isUnnamed = (f: Favourite) => /^\d+°.*′ [NS], \d+°.*′ [EOW]$/.test(f.name);
+
 export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLElement {
   const list = h('ul.favs__list', { 'aria-label': L('Favoris', 'Favourites') });
   const fileInput = h('input.sr-only', { type: 'file', accept: '.json,application/json', tabindex: '-1', 'aria-hidden': 'true' });
@@ -241,16 +252,17 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
       return;
     }
     for (const f of items) {
-      list.append(
-        h(
+      const unnamed = isUnnamed(f);
+      const row = h(
           'li.favs__item',
           null,
           h(
             'button.btn.btn--quiet.favs__open',
             { type: 'button', onclick: () => openFavourite(ctx, f) },
             icon(ICONS.star),
-            h('span.favs__text', null, h('span.favs__name', null, f.name), h('span.favs__coords.muted.small', null, formatLatLon(f.lat, f.lon)))
+            h('span.favs__text', null, h('span.favs__name', null, unnamed ? formatLatLon(f.lat, f.lon) : f.name), unnamed ? null : h('span.favs__coords.muted.small', null, formatLatLon(f.lat, f.lon)))
           ),
+          unnamed ? h('button.btn', { type: 'button', 'aria-label': L(`Nommer ${f.name}`, `Name ${f.name}`), onclick: () => ask(row, f) }, L('Nommer', 'Name')) : null,
           h(
             'button.btn.btn--icon',
             {
@@ -264,9 +276,30 @@ export function createFavouritesMenu(ctx: AppContext, favs: Favourites): HTMLEle
             },
             icon(ICONS.trash)
           )
-        )
       );
+      list.append(row);
     }
+  };
+
+  /** The row becomes the field of its name; Escape gives it back. */
+  const ask = (row: HTMLElement, f: Favourite) => {
+    const input = h('input.input.favs__input', { type: 'text', maxlength: '60', 'aria-label': L('Nom du lieu', 'Name of the place'), placeholder: L('Nom du lieu', 'Name of the place'), enterkeyhint: 'done', autocomplete: 'off' });
+    const form = h('form.favs__form', {
+      onsubmit: (e: Event) => {
+        e.preventDefault();
+        const name = input.value.trim();
+        if (!name) return render();
+        favs.rename(f.id, name);
+        ctx.announce(L(`Favori nommé ${name}.`, `Favourite named ${name}.`));
+      },
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        render();
+      }
+    }, input, h('button.btn', { type: 'submit' }, L('Enregistrer', 'Save')));
+    row.replaceChildren(form);
+    input.focus();
   };
 
   const el = h('section.favs', { 'aria-label': L('Favoris', 'Favourites') }, list, h('div.favs__actions', null, exportBtn, importBtn, fileInput));

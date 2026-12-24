@@ -143,6 +143,17 @@
   flex-direction: column;
   min-width: 0;
 }
+.favs__form {
+  display: flex;
+  flex: 1;
+  /* Room for the focus ring, which the scrolling list would cut */
+  padding: var(--space-1);
+  gap: var(--space-2);
+}
+.favs__input {
+  flex: 1;
+  min-width: 0;
+}
 .favs__name {
   overflow: hidden;
   text-overflow: ellipsis;

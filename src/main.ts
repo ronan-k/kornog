@@ -388,8 +388,9 @@ async function boot() {
         await navigator.clipboard.writeText(url);
         notices.show({ id: 'share', kind: 'info', text: L('Lien de cette vue copié.', 'Link to this view copied.') });
       }
-    } catch {
-      // user cancelled the share sheet
+    } catch (e) {
+      // Closing the share sheet is not an error; a refusal is
+      if ((e as { name?: string })?.name !== 'AbortError') notices.show({ id: 'share', kind: 'warning', text: L('Le lien n’a pas pu être copié : copiez l’adresse de la page, elle contient cette vue.', 'The link could not be copied: copy the address of the page, it contains this view.') });
     }
   };
 
@@ -981,7 +982,9 @@ async function boot() {
     }
   });
   document.addEventListener('click', (e) => {
-    if (!favPopover.hidden && !favPopover.contains(e.target as Node) && !favButton.contains(e.target as Node)) {
+    // The path of the click, not its target: a button of the list may be gone by now
+    const path = e.composedPath();
+    if (!favPopover.hidden && !path.includes(favPopover) && !path.includes(favButton)) {
       closeFavourites();
     }
   });
