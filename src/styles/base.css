@@ -48,6 +48,13 @@ a {
   }
 }
 
+/* Safari on iPhone gives these fields a width of their own, wider than their place: over the button next to them */
+:is(input[type='time'], input[type='date'], input[type='datetime-local']) {
+  min-width: 0;
+  max-width: 100%;
+  appearance: none;
+}
+
 /* A box that scrolls sideways holds the words for screen readers inside it: they are placed in an
    absolute way, and outside it they would widen the sheet around the box */
 .tabs,

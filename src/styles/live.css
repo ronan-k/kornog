@@ -445,7 +445,7 @@ html[data-cockpit='on'] body {
   color: var(--cockpit-muted);
 }
 .cockpit__hero .cockpit__tile--dir .cockpit__value {
-  font-size: calc(var(--cockpit-size-hero) * 0.7);
+  font-size: calc(var(--cockpit-size-hero) * 0.62);
   line-height: 1.1;
 }
 .cockpit__dir {
