@@ -166,7 +166,7 @@ describe('LivePosition at rest', () => {
       // One question at a time, and never an old answer kept by the phone
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       expect(getCurrentPosition.mock.calls[0][2]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
-      vi.advanceTimersByTime(6000);
+      vi.advanceTimersByTime(1000);
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       const now = Date.now();
       getCurrentPosition.mock.calls[0][0](answer(now));
@@ -248,17 +248,26 @@ describe('freeOffset', () => {
     expect(freeOffset(view, [{ left: 0, right: 150, top: 300, bottom: 800 }, { left: 0, right: 0, top: 0, bottom: 0 }])).toBe(0);
   });
 
-  /** Safari on iPhone, seen with a phone that does not move: one position when the watch opens, then nothing, and no answer to a question. */
+  /** Safari on iPhone, seen with a phone that does not move: one position when the watch opens, a second old, then nothing but a timeout, and no answer to a question. */
   function safari(gps: () => boolean) {
     const opened: number[] = [];
     let id = 0;
-    const answer = () => ({ timestamp: Date.now(), coords: { latitude: 47.5, longitude: -3, accuracy: 5, speed: 0, heading: null } }) as unknown as GeolocationPosition;
-    const watchPosition = (ok: PositionCallback) => {
+    let failing = false;
+    const answer = () => ({ timestamp: Date.now() - 1000, coords: { latitude: 47.5, longitude: -3, accuracy: 5, speed: 0, heading: null } }) as unknown as GeolocationPosition;
+    const watchPosition = (ok: PositionCallback, ko: PositionErrorCallback, o: PositionOptions) => {
       opened.push(Date.now());
-      setTimeout(() => gps() && ok(answer()), 300);
-      return ++id;
+      const mine = ++id;
+      // Opened while the phone is still telling that a question failed: Safari gives this watch nothing
+      const ignored = failing;
+      setTimeout(() => gps() && !ignored && mine === id && ok(answer()), 300);
+      setTimeout(() => mine === id && ko({ code: 3 } as GeolocationPositionError), o.timeout);
+      return mine;
     };
-    const getCurrentPosition = vi.fn((_ok: PositionCallback, ko: PositionErrorCallback, o: PositionOptions) => void setTimeout(() => ko({ code: 3 } as GeolocationPositionError), o.timeout));
+    const getCurrentPosition = vi.fn((_ok: PositionCallback, ko: PositionErrorCallback, o: PositionOptions) => void setTimeout(() => {
+      failing = true;
+      ko({ code: 3 } as GeolocationPositionError);
+      failing = false;
+    }, o.timeout));
     vi.stubGlobal('navigator', { geolocation: { watchPosition, clearWatch: vi.fn(), getCurrentPosition } });
     const live = new LivePosition({ announce: vi.fn(), settings: { reducedMotion: () => true } } as never, null);
     live.start();
@@ -271,10 +280,14 @@ describe('freeOffset', () => {
       const { live } = safari(() => true);
       vi.advanceTimersByTime(25_000);
       let oldest = 0;
+      const errors: (string | null)[] = [];
+      live.subscribe((s) => void errors.push(s.error));
       for (let k = 0; k < 600; k++) {
         vi.advanceTimersByTime(1000);
         oldest = Math.max(oldest, Date.now() - live.state.fix!.t);
       }
+      // A boat at rest is not a lost GPS
+      expect(errors.filter(Boolean)).toEqual([]);
       // « Mouiller ici » asks for a position under 15 s
       expect(oldest).toBeLessThan(15_000);
       live.stop();
@@ -297,6 +310,7 @@ describe('freeOffset', () => {
       expect(after.length).toBeGreaterThan(2);
       for (let k = 1; k < after.length; k++) expect(after[k] - after[k - 1]).toBeGreaterThan(20_000);
       expect(Date.now() - live.state.fix!.t).toBeGreaterThan(280_000);
+      expect(live.state.error).toBeTruthy();
       live.stop();
     } finally {
       vi.unstubAllGlobals();

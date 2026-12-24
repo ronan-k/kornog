@@ -22,7 +22,7 @@ export const MOVING_MS = 0.5;
 
 /** A phone at rest may send nothing more: past this age the position is asked for again. */
 const QUIET_MS = 8000;
-const ASK_TIMEOUT_MS = 10_000;
+const ASK_TIMEOUT_MS = 4000;
 /** A watch opened again for nothing is left alone longer than its own timeout, or it could never say the GPS is lost. */
 const REOPEN_MS = 30_000;
 
@@ -151,6 +151,8 @@ export class LivePosition {
   /** This phone lets questions go unanswered while the watch is open. */
   private deaf = false;
   private reopenedAt = 0;
+  /** The watch open now has given a position. */
+  private heard = false;
   /** An anchor is down: ending a navigation or a race must not stop its watch. */
   anchored = false;
   /** « Rentrer avant », set by the live controls: one goal, shown by each screen used under way. */
@@ -240,8 +242,10 @@ export class LivePosition {
     clearTimeout(this.preciseTimer);
     this.preciseTimer = undefined;
     this.coarse = !precise;
+    this.heard = false;
     this.watchId = navigator.geolocation.watchPosition(
       (p) => {
+        this.heard = true;
         if (precise) this.gpsSeen = true;
         // A network position is a stopgap: give the GPS another chance soon
         else this.preciseTimer ??= setTimeout(() => this.watch(true), 45_000);
@@ -268,9 +272,8 @@ export class LivePosition {
       // The open watch reports the errors. Safari on iPhone may answer no question while it watches a phone at rest
       () => {
         this.askedAt = 0;
-        if (this.watchId === null || this.coarse || this.state.fix !== fix) return;
-        this.deaf = true;
-        this.reopen(Date.now());
+        // The next tick opens the watch again: opened from here, Safari gives it nothing
+        if (this.watchId !== null && !this.coarse && this.state.fix === fix) this.deaf = true;
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: ASK_TIMEOUT_MS }
     );
@@ -278,8 +281,7 @@ export class LivePosition {
 
   /** A watch opened anew gives the position of the moment, which a phone at rest no longer sends by itself. */
   private reopen(now: number): void {
-    const useful = (this.state.fix?.t ?? 0) >= this.reopenedAt;
-    if (!useful && now - this.reopenedAt < REOPEN_MS) return;
+    if (!this.heard && now - this.reopenedAt < REOPEN_MS) return;
     this.reopenedAt = now;
     this.watch(true);
   }
@@ -379,6 +381,9 @@ export class LivePosition {
 
   private onError(e: GeolocationPositionError) {
     const message = errorMessage(e.code);
+    const said = this.state.error;
+    // At rest the watch times out for want of news: a position this recent is not a lost GPS
+    if (e.code === 3 && this.state.fix && Date.now() - this.state.fix.t < REOPEN_MS) return;
     if (e.code !== 1 && !this.coarse && !this.gpsSeen) {
       this.watch(false);
       return;
@@ -390,7 +395,7 @@ export class LivePosition {
     } else {
       this.set({ status: this.state.fix ? 'active' : 'error', error: message });
     }
-    this.ctx.announce(message);
+    if (message !== said) this.ctx.announce(message);
   }
 
   private ensureMarker() {
