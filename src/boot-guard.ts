@@ -5,12 +5,19 @@
  * A fresh mark found at start means the last page died: Kornog then starts in light mode.
  */
 const KEY = 'kornog.running.v1';
-const LIGHT_KEY = 'kornog.light.v1';
+/** When light mode ends. */
+const LIGHT_KEY = 'kornog.light-until.v2';
+const CRASH_KEY = 'kornog.crashed.v1';
 const BEAT_MS = 4000;
 /** A mark older than this says nothing: the phone was switched off, the browser was quit. */
 const FRESH_MS = 30_000;
-/** Light mode ends by itself: the next visit after this tries the full map again. */
-const LIGHT_MS = 24 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
+/**
+ * Light mode ends by itself: the next visit after this tries the full map again. A single mark can
+ * be a false alarm (a second window, a browser quit at once), so it costs an hour of moving wind.
+ * A page that dies twice in a day cannot hold the full map: it stays light for a day.
+ */
+const FIRST_LIGHT_MS = 3_600_000;
 
 let light = false;
 
@@ -47,9 +54,13 @@ export function startBootGuard(storage: Storage | undefined, now: () => number =
   const mark = read(storage, KEY);
   const age = now() - mark;
   const crashed = mark > 0 && age >= 0 && age < FRESH_MS;
-  if (crashed) write(storage, LIGHT_KEY, now());
-  const since = read(storage, LIGHT_KEY);
-  light = since > 0 && now() - since < LIGHT_MS;
+  if (crashed) {
+    const last = read(storage, CRASH_KEY);
+    const again = last > 0 && now() - last < DAY_MS;
+    write(storage, LIGHT_KEY, now() + (again ? DAY_MS : FIRST_LIGHT_MS));
+    write(storage, CRASH_KEY, now());
+  }
+  light = now() < read(storage, LIGHT_KEY);
 
   const beat = () => write(storage, KEY, document.visibilityState === 'visible' ? now() : null);
   beat();

@@ -43,15 +43,42 @@ describe('boot guard', () => {
     expect(startBootGuard(localStorage, () => T + 3_600_000).crashed).toBe(false);
   });
 
-  it('light mode lasts a day, or until the user leaves it', () => {
-    localStorage.setItem('kornog.light.v1', String(T));
-    expect(startBootGuard(localStorage, () => T + 3_600_000).light).toBe(true);
+  /** The page of `at` dies on screen; the report of the one that starts five seconds later. */
+  const crash = (at: number) => {
+    startBootGuard(localStorage, () => at);
+    vi.clearAllTimers();
+    return startBootGuard(localStorage, () => at + 5000);
+  };
+  const visit = (at: number) => {
     window.dispatchEvent(new Event('pagehide'));
-    expect(startBootGuard(localStorage, () => T + 25 * 3_600_000).light).toBe(false);
-    localStorage.setItem('kornog.light.v1', String(T));
+    vi.clearAllTimers();
+    return startBootGuard(localStorage, () => at);
+  };
+  const HOUR = 3_600_000;
+
+  it('one crash, which may be a false alarm, takes the moving wind away for an hour only', () => {
+    expect(crash(T).light).toBe(true);
+    expect(visit(T + 0.9 * HOUR)).toEqual({ crashed: false, light: true });
+    expect(visit(T + 1.1 * HOUR)).toEqual({ crashed: false, light: false });
+  });
+
+  it('a page that dies again within a day stays light for a day', () => {
+    crash(T);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(crash(T + 2 * HOUR).light).toBe(true);
+    expect(visit(T + 20 * HOUR).light).toBe(true);
+    expect(visit(T + 27 * HOUR).light).toBe(false);
+  });
+
+  it('light mode ends when the user leaves it', () => {
+    crash(T);
     leaveLightMode(localStorage);
-    window.dispatchEvent(new Event('pagehide'));
-    expect(startBootGuard(localStorage, () => T + 1000).light).toBe(false);
+    expect(visit(T + 60_000).light).toBe(false);
+  });
+
+  it('a day of light mode left by an earlier version is over', () => {
+    localStorage.setItem('kornog.light.v1', String(T));
+    expect(startBootGuard(localStorage, () => T + HOUR).light).toBe(false);
   });
 
   it('works without storage', () => {
