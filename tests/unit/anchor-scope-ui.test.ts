@@ -316,6 +316,30 @@ describe('« combien de chaîne ? »', () => {
     expect(requests.filter((u) => u.includes('api.open-meteo.com/v1/forecast'))).toHaveLength(1);
   });
 
+  it('no water left at low water: the boat touches, even with the draught unknown', async () => {
+    const { scope, q, type, flush } = setup(MARSEILLE);
+    state = { ...state, fix: null } as unknown as LiveState;
+    scope.open();
+    await flush();
+    type('bow', '1,2');
+    type('length', '10');
+    type('depth', '4,2');
+    type('rise', '1');
+    type('fall', '4,2');
+    await flush();
+    expect(q('aground').hidden).toBe(false);
+    expect(text(q('aground'))).toBe('Le bateau touche à marée basseAu plus bas : le fond découvre.Indiquez le tirant d’eau pour savoir quelle profondeur chercher.');
+    expect(text(q('low'))).toBe('');
+  });
+
+  it('before dawn, the gusts are said until 9 am: the stay counts one more night', async () => {
+    vi.setSystemTime(Date.parse('2026-12-25T04:07:00+01:00'));
+    const { scope, flush } = setup();
+    scope.open();
+    await flush();
+    expect(text(scope.el.querySelector('[data-testid="scope-night-jump"]'))).toBe('D’ici 9 h : rafales 21 nd');
+  });
+
   it('a line under the answer leads to the night, with its gusts', async () => {
     const { scope, flush } = setup();
     scope.open();

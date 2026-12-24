@@ -217,6 +217,10 @@ describe('the whole answer', () => {
   it('unknown fall or draught: the margin is unknown, not good', () => {
     expect(planAnchor({ ...base, fallM: null })!.low).toBeNull();
     expect(planAnchor({ ...base, boat: { ...boat, draughtM: null } })!.low).toMatchObject({ keelM: null, level: 'unknown' });
+    // No boat floats there: the draught need not be known
+    expect(planAnchor({ ...base, fallM: 4, boat: { ...boat, draughtM: null } })!.low).toMatchObject({ keelM: null, level: 'aground' });
+    expect(planAnchor({ ...base, fallM: 3.8, boat: { ...boat, draughtM: null } })!.low).toMatchObject({ level: 'aground' });
+    expect(planAnchor({ ...base, fallM: 3.5, boat: { ...boat, draughtM: null } })!.low).toMatchObject({ level: 'unknown' });
   });
   it('sounder under the keel: 2.2 m read is 4 m of water, same answer', () => {
     const p = planAnchor({ ...base, readingM: 2.2, boat: { ...boat, sounder: 'keel' } })!;

@@ -524,12 +524,18 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     aground.hidden = p.low?.level !== 'aground';
     if (!p.low) return say(low, L('Plus basse mer inconnue : vérifiez que le bateau ne touchera pas.', 'Lowest water unknown: check that the boat will not touch.'));
     const water = m1(Math.max(0, p.low.depthM));
-    if (p.low.keelM === null) return say(low, L(`Au plus bas${at} : ${water} d’eau. Marge sous la quille inconnue sans le tirant d’eau.`, `At the lowest${at}: ${water} of water. Margin under the keel unknown without the draught.`));
+    if (p.low.level === 'unknown') return say(low, L(`Au plus bas${at} : ${water} d’eau. Marge sous la quille inconnue sans le tirant d’eau.`, `At the lowest${at}: ${water} of water. Margin under the keel unknown without the draught.`));
     if (p.low.level === 'aground') {
-      const t = tide?.kind === 'port' ? (tide.touchAt(p.depthM - b.draughtM!) ?? tide.lowAt) : null;
+      if (b.draughtM === null) {
+        say(touches, L('Le bateau touche à marée basse', 'The boat touches at low water'));
+        say(touchLow, p.low.depthM < 0.05 ? L(`Au plus bas${at} : le fond découvre.`, `At the lowest${at}: the bottom dries.`) : L(`Au plus bas${at} : ${water} d’eau.`, `At the lowest${at}: ${water} of water.`));
+        say(touchSeek, L('Indiquez le tirant d’eau pour savoir quelle profondeur chercher.', 'Enter the draught to know what depth to look for.'));
+        return say(low, '');
+      }
+      const t = tide?.kind === 'port' ? (tide.touchAt(p.depthM - b.draughtM) ?? tide.lowAt) : null;
       const soon = t !== null && t * 1000 <= Date.now() + 5 * 60_000;
       say(touches, t === null ? L('Le bateau touche à marée basse', 'The boat touches at low water') : soon ? L('Le bateau peut toucher dès maintenant', 'The boat may touch from now on') : L(`Le bateau touche dès ${clock(t)}`, `The boat touches from ${clock(t)}`));
-      const draught = m1(b.draughtM!);
+      const draught = m1(b.draughtM);
       const left = p.low.depthM < 0.05 ? L(`le fond découvre, pour ${draught} de tirant.`, `the bottom dries, for a draught of ${draught}.`) : L(`${water} d’eau pour ${draught} de tirant.`, `${water} of water for a draught of ${draught}.`);
       const tied = (s: string) => s.replace(/(\d) m\b/g, '$1\u00a0m');
       say(touchLow, tied(L(`Au plus bas${at} : ${left}`, `At the lowest${at}: ${left}`)));
@@ -537,7 +543,7 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
       say(touchSeek, tied(L(`Ici, cherchez au moins ${seek} au sondeur maintenant : il restera ${m1(THIN_M)} sous la quille.`, `Here, look for at least ${seek} on the sounder now: ${m1(THIN_M)} will be left under the keel.`)));
       return say(low, '');
     }
-    say(low, L(`Au plus bas${at} : ${water} d’eau, ${m1(p.low.keelM)} sous la quille.${p.low.level === 'thin' ? ` Moins de ${m1(THIN_M)} : un peu de houle suffit pour toucher.` : ''}`, `At the lowest${at}: ${water} of water, ${m1(p.low.keelM)} under the keel.${p.low.level === 'thin' ? ` Under ${m1(THIN_M)}: a little swell is enough to touch.` : ''}`));
+    say(low, L(`Au plus bas${at} : ${water} d’eau, ${m1(p.low.keelM!)} sous la quille.${p.low.level === 'thin' ? ` Moins de ${m1(THIN_M)} : un peu de houle suffit pour toucher.` : ''}`, `At the lowest${at}: ${water} of water, ${m1(p.low.keelM!)} under the keel.${p.low.level === 'thin' ? ` Under ${m1(THIN_M)}: a little swell is enough to touch.` : ''}`));
   }
 
   live.subscribe(() => {

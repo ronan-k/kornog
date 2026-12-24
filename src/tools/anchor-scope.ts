@@ -255,6 +255,8 @@ export interface PlanInput {
 
 /** Below this under the keel, the errors of the tide and a small swell are enough to touch. */
 export const THIN_M = 0.5;
+/** With less water than this no sailing boat floats, whatever its draught. */
+const NO_BOAT_M = 0.3;
 
 /** Smallest reading of the sounder now for a boat that must float with a margin at the lowest water. */
 export function leastReading(b: Pick<Boat, 'sounder' | 'draughtM' | 'sensorM'>, fallM: number): number | null {
@@ -298,7 +300,7 @@ export function planAnchor(i: PlanInput): AnchorPlan | null {
   if (i.fallM !== null) {
     const least = depthM - i.fallM;
     const keelM = boat.draughtM === null ? null : least - boat.draughtM;
-    low = { depthM: least, keelM, level: keelM === null ? 'unknown' : keelM < 1e-6 ? 'aground' : keelM < THIN_M - 1e-6 ? 'thin' : 'clear' };
+    low = { depthM: least, keelM, level: keelM === null ? (least < NO_BOAT_M ? 'aground' : 'unknown') : keelM < 1e-6 ? 'aground' : keelM < THIN_M - 1e-6 ? 'thin' : 'clear' };
   }
   return {
     depthM,

@@ -218,7 +218,9 @@ export function createNightBlock(redraw: () => void, readTile: ReadTile = liveTi
       savedAt: i.savedAt
     });
     const gust = wind?.gust ? formatValue(wind.gust.ms, 'speed', i.units) : null;
-    say(gist, unbroken(gust ? L(`Cette nuit : rafales ${gust}`, `Tonight: gusts ${gust}`) : L('Cette nuit au mouillage', 'Tonight at anchor')));
+    // Before dawn this night is nearly over, and the stay counts the next one too
+    const ending = win.from === now && win.to - now < 6 * 3600;
+    say(gist, unbroken(gust ? (ending ? L(`D’ici 9 h : rafales ${gust}`, `Until 9 am: gusts ${gust}`) : L(`Cette nuit : rafales ${gust}`, `Tonight: gusts ${gust}`)) : L('Cette nuit au mouillage', 'Tonight at anchor')));
     say(period, t.period);
     say(caveat, t.caveat);
     if (lines.textContent !== t.lines.join('')) lines.replaceChildren(...t.lines.map((l) => h('p', null, l)));
