@@ -46,8 +46,8 @@ describe('« cette nuit au mouillage »', () => {
     expect(t.period).toBe('De 17 h 20 à demain 9 h');
     expect(t.lines).toEqual([
       'Vent d’O jusqu’à 12 nd vers 22 h, rafales 20 nd vers 2 h.',
-      'Par vent d’O : côte à 0,4 M au vent.',
-      'Il passe au N vers 4 h : de ce côté, ouvert sur plus de 5 M.',
+      'Par vent d’O : côte à 0,4 NM au vent.',
+      'Il passe au N vers 4 h : de ce côté, ouvert sur plus de 5 NM.',
       'Houle au large : 0,8 m, 11 s, d’OSO, vers 2 h.'
     ]);
     expect(t.caveat).toMatch(/Côte approximative.*fond.*houle qui contourne une pointe.*rafales locales.*prévision peut se tromper/);
@@ -55,15 +55,15 @@ describe('« cette nuit au mouillage »', () => {
   });
   it('a range of distances, and a shore that covers only part of the sector', () => {
     expect(read(facts({ shelters: [{ near: 0.4 * M, far: 1.2 * M }, { near: 0.4 * M, far: Infinity }] })).lines.slice(1, 3)).toEqual([
-      'Par vent d’O : côte à 0,4 à 1,2 M au vent.',
-      'Il passe au N vers 4 h : de ce côté, côte à 0,4 M au vent mais ouvert sur plus de 5 M tout à côté.'
+      'Par vent d’O : côte à 0,4 à 1,2 NM au vent.',
+      'Il passe au N vers 4 h : de ce côté, côte à 0,4 NM au vent mais ouvert sur plus de 5 NM tout à côté.'
     ]);
-    expect(read(facts({ shelters: [{ near: 30, far: 60 }, { near: 30, far: 60 }] })).lines[1]).toBe('Par vent d’O : côte à moins de 0,1 M au vent.');
+    expect(read(facts({ shelters: [{ near: 30, far: 60 }, { near: 30, far: 60 }] })).lines[1]).toBe('Par vent d’O : côte à moins de 0,1 NM au vent.');
   });
   it('several shifts: the first and the most open, and that it turns again', () => {
     const w = wind({ phases: [270, 315, 0, 45].map((dir, i) => ({ t: H22 + i * 7200, dir, dirs: [dir] })) });
     const close = { near: M, far: M };
-    expect(read(facts({ wind: w, shelters: [close, close, close, { near: Infinity, far: Infinity }] })).lines[2]).toBe('Il passe au NO vers 0 h (côte à 1,0 M au vent), puis au NE vers 4 h (ouvert sur plus de 5 M). Il tourne aussi entre-temps ou après.');
+    expect(read(facts({ wind: w, shelters: [close, close, close, { near: Infinity, far: Infinity }] })).lines[2]).toBe('Il passe au NO vers 0 h (côte à 1,0 NM au vent), puis au NE vers 4 h (ouvert sur plus de 5 NM). Il tourne aussi entre-temps ou après.');
   });
   it('no shift is said only when the night is whole', () => {
     const one = [{ t: FROM, dir: 270, dirs: [270] }];

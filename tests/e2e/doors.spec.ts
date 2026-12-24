@@ -163,3 +163,15 @@ test('computer: the tabs and the models by the keyboard', async ({ page }) => {
   await page.keyboard.press('Space');
   await expect(page).toHaveURL(/ensembles/);
 });
+
+test('phone: the favourites open without hiding the title and the cross of the tools', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page);
+  await map(page);
+  await page.getByRole('button', { name: 'Outils' }).click();
+  const title = page.getByRole('heading', { name: 'Outils' });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'Favoris', exact: true }).click();
+  await expect(page.locator('#favourites-menu')).toBeInViewport({ ratio: 0.5 });
+  await expect(title).toBeInViewport({ ratio: 1 });
+});

@@ -45,16 +45,16 @@ export interface NightText {
 /** The distance to the drawn coast upwind, in words. */
 function shore(s: Shelter): string {
   const open = OPEN_M / MILE;
-  if (s.near === Infinity) return L(`ouvert sur plus de ${open} M`, `open for more than ${open} NM`);
+  if (s.near === Infinity) return L(`ouvert sur plus de ${open} NM`, `open for more than ${open} NM`);
   const near = nm.format(s.near / MILE);
   const far = nm.format(s.far / MILE);
   let land: string;
-  if (s.far !== Infinity && s.far < 0.1 * MILE) land = L(`côte à moins de ${nm.format(0.1)} M au vent`, `land less than ${nm.format(0.1)} NM upwind`);
+  if (s.far !== Infinity && s.far < 0.1 * MILE) land = L(`côte à moins de ${nm.format(0.1)} NM au vent`, `land less than ${nm.format(0.1)} NM upwind`);
   else {
     const range = s.far === Infinity || near === far ? near : L(`${near} à ${far}`, `${near} to ${far}`);
-    land = L(`côte à ${range} M au vent`, `land ${range} NM upwind`);
+    land = L(`côte à ${range} NM au vent`, `land ${range} NM upwind`);
   }
-  return s.far === Infinity ? L(`${land} mais ouvert sur plus de ${open} M tout à côté`, `${land} but open for more than ${open} NM close by`) : land;
+  return s.far === Infinity ? L(`${land} mais ouvert sur plus de ${open} NM tout à côté`, `${land} but open for more than ${open} NM close by`) : land;
 }
 
 /** Positive when the first leaves more open water than the second; an unknown side may be open. */

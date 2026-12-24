@@ -402,8 +402,8 @@ async function boot() {
     onclick: () => {
       favPopover.hidden = !favPopover.hidden;
       favButton.setAttribute('aria-expanded', String(!favPopover.hidden));
-      // Phones: the list opens under the grid of tools, out of sight in a half-height sheet
-      if (!favPopover.hidden) favPopover.scrollIntoView?.({ block: 'start' });
+      // Phones: the list opens at the top of the sheet, under its title and its cross
+      if (!favPopover.hidden) favPopover.closest('.sheet')?.scrollTo?.({ top: 0 });
     }
   }, icon(ICONS.star));
 
