@@ -87,8 +87,29 @@ export function debounced<A extends unknown[]>(fn: (...args: A) => void, ms: num
   return d;
 }
 
-/** A design token's current value (CSS custom property on :root), for map paint and charts. */
+/** Values already read, for the attributes the root had then: theme, night mode, anything set on it. */
+const tokens = new Map<string, string>();
+let tokensFor = '';
+// A few tokens differ on narrow screens
+if (typeof addEventListener === 'function') addEventListener('resize', () => tokens.clear());
+
+/**
+ * A design token's current value (CSS custom property on :root), for map paint and charts. Reading it
+ * makes the browser work out the styles of the whole page, so each value is read once per look.
+ */
 export function token(name: string, fallbackVar?: string): string {
-  const style = getComputedStyle(document.documentElement);
-  return style.getPropertyValue(name).trim() || (fallbackVar ? style.getPropertyValue(fallbackVar).trim() : '');
+  const root = document.documentElement;
+  let look = '';
+  for (const a of root.attributes) look += `${a.name}=${a.value};`;
+  if (look !== tokensFor) {
+    tokens.clear();
+    tokensFor = look;
+  }
+  let value = tokens.get(name);
+  if (value === undefined) {
+    value = getComputedStyle(root).getPropertyValue(name).trim();
+    // Nothing: the style sheet may still be on its way
+    if (value) tokens.set(name, value);
+  }
+  return value || (fallbackVar ? token(fallbackVar) : '');
 }
