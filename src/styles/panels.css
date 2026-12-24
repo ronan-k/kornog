@@ -4,8 +4,7 @@
   position: absolute;
   top: calc(var(--space-3) + var(--touch-target) + var(--space-3));
   right: var(--space-3);
-  /* Above the bars of the bottom, whose height follows their content */
-  bottom: max(calc(var(--timeline-height) + 3 * var(--space-3)), calc(var(--bottom-h, 0px) + 2 * var(--space-3)));
+  bottom: calc(var(--timeline-height) + 3 * var(--space-3));
   width: min(var(--panel-width), calc(100% - 2 * var(--space-3)));
   z-index: var(--z-sheet);
   display: flex;
@@ -18,6 +17,12 @@
   box-shadow: var(--shadow-lg);
   overflow: hidden;
   pointer-events: auto;
+}
+/* Above the bars of the bottom, whose height follows their content; a low screen has no room to give for it */
+@media (min-width: 1000px) and (min-height: 700px) {
+  .point-panel {
+    bottom: max(calc(var(--timeline-height) + 3 * var(--space-3)), min(calc(var(--bottom-h, 0px) + 2 * var(--space-3)), 40%));
+  }
 }
 .point-panel[hidden] {
   display: none;
