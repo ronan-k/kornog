@@ -61,3 +61,25 @@ for (const size of [[320, 568, true], [390, 844, true], [390, 844], [844, 390], 
     expect(lines.length).toBeLessThanOrEqual(size[2] ? 2 : 1);
     for (const l of lines) expect(l).toBeGreaterThan(0.97);
   });
+
+/* ---------------------------------------------------------------- the panel of a tool */
+
+for (const size of [[1400, 900], [1000, 700]] as Size[])
+  for (const under of [false, true])
+    test(`« Terminer » is whole on the screen, ${named(size)}${under ? ', under way' : ''}`, async ({ page }) => {
+      if (under) {
+        await sail(page, size);
+        await page.locator('.toolbar [data-tool="route"]').click();
+      } else {
+        await map(page, size, `./?c=47.5,-4.3,10&trajet=${encodeURIComponent(ROUTE)}`);
+        await expect(page.locator('.plan:not(.departures)')).toBeVisible();
+      }
+      await page.waitForTimeout(300);
+      await shot(page, `done-${named(size)}-${under}`);
+      const done = page.locator('.tool-host').getByRole('button', { name: 'Terminer' });
+      const [b, host] = [await box(done), await box(page.locator('.tool-host'))];
+      expect(b.bottom).toBeLessThanOrEqual(host.bottom);
+      expect(await free(done)).toBe(true);
+      // Its list still scrolls to the end
+      expect(await page.locator('.tool-host').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+    });

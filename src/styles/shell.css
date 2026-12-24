@@ -696,6 +696,17 @@
   max-height: calc(100% - var(--timeline-height) - 9 * var(--space-3) - var(--attribution-clearance));
   overflow: auto;
 }
+/* The tool scrolls, not its frame: « Terminer » holds at the foot of what is seen. A phone has its sheet */
+@media (min-width: 768px) {
+  .tool-host:not(:empty) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .tool-host > * {
+    min-height: 0;
+  }
+}
 
 /* Notices */
 .notices {
