@@ -4,7 +4,16 @@ const h = vi.hoisted(() => ({ setUrl: vi.fn<(url: string, signal?: AbortSignal) 
 
 vi.mock('@openmeteo/weather-map-layer/gpu', () => ({
   WeatherGpuLayer: class {
+    map: { triggerRepaint(): void } | undefined;
     setUrl = h.setUrl;
+    onAdd(map: { triggerRepaint(): void }) {
+      this.map = map;
+    }
+    onRemove() {}
+    /** The library asks for the next picture at the end of each one. */
+    render() {
+      this.map!.triggerRepaint();
+    }
     setFadeMs() {}
     setOpacity() {}
     setSettings() {}
@@ -17,7 +26,7 @@ vi.mock('@openmeteo/weather-map-layer/gpu', () => ({
 import { WeatherLayer } from '../../src/layers/weather-layer';
 
 function fakeMap() {
-  return { addLayer: vi.fn(), removeLayer: vi.fn(), getLayer: vi.fn(() => undefined), getSource: vi.fn(), triggerRepaint: vi.fn() };
+  return { addLayer: vi.fn(), removeLayer: vi.fn(), getLayer: vi.fn(() => undefined), getSource: vi.fn(), triggerRepaint: vi.fn(), getContainer: () => document.body };
 }
 
 function make() {
@@ -190,5 +199,50 @@ describe('WeatherLayer: the part in view first', () => {
     warmed();
     await settle();
     expect(urls()).toEqual(['om://a#view', 'om://b#view']);
+  });
+});
+
+describe('WeatherLayer at rest', () => {
+  type Gpu = { onAdd(map: unknown, gl: unknown): void; render(gl: unknown, options: unknown): void; map: { triggerRepaint(): void } };
+  const SLOW = { count: 10, sizePx: 1, color: [1, 1, 1] as [number, number, number] };
+  function drawn() {
+    vi.useFakeTimers();
+    const { map, layer } = make();
+    const gpu = (map.addLayer.mock.calls[0] as unknown as [Gpu])[0];
+    gpu.onAdd(map, {});
+    return { map, layer, gpu };
+  }
+  afterEach(() => void vi.useRealTimers());
+
+  it('slow particles wait before they ask the map for another picture', () => {
+    const { map, layer, gpu } = drawn();
+    layer.setParticles(SLOW);
+    gpu.render({}, {});
+    expect(map.triggerRepaint).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(30);
+    expect(map.triggerRepaint).toHaveBeenCalledTimes(1);
+  });
+
+  it('rain, a fade without particles and a new field do not wait', () => {
+    const { map, layer, gpu } = drawn();
+    gpu.render({}, {});
+    expect(map.triggerRepaint).toHaveBeenCalledTimes(1);
+    layer.setParticles({ ...SLOW, mode: 'rain' });
+    gpu.render({}, {});
+    expect(map.triggerRepaint).toHaveBeenCalledTimes(2);
+    layer.setParticles(SLOW);
+    gpu.map.triggerRepaint();
+    expect(map.triggerRepaint).toHaveBeenCalledTimes(3);
+  });
+
+  it('a cleared layer that never held anything is left alone; one that did is emptied', async () => {
+    h.setUrl.mockResolvedValue(undefined);
+    const { map, layer } = make();
+    layer.clear();
+    expect(map.removeLayer).not.toHaveBeenCalled();
+    await layer.show('om://a');
+    layer.clear();
+    layer.clear();
+    expect(map.removeLayer).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,6 +6,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { WeatherGpuLayer, type GpuArrowConfig, type GpuContourStyle, type GpuParticleConfig } from '@openmeteo/weather-map-layer/gpu';
 import type { OmProtocolSettings } from '@openmeteo/weather-map-layer';
+import { mapCovered, ParticlePace } from './particle-pace';
 
 /** The part of a field in view, read and shown before the whole of it (see first-view.ts). */
 export interface FirstViewSource {
@@ -29,6 +30,54 @@ export interface WeatherLayerOptions {
 /** Repaint window after a swap: the 300 ms fade plus time to upload the field. */
 const NUDGE_MS = 1500;
 
+/** Fast enough for a missing picture to show: they fall across the screen in a second or two. */
+const isFast = (config: GpuParticleConfig) => config.mode === 'rain';
+
+/** The library's layer, which redraws the map without end while it has particles: here it asks at our pace. */
+class PacedGpuLayer extends WeatherGpuLayer {
+  private pace: ParticlePace | null = null;
+  private inFrame = false;
+  private frameStart = 0;
+  private moving: GpuParticleConfig | undefined;
+
+  override onAdd(map: MapLibreMap, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
+    const pace = new ParticlePace(() => map.triggerRepaint(), () => mapCovered(map.getContainer()));
+    this.pace = pace;
+    // The same map, but for the request made at the end of a picture
+    const paced = Object.create(map, {
+      triggerRepaint: {
+        value: () => {
+          if (!this.inFrame || !this.moving) return map.triggerRepaint();
+          pace.slow = !isFast(this.moving);
+          pace.next(this.frameStart);
+        }
+      }
+    }) as MapLibreMap;
+    super.onAdd(paced, gl);
+  }
+
+  override onRemove(): void {
+    this.pace?.stop();
+    this.pace = null;
+    super.onRemove();
+  }
+
+  override setParticles(config: GpuParticleConfig | undefined): void {
+    this.moving = config;
+    super.setParticles(config);
+  }
+
+  override render(...args: Parameters<WeatherGpuLayer['render']>): void {
+    this.inFrame = true;
+    this.frameStart = performance.now();
+    try {
+      super.render(...args);
+    } finally {
+      this.inFrame = false;
+    }
+  }
+}
+
 export class WeatherLayer {
   private gpu: WeatherGpuLayer | null;
   private fallbackUrl: string | null = null;
@@ -40,6 +89,8 @@ export class WeatherLayer {
   private partUrl: string | null = null;
   /** The rest of the field is being read: until it is swapped in, the part shown may follow the map. */
   private warming = false;
+  /** Something was asked of the layer since it was made: there may be something to empty. */
+  private used = false;
   private nudgeUntil = 0;
   private nudgeFrame = 0;
   private opacity = 1;
@@ -47,15 +98,14 @@ export class WeatherLayer {
 
   constructor(private map: MapLibreMap, private opts: WeatherLayerOptions) {
     this.id = opts.id;
-    this.gpu = new WeatherGpuLayer({
-      id: opts.id,
-      settings: opts.settings,
-      drawRaster: opts.drawRaster,
-      fadeMs: 300,
-      opacity: 1,
-      onFatalError: (e) => this.toFallback(e)
-    });
-    map.addLayer(this.gpu, opts.beforeId && map.getLayer(opts.beforeId) ? opts.beforeId : undefined);
+    this.gpu = this.addGpuLayer();
+  }
+
+  private addGpuLayer(): WeatherGpuLayer {
+    const { id, settings, drawRaster, beforeId } = this.opts;
+    const gpu = new PacedGpuLayer({ id, settings, drawRaster, fadeMs: 300, opacity: this.opacity, onFatalError: (e) => this.toFallback(e) });
+    this.map.addLayer(gpu, beforeId && this.map.getLayer(beforeId) ? beforeId : undefined);
+    return gpu;
   }
 
   get currentUrl(): string | null {
@@ -75,6 +125,7 @@ export class WeatherLayer {
   async show(url: string, force = false, onView?: () => void): Promise<void> {
     if (url === this.url && !force) return this.loading ?? undefined;
     this.url = url;
+    this.used = true;
     this.partUrl = null;
     this.abort?.abort();
     const abort = new AbortController();
@@ -175,9 +226,11 @@ export class WeatherLayer {
     // While the graphics context is lost there is no style: the layers are built again afterwards
     if (this.map.style === null) return;
     if (this.gpu) {
+      // Every hour of the wind clears the layers it does not use
+      if (!this.used) return;
+      this.used = false;
       this.map.removeLayer(this.id);
-      this.gpu = new WeatherGpuLayer({ id: this.id, settings: this.opts.settings, drawRaster: this.opts.drawRaster, fadeMs: 300, opacity: this.opacity, onFatalError: (e) => this.toFallback(e) });
-      this.map.addLayer(this.gpu, this.opts.beforeId && this.map.getLayer(this.opts.beforeId) ? this.opts.beforeId : undefined);
+      this.gpu = this.addGpuLayer();
     } else this.removeRaster();
   }
 
