@@ -48,7 +48,7 @@ class PacedGpuLayer extends WeatherGpuLayer {
       triggerRepaint: {
         value: () => {
           if (!this.inFrame || !this.moving) return map.triggerRepaint();
-          pace.slow = !isFast(this.moving);
+          pace.slow = !isFast(this.moving) && !map.isMoving();
           pace.next(this.frameStart);
         }
       }

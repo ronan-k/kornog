@@ -26,7 +26,7 @@ vi.mock('@openmeteo/weather-map-layer/gpu', () => ({
 import { WeatherLayer } from '../../src/layers/weather-layer';
 
 function fakeMap() {
-  return { addLayer: vi.fn(), removeLayer: vi.fn(), getLayer: vi.fn(() => undefined), getSource: vi.fn(), triggerRepaint: vi.fn(), getContainer: () => document.body };
+  return { addLayer: vi.fn(), removeLayer: vi.fn(), getLayer: vi.fn(() => undefined), getSource: vi.fn(), triggerRepaint: vi.fn(), getContainer: () => document.body, isMoving: vi.fn(() => false) };
 }
 
 function make() {
@@ -233,6 +233,14 @@ describe('WeatherLayer at rest', () => {
     layer.setParticles(SLOW);
     gpu.map.triggerRepaint();
     expect(map.triggerRepaint).toHaveBeenCalledTimes(3);
+  });
+
+  it('nothing waits while the map moves', () => {
+    const { map, layer, gpu } = drawn();
+    layer.setParticles(SLOW);
+    map.isMoving.mockReturnValue(true);
+    gpu.render({}, {});
+    expect(map.triggerRepaint).toHaveBeenCalledTimes(1);
   });
 
   it('a cleared layer that never held anything is left alone; one that did is emptied', async () => {
