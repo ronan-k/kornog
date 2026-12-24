@@ -462,6 +462,20 @@ describe('a stream against the boat in the Raz de Sein', () => {
     expect(calm.host.querySelector('[data-testid="route-navigate"]')!.classList.contains('btn--primary')).toBe(true);
     calm.close();
   });
+  it('the night alone over the limits is warned of once; with rough waves it keeps its own warning', async () => {
+    const night = await leaving(POINTS, '2026-12-24T01:00Z');
+    await until(() => night.host.querySelector('[data-testid="route-over-limits"]'));
+    const box = () => night.host.querySelector('[data-testid="route-over-limits"]')!;
+    expect(night.text('.plan__light')).toContain('du soleil');
+    expect(box().classList.contains('route__over--night')).toBe(true);
+    night.close();
+    waves = 4;
+    const rough = await leaving(POINTS, '2026-12-24T01:00Z');
+    await until(() => rough.host.querySelector('[data-testid="route-over-limits"]'));
+    expect(rough.host.querySelector('.route__over--night')).toBeNull();
+    rough.close();
+    waves = 0.5;
+  });
   it('the next right hours come first, before the weather that is over the limits', async () => {
     waves = 4;
     const t = await leaving(POINTS, '2026-12-24T10:00Z');

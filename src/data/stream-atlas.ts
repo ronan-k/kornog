@@ -112,7 +112,7 @@ export const NARROWS: Narrows[] = [
       spring: [[-142, -378], [-141, -387], [-113, -322], [-60, -179], [17, 27], [84, 238], [112, 361], [112, 374], [91, 311], [52, 187], [-5, 19], [-84, -203], [-136, -356]]
     }
   },
-  { name: L('Entrée du golfe du Morbihan', 'Gulf of Morbihan entrance'), lat: 47.548, lon: -2.918, reachKm: 10 },
+  { name: L('Entrée du golfe du Morbihan', 'Gulf of Morbihan entrance'), lat: 47.548, lon: -2.918, reachKm: 7 },
   { name: 'Passage de la Teignouse', lat: 47.46, lon: -3.08, reachKm: 6 },
   { name: 'Pertuis de Maumusson', lat: 45.8, lon: -1.23, reachKm: 6 },
   { name: L('Passes d’Arcachon', 'Arcachon entrance channels'), lat: 44.58, lon: -1.26, reachKm: 9 },

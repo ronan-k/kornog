@@ -872,8 +872,11 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
   /** The weather of a plan against the sailor's limits: said first, with the reason. */
   function verdictNode(o: RouteOption): HTMLElement {
-    const over = o.met ? planLimitsText(judge(o.met, limits()), limits(), units()) : null;
-    if (over) return h('div.state.state--error.route__over', { role: 'alert', 'data-testid': 'route-over-limits' }, over, ' ', limitsButton());
+    const judged = o.met ? judge(o.met, limits()) : null;
+    const over = judged && planLimitsText(judged, limits(), units());
+    // Said here, the night needs no second warning under it: the sun's times stay, in plain words
+    const nightOnly = judged?.breaches.length === 1 && judged.breaches[0] === 'night';
+    if (over) return h('div.state.state--error.route__over', { class: nightOnly ? 'route__over--night' : undefined, role: 'alert', 'data-testid': 'route-over-limits' }, over, ' ', limitsButton());
     const calm = o.met ? calmText(judge(o.met, limits()), limits(), units()) : null;
     if (calm) return h('p.route-verdict.route-verdict--calm', null, icon(ICONS.minus), h('span', null, h('strong', null, calm), ' ', limitsButton()));
     const own = ctx.settings.get().windowChosen;

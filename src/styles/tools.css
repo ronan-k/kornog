@@ -1119,6 +1119,12 @@
   background: var(--color-warning-soft);
   font-weight: var(--font-weight-bold);
 }
+.plan:has(.route__over--night) .plan__light--night {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: inherit;
+}
 .departures__choose {
   display: block;
   min-height: var(--touch-target);

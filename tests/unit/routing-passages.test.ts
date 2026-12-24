@@ -97,6 +97,13 @@ describe('crossings of the known passages', () => {
     expect([c.against, c.windAgainst]).toEqual([false, false]);
     expect(crossingText(c, hm)).toMatch(/^Entrée du golfe du Morbihan de \d\d:\d\d à \d\d:\d\d : courant fort possible, non connu de Kornog\. Consultez l’atlas du Shom\.$/);
   });
+  it('the bay of Quiberon is not the entrance of the gulf of Morbihan, Le Crouesty is', () => {
+    const names = (...pts: [number, number][]) => crossings(pts.map(([lat, lon], i) => ({ lat, lon, tMs: AGAINST + i * H })), calm).map((c) => c.name);
+    // La Trinité to Hoëdic goes by 4.5 km to the west
+    expect(names([47.557, -3.0], [47.53, -2.972], [47.34, -2.88])).toEqual([]);
+    expect(names([47.543, -2.905], [47.5, -2.92], [47.34, -2.88])).toContain('Entrée du golfe du Morbihan');
+    expect(names([47.6, -2.88], [47.548, -2.918], [47.5, -2.95])).toContain('Entrée du golfe du Morbihan');
+  });
   it('passing at the edge of its reach is not going through it', () => {
     // Out of Camaret to the west: the Goulet de Brest is 8 km away and stays behind
     const out = [{ lat: 48.277, lon: -4.596 }, { lat: 48.29, lon: -4.66 }, { lat: 48.22, lon: -4.72 }];
