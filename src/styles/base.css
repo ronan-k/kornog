@@ -40,6 +40,14 @@ a {
   box-shadow: var(--focus-halo);
 }
 
+/* Safari on iPhone enlarges the page when a field under 16 px is touched, and its edges leave the screen.
+   The text of the app is 15 px: said once here, above the size of each field. The race sets its own, larger. */
+@media (pointer: coarse) {
+  :root:root :is(input, select, textarea):not(.race-input, .race-select) {
+    font-size: max(16px, 1rem);
+  }
+}
+
 /* A box that scrolls sideways holds the words for screen readers inside it: they are placed in an
    absolute way, and outside it they would widen the sheet around the box */
 .tabs,
