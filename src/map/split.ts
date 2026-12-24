@@ -17,6 +17,7 @@ import { ICONS } from '../ui/icons';
 import { ModelPicker } from '../ui/model-picker';
 import { WEATHER_ANCHOR, loadBasemap, openBasemap, setPoleFade, type OpenedBasemap } from './basemap';
 import { basemapView } from './chart-view';
+import { rememberMapGlState } from './gl-state';
 import { watchBasemapTiles } from './tile-fallback';
 
 export class SplitView {
@@ -145,6 +146,7 @@ export class SplitView {
       pixelRatio: mapPixelRatio(),
       canvasContextAttributes: { antialias: smoothEdges() }
     });
+    rememberMapGlState(mapB);
     watchBasemapTiles(mapB);
     try {
       await new Promise<void>((r) => {

@@ -15,6 +15,7 @@ import { lightMode, mapPixelRatio, smoothEdges } from '../boot-guard';
 import type { Store } from '../state/store';
 import { addChartProtocols } from '../layers/chart-tiles';
 import { basemapView } from './chart-view';
+import { rememberMapGlState } from './gl-state';
 import { setWaterMap } from './water-tiles';
 import { openBasemap, setPoleFade } from './basemap';
 import { watchBasemapTiles } from './tile-fallback';
@@ -59,6 +60,7 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
     canvasContextAttributes: { antialias: smoothEdges() },
     ...(lightMode() ? { maxTileCacheSize: 20 } : {})
   });
+  rememberMapGlState(map);
   watchBasemapTiles(map);
   setWaterMap(map);
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: L('Données météo <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>', 'Weather data <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>') }), 'bottom-left');

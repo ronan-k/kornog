@@ -30,6 +30,9 @@ const { maps, controllers, pending, FakeMap, FakeController } = vi.hoisted(() =>
     getBearing() {
       return 0;
     }
+    getCanvas() {
+      return { getContext: () => null };
+    }
     getPitch() {
       return 0;
     }
