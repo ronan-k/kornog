@@ -39,13 +39,46 @@ const DEBOUNCE_MS = 250;
 const NUM = String.raw`(-?\d{1,3}(?:[.,]\d+)?)`;
 const COORDS = new RegExp(String.raw`^\s*${NUM}\s*[,;\s]\s*${NUM}\s*$`);
 
-/** « 45.76, 4.84 », « 45,76 4,84 » or « 45,76; 4,84 » as latitude then longitude, or null. */
+/** « 47°34,12 », « 47 34 12 » or « 47.57 » in degrees; null when a part is out of its range. */
+function angle(text: string): number | null {
+  if (!/^-?\d[\d.,°º'′’"″”\s]*$/.test(text)) return null;
+  const parts = (text.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => n.replace(',', '.'));
+  // Only the last one may have decimals
+  if (parts.length > 3 || parts.slice(0, -1).some((n) => n.includes('.'))) return null;
+  const [d, m = 0, s = 0] = parts.map(Number);
+  return m >= 60 || s >= 60 ? null : (text.startsWith('-') ? -1 : 1) * (d + m / 60 + s / 3600);
+}
+
+/** The two halves of a position in degrees and minutes, told apart by their letters or else by their degree signs. */
+function halves(text: string): [string, string] | null {
+  const m = /^[NSEWO]/i.test(text) ? /^([NSEWO][^NSEWO]+)([NSEWO][^NSEWO]+)$/i.exec(text) : (/^([^NSEWO]+[NSEWO])([^NSEWO]+[NSEWO])$/i.exec(text) ?? /^([^NSEWO]+?[\s,;])\s*(-?\d{1,3}\s*[°º][^°º]*)$/i.exec(text));
+  return m && [m[1], m[2]].map((h) => h.replace(/^[\s,;]+|[\s,;]+$/g, '')) as [string, string] | null;
+}
+
+/**
+ * « 45.76, 4.84 », « 45,76 4,84 » or « 45,76; 4,84 » as latitude then longitude, or a position as on a
+ * chart: « 47°34,12′ N, 2°52,5′ O », « 47 34.12 N 2 52.5 W ». Null when it is neither.
+ */
 export function parseCoordinates(text: string): { lat: number; lon: number } | null {
   const m = COORDS.exec(text);
-  if (!m) return null;
-  const lat = Number(m[1].replace(',', '.'));
-  const lon = Number(m[2].replace(',', '.'));
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  let lat: number | null = null;
+  let lon: number | null = null;
+  if (m) [lat, lon] = [m[1], m[2]].map((n) => Number(n.replace(',', '.')));
+  else {
+    const two = halves(text.trim());
+    if (!two) return null;
+    const letters = two.map((h) => /[NSEWO]/i.exec(h)?.[0].toUpperCase() ?? '');
+    const values = two.map((h, i) => {
+      const v = angle(h.replace(/[NSEWO]/i, '').trim());
+      if (v === null || !letters[i]) return v;
+      // A letter says the side: a minus sign as well would say it twice
+      return v < 0 ? null : 'SWO'.includes(letters[i]) ? -v : v;
+    });
+    const north = letters.map((l) => 'NS'.includes(l));
+    if (letters[0] && north[0] === north[1]) return null;
+    [lat, lon] = letters[0] && north[1] ? [values[1], values[0]] : values;
+  }
+  if (lat === null || lon === null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   return { lat, lon };
 }
 
