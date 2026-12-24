@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Kornog, carte météo libre</title>
+    <meta name="description" content="Carte météo animée, prévisions heure par heure sur 16 jours, ensembles et comparaison de modèles, à partir de données ouvertes." />
+    <meta name="theme-color" content="#12354e" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./icons/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta property="og:title" content="Kornog, carte météo libre pour la voile" />
+    <meta property="og:description" content="Carte météo animée, gratuite et open source, pensée pour les marins : vent, mer, marée, fenêtre météo, routage." />
+    <meta property="og:image" content="https://ronan-k.github.io/kornog/icons/icon-512.png" />
+    <meta property="og:url" content="https://ronan-k.github.io/kornog/" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="preconnect" href="https://openmeteo.s3.amazonaws.com" crossorigin />
+    <script>
+      /* The weather comes from far away: ask for the runs, and for the size of the files that may be
+         shown first, before the code has arrived. src/data/early.ts goes on from here. */
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search), model = q.get('modele'), layer = q.get('couche');
+          if (!navigator.onLine || (model && model.indexOf('ecmwf_ifs') !== 0) || (layer && !model && layer !== 'wind')) return;
+          var base = 'https://openmeteo.s3.amazonaws.com/data_spatial/ecmwf_ifs025/', H = 3600000;
+          var early = (window.__kornogEarly = { runs: {}, sizes: {} });
+          var asked = (early.runs[base + 'latest.json'] = fetch(base + 'latest.json', { cache: 'no-cache' }));
+          asked.catch(function () {});
+          var now = Date.now(), at = q.get('t') ? Date.parse(q.get('t')) : now;
+          /* Steps are 3 hours apart and the earlier of two equally near is shown */
+          var valid = new Date(Math.ceil(at / (3 * H) - 0.5) * 3 * H).toISOString();
+          /* A run is published 7 to 9 hours after its hour: the newest is one of these two */
+          for (var i = 0; i < 2; i++) {
+            var run = new Date((Math.floor((now - 7 * H) / (6 * H)) - i) * 6 * H).toISOString();
+            (function (url) {
+              early.sizes[url] = fetch(url, { method: 'HEAD' }).then(
+                function (r) { return r.ok ? Number(r.headers.get('content-length')) || null : null; },
+                function () { return null; }
+              );
+            })(base + run.slice(0, 10).replace(/-/g, '/') + '/' + run.slice(11, 13) + '00Z/' + valid.slice(0, 13) + '00.om');
+          }
+        } catch (e) { /* the app asks by itself */ }
+      })();
+    </script>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <style>.boot{padding:calc(12px + env(safe-area-inset-top)) 12px;color:#0c2234;background:#c3d6e4;font:15px/1.5 system-ui,sans-serif;position:fixed;inset:0}.boot p{background:#fff;border-radius:8px;align-items:center;gap:12px;width:-moz-fit-content;width:fit-content;margin:0;padding:7px 16px 7px 8px;display:flex}.boot img{width:30px;height:30px}@media (prefers-color-scheme:dark){.boot{color:#e8f0f6;background:#12303f}.boot p{background:#0d2434}}</style>
+    <script type="module" crossorigin src="./assets/index-Cb2qM8E3.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Ub07qAMS.css">
+    <link rel="modulepreload" crossorigin href="./assets/map-part-CAIMHXqm.js">
+    <link rel="modulepreload" crossorigin href="./assets/om_file_format.web-Nf33vVmP.js">
+    <link rel="preload" as="fetch" crossorigin href="./assets/om_file_format.web-0psmNcBl.wasm">
+    <meta name="kornog-files" content="./assets/index-Cb2qM8E3.js ./assets/availability-BSZa-CIG.js ./assets/block-cache-lr8xS76B.js ./assets/dist-Cn2DB4nB.js ./assets/first-view-cFv2Y8Qt.js ./assets/map-part-CAIMHXqm.js ./assets/map-wind-DCQ9t-1-.js ./assets/nearest-sea-CMo769qf.js ./assets/om_file_format.web-Nf33vVmP.js ./assets/point-read-Duf4d21y.js ./assets/skewt-BHCg7oHu.js ./assets/ui-Dp8rnoCG.js ./assets/uplot-capped-BP_FrXlJ.js ./assets/atkinson-hyperlegible-next-latin-ext-wght-normal-C6vrW8VD.woff2 ./assets/atkinson-hyperlegible-next-latin-wght-normal-BcXVPD7q.woff2 ./assets/index-Ub07qAMS.css ./assets/isochrone.worker-BR1XgwT1.js ./assets/map-part-CmxYA_5m.css ./assets/maplibre-gl-worker-twojjfEQ.mjs ./assets/om_file_format.web-0psmNcBl.wasm ./assets/ui-89-jlxmW.css ./assets/uplot-capped-CnsZ1jie.css ./assets/water.worker-DPJS_kUB.js ./assets/worker-DXyYyU6a.js">
+  </head>
+  <body>
+    <div id="app">
+      <div class="boot"><p><img src="./favicon.svg" alt="" /><span>Chargement de Kornog… <span lang="en">Loading…</span></span></p></div>
+      <noscript><style>.boot{display:none}</style><p>Kornog a besoin de JavaScript pour afficher la carte météo.</p><p lang="en">Kornog needs JavaScript to show the weather map.</p></noscript>
+    </div>
+  </body>
+</html>
