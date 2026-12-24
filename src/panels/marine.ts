@@ -204,11 +204,8 @@ async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, 
 
   const outside = wavesOutside(place.lat, place.lon);
   if (outside) body.append(h('p.today__outside', { role: 'note' }, outside));
-  drawBulletin(ctx, place, d, body, time, zone);
+  // What the tab is opened for first: the tide, the stream, the waves
   await drawTide(ctx, place, d, body, charts, time, zone, sync);
-  sill.draw(zone.tz);
-  body.append(sill.el);
-  body.append(createObservedLevel(ctx, place, {}, zone.tz));
   await drawStream(place, body, charts, zone, prefs);
 
   const hExt = extent(get('wave_height'));
@@ -235,6 +232,10 @@ async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, 
     pExt ? L(`Période de ${num(pExt[0], 0)} à ${num(pExt[1], 0)} s.`, `Period from ${num(pExt[0], 0)} to ${num(pExt[1], 0)} s.`) : L('Pas de données de période.', 'No period data.'),
     hasData(d.hourly.swell_wave_direction) ? { key: 'swell_wave_direction', convention: 'from', label: L('Provenance de la houle', 'Swell from') } : undefined
   );
+  drawBulletin(ctx, place, d, body, time, zone);
+  sill.draw(zone.tz);
+  body.append(sill.el);
+  body.append(createObservedLevel(ctx, place, {}, zone.tz));
   const sst = extent(get('sea_surface_temperature'));
   await draw(
     L('Température de la mer', 'Sea temperature'),
@@ -295,7 +296,7 @@ function drawBulletin(ctx: AppContext, place: { lat: number; lon: number }, d: M
     h(
       'section.sea-bulletin',
       { 'aria-labelledby': 'sea-bulletin-title' },
-      h('div.chart__head', null, h('h3.chart__title#sea-bulletin-title', null, L('Bulletin pour la voile', 'Sailing summary'))),
+      h('div.chart__head', null, h('h3.chart__title', { id: 'sea-bulletin-title' }, L('Bulletin pour la voile', 'Sailing summary'))),
       h('p.chart__summary', null, summary),
       officialNote(L('Ce résumé est calculé, ce n’est pas un avis. Avant de sortir, lisez le', 'This summary is computed: it is not an official warning. Before you go out, read the')),
       h(

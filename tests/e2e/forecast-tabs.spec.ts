@@ -130,3 +130,19 @@ test('phone: « Quand sortir ? » shows the best window without scrolling', asyn
   });
   expect(covered).toBe(false);
 });
+
+test('phone: the sea tab opens on the tide, then the waves, before the summary that is mostly wind', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page);
+  await page.goto('./?pt=48.3,-4.75,sea');
+  await expect(page.locator('.sea-bulletin')).toBeAttached();
+  await expect(page.getByRole('heading', { name: 'Température de la mer' })).toBeAttached();
+  // The tab is drawn again when the wind comes after the sea: the order is that of the last drawing
+  const order = async () => {
+    const titles = await page.locator('.point-panel h3.chart__title').allTextContents();
+    return ['Marée', 'Hauteur des vagues', 'Bulletin'].map((t) => titles.findIndex((x) => x.startsWith(t)));
+  };
+  await expect.poll(async () => { const [tide, waves, summary] = await order(); return tide === 0 && waves > 0 && waves < summary; }).toBe(true);
+  await expect(page.getByRole('heading', { name: /^Marée/ }).first()).toBeInViewport();
+  await expect(page.getByRole('region', { name: 'Bulletin pour la voile', exact: true })).toBeAttached();
+});
