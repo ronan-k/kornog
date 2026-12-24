@@ -152,7 +152,14 @@ export function createRouteFields({ ctx, known, onChange, onEditing }: RouteFiel
       onEditing('map');
       return;
     }
-    if (c.kind === 'here') return void locate(i).then((ok) => ok && next());
+    if (c.kind === 'here') {
+      // Drawn again while the finger is still there, a field with the focus would open the keyboard
+      if (matchMedia('(pointer: coarse)').matches) {
+        input.blur();
+        active = null;
+      }
+      return void locate(i).then((ok) => ok && next());
+    }
     fill(i, { ...c.point! });
     next();
   }
