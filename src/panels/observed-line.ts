@@ -17,10 +17,12 @@ export interface ObservedLineDeps {
   visible?: (el: HTMLElement) => boolean;
 }
 
-export function fillObservedLine(el: HTMLElement, ctx: AppContext, place: { lat: number; lon: number }, deps: ObservedLineDeps = {}): void {
+/** Returns what stops it; a line taken off the page without it stops at its next turn. */
+export function fillObservedLine(el: HTMLElement, ctx: AppContext, place: { lat: number; lon: number }, deps: ObservedLineDeps = {}): () => void {
   const near = deps.near ?? nearestFreshObservation;
   const visible = deps.visible ?? ((e) => !document.hidden && (e.checkVisibility?.({ contentVisibilityAuto: false }) ?? true));
   let shown: NearStation | null = null;
+  let stopped = false;
 
   const draw = () => {
     clear(el);
@@ -30,15 +32,21 @@ export function fillObservedLine(el: HTMLElement, ctx: AppContext, place: { lat:
     el.append(h('strong', null, L(`Observé ${formatValue(shown.speed, 'speed', units)}${gust}`, `Observed ${formatValue(shown.speed, 'speed', units)}${gust}`)), ` · ${shown.name}, ${kilometres(shown.km)}, ${age(shown.ageS)}`);
   };
   const load = async () => {
-    shown = await near(place.lat, place.lon);
+    const found = await near(place.lat, place.lon);
+    if (stopped) return;
+    shown = found;
     draw();
   };
   const stopSettings = ctx.settings.subscribe?.(draw);
   const timer = setInterval(() => {
-    if (!el.isConnected) {
-      clearInterval(timer);
-      stopSettings?.();
-    } else if (visible(el)) void load();
+    if (!el.isConnected) stop();
+    else if (visible(el)) void load();
   }, REFRESH_MS);
+  const stop = () => {
+    stopped = true;
+    clearInterval(timer);
+    stopSettings?.();
+  };
   void load();
+  return stop;
 }

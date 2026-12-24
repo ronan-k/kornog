@@ -351,12 +351,13 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     onDay: (d) => showDay(d.at, d.day, d.day === dayKey(Date.now() / 1000, d.zone) ? null : d.at),
     changes: changes.el, provenance: [changesNote, table.provenance, sourceNote]
   });
-  fillObservedLine(today.observed, ctx, place);
+  const stopObservedLine = fillObservedLine(today.observed, ctx, place);
+  const observed = createObserved(ctx, place);
   const win = new TimeWindow('48h');
   const bar = createZoomBar(win);
   const content = h('div.tab-content');
   const graphs = h('section.forecast-charts', { 'aria-label': L('Graphiques', 'Graphs') }, bar.el, content);
-  const main = h('div.forecast', null, today.el, table.el, createObserved(ctx, place).el, strip, air, graphs);
+  const main = h('div.forecast', null, today.el, table.el, observed.el, strip, air, graphs);
   el.append(banner, problem, main);
   /** Rewrites the wind card's « at the displayed hour » sentence. */
   let windSentence: (() => void) | null = null;
@@ -660,6 +661,8 @@ export function createForecastTab(ctx: AppContext, place: { lat: number; lon: nu
     destroy: () => {
       disposed = true;
       if (mapWind) mapWind.destroy();
+      stopObservedLine();
+      observed.destroy();
       stopKept?.();
       stopTime();
       stopPalette();
