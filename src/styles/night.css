@@ -37,3 +37,26 @@ html[data-night='on']:not([data-theme='dark']) .chrome .uplot canvas {
 html[data-night='on'] :is(.dialog, .picker) {
   filter: grayscale(1) sepia(1) saturate(6) hue-rotate(-50deg) brightness(0.75);
 }
+/* The messages of the app and the anchor alarm stand on the page itself, over the three screens and over their
+   veil: red on black by themselves. The alarm still beats, by its frame. */
+html:is([data-night='on'], [data-race-night]) :is(.notices, .anchor-alarm) {
+  color-scheme: dark;
+  --color-surface-solid: var(--cockpit-tile);
+  --color-surface: var(--cockpit-tile);
+  --color-surface-hover: var(--cockpit-skeleton);
+  --color-text: var(--cockpit-fg);
+  --color-text-muted: var(--cockpit-fg);
+  --color-accent: var(--cockpit-fg);
+  --color-focus: var(--cockpit-focus);
+  --color-border: var(--cockpit-line);
+  --color-warning: var(--cockpit-fg);
+  --color-warning-soft: transparent;
+  --color-danger: var(--cockpit-fg);
+  --color-danger-soft: transparent;
+  color: var(--cockpit-fg);
+}
+html:is([data-night='on'], [data-race-night]) :is(.notices, .anchor-alarm) .btn {
+  background: var(--cockpit-bg);
+  border: 2px solid var(--cockpit-line);
+  color: var(--cockpit-fg);
+}

@@ -226,3 +226,70 @@ at([[1400, 900], [1000, 700]], (size) => {
     expect(gap(await credits(page), await box(page.locator('.point-panel')))).toBeGreaterThanOrEqual(0);
   });
 });
+
+/* ---------------------------------------------------------------- the anchor alarm over another screen */
+
+/** Share of the pixels of an element that would dazzle at night: anything else than red. */
+async function dazzle(page: Page, l: Locator): Promise<number> {
+  const png = await l.screenshot({ animations: 'disabled' });
+  return page.evaluate(async (data) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const c = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    c.drawImage(image, 0, 0);
+    const d = c.getImageData(0, 0, image.width, image.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 150 || d[i + 2] > 150) n++;
+    return n / (d.length / 4);
+  }, png.toString('base64'));
+}
+
+at([[390, 844], [320, 568], [844, 390], [1400, 900]], (size) => {
+  for (const where of ['navigation', 'race', 'cockpit'] as const)
+    test(`the anchor alarm over the ${where}, ${named(size)}: read, red at night, and silenced`, async ({ page, context }) => {
+      await page.addInitScript((a) => localStorage.setItem('kornog.anchor', JSON.stringify(a)), { lat: 47.6, lon: -4.3, radiusM: 50, setAt: Date.now() });
+      const night = where === 'race' ? page.getByTestId('race-night') : page.getByTestId(where === 'cockpit' ? 'cockpit' : 'nav-hud').getByRole('button', { name: 'Mode nuit', includeHidden: true });
+      if (where === 'navigation') await sail(page, size);
+      else {
+        await map(page, size);
+        await page.getByTestId('live-position').first().evaluate((e: HTMLElement) => e.click());
+        await page.waitForTimeout(500);
+        if (where === 'race') await page.getByTestId('race-open').first().evaluate((e: HTMLElement) => e.click());
+        else await page.keyboard.press('c');
+      }
+      await context.setGeolocation({ ...START, latitude: 47.598 });
+      await page.waitForTimeout(1500);
+      await context.setGeolocation({ ...START, latitude: 47.5979 });
+      const alarm = page.getByTestId('anchor-alarm');
+      const silence = alarm.getByRole('button', { name: 'Couper l’alarme' });
+      await expect(alarm).toBeVisible();
+      await expect(alarm).toContainText('Chasse');
+      await shot(page, `alarm-${where}-${size[0]}`);
+      // The sign beside its words, the whole no higher than it must be
+      const [sign, words] = [await box(alarm.locator('svg').first()), await box(alarm.locator('span').first())];
+      expect(sign.right).toBeLessThanOrEqual(words.left);
+      expect((await box(alarm)).height).toBeLessThan(size[0] === 320 ? 125 : 90);
+      expect(await free(silence)).toBe(true);
+      expect((await box(silence)).height).toBeGreaterThanOrEqual(44);
+
+      await night.evaluate((e: HTMLElement) => e.click());
+      await page.waitForTimeout(400);
+      await shot(page, `alarm-${where}-${size[0]}-night`);
+      expect(await dazzle(page, alarm)).toBeLessThan(0.002);
+      await silence.click();
+      await expect(alarm).toBeHidden();
+    });
+});
+
+for (const where of ['navigation', 'race', 'cockpit'] as const)
+  test(`a warning of the app over the ${where} is red at night`, async ({ page }) => {
+    if (where === 'navigation') await sail(page, [390, 844]);
+    else await map(page, [390, 844]);
+    if (where === 'race') await page.getByTestId('race-open').first().evaluate((e: HTMLElement) => e.click());
+    if (where === 'cockpit') await page.keyboard.press('c');
+    const night = where === 'race' ? page.getByTestId('race-night') : page.getByTestId(where === 'cockpit' ? 'cockpit' : 'nav-hud').getByRole('button', { name: 'Mode nuit', includeHidden: true });
+    await night.evaluate((e: HTMLElement) => e.click());
+    await page.locator('.notices').evaluate((el) => el.insertAdjacentHTML('beforeend', '<div class="notice notice--warning" id="probe"><span>Vent : prévision indisponible</span></div>'));
+    await page.waitForTimeout(500);
+    await shot(page, `warning-${where}-night`);
+    expect(await dazzle(page, page.locator('#probe'))).toBeLessThan(0.002);
+  });

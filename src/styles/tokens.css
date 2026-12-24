@@ -305,7 +305,7 @@
 
 /* Cockpit night mode: red on black keeps the night vision. Only reds, no blue or white. */
 .cockpit[data-night='true'],
-:root:has(:is(.cockpit, .nav-hud)[data-night='true']:not([hidden])) .notices,
+:root:is([data-night='on'], [data-race-night]) :is(.notices, .anchor-alarm),
 .nav-hud[data-night='true'],
 .race[data-night='true'] {
   --cockpit-bg: #000000;
