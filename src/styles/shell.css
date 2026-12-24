@@ -720,6 +720,7 @@
   gap: var(--space-2);
   width: min(520px, calc(100% - 2 * var(--space-3)));
   pointer-events: none;
+  container: notices / inline-size;
 }
 .notice {
   display: flex;
@@ -746,8 +747,26 @@
   font-size: var(--font-size-sm);
 }
 .notice__action {
-  min-height: 36px;
+  min-height: max(36px, var(--touch-target));
   color: var(--color-accent);
+}
+/* A narrow phone, or large text: what to do goes under the words, the cross stays beside them */
+@container notices (max-width: 20rem) {
+  .notice {
+    flex-wrap: wrap;
+    gap: 0 min(var(--space-2), 8px);
+    padding: min(var(--space-2), 8px);
+  }
+  .notice__text {
+    flex: 1 1 50%;
+    min-width: 0;
+  }
+  .notice__action {
+    order: 1;
+    flex: 1 1 100%;
+    min-width: 0;
+    white-space: normal;
+  }
 }
 
 /* Split view: a second map revealed like a curtain on the right */

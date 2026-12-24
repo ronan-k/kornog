@@ -130,6 +130,26 @@
 }
 .live__head > :is(.live__grid, .live__status) {
   flex: 1;
+  min-width: 0;
+}
+/* Large text on a phone: the figures one under the other, whole, beside the anchor and the fold */
+.live__head {
+  container: live-head / inline-size;
+}
+@container live-head (max-width: 19rem) {
+  .live__head > .live__grid {
+    gap: min(var(--space-3), 12px);
+  }
+  .live__head .live__value {
+    font-size: var(--font-size-lg);
+    white-space: nowrap;
+  }
+}
+@container live-head (max-width: 13rem) {
+  .live__head > .live__grid {
+    flex-direction: column;
+    gap: 0;
+  }
 }
 /* The figures, or why there are none */
 .live[data-gps='active'] .live__status,

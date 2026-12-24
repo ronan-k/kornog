@@ -269,6 +269,9 @@ at([[390, 844], [320, 568], [844, 390], [1400, 900]], (size) => {
       expect(sign.right).toBeLessThanOrEqual(words.left);
       expect((await box(alarm)).height).toBeLessThan(size[0] === 320 ? 125 : 90);
       expect(await free(silence)).toBe(true);
+      // The speed and the course beside the anchor: « 14,4 nd » on one line
+      if (where === 'navigation')
+        for (const v of await page.locator('.live__value:visible').all()) expect(await v.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().height / parseFloat(getComputedStyle(e).fontSize); })).toBeLessThan(1.9);
       expect((await box(silence)).height).toBeGreaterThanOrEqual(44);
 
       await night.evaluate((e: HTMLElement) => e.click());
@@ -336,4 +339,35 @@ test('navigation reduced: no hour of arrival is given when a stream makes it unr
   await expect(hud.getByText('Arrivée', { exact: true })).toBeVisible();
   await expect(hud.getByText(/Arrivée non fiable/)).toBeVisible();
   await shot(page, 'arrival-full');
+});
+
+/* ---------------------------------------------------------------- the messages and « Ma position » in large text */
+
+at([[320, 568, true], [390, 844, true], [320, 568]], (size) => {
+  test(`a message with something to do and « Ma position » stay whole, ${named(size)}`, async ({ page }) => {
+    await sail(page, size);
+    // The page closed under way: the route is offered again
+    await page.goto('./?c=47.6,-4.3,11');
+    const notice = page.locator('.notice').filter({ hasText: 'Navigation interrompue' });
+    await expect(notice).toBeVisible();
+    await page.waitForTimeout(400);
+    await shot(page, `message-${named(size)}`);
+    const b = await box(notice);
+    for (const l of ['.notice__text', '.notice__action', '.notice__close']) {
+      const x = await box(notice.locator(l));
+      expect(x.left, l).toBeGreaterThanOrEqual(b.left);
+      expect(x.right, l).toBeLessThanOrEqual(b.right);
+    }
+    // Words enough on a line to be read at a glance
+    expect((await box(notice.locator('.notice__text'))).width).toBeGreaterThan(b.width * 0.45);
+    for (const n of await page.locator('.notice__close').all()) await n.evaluate((e: HTMLElement) => e.click());
+
+    await page.getByTestId('live-position').first().evaluate((e: HTMLElement) => e.click());
+    const live = page.locator('.live');
+    await expect(live.getByTestId('live-sog')).toBeVisible();
+    await page.waitForTimeout(400);
+    await shot(page, `live-${named(size)}`);
+    const l = await box(live);
+    for (const icon of await live.locator('.live__icon:visible').all()) expect((await box(icon)).right).toBeLessThanOrEqual(l.right);
+  });
 });
