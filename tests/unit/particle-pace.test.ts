@@ -79,6 +79,22 @@ describe('pace of the particles', () => {
     expect(map.during(2000)).toBeGreaterThan(20);
   });
 
+  it('a hidden page asks nothing; the map moves again when it comes back', () => {
+    const map = moving(true);
+    map.draw();
+    map.cover(true);
+    map.during(1000);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(1);
+    expect(vi.getTimerCount()).toBe(0);
+    map.cover(false);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(map.during(200)).toBeGreaterThan(3);
+    hidden.mockRestore();
+  });
+
   it('once stopped, nothing is left running', () => {
     const map = moving(true);
     map.draw();
@@ -93,26 +109,54 @@ describe('pace of the particles', () => {
 });
 
 describe('whether the map is covered', () => {
-  const host = document.createElement('main');
-  const inside = document.createElement('canvas');
-  const sheet = document.createElement('div');
-  host.append(inside);
-  host.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 844, right: 390, bottom: 844 }) as DOMRect;
-  const topmost = (at: (x: number, y: number) => Element | null) => Object.assign(document, { elementFromPoint: at });
-  afterEach(() => void delete (document as Partial<Document>).elementFromPoint);
+  const FULL = [0, 0, 390, 844];
+  const box = (el: Element, [left, top, width, height]: number[]) => (el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect);
+  const make = (parent: Element, background: string, at = FULL) => {
+    const el = document.createElement('div');
+    el.style.background = background;
+    box(el, at);
+    parent.append(el);
+    return el;
+  };
+  let host: Element;
+  let canvas: Element;
+  /** What the browser finds under a point, topmost first. */
+  const under = (at: (x: number, y: number) => Element[]) => Object.assign(document, { elementsFromPoint: at });
+  beforeEach(() => {
+    document.body.replaceChildren();
+    document.body.style.background = 'rgb(255, 255, 255)';
+    host = make(document.body, 'rgb(200, 220, 240)');
+    canvas = make(host, '');
+  });
+  afterEach(() => void delete (document as Partial<Document>).elementsFromPoint);
 
   it('is not while a part of it is in sight', () => {
-    topmost((_, y) => (y < 380 ? inside : sheet));
+    const sheet = make(document.body, 'rgb(255, 255, 255)', [0, 380, 390, 464]);
+    under((_, y) => (y < 380 ? [canvas, host] : [sheet, canvas, host]));
     expect(mapCovered(host)).toBe(false);
   });
-  it('is under a sheet at full height', () => {
-    topmost((_, y) => (y < 67 ? inside : sheet));
+  it('is under a sheet at full height, whatever is written on it', () => {
+    const sheet = make(document.body, 'rgb(255, 255, 255)', [0, 67, 390, 777]);
+    const words = make(sheet, '');
+    under((_, y) => (y < 67 ? [canvas, host] : [words, sheet, canvas, host]));
     expect(mapCovered(host)).toBe(true);
   });
-  it('is not when the browser cannot tell', () => {
-    topmost(() => null);
+  it('is not under something one sees through, like the lock of the screen in a race', () => {
+    for (const background of ['', 'rgba(12, 34, 52, 0.45)']) {
+      const lock = make(document.body, background);
+      under(() => [lock, canvas, host]);
+      expect(mapCovered(host)).toBe(false);
+    }
+  });
+  it('is not around a window: the browser finds the window there, and no longer the map', () => {
+    const dialog = make(document.body, 'rgb(255, 255, 255)', [100, 300, 190, 200]);
+    under(() => [dialog, document.body, document.documentElement]);
     expect(mapCovered(host)).toBe(false);
-    delete (document as Partial<Document>).elementFromPoint;
+  });
+  it('is not when the browser cannot tell', () => {
+    under(() => []);
+    expect(mapCovered(host)).toBe(false);
+    delete (document as Partial<Document>).elementsFromPoint;
     expect(mapCovered(host)).toBe(false);
   });
 });
