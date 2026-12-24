@@ -1473,6 +1473,17 @@ input[type='file']::file-selector-button {
 /* ---------- Text at 200 %: rows wrap instead of running off the screen ---------- */
 :root[data-compact] .bottom__actions {
   flex-wrap: wrap;
+  container: bottom-actions / inline-size;
+}
+/* The words before the drawings: both doors stay on one line, and the map under them is seen */
+@container bottom-actions (max-width: 14rem) {
+  :root[data-compact] .bottom__actions .btn:not(.details-btn) {
+    min-width: 0;
+    padding-inline: min(var(--space-2), 8px);
+  }
+  :root[data-compact] .bottom__actions .btn:not(.details-btn) > .icon {
+    display: none;
+  }
 }
 :root[data-compact] .timeline__readout {
   overflow-wrap: break-word;

@@ -4,7 +4,7 @@ import { ChartOverlays, type DepthState } from '../../src/layers/chart-overlays'
 import { SEAMARKS_LAYER } from '../../src/layers/seamarks';
 import { CHART_DEPTHS, CHART_UNREAD, LAND_VEIL, SEAMARKS_ANCHOR, loadBasemap } from '../../src/map/basemap';
 import { DEFAULT_STATE, Store } from '../../src/state/store';
-import { ChartKey, coastNote, depthNote } from '../../src/ui/chart-key';
+import { CHART_WARNING, ChartKey, coastNote, depthNote } from '../../src/ui/chart-key';
 import { depthLabel } from '../../src/ui/probe';
 
 const raw = { version: 8, sources: { openmaptiles: { type: 'vector', url: 'x' } }, layers: [{ id: 'water', type: 'fill', source: 'openmaptiles', 'source-layer': 'water' }] } as unknown as StyleSpecification;
@@ -328,5 +328,37 @@ describe('coast of the chart when basemap tiles fail', () => {
     new ChartOverlays({ store, settings: { dark: () => false }, connectivity } as never, m.map as never);
     online('online');
     expect(setUrl).toHaveBeenCalledWith('x');
+  });
+});
+
+describe('the key folds', () => {
+  const root = document.documentElement;
+  const build = () => new ChartKey({ store: new Store({ ...DEFAULT_STATE, layer: 'chart' }), announce: () => undefined } as never, { subscribe: (l: (s: DepthState) => void) => (l({ kind: 'ok', spacingM: 115 }), () => undefined) } as never).el;
+  const toggle = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('[data-testid="chart-key-toggle"]')!;
+  afterEach(() => {
+    root.removeAttribute('data-compact');
+    root.style.fontSize = '';
+  });
+
+  it('starts open on a computer, folded on a phone and in large text', () => {
+    expect(toggle(build()).getAttribute('aria-expanded')).toBe('true');
+    root.setAttribute('data-compact', '');
+    expect(toggle(build()).getAttribute('aria-expanded')).toBe('false');
+    root.removeAttribute('data-compact');
+    root.style.fontSize = '32px';
+    expect(toggle(build()).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('says once that it is no official chart, folded or open, and the whole warning when open', () => {
+    root.setAttribute('data-compact', '');
+    const el = build();
+    const said = () => el.textContent!.split('pas une carte marine officielle').length - 1;
+    expect(said()).toBe(1);
+    expect(el.querySelector<HTMLElement>('.chart-key__more')!.hidden).toBe(true);
+    toggle(el).click();
+    expect(toggle(el).getAttribute('aria-expanded')).toBe('true');
+    expect(el.querySelector<HTMLElement>('.chart-key__more')!.hidden).toBe(false);
+    expect(said()).toBe(1);
+    expect(el.querySelector('.chart-key__warning')!.textContent).toBe(CHART_WARNING);
   });
 });

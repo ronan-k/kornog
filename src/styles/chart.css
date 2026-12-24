@@ -10,33 +10,77 @@
 
 .chart-key {
   flex: none;
-  width: 340px;
+  box-sizing: border-box;
+  width: 21.25rem;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
+  padding: min(var(--space-2), 8px) min(var(--space-3), 12px);
 }
 .chart-key[hidden],
-.chart-key__scale[hidden] {
+.chart-key__scale[hidden],
+.chart-key.is-folded :is(.chart-key__scale, .chart-key__unit, .chart-key__more),
+/* Without colours to explain, the reason is what the key has to say, folded or not */
+.chart-key.is-folded:not([data-no-depths]) .chart-key__note {
   display: none;
 }
 .chart-key__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  container: chart-key / inline-size;
+}
+/* Large text on a narrow phone: the switch keeps its word whole */
+@container chart-key (max-width: 9rem) {
+  .chart-key__head :is(.chart-key__title, .chart-key__wind) {
+    font-size: var(--font-size-xs);
+  }
+  .chart-key__head :is(.chart-key__toggle, .chart-key__wind) {
+    gap: 4px;
+  }
 }
 .chart-key__title {
   margin: 0;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
 }
+.chart-key__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.chart-key__toggle:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+}
+.chart-key__toggle .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  rotate: 180deg;
+}
+.chart-key__toggle[aria-expanded='true'] .icon {
+  rotate: 0deg;
+}
 .chart-key__wind {
-  gap: var(--space-2);
+  flex: none;
+  gap: min(var(--space-2), 8px);
   font-size: var(--font-size-sm);
 }
 .chart-key__scale {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  /* Large text: on two or three lines rather than one word over the next */
+  grid-template-columns: repeat(auto-fit, minmax(2.8rem, 1fr));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -145,10 +189,17 @@
 }
 
 /* Phones */
+/* Open, it leaves the search and the two doors above it, and scrolls */
 :root[data-compact] .chart-key {
   width: auto;
+  max-height: calc(100dvh - 2 * var(--touch-target) - 5rem);
+  overflow-y: auto;
 }
-:root[data-compact] .bottom:not(.is-expanded) .chart-key:not([data-no-depths]) .chart-key__note {
+:root[data-compact][data-navigating='on'] .chart-key {
+  max-height: calc(100dvh - var(--nav-h, 0px) - var(--touch-target) - 22px);
+}
+/* The chevron of the bar opens the model and the colours of the weather: none here without the wind */
+:root[data-compact][data-chart]:not([data-chart-wind]) .bottom__actions .details-btn {
   display: none;
 }
 :root[data-compact] .segmented button,
@@ -221,9 +272,6 @@
     min-width: 0;
     padding-inline: var(--space-2);
     font-size: var(--font-size-sm);
-  }
-  :root[data-compact] .chart-key__note {
-    display: none;
   }
 }
 

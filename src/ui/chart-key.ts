@@ -1,6 +1,7 @@
 /**
  * Key of the chart view: the depth colours, what the depths are worth at this scale, the safety
- * wording, and the switch for the wind arrows. It takes the place of the weather legend.
+ * wording, and the switch for the wind arrows. It takes the place of the weather legend. It folds: a phone
+ * and large text start with its name, its switch and what the chart is not.
  */
 import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
@@ -8,9 +9,15 @@ import type { ChartOverlays, DepthState } from '../layers/chart-overlays';
 import { DEPTH_TOKENS } from '../layers/chart-tiles';
 import { markStore } from '../layers/marks/store';
 import { isChart } from '../layers/registry';
-import { h } from './dom';
+import { h, icon } from './dom';
+import { ICONS } from './icons';
 
-export const CHART_WARNING = L('Aide, pas une carte marine officielle. Peut indiquer de l’eau là où ça découvre. Marée non comprise.', 'An aid, not an official nautical chart. May show water where it dries. Tide not included.');
+/** Always on screen with the chart; the rest of the warning opens with the key. */
+const NOT_OFFICIAL = L('Aide, pas une carte marine officielle.', 'An aid, not an official nautical chart.');
+const RISKS = L('Peut indiquer de l’eau là où ça découvre. Marée non comprise.', 'May show water where it dries. Tide not included.');
+export const CHART_WARNING = `${NOT_OFFICIAL} ${RISKS}`;
+/** From this size of text on (150 %), the open key would hide the chart it explains. */
+const LARGE_TEXT_PX = 24;
 const BANDS = [L('découvre', 'dries'), '0-2', '2-5', '5-10', '10-20', L('+ de 20', 'over 20')];
 const km = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 
@@ -74,17 +81,35 @@ export class ChartKey {
     const marks = h('p.chart-key__marks', { role: 'status', hidden: true });
     const coast = h('p.chart-key__coast', { role: 'status', hidden: true });
     const windSwitch = h('label.switch.chart-key__wind', null, wind, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, L('Vent', 'Wind')));
+    const more = h('span.chart-key__more', null, ` ${RISKS}`);
+    const toggle = h('button.chart-key__toggle', { type: 'button', 'data-testid': 'chart-key-toggle', onclick: () => fold(toggle.getAttribute('aria-expanded') === 'true') }, h('span', null, L('Profondeurs', 'Depths'), h('span.chart-key__unit', null, ' (m)')), icon(ICONS.chevron));
+    const fold = (on: boolean) => {
+      toggle.setAttribute('aria-expanded', String(!on));
+      this.el.classList.toggle('is-folded', on);
+      more.hidden = on;
+    };
     this.el = h(
       'section.chart-key.surface',
       { 'aria-label': L('Légende de la carte', 'Chart key') },
-      h('div.chart-key__head', null, h('h2.chart-key__title', null, L('Profondeurs (m)', 'Depths (m)')), windSwitch),
+      h('div.chart-key__head', null, h('h2.chart-key__title', null, toggle), windSwitch),
       scale,
       coast,
       note,
       marks,
-      h('p.chart-key__warning', null, CHART_WARNING)
+      h('p.chart-key__warning', null, NOT_OFFICIAL, more)
     );
     const root = document.documentElement;
+    fold(root.hasAttribute('data-compact') || parseFloat(getComputedStyle(root).fontSize) >= LARGE_TEXT_PX);
+    // The credits of the map stand beside the key or above its row: they need the size of both
+    if (typeof ResizeObserver !== 'undefined') {
+      const size = new ResizeObserver(() => {
+        const row = this.el.parentElement;
+        if (row) size.observe(row);
+        root.style.setProperty('--chart-key-w', `${this.el.offsetWidth}px`);
+        root.style.setProperty('--chart-foot-h', `${row?.offsetHeight ?? 0}px`);
+      });
+      size.observe(this.el);
+    }
     const sync = () => {
       const s = ctx.store.get();
       const chart = isChart(s.layer);

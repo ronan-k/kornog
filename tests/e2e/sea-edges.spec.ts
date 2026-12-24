@@ -10,9 +10,22 @@ const CHART = './?couche=chart&c=47.565,-3.01,13';
 
 test.use({ serviceWorkers: 'block', geolocation: START, permissions: ['geolocation'] });
 
+/** Under 900 px, a phone: a finger, so the layout of the phones lying down too. */
+const at = (sizes: Size[], tests: (size: Size) => void) => {
+  for (const size of sizes)
+    test.describe(() => {
+      if (size[0] < 900) test.use({ hasTouch: true });
+      tests(size);
+    });
+};
 type Size = readonly [width: number, height: number, large?: boolean];
 const named = ([w, h, large]: Size) => `${w}x${h}${large ? ', text 200 %' : ''}`;
-const largeText = (page: Page) => page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+/** As a sailor has it: set in the browser, so before the page. */
+const largeText = (page: Page) => page.addInitScript(() => {
+  const set = () => document.documentElement?.style.setProperty('font-size', '200%', 'important');
+  set();
+  new MutationObserver(set).observe(document, { childList: true });
+});
 const shot = async (page: Page, name: string) => {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
 };
@@ -31,9 +44,9 @@ const free = (l: Locator) => l.evaluate((e) => {
 
 async function map(page: Page, size: Size, url = './?c=47.6,-4.3,11') {
   await page.setViewportSize({ width: size[0], height: size[1] });
+  if (size[2]) await largeText(page);
   await page.goto(url);
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  if (size[2]) await largeText(page);
 }
 async function sail(page: Page, size: Size) {
   await map(page, size, `./?c=47.5,-4.3,10&trajet=${encodeURIComponent(ROUTE)}`);
@@ -45,7 +58,7 @@ async function sail(page: Page, size: Size) {
 
 /* ---------------------------------------------------------------- the buttons of the navigation */
 
-for (const size of [[320, 568, true], [390, 844, true], [390, 844], [844, 390], [1400, 900], [1400, 900, true]] as Size[])
+at([[320, 568, true], [390, 844, true], [390, 844], [844, 390], [1400, 900], [1400, 900, true]], (size) => {
   test(`navigation, ${named(size)}: every line of buttons is full, none is left alone at its start`, async ({ page }) => {
     await sail(page, size);
     await shot(page, `nav-${named(size)}`);
@@ -61,10 +74,11 @@ for (const size of [[320, 568, true], [390, 844, true], [390, 844], [844, 390], 
     expect(lines.length).toBeLessThanOrEqual(size[2] ? 2 : 1);
     for (const l of lines) expect(l).toBeGreaterThan(0.97);
   });
+});
 
 /* ---------------------------------------------------------------- the panel of a tool */
 
-for (const size of [[1400, 900], [1000, 700]] as Size[])
+at([[1400, 900], [1000, 700]], (size) => {
   for (const under of [false, true])
     test(`« Terminer » is whole on the screen, ${named(size)}${under ? ', under way' : ''}`, async ({ page }) => {
       if (under) {
@@ -83,3 +97,68 @@ for (const size of [[1400, 900], [1000, 700]] as Size[])
       // Its list still scrolls to the end
       expect(await page.locator('.tool-host').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
     });
+});
+
+/* ---------------------------------------------------------------- the key of the chart */
+
+at([[320, 568], [320, 568, true], [390, 844], [390, 844, true], [844, 390]], (size) => {
+  test(`the key of the depths starts small on a phone and opens whole, ${named(size)}`, async ({ page }) => {
+    await map(page, size, CHART);
+    const key = page.locator('.chart-key');
+    const toggle = page.getByTestId('chart-key-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await shot(page, `key-small-${named(size)}`);
+    const small = await box(key);
+    expect((small.width * small.height) / (size[0] * size[1])).toBeLessThan(size[2] ? 0.3 : 0.2);
+    // What it is not is said at once, and once
+    await expect(key.getByText('pas une carte marine officielle')).toBeVisible();
+    await expect(page.getByText('pas une carte marine officielle').filter({ visible: true })).toHaveCount(1);
+    await expect(key.getByText('Peut indiquer de l’eau là où ça découvre')).toBeHidden();
+    const t = await box(toggle);
+    const wind = async () => (await box(key.locator('.chart-key__wind'))).right;
+    expect(await wind()).toBeLessThanOrEqual(small.right - 4);
+    expect(Math.min(t.width, t.height)).toBeGreaterThanOrEqual(44);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await shot(page, `key-open-${named(size)}`);
+    await expect(key.getByText('Peut indiquer de l’eau là où ça découvre')).toBeVisible();
+    await expect(key.locator('.chart-key__note')).toBeVisible();
+    await expect(key.getByText('pas une carte marine officielle')).toHaveCount(1);
+    const open = await box(key);
+    expect(open.right).toBeLessThanOrEqual(size[0]);
+    expect(open.top).toBeGreaterThanOrEqual(0);
+    expect(await wind()).toBeLessThanOrEqual(open.right - 4);
+    // No word of the scale over its neighbour, none out of the key
+    const words = await key.locator('.chart-key__scale li > span:last-child').evaluateAll((all) => all.map((e) => { const d = document.createRange(); d.selectNodeContents(e); const r = d.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; }));
+    words.forEach((w, i) => {
+      expect(w.right).toBeLessThanOrEqual(open.right);
+      if (i) expect(gap(words[i - 1], w)).toBeGreaterThanOrEqual(0);
+    });
+    // What does not fit scrolls inside it
+    await key.getByText('Marée non comprise').scrollIntoViewIfNeeded();
+    await expect(key.getByText('Marée non comprise')).toBeInViewport();
+  });
+});
+
+test('the key of the depths is open on a computer, and folds', async ({ page }) => {
+  await map(page, [1400, 900], CHART);
+  const toggle = page.getByTestId('chart-key-toggle');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.press('Enter');
+  await expect(page.locator('.chart-key__scale')).toBeHidden();
+  await expect(page.locator('.chart-key').getByText('pas une carte marine officielle')).toBeVisible();
+});
+
+
+at([[320, 568, true], [320, 640, true], [390, 844, true]], (size) => {
+  test(`navigation reduced, ${named(size)}: the bar under the map stays whole and in reach`, async ({ page }) => {
+    await sail(page, size);
+    const bar = page.locator('.bottom__actions');
+    for (const name of ['Couches', 'Outils']) expect(await free(bar.getByRole('button', { name, exact: true })), name).toBe(true);
+    const [a, b] = [await box(bar.getByRole('button', { name: 'Couches' })), await box(bar.getByRole('button', { name: 'Outils' }))];
+    expect(a.top).toBe(b.top);
+    // The way to the depths too
+    expect(await free(page.getByTestId('chart-key-toggle'))).toBe(true);
+  });
+});

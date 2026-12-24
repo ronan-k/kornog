@@ -419,7 +419,12 @@
 /* Reduced, it leaves some of the map whatever the size of the text: the figures scroll under the buttons */
 @media (max-width: 899px) and (orientation: portrait) {
   .nav-hud.is-collapsed {
-    max-height: 72dvh;
+    /* 194px: the bar under the map and the folded key of the depths, in large text */
+    max-height: min(72dvh, 100dvh - 194px);
+  }
+  :root[data-compact][data-navigating='on'] .bottom {
+    gap: min(var(--space-2), 8px);
+    bottom: calc(min(var(--space-2), 8px) + env(safe-area-inset-bottom));
   }
 }
 /* The sheets of the map stop under the panel */
