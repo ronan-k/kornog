@@ -91,6 +91,8 @@ export class Timeline {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private status: MapStatus | null = null;
   private dragging = false;
+  /** Size of the ruler when it was last drawn: measuring it while the thumb moves would hold the page. */
+  private size = { width: 0, height: 0 };
   /** Index waiting to be committed to the store while dragging or holding a key. */
   private pendingIndex: number | null = null;
   private commit = debounced(() => {
@@ -211,6 +213,7 @@ export class Timeline {
     while (svgEl.firstChild) svgEl.firstChild.remove();
     const width = this.ruler.clientWidth;
     const height = this.ruler.clientHeight;
+    this.size = { width, height };
     // Folded away, or too low to hold the day labels
     if (!width || height < 20 || this.steps.length < 2) return;
     svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -301,8 +304,7 @@ export class Timeline {
     const step = this.steps[this.index];
     if (!g || !step) return;
     while (g.firstChild) g.firstChild.remove();
-    const width = this.ruler.clientWidth;
-    const height = this.ruler.clientHeight;
+    const { width, height } = this.size;
     const base = height - 14;
     const x = this.x(step.time.getTime(), width);
     g.append(svg('line', { class: 'tl-thumb-line', x1: x, x2: x, y1: 0, y2: base }));

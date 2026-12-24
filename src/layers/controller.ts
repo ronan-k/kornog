@@ -120,6 +120,7 @@ export class WeatherController {
   private flowSource: ResolvedSource | null = null;
   private isoSource: ResolvedSource | null = null;
   private gpuFailed = false;
+  private room = 1;
   private unsubs: (() => void)[] = [];
   private lastInputs: ProtocolInputs;
   /** Wind of the current step loads before the field, the field before isolines. */
@@ -149,6 +150,7 @@ export class WeatherController {
    * set) on its own map, without isolines. It polls and offers new runs for its own domains.
    */
   constructor(private ctx: AppContext, private map: MapLibreMap, private beforeId: string | undefined, private side: 'a' | 'b' = 'a') {
+    this.measureRoom();
     this.protocol = this.buildProtocol();
     this.lastInputs = this.protocolInputs();
     [this.iso, this.field, this.flow] = this.createLayers();
@@ -194,7 +196,7 @@ export class WeatherController {
         })
       );
     }
-    map.on('resize', () => this.applyParticles());
+    map.on('resize', this.onResize);
     // Panning, zooming or leaving the tab frees the network for what the user is looking at
     map.on('movestart', this.pausePrefetch);
     map.on('moveend', this.resumePrefetch);
@@ -617,6 +619,11 @@ export class WeatherController {
     this.emit({ kind: 'ready' });
   }
 
+  private onResize = () => {
+    this.measureRoom();
+    this.applyParticles();
+  };
+
   private onMoved = () => {
     for (const l of [this.flow, this.field, this.iso]) void l.viewMoved();
   };
@@ -796,13 +803,18 @@ export class WeatherController {
     if (isChart(s.layer) || !s.particles || lightMode() || this.ctx.settings.reducedMotion()) return undefined;
     const look = particleLook(getLayer(s.layer)!, dark(this.ctx));
     if (!look) return undefined;
+    const usual = Math.min(24000, Math.max(2500, 9000 * this.room * this.ctx.settings.get().particleDensity));
+    return { from: look.from, config: { ...look.config, count: Math.round(usual * look.density) } };
+  }
+
+  /** Share of the particles of a computer screen this map gets. Asked at each hour, it would make the page lay itself out. */
+  private measureRoom() {
     const canvas = this.map.getCanvas();
     const area = (canvas.clientWidth * canvas.clientHeight) / (1280 * 800);
     // Fewer particles on phones and low-core devices (the GPU shares the frame with the page)
     const weak = matchMedia('(pointer: coarse)').matches ? 0.6 : 1;
     const cores = Math.min(1, Math.max(0.5, (navigator.hardwareConcurrency || 4) / 8));
-    const usual = Math.min(24000, Math.max(2500, 9000 * area * weak * cores * this.ctx.settings.get().particleDensity));
-    return { from: look.from, config: { ...look.config, count: Math.round(usual * look.density) } };
+    this.room = area * weak * cores;
   }
 
   private applyParticles() {
@@ -947,6 +959,7 @@ export class WeatherController {
   dispose(): void {
     clearInterval(this.pollTimer);
     this.prefetcher.cancel();
+    this.map.off('resize', this.onResize);
     this.map.off('movestart', this.pausePrefetch);
     this.map.off('moveend', this.resumePrefetch);
     this.map.off('moveend', this.onMoved);

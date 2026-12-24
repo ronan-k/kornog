@@ -15,7 +15,7 @@ function mount() {
   const ctx = { store: new Store({ ...DEFAULT_STATE }), announce: () => undefined, playing: false };
   const timeline = new Timeline(ctx as never, { subscribe: (l: (s: MapStatus) => void) => void (listener = l) } as never);
   const ruler = timeline.el.querySelector('.timeline__ruler')!;
-  Object.defineProperty(ruler, 'clientWidth', { value: 600 });
+  Object.defineProperty(ruler, 'clientWidth', { value: 600, configurable: true });
   Object.defineProperty(ruler, 'clientHeight', { value: 52 });
   return {
     el: timeline.el,
@@ -73,5 +73,18 @@ describe('Timeline offline', () => {
     t.emit({ kind: 'unavailable', stepIndex: 6, timelineIndex: 6, offline: { savedAt: T0, steps: times(0, 1) } });
     expect(t.run()).not.toContain('téléchargée');
     expect(t.bands()).toHaveLength(1);
+  });
+
+  it('moves the thumb without measuring the ruler again: a measure in the middle of a drag holds the page', () => {
+    const t = mount();
+    const ruler = t.el.querySelector<HTMLElement>('.timeline__ruler')!;
+    t.emit({});
+    const measured = vi.fn(() => 600);
+    Object.defineProperty(ruler, 'clientWidth', { configurable: true, get: measured });
+    const at = () => t.el.querySelector('.tl-thumb-line')!.getAttribute('x1');
+    expect(at()).toBe('100');
+    for (let i = 0; i < 3; i++) ruler.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(at()).toBe('400');
+    expect(measured).not.toHaveBeenCalled();
   });
 });

@@ -154,6 +154,18 @@ describe('WeatherController load states', () => {
   });
 
 
+  it('measures the map when it changes size, not at each hour shown', async () => {
+    const hn = build({ fetcher: published(['wind_speed_10m', 'wind_direction_10m']), state: { layer: 'wind' } });
+    await settled(hn, 'ready');
+    const canvas = vi.spyOn(hn.map, 'getCanvas');
+    hn.store.update({ time: '2026-12-19T07:00:00Z' });
+    await vi.waitFor(() => expect(hn.controller.status.stepIndex).toBe(7));
+    await settled(hn, 'ready');
+    expect(canvas).not.toHaveBeenCalled();
+    hn.map.on.mock.calls.filter(([event]) => event === 'resize').forEach(([, f]) => (f as () => void)());
+    expect(canvas).toHaveBeenCalled();
+  });
+
   it('reports ready when the field loads, and ends the loading key', async () => {
     const hn = build({ fetcher: published(), state: { layer: 'temp' } });
     await settled(hn, 'ready');
