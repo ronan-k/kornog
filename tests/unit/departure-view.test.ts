@@ -219,6 +219,9 @@ describe('planLimitsText: the passage plan judged as the departures are', () => 
     const limits = { windMaxKn: 90, gustMaxKn: 90, waveMaxM: 9, daylightOnly: false };
     expect(planLimitsText(judge(ok(0, 4, { passages: [goulet] }) as DepartureOk, limits), limits)).toBe('Ce départ sort des limites : courant contraire (Goulet de Brest).');
   });
+  it('names the limit and not the night, which the plan tells just below with its hours', () => {
+    expect(of({ light: DUSK })).toBe('Ce départ sort des limites : navigation de jour seulement.');
+  });
   it('says nothing when the departure fits', () => {
     expect(of({})).toBeNull();
   });

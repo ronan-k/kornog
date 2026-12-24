@@ -113,7 +113,7 @@ describe('today', () => {
     const el = show({});
     chosen = true;
     expect(text(el.querySelector('.today__my-limits'))).toMatch(/^Limites par défaut/);
-    expect(text(el.querySelector('.today__limits'))).toBe('Choisir mon niveau');
+    expect(text(el.querySelector('.today__limits'))).toBe('Choisir mes limites');
     // Never « vos limites » for limits a beginner never set (persona re-test)
     expect(text(el.querySelector('.today__outing'))).toMatch(/^Aujourd’hui, dans les limites : /);
   });

@@ -36,7 +36,7 @@ import { RegionStore } from './offline/store';
 import { ScreenWakeLock } from './offline/wake-lock';
 import { loadUPlot } from './panels/charts';
 import { HomeCard } from './panels/home-card';
-import { PointPanel } from './panels/point-panel';
+import { GO_THERE, GO_THERE_NAME, PointPanel } from './panels/point-panel';
 import { HomePort } from './state/home';
 import { HOME_ZOOM, openingView, saveView } from './state/last-view';
 import { SettingsStore } from './state/settings';
@@ -703,7 +703,7 @@ async function boot() {
       if (ctx.activeTool !== 'route') toolbar.querySelector<HTMLButtonElement>('[data-tool="route"]')?.click();
     };
     panel.routeActions.append(
-      h('button.btn.btn--primary.point-panel__route-btn', { type: 'button', 'data-action': 'route-to', 'aria-label': L('Itinéraire vers ce lieu', 'Route to this place'), onclick: () => routeFromPlace('to') }, icon(ICONS.route), L('Itinéraire', 'Route')),
+      h('button.btn.btn--primary.point-panel__route-btn', { type: 'button', 'data-action': 'route-to', 'aria-label': GO_THERE_NAME, onclick: () => routeFromPlace('to') }, icon(ICONS.route), GO_THERE),
       h('button.btn.point-panel__route-btn', { type: 'button', 'data-action': 'route-from', onclick: () => routeFromPlace('from') }, icon(ICONS.route), L('Partir d’ici', 'Leave from here'))
     );
     const [positionButton, anchorButton] = [...liveControls.button.children] as HTMLElement[];

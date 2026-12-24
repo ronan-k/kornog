@@ -643,7 +643,7 @@
 }
 .legend__ticks {
   position: relative;
-  height: 14px;
+  height: max(14px, 1.15em);
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
@@ -1493,11 +1493,11 @@ input[type='file']::file-selector-button {
 .still-note[hidden] {
   display: none;
 }
-/* Phones: the folded timeline says its step only, « pas de 3 h », and only when it is not the hour */
+/* Phones: the folded timeline says its step only, « une carte toutes les 3 h », when it is not the hour, and on « Maintenant » the hour of the map */
 :root[data-compact] .chrome:not(.has-point-panel) .bottom:not(.is-expanded) .timeline__sub {
   display: flex;
 }
-:root[data-compact] .bottom:not(.is-expanded) .timeline:not(.is-offline) .timeline__rel,
+:root[data-compact] .bottom:not(.is-expanded) .timeline:not(.is-offline, .is-now) .timeline__rel,
 :root[data-compact] .bottom:not(.is-expanded) .timeline:not(.is-offline) .timeline__run {
   display: none;
 }
@@ -1511,9 +1511,49 @@ input[type='file']::file-selector-button {
   :root[data-compact] .bottom__actions .btn:not(.details-btn) {
     min-width: 0;
     padding-inline: min(var(--space-2), 8px);
+    font-size: var(--font-size-sm);
   }
   :root[data-compact] .bottom__actions .btn:not(.details-btn) > .icon {
     display: none;
+  }
+}
+/* The timeline in rows, close together; the scale waits behind the arrow with the model */
+:root[data-compact] .bottom__row {
+  container: map-foot / inline-size;
+}
+@container map-foot (max-width: 14rem) {
+  :root[data-compact] .chrome:not(.has-point-panel) .bottom .timeline {
+    gap: min(var(--space-2), 8px);
+    padding: min(var(--space-2), 8px) min(var(--space-3), 12px);
+  }
+  :root[data-compact] .chrome:not(.has-point-panel) .bottom .timeline__readout {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  :root[data-compact] .chrome:not(.has-point-panel) .bottom .timeline__controls {
+    grid-column: 1 / -1;
+  }
+  :root[data-compact] .bottom .timeline__time {
+    font-size: var(--font-size-sm);
+  }
+  /* The hour of the map is enough; how often there is one opens with the rest */
+  :root[data-compact] .bottom:not(.is-expanded) .timeline.is-now .timeline__step {
+    display: none;
+  }
+}
+/* A low screen: opened, the bar scrolls under the search, from the scale one asked for */
+@media (max-height: 700px) and (orientation: portrait) {
+  :root[data-compact] .bottom.is-expanded .bottom__row {
+    max-height: calc(100dvh - 2 * (var(--touch-target) + 4px) - 4 * var(--space-2) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+  :root[data-compact] .bottom.is-expanded .bottom__row > * {
+    flex: none;
+  }
+  @container map-foot (max-width: 14rem) {
+    :root[data-compact] .bottom.is-expanded .legend {
+      order: -1;
+    }
   }
 }
 :root[data-compact] .timeline__readout {

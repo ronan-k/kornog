@@ -157,7 +157,14 @@ export function formatDistance(km: number, imperial: boolean): string {
   return `${fmt(d).format(v)} ${imperial ? 'mi' : 'km'}`;
 }
 
-/** "45,7640° N, 4,8357° E" in French notation (O for west). */
+const minutes = new Intl.NumberFormat(LOCALE, { minimumIntegerDigits: 2, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Degrees and minutes; rounded before they are parted, so that sixty minutes are a degree. */
+function degMin(v: number): string {
+  const hundredths = Math.round(Math.abs(v) * 6000);
+  return `${Math.floor(hundredths / 6000)}°${minutes.format((hundredths % 6000) / 100)}′`;
+}
+
+/** « 45°45,84′ N, 4°50,14′ E », as on a chart (O for west in French). A hundredth of a minute is 18 m. */
 export function formatLatLon(lat: number, lon: number): string {
-  return `${fmt(4).format(Math.abs(lat))}° ${lat < 0 ? 'S' : 'N'}, ${fmt(4).format(Math.abs(lon))}° ${lon < 0 ? L('O', 'W') : 'E'}`;
+  return `${degMin(lat)} ${lat < 0 ? 'S' : 'N'}, ${degMin(lon)} ${lon < 0 ? L('O', 'W') : 'E'}`;
 }

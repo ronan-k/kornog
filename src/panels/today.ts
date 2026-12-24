@@ -348,7 +348,7 @@ function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineRespons
     'p.today__outing',
     { class: words.ok ? 'is-ok' : undefined },
     h('span', null, h('strong', null, glue(words.verdict)), glue(words.text)),
-    h('button.today__limits', { type: 'button', onclick: open, title: L('Voir et changer vos limites de vent, de mer et de pluie', 'See and change your wind, sea and rain limits') }, mine ? L('Mes limites', 'My limits') : L('Choisir mon niveau', 'Choose my level'))
+    h('button.today__limits', { type: 'button', onclick: open, title: L('Voir et changer vos limites de vent, de mer et de pluie', 'See and change your wind, sea and rain limits') }, mine ? L('Mes limites', 'My limits') : L('Choisir mes limites', 'Set my limits'))
   );
 }
 

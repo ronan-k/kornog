@@ -7,7 +7,7 @@
 import { setNight } from './night';
 import { L } from '../i18n';
 import type { AppContext } from '../app';
-import { estimateCost, type Result } from '../data/point-client';
+import { estimateCost, UpstreamError, type Result } from '../data/point-client';
 import { forecastWindUrl, keptText, NEAR_KM, WIND_DAYS, WIND_VARIABLES } from '../data/wind-request';
 import { beaufort, compass, convert, unitLabel, windFromText } from '../data/units';
 import { fmtConverted, forecastRestUrl, mergeForecast, num, prepareMeteogram, REST_VARIABLES, type ForecastResponse } from '../panels/meteogram';
@@ -47,6 +47,12 @@ function arrowSvg(toDeg: number): SVGSVGElement {
   svg.classList.add('cockpit__arrow');
   svg.style.transform = `rotate(${toDeg}deg)`;
   return svg;
+}
+
+/** A place inland can be refused: that is « no sea here », as in the place panel, not a failure to try again. */
+function noSea(e: unknown): Result<SeaResponse> {
+  if (e instanceof UpstreamError && e.status >= 400 && e.status < 500) return { data: { timezone: '', utc_offset_seconds: 0, hourly: {} }, fetchedAt: Date.now(), stale: false };
+  throw e;
 }
 
 export class Cockpit {
@@ -269,7 +275,7 @@ export class Cockpit {
       if (s.result) void this.nameModel(p, s.result);
     });
     run('rest', () => this.ctx.client.get<ForecastResponse>(forecastRestUrl(p.lat, p.lon), { cost: estimateCost({ variables: REST_VARIABLES.length, days: 16 }), ttlMs: 30 * 60_000, nearKm: NEAR_KM }), (s) => (this.rest = s));
-    run('sea', () => this.ctx.client.get<SeaResponse>(marineUrl(p.lat, p.lon), { cost: estimateCost({ variables: 11, days: 16 }), ttlMs: 60 * 60_000, nearKm: NEAR_KM }), (s) => (this.sea = s));
+    run('sea', () => this.ctx.client.get<SeaResponse>(marineUrl(p.lat, p.lon), { cost: estimateCost({ variables: 11, days: 16 }), ttlMs: 60 * 60_000, nearKm: NEAR_KM }).catch(noSea), (s) => (this.sea = s));
     this.render();
   }
 

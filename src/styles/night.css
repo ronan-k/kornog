@@ -23,6 +23,10 @@ html[data-night='on'] :is(.chrome, .dialog, .picker) {
   /* Said again here: what is inherited from the page was worked out with the colours of the day */
   color: var(--color-text);
 }
+/* The veil takes a third of what is left of a muted grey (2.9:1): under it, one ink only */
+html[data-night='on']:not([data-race='on']) .chrome {
+  --color-text-muted: var(--color-text);
+}
 html[data-night='on']:not([data-race='on']) .maplibregl-canvas {
   filter: grayscale(1) brightness(0.8);
 }

@@ -494,3 +494,34 @@
     transition: none;
   }
 }
+
+/* The messages of the app never stand over the buttons of the navigation. Beside its column: */
+:root[data-navigating='on'] .notices {
+  left: calc((100% + var(--nav-x, 0px)) / 2);
+  width: min(520px, calc(100% - var(--nav-x, 0px) - 2 * var(--space-3)));
+}
+/* Under the reduced panel, over the map */
+@media (max-width: 899px) and (not ((orientation: landscape) and (max-height: 500px))) {
+  :root[data-navigating='on'] .notices {
+    top: calc(var(--nav-h, 0px) + var(--space-2));
+  }
+}
+/* Enlarged, the panel takes the screen: at its foot, and the last figures scroll above them */
+@media (max-width: 899px) {
+  :root[data-navigating='on']:has(.nav-hud:not(.is-collapsed)) .notices {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom) + var(--space-3));
+    left: 50%;
+    width: min(520px, calc(100% - 2 * var(--space-3)));
+  }
+  :root[data-navigating='on']:has(.notice) .nav-hud:not(.is-collapsed) {
+    padding-bottom: 10rem;
+  }
+}
+/* Lying phones: the reduced panel is a column there too */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 899px) {
+  :root[data-navigating='on']:has(.nav-hud.is-collapsed) .notices {
+    left: calc((100% + var(--nav-w)) / 2);
+    width: min(520px, calc(100% - var(--nav-w) - 2 * var(--space-3)));
+  }
+}

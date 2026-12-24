@@ -162,7 +162,8 @@ function breachReasons(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs): 
     wind: () => beside(L('vent moyen', 'mean wind'), windWords(r.maxWindKn, units), windWords(limits.windMaxKn, units)),
     gust: () => beside(L('rafales', 'gusts'), windWords(r.maxGustKn!, units), windWords(limits.gustMaxKn, units)),
     wave: () => beside(L('vagues', 'waves'), waves(r.maxWaveM!, units), waves(limits.waveMaxM, units)),
-    night: () => L('de nuit', 'at night'),
+    // The limit itself: that the passage is in the dark, and from when, is told beside it
+    night: () => L('navigation de jour seulement', 'daylight sailing only'),
     gate: () => { const names = [...new Set((r.gates ?? []).filter(gateMissed).map((g) => g.gate.name))].join(', '); return L(`mauvaise heure de passage (${names})`, `wrong hour of passage (${names})`); },
     gustUnknown: () => L('rafales inconnues sur tout ou partie du trajet', 'gusts unknown over all or part of the passage'),
     waveUnknown: () => L('vagues inconnues sur tout ou partie du trajet', 'waves unknown over all or part of the passage')

@@ -49,6 +49,22 @@ export function relativeLabel(time: Date, now = new Date()): string {
   return hours > 0 ? L(`dans ${span}`, `in ${span}`) : L(`il y a ${span}`, `${span} ago`);
 }
 
+const HOUR = 3_600_000;
+
+/**
+ * The timeline on « now », as long as its step is still the nearest: said as on the tile of a place,
+ * « Maintenant, 3 h ». A map every three hours is often of another hour, which is told beside it as
+ * the map's. null: the step is not now, or no longer.
+ */
+export function nowWords(step: Step, everyH: number | null, now: number): { title: string; map: string; at: Date } | null {
+  const t = step.time.getTime();
+  if (Math.abs(t - now) > (Math.max(1, everyH ?? 1) * HOUR) / 2) return null;
+  // The nearest hour, the earlier of two as near: the one the tile shows
+  const at = new Date(Math.ceil(now / HOUR - 0.5) * HOUR);
+  const hour = L(`${step.time.getHours()} h`, `${String(step.time.getHours()).padStart(2, '0')}:00`);
+  return at.getTime() === t ? { title: L(`Maintenant, ${hour}`, `Now, ${hour}`), map: '', at } : { title: L('Maintenant', 'Now'), map: L(`carte de ${hour}`, `map for ${hour}`), at };
+}
+
 /**
  * Time spans (UTC ms) of the downloaded window: each stored step covers half the way to its
  * neighbours, so adjoining steps join and a missing one leaves a gap.
@@ -150,8 +166,11 @@ export class Timeline {
         this.toggle();
       }
     });
+    // « Now » moves on under a step that does not
+    setInterval(() => this.updateReadout(), 60_000);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.pause();
+      else this.updateReadout();
     });
   }
 
@@ -177,7 +196,11 @@ export class Timeline {
 
   private updateReadout() {
     const step = this.steps[this.index];
-    this.onTime?.(step?.time ?? null);
+    const hours = stepHours(this.steps, this.index);
+    // While the thumb moves, or on an hour chosen by hand, the step says its date
+    const now = step && this.pendingIndex === null && this.ctx.store.get().time === null ? nowWords(step, hours, Date.now()) : null;
+    this.el.classList.toggle('is-now', !!now);
+    this.onTime?.(now?.at ?? step?.time ?? null);
     this.ruler.setAttribute('aria-valuemax', String(Math.max(0, this.steps.length - 1)));
     this.ruler.setAttribute('aria-valuenow', String(Math.max(0, this.index)));
     if (!step) {
@@ -188,17 +211,16 @@ export class Timeline {
       this.ruler.setAttribute('aria-valuetext', L('Aucune donnée', 'No data'));
       return;
     }
-    const text = longFmt.format(step.time);
-    this.timeLabel.textContent = formatStepTime(step.time, this.narrow.matches);
-    this.relLabel.textContent = relativeLabel(step.time);
     // The step comes from the model: said when it is not the hour one expects
-    const hours = stepHours(this.steps, this.index);
-    this.stepLabel.textContent = hours !== null && hours > 1 ? L(`pas de ${hours} h`, `${hours} h steps`) : '';
+    const every = hours !== null && hours > 1 ? hours : null;
+    this.timeLabel.textContent = now ? now.title : formatStepTime(step.time, this.narrow.matches);
+    this.relLabel.textContent = now ? now.map : relativeLabel(step.time);
+    this.stepLabel.textContent = !every ? '' : now?.map ? L(`une toutes les ${every} h`, `one every ${every} h`) : L(`une carte toutes les ${every} h`, `a map every ${every} h`);
     // The download time only belongs to a step that is actually in the saved region
     const offline = this.status?.offline;
     const saved = offline?.steps.includes(step.time.getTime()) ? L(` · téléchargée le ${savedFmt.format(offline.savedAt)}`, ` · downloaded ${savedFmt.format(offline.savedAt)}`) : '';
     this.runLabel.textContent = L(`prévision du ${runFmt.format(step.run)} UTC${saved}`, `forecast of ${runFmt.format(step.run)} UTC${saved}`);
-    this.ruler.setAttribute('aria-valuetext', `${text}, ${relativeLabel(step.time)}`);
+    this.ruler.setAttribute('aria-valuetext', now ? [now.title, now.map].filter(Boolean).join(', ') : `${longFmt.format(step.time)}, ${relativeLabel(step.time)}`);
   }
 
   /** Position of a time on the ruler, 0..width. */

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UpstreamError } from '../../src/data/point-client';
 import { DEFAULT_UNITS } from '../../src/data/units';
 import { Cockpit } from '../../src/ui/cockpit';
 import { cockpitSource } from '../../src/ui/cockpit-data';
@@ -75,6 +76,33 @@ describe('the cockpit on the GPS', () => {
     // The clock of « now » runs without any event
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(plain(cockpit.el.textContent)).toContain('Ma dernière position, il y a 5 min');
+    cockpit.setOpen(false);
+  });
+
+  it('inland, where the sea service refuses the place, there is no sea to load again: the tile says so, without a warning', async () => {
+    const time = Array.from({ length: 72 }, (_, i) => Math.floor(NOW / H) * 3600 + (i - 12) * 3600);
+    let status = 400;
+    const get = vi.fn(async (url: string) => {
+      if (url.includes('marine')) throw new UpstreamError(status, 'No data is available for this location');
+      const v = time.map(() => 10);
+      return { data: { timezone: 'Europe/Paris', utc_offset_seconds: 3600, hourly: { time, wind_speed_10m: v, wind_gusts_10m: v, wind_direction_10m: v, pressure_msl: v.map(() => 1013) } }, fetchedAt: NOW, stale: false };
+    });
+    const live = { state: { status: 'off', fix: null, motion: null, error: null }, start: vi.fn(), subscribe: vi.fn(() => () => {}) };
+    const store = { get: () => ({ time: null, lat: 45.76, lon: 4.84, point: null }), on: () => () => {} };
+    const ctx = { client: { get }, store, announce: vi.fn(), loading: { begin: vi.fn(), end: vi.fn(), fail: vi.fn() }, settings: { get: () => ({ units: DEFAULT_UNITS, window: { windMax: 12, gustMax: 15 }, windowChosen: false }) } };
+    const cockpit = new Cockpit(ctx as never, live as never, []);
+    document.body.replaceChildren(cockpit.el);
+    const missing = cockpit.el.querySelector<HTMLElement>('[data-testid="cockpit-missing"]')!;
+    cockpit.setOpen(true);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(missing.hidden).toBe(true);
+    expect(plain(cockpit.el.textContent)).toContain('pas de données marines ici');
+    cockpit.setOpen(false);
+    // A service that is down is another matter: the sea is unknown
+    status = 503;
+    cockpit.setOpen(true);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(missing.hidden).toBe(false);
     cockpit.setOpen(false);
   });
 

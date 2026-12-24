@@ -1438,6 +1438,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     showPlanner();
     actions.hidden = seeResult.hidden = !complete();
     panel.root.toggleAttribute('data-answer', complete());
+    panel.root.toggleAttribute('data-empty', !complete());
     const plan = chosen().plan;
     reportNavRoute(plan?.points ?? points, plan?.coast ?? followed?.status);
     const last = closedRoute ?? draft;

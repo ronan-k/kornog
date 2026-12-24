@@ -393,6 +393,10 @@
   :root[data-compact] .tool[data-answer] > .tool__actions > :not(.route__see) {
     display: none;
   }
+  /* Nothing to go to yet: the cross of the sheet closes, and the fields take the room */
+  :root[data-compact] .tool[data-empty] > .tool__actions {
+    display: none;
+  }
   :root[data-compact] .tool[data-answer] .route__see {
     flex: 1;
     min-height: var(--touch-target);

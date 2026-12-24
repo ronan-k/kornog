@@ -20,19 +20,19 @@ import { createCompareTab } from './compare';
 import { createEnsembleTab } from './ensemble';
 import { createLandNote, searchSea } from './land-note';
 import { createMarineTab } from './marine';
-import { createForecastTab, num } from './meteogram';
+import { createForecastTab } from './meteogram';
 import { createModelsChoice } from './models-choice';
 import { PLACE_TABS, tabOf, type PlaceTab } from './place-tabs';
+import { formatLatLon } from '../tools/geo';
 import { createWindowTab } from './window-tab';
 
 /** What is drawn in one piece: the air is folded inside the forecast. */
 type DrawnView = Exclude<PanelTab, 'air'>;
 const MODEL_VIEWS = ['models', 'ensembles', 'sounding'] as const;
 
-/** « 45,76° N, 4,84° E » */
-export function formatCoordinates(lat: number, lon: number): string {
-  return `${num(Math.abs(lat), 2)}° ${lat >= 0 ? 'N' : 'S'}, ${num(Math.abs(lon), 2)}° ${lon >= 0 ? 'E' : L('O', 'W')}`;
-}
+/** The route to the place: the same words on the one button of phones and in the row of computers. */
+export const GO_THERE = L('Y aller', 'Go there');
+export const GO_THERE_NAME = L('Y aller : itinéraire vers ce lieu', 'Go there: route to this place');
 
 interface Place {
   lat: number;
@@ -101,8 +101,8 @@ export class PointPanel {
     // (« Partir d’ici » is then the swap of the route tool)
     this.routeToggle = h(
       'button.btn.btn--primary.point-panel__route-toggle',
-      { type: 'button', 'aria-label': L('Y aller : itinéraire vers ce lieu', 'Go there: route to this place'), onclick: () => this.routeActions.querySelector<HTMLElement>('[data-action="route-to"]')?.click() },
-      L('Y aller', 'Go there')
+      { type: 'button', 'aria-label': GO_THERE_NAME, onclick: () => this.routeActions.querySelector<HTMLElement>('[data-action="route-to"]')?.click() },
+      GO_THERE
     );
     this.routeActions = h('div.point-panel__route', { role: 'group', 'aria-label': L('Itinéraire', 'Route') });
     const close = h(
@@ -293,7 +293,7 @@ export class PointPanel {
   }
 
   private renderHeader(point: PointState): void {
-    const coords = formatCoordinates(point.lat, point.lon);
+    const coords = formatLatLon(point.lat, point.lon);
     const name = point.name ?? this.nameNear(point.lat, point.lon);
     this.title.textContent = name ?? coords;
     // « Saint-Malo » exists on several coasts: say which one was found
