@@ -696,8 +696,8 @@ export class Navigator {
     r.wp = h('h2.nav-hud__title', { 'data-testid': 'nav-wp' });
     r.turn = h('p.nav-hud__turn', { 'data-testid': 'nav-turn' });
     r.toWp = h('span.nav-hud__sub', { 'data-testid': 'nav-to-wp' });
-    r.prev = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-prev', onclick: () => this.manual(-1) }, icon(ICONS.prev), h('span', null, L('Précédent', 'Previous')));
-    r.nextBtn = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-next', onclick: () => this.manual(1) }, h('span', null, L('Suivant', 'Next')), icon(ICONS.next));
+    r.prev = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-prev', title: L('Précédent', 'Previous'), onclick: () => this.manual(-1) }, icon(ICONS.prev), h('span', null, L('Précédent', 'Previous')));
+    r.nextBtn = h('button.nav-hud__btn', { type: 'button', 'data-testid': 'nav-next', title: L('Suivant', 'Next'), onclick: () => this.manual(1) }, h('span', null, L('Suivant', 'Next')), icon(ICONS.next));
     const stopBtn = createHoldButton({
       label: L('Arrêter', 'Stop'),
       name: L('Arrêter la navigation : garder appuyé une seconde', 'Stop navigation: keep pressing for one second'),
