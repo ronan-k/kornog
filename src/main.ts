@@ -3,6 +3,7 @@
  * wires every part to the one state store.
  */
 import { L, LANG } from './i18n';
+import { followTouch } from './ui/touch-focus';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
@@ -62,6 +63,8 @@ import { createOfflineBadge, createOfflineNotice, isOffline } from './ui/offline
 import { StartNote, StillShownNote } from './ui/start-note';
 import { leaveLightMode, startBootGuard } from './boot-guard';
 import { holdPublishedVersion, registerServiceWorker, watchStaleVersion } from './pwa';
+
+followTouch();
 
 function applyTheme(settings: SettingsStore) {
   document.documentElement.dataset.theme = settings.dark() ? 'dark' : 'light';

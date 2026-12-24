@@ -39,6 +39,11 @@ a {
   /* A surface-coloured halo outside the ring keeps it visible over any weather colour */
   box-shadow: var(--focus-halo);
 }
+/* Used with the finger: no keyboard ring on buttons (src/ui/touch-focus.ts). Fields keep theirs. */
+:root[data-touch] :is(button, summary, a, h1, h2, h3, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 
 /* Safari on iPhone enlarges the page when a field under 16 px is touched, and its edges leave the screen.
    The text of the app is 15 px: said once here, above the size of each field. The race sets its own, larger. */
