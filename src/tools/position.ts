@@ -23,6 +23,10 @@ export const MOVING_MS = 0.5;
 /** A phone at rest may send nothing more: past this age the position is asked for again. */
 const QUIET_MS = 8000;
 const ASK_TIMEOUT_MS = 4000;
+/** Close enough to know the place around the boat. */
+const FOLLOW_ZOOM = 10;
+/** After this long, the zoom is the sailor's own. */
+const CLOSE_IN_MS = 5000;
 /** A watch opened again for nothing is left alone longer than its own timeout, or it could never say the GPS is lost. */
 const REOPEN_MS = 30_000;
 
@@ -172,6 +176,8 @@ export class LivePosition {
     return this.map && (this.framing_ ??= new Framing(this.map, () => this.ctx.settings.reducedMotion()));
   }
   private cog: number | null = null;
+  /** The zoom the map is on its way to since the first position: a move that names no zoom would stop it there. */
+  private closeIn: { zoom: number; until: number } | null = null;
   private onRotate = () => this.rotateArrow();
   private onMoveStart = (e: { originalEvent?: unknown }) => {
     // A move the user made (drag, wheel, keys) ends follow mode; our own easeTo has no original event
@@ -306,6 +312,7 @@ export class LivePosition {
     this.map?.off('zoom', this.onZoom);
     this.map?.off('rotate', this.onRotate);
     this.mapBearing = null;
+    this.closeIn = null;
     document.removeEventListener('visibilitychange', this.onVisible);
     this.marker?.remove();
     this.marker = null;
@@ -315,8 +322,23 @@ export class LivePosition {
   }
 
   setFollowing(on: boolean): void {
-    if (on && this.state.fix) this.map?.easeTo({ center: [this.state.fix.lon, this.state.fix.lat], offset: this.offset, duration: this.ctx.settings.reducedMotion() ? 0 : 500 });
+    if (!on) this.closeIn = null;
+    else if (this.state.fix) this.comeTo(this.state.fix);
     this.set({ following: on });
+  }
+
+  /** Brings the boat to its place on the map, and goes on with the zoom under way. */
+  private comeTo(at: { lat: number; lon: number }, bearing: number | null = null) {
+    const map = this.map;
+    if (!map) return;
+    if (this.closeIn && (map.getZoom() >= this.closeIn.zoom || Date.now() > this.closeIn.until)) this.closeIn = null;
+    map.easeTo({
+      center: [at.lon, at.lat],
+      offset: this.offset,
+      duration: this.ctx.settings.reducedMotion() ? 0 : this.closeIn ? 800 : 500,
+      ...(this.closeIn ? { zoom: this.closeIn.zoom } : {}),
+      ...(bearing !== null ? { bearing } : {})
+    });
   }
 
   async setWakeLock(on: boolean, byUser = false): Promise<void> {
@@ -370,13 +392,11 @@ export class LivePosition {
     this.set({ status: 'active', fix, motion, error: null });
     this.drawMarker(fix, motion);
     if (first) this.ctx.announce(L('Position trouvée.', 'Position found.'));
-    const duration = this.ctx.settings.reducedMotion() ? 0 : 500;
     if (first && !this.framing_?.active) {
-      this.map?.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(this.map.getZoom(), 10), offset: this.offset, duration: duration * 1.6 });
+      this.closeIn = { zoom: FOLLOW_ZOOM, until: Date.now() + CLOSE_IN_MS };
+      this.comeTo(fix);
       this.set({ following: true });
-    } else if (this.state.following) {
-      this.map?.easeTo({ center: [fix.lon, fix.lat], offset: this.offset, duration, ...(this.mapBearing !== null ? { bearing: this.mapBearing } : {}) });
-    }
+    } else if (this.state.following) this.comeTo(fix, this.mapBearing);
   }
 
   private onError(e: GeolocationPositionError) {
