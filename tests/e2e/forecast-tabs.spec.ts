@@ -105,3 +105,28 @@ for (const phone of [false, true]) {
     });
   });
 }
+
+test('desktop: the place panel stops above the legend', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await mock(page);
+  await page.goto('./?pt=48.3,-4.75');
+  await expect(page.locator('.today__tile')).toBeVisible();
+  const legend = page.locator('.legend');
+  await expect(legend).toContainText('Vent');
+  await expect.poll(async () => (await legend.boundingBox())!.y - ((b) => b.y + b.height)((await page.locator('.point-panel').boundingBox())!)).toBeGreaterThanOrEqual(0);
+});
+
+test('phone: « Quand sortir ? » shows the best window without scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page);
+  await page.goto('./?pt=48.3,-4.75,window');
+  // Winds of 3 to 4 knots in the synthetic weather: the wait is for the answer, whatever it is
+  const answer = page.locator('.window-card, .window-none').first();
+  await expect(answer).toBeVisible();
+  await expect(answer).toBeInViewport({ ratio: 0.9 });
+  const covered = await answer.evaluate((e) => {
+    const b = e.getBoundingClientRect();
+    return !e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height * 0.8));
+  });
+  expect(covered).toBe(false);
+});

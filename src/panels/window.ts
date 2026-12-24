@@ -203,6 +203,8 @@ export function findWindows(samples: HourSample[], limits: WindowLimits): Window
 export interface LimitFormatters {
   speed: (ms: number) => string;
   wave: (m: number) => string;
+  /** The waves are those outside these sheltered waters. */
+  outside?: boolean;
   rain: (mmh: number) => string;
 }
 
@@ -215,7 +217,7 @@ export function limitingFactorSummary(blockers: Blocker[], l: WindowLimits, tota
     windMin: L(`le vent moyen reste sous ${fmt.speed(l.windMin)}`, `the mean wind stays below ${fmt.speed(l.windMin)}`),
     windMax: L(`le vent moyen dépasse ${fmt.speed(l.windMax)}`, `the mean wind exceeds ${fmt.speed(l.windMax)}`),
     gust: L(`les rafales dépassent ${fmt.speed(l.gustMax)}`, `gusts exceed ${fmt.speed(l.gustMax)}`),
-    wave: L(`la mer dépasse ${fmt.wave(l.waveMax)}`, `the sea exceeds ${fmt.wave(l.waveMax)}`),
+    wave: L(`la mer${fmt.outside ? ' du large' : ''} dépasse ${fmt.wave(l.waveMax)}`, `the sea${fmt.outside ? ' outside' : ''} exceeds ${fmt.wave(l.waveMax)}`),
     rain: L(`la pluie dépasse ${fmt.rain(l.rainMax)}`, `the rain exceeds ${fmt.rain(l.rainMax)}`),
     night: L('il fait nuit', 'it is dark'),
     missing: L('des données manquent', 'data is missing')

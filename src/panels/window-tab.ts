@@ -7,6 +7,7 @@
  * 10 days: about one weighted request each. The ensemble API is not used: 30 members would cost
  * several times more than the rest of the tab.
  */
+import { wavesOutside } from '../data/tides';
 import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
@@ -355,6 +356,7 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     h(
       'form.window-limits__form',
       { 'aria-label': L('Limites de la sortie', 'Limits for the outing'), onsubmit: (e: Event) => e.preventDefault() },
+      h('p.window-limits__hint', null, L('Ces limites sont des repères à adapter au bateau, au plan d’eau et à l’équipage, pas une règle de sécurité.', 'These limits are starting points to adapt to the boat, the waters and the crew, not a safety rule.')),
       h('div.window-limits__grid', null, ...fields, h('div.field', null, h('label', { for: durationId }, L('Durée de sortie', 'Length of outing')), h('div.field__row', null, duration, h('span.field__unit', null, 'h')))),
       h('label.switch', null, day, h('span.switch__track', { 'aria-hidden': 'true' }), h('span', null, L('Heures de jour uniquement', 'Daylight hours only'))),
       note
@@ -367,8 +369,7 @@ function createControls(ctx: AppContext, onChange: () => void): { el: HTMLElemen
     'div.window-limits',
     null,
     h('div.window-profiles', { role: 'group', 'aria-label': L('Limites toutes prêtes', 'Ready-made limits') }, chips),
-    active,
-    h('p.window-limits__hint', null, L('Ces limites sont des repères à adapter au bateau, au plan d’eau et à l’équipage, pas une règle de sécurité.', 'These limits are starting points to adapt to the boat, the waters and the crew, not a safety rule.'))
+    active
   );
   return { el, advanced, sync, change: () => advanced.open(inputs.get('windMin')!.input) };
 }
@@ -387,6 +388,7 @@ function drawWindows(ctx: AppContext, place: { lat: number; lon: number }, d: Wi
   for (const s of samples) status.set(s.t, { ...classifyHour(s, l), sample: s });
 
   const seaMissing = samples.every((s) => s.wave === null);
+  const outside = seaMissing ? null : wavesOutside(place.lat, place.lon);
   const cards = h('ol.window-cards', { 'aria-label': L('Meilleurs créneaux', 'Best windows') });
   const strip = createStrip(ctx, samples, status, tz, l);
 
@@ -415,6 +417,7 @@ function drawWindows(ctx: AppContext, place: { lat: number; lon: number }, d: Wi
     const fmt = {
       speed: (v: number) => formatValue(v, 'speed', prefs),
       wave: (v: number) => formatValue(v, 'waveHeight', prefs),
+      outside: !!outside,
       rain: (v: number) => formatValue(v, 'precipitation', prefs, true)
     };
     body.append(
@@ -426,6 +429,7 @@ function drawWindows(ctx: AppContext, place: { lat: number; lon: number }, d: Wi
       )
     );
   }
+  if (outside) body.append(h('p.window-stream', { role: 'note' }, outside));
   // A good wind says nothing of a race running at six knots
   const stream = streamSentence(place.lat, place.lon, Date.now() / 1000, tz, prefs);
   if (stream)

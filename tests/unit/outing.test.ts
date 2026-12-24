@@ -9,9 +9,9 @@ const T0 = Date.parse('2026-12-22T23:00:00Z') / 1000;
 const at = (h: number) => T0 + h * HOUR;
 type Change = (h: number) => Partial<HourSample>;
 const format = { speed: (v: number) => `${Math.round(v * 1.943844)} nd`, wave: (v: number) => `${v} m`, rain: (v: number) => `${v} mm/h` };
-const say = (nowH: number, change: Change = () => ({}), o: { limits?: Partial<WindowLimits>; mine?: boolean; day?: number; name?: string; tz?: string; hours?: number } = {}): OutingWords | null => {
+const say = (nowH: number, change: Change = () => ({}), o: { limits?: Partial<WindowLimits>; mine?: boolean; day?: number; name?: string; tz?: string; hours?: number; outside?: boolean } = {}): OutingWords | null => {
   const samples = Array.from({ length: o.hours ?? 96 }, (_, h): HourSample => ({ t: at(h), wind: kt(12), gust: kt(16), wave: 0.8, rain: 0, day: h % 24 >= 9 && h % 24 < 17, ...change(h) }));
-  return outingWords(samples, { ...DEFAULT_WINDOW_LIMITS, ...o.limits }, { now: at(nowH), day: o.day === undefined ? null : { start: o.day, name: o.name! }, tz: o.tz ?? 'Europe/Paris', mine: o.mine ?? false, format });
+  return outingWords(samples, { ...DEFAULT_WINDOW_LIMITS, ...o.limits }, { now: at(nowH), day: o.day === undefined ? null : { start: o.day, name: o.name! }, tz: o.tz ?? 'Europe/Paris', mine: o.mine ?? false, format: { ...format, outside: o.outside } });
 };
 const line = (w: OutingWords | null) => (w ? `${w.verdict}${w.text}`.replace(/\u00a0/g, ' ') : null);
 /** Gusts of 30 knots over the hours given. */
@@ -22,6 +22,12 @@ describe('the line of the limits', () => {
   it('speaks of today while hours are left, and never blames it for tomorrow', () => {
     expect(line(say(10.2, gusty(24)))).toBe('Aujourd’hui, dans les limites : maintenant à 17 h.');
     expect(say(10.2, gusty(24))!.ok).toBe(true);
+  });
+
+  it('in sheltered waters, says that the sea over the limit is the one outside', () => {
+    const rough: Change = () => ({ wave: 3 });
+    expect(line(say(10.2, rough, { outside: true }))).toBe('Aujourd’hui, hors limites : mer du large de plus de 2 m.');
+    expect(line(say(10.2, rough))).toBe('Aujourd’hui, hors limites : mer de plus de 2 m.');
   });
 
   it('names tomorrow once the daylight is over, even under a fine evening', () => {

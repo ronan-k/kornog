@@ -150,7 +150,7 @@ function reason(hours: Judged[], l: WindowLimits, f: LimitFormatters): string {
   const words: Record<Factor, string> = {
     windMax: over(L('vent', 'wind'), f.speed(l.windMax)),
     gust: over(L('rafales', 'gusts'), f.speed(l.gustMax)),
-    wave: over(L('mer', 'sea'), f.wave(l.waveMax)),
+    wave: over(f.outside ? L('mer du large', 'sea outside') : L('mer', 'sea'), f.wave(l.waveMax)),
     rain: over(L('pluie', 'rain'), f.rain(l.rainMax)),
     windMin: L(`vent sous ${f.speed(l.windMin)}`, `wind below ${f.speed(l.windMin)}`),
     night: L('nuit', 'dark'),

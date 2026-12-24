@@ -178,7 +178,7 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
         }))
       );
   const days = nextDays(ctx, place, d, forecast, options, at, now, tz);
-  const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz, focus, options.openLimits) : null;
+  const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, place, forecast, d.sea, now, tz, focus, options.openLimits) : null;
   // « Puis-je sortir ? » first, then the days, in the same order on the card and in the panel
   if (options.compact && options.changes) el.append(options.changes);
   if (outing) el.append(outing);
@@ -339,7 +339,7 @@ function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picke
 }
 
 /** Whether an outing fits the limits set in the « Quand sortir ? » tab, today or on the day it names. */
-function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineResponse, now: number, tz: string, focus: number | null = null, openLimits?: () => void): HTMLElement | null {
+function outingLine(ctx: AppContext, place: { lat: number; lon: number }, forecast: TableResponse, sea: MarineResponse, now: number, tz: string, focus: number | null = null, openLimits?: () => void): HTMLElement | null {
   const { window: limits, windowChosen: mine, units: prefs } = ctx.settings.get();
   if (!limits) return null;
   // `focus`: the midnight of another day picked on the timeline; that day only, and it says which
@@ -351,6 +351,7 @@ function outingLine(ctx: AppContext, forecast: TableResponse, sea: MarineRespons
     format: {
       speed: (v) => formatValue(v, 'speed', prefs),
       wave: (v) => formatValue(v, 'waveHeight', prefs),
+      outside: !!wavesOutside(place.lat, place.lon),
       rain: (v) => formatValue(v, 'precipitation', prefs, true)
     }
   });
