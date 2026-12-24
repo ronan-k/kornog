@@ -69,6 +69,15 @@ describe('today', () => {
     expect(tile).toContain('d’O, 270°');
   });
 
+  it('in the Gulf of Morbihan, tells that the waves are those outside', () => {
+    const t = createToday(context().ctx, { lat: 47.5687, lon: -2.875 });
+    t.update({ forecast: forecast(), sea, seaSettled: true, rest: 'ready', wind: 'ready' } as never);
+    expect(text(t.el.querySelector('.today__facts'))).toMatch(/^Au large1,4/);
+    expect(text(t.el)).toContain('la mer est bien plus petite');
+    expect(text(t.el)).toContain('bulletin marine officiel');
+    expect(text(show({}))).not.toContain('Au large');
+  });
+
   it('says what is missing, and never a zero in its place', () => {
     const none = time.map(() => null);
     const facts = text(show({ sea: null, forecast: forecast({ temperature_2m: none, precipitation: none }) }).querySelector('.today__facts'));

@@ -233,6 +233,11 @@ export function enclosedWater(lat: number, lon: number): string | null {
   return ENCLOSED.find((b) => lat >= b.south && lat <= b.north && lon >= b.west && lon <= b.east)?.why ?? null;
 }
 
+/** The wave model does not enter these waters: what it gives there is the sea outside. Null elsewhere. */
+export function wavesOutside(lat: number, lon: number): string | null {
+  return enclosedWater(lat, lon) && L('Vagues au large : dans ces eaux abritées, la mer est bien plus petite et Kornog n’en a pas la prévision.', 'Waves outside: in these sheltered waters the sea is much smaller, and Kornog has no forecast of it.');
+}
+
 export type PlaceTides =
   /** From a gauge's constants: metres above chart datum. */
   | { kind: 'port'; port: TidePort; km: number; extremes: TideExtreme[]; level: Values; small: false }

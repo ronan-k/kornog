@@ -7,7 +7,7 @@ import type { AppContext } from '../app';
 import { API, buildUrl, estimateCost, UpstreamError } from '../data/point-client';
 import { forecastWindUrl, WIND_VARIABLES } from '../data/wind-request';
 import { narrowsNear, streamAt } from '../data/streams';
-import { placeTides } from '../data/tides';
+import { placeTides, wavesOutside } from '../data/tides';
 import { compass, convert, formatValue, unitLabel, type UnitKind, type UnitPrefs } from '../data/units';
 import {
   arrowsPlugin,
@@ -202,6 +202,8 @@ async function drawMarine(ctx: AppContext, place: { lat: number; lon: number }, 
     );
   };
 
+  const outside = wavesOutside(place.lat, place.lon);
+  if (outside) body.append(h('p.today__outside', { role: 'note' }, outside));
   drawBulletin(ctx, place, d, body, time, zone);
   await drawTide(ctx, place, d, body, charts, time, zone, sync);
   sill.draw(zone.tz);

@@ -6,7 +6,7 @@
  */
 import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
-import { placeTides } from '../data/tides';
+import { placeTides, wavesOutside } from '../data/tides';
 import { beaufort, convert, formatNumber, formatValue, unitLabel, type UnitPrefs } from '../data/units';
 import { clear, h, token } from '../ui/dom';
 import { dayKey } from '../data/day';
@@ -150,7 +150,7 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
   const at = picked ?? now;
   const i = picked === null ? present : currentIndex(s.time, wind, picked);
 
-  el.append(h('div.today__now', null, windTile(ctx, s, i, d, tz, picked === null ? null : dayWord(picked, now, tz)), facts(s, i, d, prefs, at)));
+  el.append(h('div.today__now', null, windTile(ctx, s, i, d, tz, picked === null ? null : dayWord(picked, now, tz)), facts(s, i, d, prefs, at, !!wavesOutside(place.lat, place.lon))));
 
   // « Et dans trois heures ? » is answered on the card itself; the place panel has its hours
   const later = options.compact && d.wind === 'ready' ? laterLine(s, i, tz, prefs) : null;
@@ -191,6 +191,8 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
   // The hours of the day on screen: the present and what follows, or the day picked from its midnight
   const first = focus === null ? present : s.time.findIndex((t) => t >= focus);
   if (first >= 0 && !options.compact) el.append(ribbon(ctx, s, first, tz, picked === null ? -1 : i));
+  const outside = d.sea && wavesOutside(place.lat, place.lon);
+  if (outside) el.append(h('p.today__outside', null, outside));
   if (d.sea) el.append(caveat());
   if (outing) more.append(limitsLine(ctx));
   if (i >= 0) more.append(sourceLine(d, s.time[i]));
@@ -253,7 +255,7 @@ function windTile(ctx: AppContext, s: TableSeries, i: number, d: TodayData, tz: 
   );
 }
 
-function facts(s: TableSeries, i: number, d: TodayData, prefs: UnitPrefs, now: number): HTMLElement {
+function facts(s: TableSeries, i: number, d: TodayData, prefs: UnitPrefs, now: number, outside: boolean): HTMLElement {
   const row = (label: string, value: (Node | string | null)[]) => h('div', null, h('dt', null, label), h('dd', null, value));
   const rest = (v: string | null, failed: string) => (d.rest === 'pending' ? waiting(6) : d.rest === 'failed' ? failed : (v ?? L('donnée manquante', 'no data')));
 
@@ -265,7 +267,7 @@ function facts(s: TableSeries, i: number, d: TodayData, prefs: UnitPrefs, now: n
   return h(
     'dl.today__facts',
     null,
-    row(L('Mer', 'Sea'), seaNow(d, prefs, now)),
+    row(outside ? L('Au large', 'Outside') : L('Mer', 'Sea'), seaNow(d, prefs, now)),
     row(L('Pluie', 'Rain'), [rest(rain === null ? null : rain < WET_MM ? L('aucune', 'none') : formatValue(rain, 'precipitation', prefs, true), L('non chargée', 'not loaded'))]),
     row('Air', [rest(temp === null ? null : formatValue(temp, 'temperature', prefs), L('non chargé', 'not loaded'))])
   );
