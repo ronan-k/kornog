@@ -68,3 +68,22 @@ test('navigation: reaching a middle waypoint advances to the next leg', async ({
   await context.setGeolocation({ latitude: pts[1].lat, longitude: pts[1].lon, accuracy: 5 });
   await expect(page.locator('.nav-hud__where')).toContainText(LAST);
 });
+
+for (const [width, height] of [[768, 1024], [820, 1180]] as const)
+  test(`navigation on a tablet held upright ${width}x${height}: the search and every tool stay in reach under the figures`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('./?c=48.4,-4.55,11');
+    await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+    await page.locator('.toolbar [data-tool="route"]').click();
+    await page.getByRole('combobox', { name: 'Départ', exact: true }).click();
+    for (const [x, y] of [[560, 330], [620, 600]]) {
+      await page.locator('.map canvas').first().click({ position: { x, y } });
+      await page.waitForTimeout(200);
+    }
+    await page.getByTestId('route-navigate').click();
+    await expect(page.getByTestId('nav-hud')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.rail button, .toolbar > button, .top-left input')].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }).map((e) => e.getAttribute('aria-label') ?? e.textContent))).toEqual([]);
+  });

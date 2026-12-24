@@ -412,7 +412,7 @@ function drawWindows(ctx: AppContext, place: { lat: number; lon: number }, d: Wi
       });
       cards.append(h('li', null, card));
     });
-    body.append(h('h3.window-heading', null, windows.length > TOP ? L(`Les ${TOP} meilleurs créneaux sur ${windows.length}`, `The ${TOP} best windows out of ${windows.length}`) : windows.length === 1 ? L('Un créneau', 'One window') : L(`${windows.length} créneaux`, `${windows.length} windows`)), cards);
+    body.append(h('h3.window-heading', null, windows.length > TOP ? L(`Les ${TOP} meilleurs créneaux sur ${windows.length}`, `The ${TOP} best windows out of ${windows.length}`) : windows.length === 1 ? L('Un créneau', 'One window') : L(`${windows.length} créneaux, le meilleur d’abord`, `${windows.length} windows, best first`)), cards);
   } else {
     const fmt = {
       speed: (v: number) => formatValue(v, 'speed', prefs),

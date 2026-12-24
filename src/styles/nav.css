@@ -525,3 +525,14 @@
     width: min(520px, calc(100% - var(--nav-w) - 2 * var(--space-3)));
   }
 }
+
+/* A tablet held upright: the figures are at the top, the rest of the screen goes under them */
+@media (min-width: 768px) and (max-width: 899px) {
+  :root[data-navigating='on']:not([data-compact]) .chrome {
+    top: var(--nav-h, 0px);
+  }
+  /* The messages under the search, as everywhere */
+  :root[data-navigating='on']:not([data-compact]):has(.nav-hud.is-collapsed) .notices {
+    top: calc(var(--nav-h, 0px) + 2 * var(--space-3) + var(--touch-target));
+  }
+}
