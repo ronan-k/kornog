@@ -122,10 +122,10 @@ describe('an optimiser that gains nothing', () => {
   it('is one line under the only card, which still opens it', () => {
     const onChoose = vi.fn();
     const c = createChoices(onChoose);
-    c.show([{ id: 'fast', title: 'Au plus rapide', state: 'ready', line: 'L’optimisation ne gagne rien ici (5 h 15).' }, { id: 'short', title: 'Au plus court et au plus rapide', main: '4 h 53', state: 'ready' }], 'short');
+    c.show([{ id: 'fast', title: 'Au plus rapide', state: 'ready', line: 'Route optimisée : 5 h 15, sans gain.' }, { id: 'short', title: 'Au plus court et au plus rapide', main: '4 h 53', state: 'ready' }], 'short');
     expect(c.root.querySelectorAll('.route-choice')).toHaveLength(1);
     const line = c.root.lastElementChild as HTMLButtonElement;
-    expect(line.textContent).toBe('L’optimisation ne gagne rien ici (5 h 15). Voir cette route');
+    expect(line.textContent).toBe('Route optimisée : 5 h 15, sans gain. Voir');
     line.click();
     expect(onChoose).toHaveBeenCalledWith('fast');
   });

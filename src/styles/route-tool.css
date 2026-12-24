@@ -438,6 +438,15 @@
     display: none;
   }
 }
+.route-line__edit {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
 .route-line__text {
   display: flex;
   flex: 1;

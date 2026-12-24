@@ -136,7 +136,9 @@
   }
   .point-panel__actions .point-panel__route-toggle {
     display: inline-flex;
-    width: calc(1.25 * var(--touch-target));
+    flex: none;
+    padding-inline: var(--space-3);
+    white-space: nowrap;
     margin-right: var(--space-1);
   }
   .point-panel__route:not(.is-open) {
@@ -457,7 +459,8 @@
   white-space: nowrap;
 }
 .days-ahead__word {
-  padding-inline: var(--space-1);
+  /* « 11–17 h » on one line in a seventh of a phone */
+  padding-inline: 1px;
   font-weight: var(--font-weight-bold);
 }
 .days-ahead__day:is([data-kind='good'], [data-kind='part']) .days-ahead__word {

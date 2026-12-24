@@ -799,7 +799,7 @@ html[data-cockpit='on'] body {
   color: var(--color-text-muted);
 }
 .scope__card.is-empty .scope__answer {
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-md);
 }
 .scope__why {
   margin: 0;

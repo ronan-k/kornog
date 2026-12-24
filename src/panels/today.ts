@@ -175,12 +175,13 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
         }))
       );
   const days = nextDays(ctx, place, d, forecast, options, at, now, tz);
-  if (days && !options.compact) el.append(days);
-  if (sentence && !options.compact) el.append(sentence);
-  if (options.changes) el.append(options.changes);
   const outing = d.sea && d.rest === 'ready' ? outingLine(ctx, forecast, d.sea, now, tz, focus, options.openLimits) : null;
+  // « Puis-je sortir ? » first, then the days, in the same order on the card and in the panel
+  if (options.compact && options.changes) el.append(options.changes);
   if (outing) el.append(outing);
-  if (days && options.compact) el.append(days);
+  if (days) el.append(days);
+  if (sentence && !options.compact) el.append(sentence);
+  if (options.changes && !options.compact) el.append(options.changes);
   el.append(events(d, place, now, tz));
   if (sentence && options.compact) el.append(sentence);
   const sill = options.sill?.(tz);

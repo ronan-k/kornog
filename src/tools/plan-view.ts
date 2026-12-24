@@ -120,7 +120,7 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     'dl.plan__stats',
     null,
     statTile(L('Départ', 'Departure'), dayHm.format(s.departureMs), input.tides?.departure ?? undefined, true),
-    doubt ? statTile(L('Arrivée', 'Arrival'), doubt.blocked ? L('impossible à cette heure', 'not possible at that time') : L('non fiable', 'not reliable'), L(`courant contraire ${doubt.where}`, `foul stream ${doubt.where}`), true) : statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), [arrivalLocal(s.etaMs), input.tides?.arrival].filter(Boolean).join(' · ') || undefined, true),
+    doubt ? statTile(L('Arrivée', 'Arrival'), doubt.blocked ? L('impossible à cette heure', 'not possible at that time') : L('non fiable', 'not reliable'), doubt.told ? undefined : L(`courant contraire ${doubt.where}`, `foul stream ${doubt.where}`), true) : statTile(L('Arrivée (ETA)', 'Arrival (ETA)'), dayHm.format(s.etaMs), [arrivalLocal(s.etaMs), input.tides?.arrival].filter(Boolean).join(' · ') || undefined, true),
     s.marginPct > 0 && !doubt ? statTile(L(`Arrivée avec marge de ${int0.format(s.marginPct)} %`, `Arrival with ${int0.format(s.marginPct)}% margin`), dayHm.format(s.etaMarginMs)) : null
   );
   const brief = [
@@ -270,8 +270,8 @@ export function renderPlan(input: PlanViewInput): HTMLElement {
     ...(input.access ?? []),
     // The hours of a pass come before the weather: they are asked for, whatever the waves
     input.gates ?? null,
-    input.verdict ?? null,
     list(warnings.filter((w) => w.danger), L('À savoir avant de partir', 'What to know before you leave')),
+    input.verdict ?? null,
     lightNode(legs, s, doubt),
     h('p.plan__brief', null, brief),
     h(

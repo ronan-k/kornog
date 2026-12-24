@@ -207,6 +207,7 @@
 /* Focused by the app when the tool opens, so the keyboard starts in the panel */
 .tool__title:focus {
   outline: none;
+  box-shadow: none;
 }
 .tool__title {
   margin: 0;

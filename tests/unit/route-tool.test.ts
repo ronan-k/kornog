@@ -387,7 +387,7 @@ describe('a stream against the boat in the Raz de Sein', () => {
   const POINTS = [{ lat: 48.25, lon: -4.76, name: 'Nord' }, { lat: 47.9, lon: -4.76, name: 'Sud' }];
   it('no hour of arrival on the card, the plan, the sheet, the text ashore nor when navigation starts', async () => {
     const t = await leaving(POINTS, '2026-12-24T10:00Z');
-    expect(t.text('[data-choice="short"]')).toMatch(/Pas d’arrivée.*courant contraire dans le Raz de Sein/);
+    expect(t.text('[data-choice="short"]')).toMatch(/Pas à cette heure.*courant trop fort dans le Raz de Sein/);
     expect(t.text('[data-choice="short"]')).not.toMatch(/arr\. /);
     expect(t.text('.gates__list')).toMatch(/Raz de Sein : vous y seriez à \d\d:\d\d, courant contre vous \(\d,\d nd\), plus fort que votre bateau : pas d’heure d’arrivée\./);
     expect(t.text('.plan__stat--lead:nth-child(2) dd')).toMatch(/^impossible à cette heure/);
@@ -403,11 +403,23 @@ describe('a stream against the boat in the Raz de Sein', () => {
     document.querySelector('.shore')!.remove();
     t.close();
   });
+  it('a narrows without tide rules is told once in the plan, with its hours, before the verdict', async () => {
+    // The strongest ebb of the Goulet de Brest meets a boat coming in
+    const t = await leaving([{ lat: 48.33, lon: -4.45, name: 'Rade' }, { lat: 48.3, lon: -4.72, name: 'Large' }], '2026-12-24T01:00Z');
+    const plan = planOf(t.host)!;
+    const said = plan.textContent!.replace(/\s/g, ' ');
+    expect(said.match(/Goulet de Brest de \d\d:\d\d à \d\d:\d\d/g)).toHaveLength(1);
+    expect(said).toMatch(/courant \d,\d nd contre.*(arrivée non fiable|Plus fort que votre bateau)/);
+    expect(plan.querySelector('.arrival-doubt')).toBeNull();
+    t.close();
+  });
   it('the doubt goes under way with the route: from the button, the toolbar and once the tool is closed', async () => {
     const start = vi.fn();
     setNavigator({ start } as unknown as Navigator);
     const t = await leaving(POINTS, '2026-12-24T10:00Z');
     t.press('Naviguer');
+    // Read on the plan a second ago: no notice over the first buttons of the navigation
+    expect(document.querySelector('[data-id="nav-stream"]')).toBeNull();
     const [points, plan] = start.mock.calls[0] as Parameters<Navigator['start']>;
     const now = Date.UTC(2026, 11, 24, 10);
     const a = (list: typeof points) => arrival({ points: list, etasMs: plan!.etasMs, next: 1, waypoint: list.length - 1, boat: list[0], now, progress: new Progress() });
@@ -649,6 +661,15 @@ describe('« Choisir » on a phone', () => {
     field(t).dispatchEvent(new Event('change'));
     await until(() => planOf(t.host) && planOf(t.host) !== second);
     await until(() => folded(t));
+    t.close();
+  });
+  it('« Modifier » opens the form on its title: no list of places over the hour', async () => {
+    const t = open();
+    await until(() => planOf(t.host) && folded(t));
+    const line = t.host.querySelector<HTMLButtonElement>('.route-line')!;
+    expect(line.textContent).toMatch(/Modifier le trajet$/);
+    line.click();
+    expect(document.activeElement).toBe(t.host.querySelector('.tool__title'));
     t.close();
   });
   it('one button goes to the result when the hour shown is the right one', async () => {

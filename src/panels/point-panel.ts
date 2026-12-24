@@ -100,9 +100,9 @@ export class PointPanel {
     // Phones: one button for the route to this place, so the day itself fits in the half-height sheet
     // (« Partir d’ici » is then the swap of the route tool)
     this.routeToggle = h(
-      'button.btn.btn--icon.btn--primary.point-panel__route-toggle',
-      { type: 'button', 'aria-label': L('Itinéraire vers ce lieu', 'Route to this place'), title: L('Itinéraire', 'Route'), onclick: () => this.routeActions.querySelector<HTMLElement>('[data-action="route-to"]')?.click() },
-      icon(ICONS.route)
+      'button.btn.btn--primary.point-panel__route-toggle',
+      { type: 'button', 'aria-label': L('Y aller : itinéraire vers ce lieu', 'Go there: route to this place'), onclick: () => this.routeActions.querySelector<HTMLElement>('[data-action="route-to"]')?.click() },
+      L('Y aller', 'Go there')
     );
     this.routeActions = h('div.point-panel__route', { role: 'group', 'aria-label': L('Itinéraire', 'Route') });
     const close = h(

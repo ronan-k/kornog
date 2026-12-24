@@ -148,11 +148,12 @@ export function leastBadText(r: JudgedOk, limits: DepartureLimits, units: UnitPr
 export function planLimitsText(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs = DEFAULT_UNITS): string | null {
   if (!r.breaches.length) return null;
   const reasons = breachReasons(r, limits, units);
-  // A pass at the wrong hour is named among the reasons, and told in full in the plan
+  // A pass is named among the reasons, and told in full on its own line of the plan
   const named = (r.gates ?? []).filter(gateMissed).map((g) => g.gate.name);
-  const narrows = r.passages.filter((p) => (p.against || p.windAgainst || p.across) && !named.includes(p.name)).map((p) => crossingText(p, hm, units));
+  const narrows = r.passages.filter((p) => (p.against || p.windAgainst || p.across) && !named.includes(p.name)).map((p) => `${BREACH_WORDS[p.against ? 'stream' : p.across ? 'crossStream' : 'windAgainstStream']} (${p.name})`);
+  const all = [...reasons, ...new Set(narrows)];
   const over = r.breaches.some((b) => b !== 'gustUnknown' && b !== 'waveUnknown');
-  return glue([over ? L('Ce départ sort des limites :', 'This departure is outside the limits:') : L('Ce départ ne peut pas être vérifié contre les limites :', 'This departure cannot be checked against the limits:'), reasons.length ? `${reasons.join(', ')}.` : '', ...narrows].filter(Boolean).join(' '));
+  return glue([over ? L('Ce départ sort des limites :', 'This departure is outside the limits:') : L('Ce départ ne peut pas être vérifié contre les limites :', 'This departure cannot be checked against the limits:'), all.length ? `${all.join(', ')}.` : ''].filter(Boolean).join(' '));
 }
 
 function breachReasons(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs): string[] {
@@ -161,7 +162,7 @@ function breachReasons(r: JudgedOk, limits: DepartureLimits, units: UnitPrefs): 
     wind: () => beside(L('vent moyen', 'mean wind'), windWords(r.maxWindKn, units), windWords(limits.windMaxKn, units)),
     gust: () => beside(L('rafales', 'gusts'), windWords(r.maxGustKn!, units), windWords(limits.gustMaxKn, units)),
     wave: () => beside(L('vagues', 'waves'), waves(r.maxWaveM!, units), waves(limits.waveMaxM, units)),
-    night: () => L('de nuit alors que vous naviguez de jour uniquement', 'at night, although you sail in daylight only'),
+    night: () => L('de nuit', 'at night'),
     gate: () => { const names = [...new Set((r.gates ?? []).filter(gateMissed).map((g) => g.gate.name))].join(', '); return L(`mauvaise heure de passage (${names})`, `wrong hour of passage (${names})`); },
     gustUnknown: () => L('rafales inconnues sur tout ou partie du trajet', 'gusts unknown over all or part of the passage'),
     waveUnknown: () => L('vagues inconnues sur tout ou partie du trajet', 'waves unknown over all or part of the passage')

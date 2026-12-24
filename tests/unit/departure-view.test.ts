@@ -214,6 +214,11 @@ describe('planLimitsText: the passage plan judged as the departures are', () => 
   it('says the waves over the limit, as « Tous les départs » does (persona re-test: a plan read fine at 2,4 m for 2,0 m)', () => {
     expect(of({ maxWaveM: 1.2 })).toBe('Ce départ sort des limites : vagues 1,2 m pour 0,8 m acceptés.');
   });
+  it('names a narrows in a word: its hours and its stream have their own line in the plan', () => {
+    const goulet: PassageCrossing = { name: 'Goulet de Brest', fromMs: T0, toMs: T0 + H, stream: { kn: 3.1, way: 'against', turnMs: null }, against: true, windAgainst: false, across: false };
+    const limits = { windMaxKn: 90, gustMaxKn: 90, waveMaxM: 9, daylightOnly: false };
+    expect(planLimitsText(judge(ok(0, 4, { passages: [goulet] }) as DepartureOk, limits), limits)).toBe('Ce départ sort des limites : courant contraire (Goulet de Brest).');
+  });
   it('says nothing when the departure fits', () => {
     expect(of({})).toBeNull();
   });

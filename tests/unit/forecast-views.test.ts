@@ -260,6 +260,7 @@ describe('today follows the timeline', () => {
     draw();
     const days = () => [...t.el.querySelectorAll<HTMLElement>('.days-ahead__day')];
     expect(days().map((d) => text(d.querySelector('.days-ahead__name')))).toEqual(['Auj.', 'mar. 2', 'mer. 3']);
+    expect(t.el.querySelector('.today__outing')!.compareDocumentPosition(days()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(days()[0].getAttribute('aria-pressed')).toBe('true');
     days()[1].click();
     expect(update).toHaveBeenCalledWith({ time: '2026-06-02T13:00:00.000Z' });

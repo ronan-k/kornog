@@ -51,11 +51,11 @@ export function createChoices(onChoose: (id: ChoiceId) => void): Choices {
             { type: 'button', 'aria-pressed': String(c.id === chosen), 'aria-busy': c.state === 'working' ? 'true' : undefined, dataset: { choice: c.id, state: c.state }, onclick: () => onChoose(c.id) },
             h('span.route-choice__title', null, c.title),
             h('span.route-choice__main', null, c.state === 'working' ? L('Calcul…', 'Calculating…') : (c.main ?? '—')),
-            c.detail && c.state !== 'working' ? h('span.route-choice__detail', null, c.detail) : null,
+            c.detail && c.state !== 'working' ? h('span.route-choice__detail', null, c.detail.replace(/(\d) (NM|h)\b/g, '$1\u00a0$2')) : null,
             c.note && c.state !== 'working' ? h('span.route-choice__note', { class: c.fits === undefined ? undefined : c.fits ? 'route-choice__note--fits' : 'route-choice__note--over' }, c.note) : null
           )
         ),
-        ...choices.filter((c) => c.line).map((c) => h('button.route-choices__line', { type: 'button', 'aria-pressed': 'false', dataset: { choice: c.id, state: c.state }, onclick: () => onChoose(c.id) }, c.line!, ' ', h('span', null, L('Voir cette route', 'See this route'))))
+        ...choices.filter((c) => c.line).map((c) => h('button.route-choices__line', { type: 'button', 'aria-pressed': 'false', dataset: { choice: c.id, state: c.state }, onclick: () => onChoose(c.id) }, c.line!, ' ', h('span', null, L('Voir', 'See it'))))
       );
       if (held) root.querySelector<HTMLElement>(`[data-choice="${held}"]`)?.focus({ preventScroll: true });
     }

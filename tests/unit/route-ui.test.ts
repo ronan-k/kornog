@@ -107,6 +107,14 @@ describe('plan view', () => {
     expect(el.querySelector('.plan__legs')!.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(build().querySelector('.plan__warnings')).toBeNull();
   });
+  it('a danger is said before the verdict on the weather, and a reason told there is not repeated under the arrival', () => {
+    const verdict = document.createElement('p');
+    verdict.className = 'verdict';
+    const doubt = { blocked: false, where: 'dans le Goulet de Brest', names: ['Goulet de Brest'], told: true, short: '', text: 'x', fromMs: dep, untilMs: dep };
+    const el = renderPlan({ legs, summary: summarize(legs, dep, 0), assumptions: [], distUnit: 'NM', multiDay: false, onSelect: vi.fn(), doubt, verdict, warnings: [{ text: 'Goulet de Brest de 01:32 à 04:58 : courant 3,1 nd contre.', danger: true }] });
+    expect(el.textContent!.match(/Goulet de Brest/g)).toHaveLength(1);
+    expect(el.querySelector('.plan__warnings')!.compareDocumentPosition(el.querySelector('.verdict')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
   it('first what matters: hours, sun, one line of figures; the legs are folded', () => {
     const el = build();
     const fold = el.querySelector<HTMLDetailsElement>('details.plan__legs')!;

@@ -415,7 +415,9 @@ export function createScopeDialog({ ctx, live, onWatch, onAlarmOnly, onPreview }
     const waiting = next !== null && place !== null && wind.state === 'pending' && !waited;
     plan = waiting ? null : next;
     card.classList.toggle('is-empty', plan === null);
-    why.hidden = result.hidden = plan === null;
+    why.hidden = result.hidden = assumed.hidden = plan === null;
+    // Before the first answer the night is just below: the line leading to it would say it twice
+    if (plan === null) night.jump.hidden = true;
     if (plan) {
       draw(plan, b);
       if (bringUp && !aground.hidden) aground.scrollIntoView?.({ block: 'nearest' });

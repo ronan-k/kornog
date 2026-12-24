@@ -78,7 +78,7 @@ export class HomeQuestion {
   private fill() {
     const { ctx } = this;
     const search = createSearch(ctx, { label: L('Chercher votre port', 'Search for your port'), placeholder: L('Votre port', 'Your port'), locate: false, onPick: (p) => this.choose(p) });
-    const position = h('button.btn', { type: 'button', onclick: () => locateUser(ctx, position, (lat, lon) => this.choosePosition(lat, lon)) }, icon(ICONS.locate), L('Utiliser ma position', 'Use my position'));
+    const position = h('button.btn.btn--primary', { type: 'button', onclick: () => locateUser(ctx, position, (lat, lon) => this.choosePosition(lat, lon)) }, icon(ICONS.locate), L('Utiliser ma position', 'Use my position'));
     this.el.replaceChildren(
       h('h2.home-question__title', { id: this.titleId }, L('D’où naviguez-vous ?', 'Where do you sail from?')),
       h('p.small.muted', null, L('Kornog s’ouvrira sur la météo de votre port.', 'Kornog will open on the weather at your port.')),

@@ -620,8 +620,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   const lineSub = h('span.route-line__sub');
   const routeLine = h('button.route-line', { type: 'button', onclick: () => {
     setFolded(false);
-    fields.root.querySelector<HTMLElement>('button, input')?.focus({ preventScroll: true });
-  } }, h('span.route-line__text', null, lineTitle, lineSub), icon(ICONS.pencil), h('span.sr-only', null, L('Modifier le trajet', 'Change the route')));
+    // On the title, not in a field: its list of places would cover the boat and the hour
+    panel.root.querySelector<HTMLElement>('.tool__title')?.focus({ preventScroll: true });
+    askRoom('full');
+  } }, h('span.route-line__text', null, lineTitle, lineSub), h('span.route-line__edit', null, icon(ICONS.pencil), h('span', null, L('Modifier', 'Change'), h('span.sr-only', null, L(' le trajet', ' the route')))));
   const compact = () => document.documentElement.hasAttribute('data-compact');
   const folded = () => compact() && panel.root.hasAttribute('data-folded');
   function setFolded(on: boolean) {
@@ -1008,15 +1010,18 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   /** The way as the navigation follows it: the turns told from the user's points, and the doubt of the plan on the legs it covers. */
   const navPoints = (points: LatLon[], names?: string[]): NavPoint[] => markDoubt(markTurns(points, names), chosen().plan?.etasMs.every((t) => t !== null) ? (chosen().plan!.etasMs as number[]) : steadyNodes(points).map((n) => n.tMs), chosen().doubt);
 
-  /** Start navigating; a path not known to clear the coast says so, since this panel closes. */
-  function beginNavigation(points: NavPoint[], coast: CoastStatus | undefined): boolean {
+  /**
+   * Start navigating; a path not known to clear the coast says so, since this panel closes. The doubt
+   * on the arrival is on the plan: from there it is not said again over the first buttons.
+   */
+  function beginNavigation(points: NavPoint[], coast: CoastStatus | undefined, planInSight = true): boolean {
     const boat = mode.id === 'boat';
     const { doubt } = chosen();
     // A copy: the reported list itself would come back here
     if (!requestNavigation(points.slice(), navPlan())) return false;
     handedOn = true;
     if (boat && coast !== 'avoided') ctx.notices.show({ id: 'nav-coast', kind: 'warning', text: L(`Navigation sur un tracé à vérifier : ${COAST_CAUTION[coast ?? 'unchecked']}.`, `Navigating on a track that needs checking: ${COAST_CAUTION[coast ?? 'unchecked']}.`) });
-    if (boat && doubt) ctx.notices.show({ id: 'nav-stream', kind: 'warning', text: doubt.text });
+    if (boat && doubt && !planInSight) ctx.notices.show({ id: 'nav-stream', kind: 'warning', text: doubt.text });
     return true;
   }
 
@@ -1030,7 +1035,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     const plan = chosen().plan;
     const points = navPoints(plan?.points ?? followed?.points ?? wp.points, plan ? plan.names : followed?.names);
     const coast = plan?.coast ?? followed?.status;
-    setNavRoute(points, mode.id === 'boat' && (coast !== 'avoided' || chosen().doubt) ? () => void beginNavigation(points, coast) : undefined, navPlan());
+    setNavRoute(points, mode.id === 'boat' && (coast !== 'avoided' || chosen().doubt) ? () => void beginNavigation(points, coast, false) : undefined, navPlan());
   }
 
   /* Coast: the way round, looked for as soon as the points are laid */
@@ -1567,8 +1572,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const wary = unknown ?? (drift ? { short: drift } : null) ?? (judged && !judged.breaches.length ? portsAt(judged.departureMs, judged.etaMs)?.caution : null);
       const even = notFaster();
       const title = !even ? TITLE[id] : id === 'fast' ? L('Route optimisée', 'Optimised route') : o.doubt ? TITLE.short : L('Au plus court et au plus rapide', 'Shortest and fastest');
-      if (even && id === 'fast' && chosenId() !== 'fast') return { id, title, state: 'ready', line: o.doubt ? L('L’optimisation ne change rien ici.', 'Optimising changes nothing here.') : L(`L’optimisation ne gagne rien ici (${formatDuration(o.result.durationH)}).`, `Optimising gains nothing here (${formatDuration(o.result.durationH)}).`) };
-      if (o.doubt) return { id, title, state: 'ready', main: o.doubt.blocked ? L('Pas d’arrivée', 'No arrival') : L('Arrivée non fiable', 'Arrival not reliable'), detail: [L(`courant contraire ${o.doubt.where}`, `foul stream ${o.doubt.where}`), formatNauticalMiles(o.result.distKm), steps ?? ''].filter(Boolean).join(' · '), note, fits: judged ? false : undefined };
+      if (even && id === 'fast' && chosenId() !== 'fast') return { id, title, state: 'ready', line: o.doubt ? L('Route optimisée : sans gain.', 'Optimised route: no gain.') : L(`Route optimisée : ${formatDuration(o.result.durationH)}, sans gain.`, `Optimised route: ${formatDuration(o.result.durationH)}, no gain.`) };
+      if (o.doubt) return { id, title, state: 'ready', main: o.doubt.blocked ? L('Pas à cette heure', 'Not at this time') : L('Arrivée non fiable', 'Arrival not reliable'), detail: [o.doubt.blocked ? L(`courant trop fort ${o.doubt.where}`, `stream too strong ${o.doubt.where}`) : L(`${formatDuration(o.result.durationH)} sans le courant contraire ${o.doubt.where}`, `${formatDuration(o.result.durationH)} without the foul stream ${o.doubt.where}`), formatNauticalMiles(o.result.distKm), steps ?? ''].filter(Boolean).join(' · '), note, fits: judged ? false : undefined };
       return { id, title, state: 'ready', main: formatDuration(o.result.durationH), detail: [L(`arr. ${clock(o.result.etaMs)}`, `arr. ${clock(o.result.etaMs)}`), formatNauticalMiles(o.result.distKm), steps ?? (even && id === 'fast' ? L('pas plus rapide ici', 'no faster here') : '')].filter(Boolean).join(' · '), note: wary?.short ?? note, fits: wary || (judged?.calm && !judged.breaches.length) ? undefined : !judged || (judged.breaches.length && !known) ? undefined : !judged.breaches.length };
     });
     const best = bestChoice();
@@ -1801,11 +1806,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   };
 
   /** Everything to say at the head of the plan; other checks of the route add theirs here. */
-  function planWarnings(legs: PlanLeg[], way: { nodes: RouteNode[]; wind: PassageWind }, multiDay: boolean, withCurrent: boolean): PlanWarning[] {
+  function planWarnings(legs: PlanLeg[], way: { nodes: RouteNode[]; wind: PassageWind }, multiDay: boolean, withCurrent: boolean, onPlan = true): PlanWarning[] {
     // A pass with a rule has its own line above
     const ruled = gateCrossings(way.nodes).map((g) => g.gate.name);
     const met = crossings(way.nodes, way.wind);
-    const streams: PlanWarning[] = met.filter((c) => !ruled.includes(c.name)).map((c) => ({ text: crossingText(c, multiDay ? dayTimeFmt : timeFmt, units()), danger: c.against || c.windAgainst || c.across || !c.stream }));
+    // On the plan, what the stream does to the arrival belongs to the same line; the sheet has a line for it
+    const held = (c: (typeof met)[number]) => (!onPlan || !c.held ? '' : c.held === 'stopped' ? L(' Plus fort que votre bateau : pas d’heure d’arrivée.', ' Faster than your boat: no time of arrival.') : L(' Non compté : arrivée non fiable.', ' Not counted: arrival not reliable.'));
+    const streams: PlanWarning[] = met.filter((c) => !ruled.includes(c.name)).map((c) => ({ text: `${crossingText(c, multiDay ? dayTimeFmt : timeFmt, units())}${held(c)}`, danger: c.against || c.windAgainst || c.across || !!c.held || !c.stream }));
     if (met.some((c) => c.stream)) streams.push({ note: !!arrivalDoubt(met, units()), text: arrivalDoubt(met, units()) ? STREAMS_SOURCE : withCurrent ? STREAMS_UNDERSTATED : STREAMS_IGNORED });
     const path = legs.length ? [legs[0].from, ...legs.map((l) => l.to)] : [];
     const names = path.map((_, i) => legs[i - 1]?.toName ?? String(i + 1));
@@ -1836,7 +1843,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       units: units(),
       boat: boatChosen(prefs) ? base.label : L(`profil par défaut : ${base.label}`, `default profile: ${base.label}`),
       multiDay,
-      doubt,
+      // Its pass says it, among the gates or the warnings
+      doubt: doubt && { ...doubt, told: true },
       access: ports?.nodes(),
       tides: ports?.tides,
       verdict: o.met ? (o.verdict = verdictNode(o)) : null,
@@ -1878,7 +1886,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         const p = passageOf(c, o.met?.passages ?? []);
         return { text: gateText(c, p, units(), departure), danger: gateMissed(c) || !!p && (p.against || p.across || p.windAgainst) };
       }),
-      warnings: [...(ports?.texts ?? []).map((text) => ({ text, danger: ports!.caution !== null })), ...warnings],
+      warnings: [...(ports?.texts ?? []).map((text) => ({ text, danger: ports!.caution !== null })), ...planWarnings(legs, way, multiDay, !!current, false)],
       fetchedAt: source.fetchedAt,
       stale: source.stale,
       models

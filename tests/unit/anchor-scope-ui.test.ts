@@ -108,6 +108,9 @@ describe('« combien de chaîne ? »', () => {
       await flush();
       expect(sight(scope)).toEqual(['scope-depth', 'scope-bow', 'scope-length', 'scope-draught']);
       expect(fold(scope).open).toBe(false);
+      // Nothing is worked out yet: nothing is said of how, and the night is in sight without its short cut
+      expect(q('assumed').hidden).toBe(true);
+      expect(q('night-jump').hidden).toBe(true);
       expect(fold(scope).parentElement!.lastElementChild).toBe(fold(scope));
       expect(fold(scope).querySelector('details')).toBeNull();
       boat();

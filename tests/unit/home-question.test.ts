@@ -110,6 +110,10 @@ describe('« D’où naviguez-vous ? »', () => {
     expect(store.get().point).toBeNull();
     expect(q.el.hidden).toBe(true);
   });
+  it('one main action: the weather where the sailor is', () => {
+    mount();
+    expect([...q.el.querySelectorAll('.btn--primary')].map((b) => b.textContent)).toEqual(['Utiliser ma position']);
+  });
   it('rounds a position, which is stored, and gives it a name', () => {
     vi.stubGlobal('navigator', { geolocation: { getCurrentPosition: (ok: (p: unknown) => void) => ok({ coords: { latitude: 48.387654, longitude: -4.491234 } }) } });
     mount();
