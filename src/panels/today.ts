@@ -236,7 +236,7 @@ export function clockGapWords(minutes: number): string | null {
   const abs = Math.abs(minutes);
   const [hours, rest] = [Math.floor(abs / 60), abs % 60];
   const span = `${hours}\u00a0h${rest ? `\u00a0${String(rest).padStart(2, '0')}` : ''}`;
-  return L(`Heures du lieu : ${span} de ${minutes < 0 ? 'moins' : 'plus'} que sur la frise.`, `Hours of the place: ${span} ${minutes < 0 ? 'behind' : 'ahead of'} the timeline.`);
+  return L(`Heures du lieu : ${span} de ${minutes < 0 ? 'moins' : 'plus'} que sur la frise.`, `Local times here: ${span} ${minutes < 0 ? 'behind' : 'ahead of'} the timeline.`);
 }
 
 /** `pickedDay`: the day of the hour chosen on the timeline, null for the present hour. */

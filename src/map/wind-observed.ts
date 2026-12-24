@@ -187,7 +187,7 @@ export class WindObserved {
       map.addSource(SOURCE, {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] },
-      attribution: `${L('Vent observé', 'Observed wind')} : <a href="https://openwindmap.org" target="_blank" rel="noopener">OpenWindMap</a>, FFVL, METAR, <a href="https://winds.mobi" target="_blank" rel="noopener">winds.mobi</a>`
+      attribution: `${L('Vent observé : ', 'Observed wind: ')}<a href="https://openwindmap.org" target="_blank" rel="noopener">OpenWindMap</a>, FFVL, METAR, <a href="https://winds.mobi" target="_blank" rel="noopener">winds.mobi</a>`
     });
       map.addLayer({ id: SOURCE, type: 'circle', source: SOURCE });
     } catch {

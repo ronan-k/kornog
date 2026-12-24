@@ -173,7 +173,7 @@ function verdict(day: DaySample[], limits: WindowLimits, zone: DayZone): Pick<Da
   }
   if (!bad.length) return best.hours.some((v) => v.status === 'ok') ? say('good') : say('near');
   const hour = (t: number) => (typeof zone === 'string' ? localHour(t, zone) : Math.floor((((t + zone) / HOUR) % 24 + 24) % 24));
-  const hours = L(`${hour(best.start)}–${hour(best.end) || 24} h`, `${hour(best.start)}–${hour(best.end) || 24}h`);
+  const hours = L(`${hour(best.start)}–${hour(best.end) || 24} h`, `${hour(best.start)}–${hour(best.end) || 24} h`);
   return {
     kind: 'part',
     word: hours,
