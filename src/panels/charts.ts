@@ -136,11 +136,13 @@ function timeSplits(offset: number) {
   };
 }
 
-/** The box the panel scrolls in, or null when the page itself scrolls. */
+/** The box the panel scrolls in, or null when the page itself scrolls: without a map (see mobile.css). */
 function scrollerOf(el: HTMLElement): HTMLElement | null {
-  const box = el.closest<HTMLElement>('.point-panel__body');
-  return box && /auto|scroll/.test(getComputedStyle(box).overflowY) ? box : null;
+  return document.documentElement.hasAttribute('data-nomap') ? null : el.closest<HTMLElement>('.point-panel__body');
 }
+
+const MIN_CHART_WIDTH = 240;
+const widthOf = (host: HTMLElement) => Math.max(MIN_CHART_WIDTH, host.clientWidth || 360);
 
 /** A chart is built this far before it is seen, and freed as far after. */
 const CHART_AHEAD = '500px 0px';
@@ -520,6 +522,12 @@ function restLegend(u: uPlot): void {
   u.setLegend({ idx: u.valToIdx(now) }, false);
 }
 
+/** What the charts draw with, read together: each one on its own would make the browser lay out a page being filled. */
+const CHART_TOKENS = [
+  ...['--font-sans', '--color-accent', '--color-surface-solid', '--color-chart-axis', '--color-chart-grid', '--color-chart-night', '--color-chart-now'],
+  ...['wind', 'gust', 'temp', 'dew', 'precip', 'pressure', 'band', 'member', 1, 2, 3, 4, 5, 6, 7].map((s) => `--series-${s}`)
+];
+
 export interface ChartGroupOptions {
   /** Time window shared by the charts of the tab: they zoom and pan together. */
   window?: TimeWindow;
@@ -534,12 +542,13 @@ export class ChartGroup {
   private plots = new Set<uPlot>();
   private watcher: IntersectionObserver | null = null;
   /** What to do when a chart's place comes near the screen or leaves it. */
-  private places = new Map<Element, (near: boolean) => void>();
+  private places = new Map<Element, (near: boolean, width?: number) => void>();
   private stops: (() => void)[] = [];
   private frame = 0;
   private disposed = false;
 
   constructor(private options: ChartGroupOptions = {}) {
+    for (const name of CHART_TOKENS) token(name);
     const win = options.window;
     // Several finger moves can land in one frame: the charts are redrawn once
     if (win)
@@ -592,8 +601,8 @@ export class ChartGroup {
       this.stops.push(() => host.removeEventListener('keydown', onKey));
     }
     let free: (() => void) | null = null;
-    const near = (on: boolean) => {
-      if (on && !free && !this.disposed) free = this.build(U, host, make, data);
+    const near = (on: boolean, width?: number) => {
+      if (on && !free && !this.disposed) free = this.build(U, host, make, data, width);
       else if (!on && free) {
         host.style.minHeight = `${host.offsetHeight || parseInt(host.style.minHeight) || 0}px`;
         free();
@@ -605,18 +614,20 @@ export class ChartGroup {
       free = null;
     });
     if (typeof IntersectionObserver !== 'function') return near(true);
-    const o = make(Math.max(240, host.clientWidth || 360));
+    // For its height alone: the width is measured once the chart is built
+    const o = make(MIN_CHART_WIDTH);
     host.style.minHeight = `${o.height + (o.legend?.show === false ? 0 : LEGEND_PX)}px`;
     this.watcher ??= new IntersectionObserver((entries) => {
-      for (const e of entries) this.places.get(e.target)?.(e.isIntersecting);
+      // Measured together, before the first chart changes the page
+      const widths = entries.map((e) => (e.isIntersecting ? widthOf(e.target as HTMLElement) : 0));
+      entries.forEach((e, i) => this.places.get(e.target)?.(e.isIntersecting, widths[i]));
     }, { root: scrollerOf(host), rootMargin: CHART_AHEAD });
     this.places.set(host, near);
     this.watcher.observe(host);
   }
 
   /** Build one chart now; returns what frees it. */
-  private build(U: typeof uPlot, host: HTMLElement, make: (width: number) => uPlot.Options, data: uPlot.AlignedData): () => void {
-    const width = Math.max(240, host.clientWidth || 360);
+  private build(U: typeof uPlot, host: HTMLElement, make: (width: number) => uPlot.Options, data: uPlot.AlignedData, width = widthOf(host)): () => void {
     const opts = make(width);
     const win = this.options.window;
     const stops: (() => void)[] = [];
@@ -632,7 +643,7 @@ export class ChartGroup {
     if (typeof ResizeObserver === 'function') {
       let last = width;
       const ro = new ResizeObserver(() => {
-        const w = Math.max(240, host.clientWidth);
+        const w = Math.max(MIN_CHART_WIDTH, host.clientWidth);
         if (Math.abs(w - last) < 2) return;
         last = w;
         plot.setSize({ width: w, height: opts.height });

@@ -56,9 +56,36 @@ export function createWideTable(o: { label: string; onPick: (k: number) => void;
   let table: HTMLTableElement | null = null;
   let range: Range = { from: 0, to: 0 };
   let frame = 0;
+  /**
+   * Known after each layout, so that drawing the table asks for none: a place draws it again at each
+   * answer, among many other things. 0: not measured yet.
+   */
+  let cell = 0;
+  let width = 0;
+  let left = 0;
+  /** Column to bring to the left edge at the next frame. */
+  let waiting: number | null = null;
+  const measure = () => {
+    cell = cellWidth();
+    width = el.clientWidth || 360;
+    left = el.scrollLeft;
+  };
+  // The table is watched too: its columns follow the size of the text
+  const sizes =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => {
+          measure();
+          soon();
+        })
+      : null;
+  sizes?.observe(el);
+  const wide = () => (sizes && cell) || cellWidth();
+  const soon = () => {
+    if (!frame) frame = requestAnimationFrame(ensure);
+  };
 
   const seen = (): [number, number] => {
-    const w = cellWidth();
+    const w = wide();
     const a = Math.floor(el.scrollLeft / w);
     return [a, a + Math.ceil((el.clientWidth || 360) / w)];
   };
@@ -70,29 +97,41 @@ export function createWideTable(o: { label: string; onPick: (k: number) => void;
     range = r;
     const next = build(r);
     // One replacement: the scroller never gets shorter, so the finger's momentum goes on
-    if (table) table.replaceWith(next);
-    else el.append(next);
+    if (table) {
+      sizes?.unobserve(table);
+      table.replaceWith(next);
+    } else el.replaceChildren(next);
     table = next;
+    sizes?.observe(next);
     if (focused !== undefined) next.querySelector<HTMLElement>(`button[data-k="${focused}"]`)?.focus({ preventScroll: true });
     o.onDraw?.();
   };
   const ensure = () => {
     frame = 0;
     if (!table) return;
+    if (waiting !== null) moveTo(waiting);
     const [a, b] = seen();
     if ((range.from === 0 || a - NEAR >= range.from) && (range.to === columns.length || b + NEAR <= range.to)) return;
     const next = dayRange(columns, a, b);
     if (next.from !== range.from || next.to !== range.to) draw(next);
   };
+  const moveTo = (k: number) => {
+    waiting = null;
+    el.scrollLeft = Math.max(0, k * wide());
+    // The end of the table may come first
+    left = el.scrollLeft;
+  };
   const scrollToColumn = (k: number) => {
-    el.scrollLeft = Math.max(0, k * cellWidth());
+    moveTo(k);
+    if (frame) cancelAnimationFrame(frame);
     ensure();
   };
 
   el.addEventListener(
     'scroll',
     () => {
-      if (!frame) frame = requestAnimationFrame(ensure);
+      left = el.scrollLeft;
+      soon();
     },
     { passive: true }
   );
@@ -114,7 +153,8 @@ export function createWideTable(o: { label: string; onPick: (k: number) => void;
     if (!step) return;
     e.preventDefault();
     const k = Math.min(columns.length - 1, Math.max(0, k0 + step));
-    const w = cellWidth();
+    const w = wide();
+    if (waiting !== null) moveTo(waiting);
     // The sticky labels would hide a cell that the browser thinks visible
     const room = el.clientWidth - (table.tHead?.rows[0]?.cells[0]?.offsetWidth ?? 0);
     if (k * w < el.scrollLeft) el.scrollLeft = k * w;
@@ -136,19 +176,26 @@ export function createWideTable(o: { label: string; onPick: (k: number) => void;
       return range;
     },
     get first() {
-      return Math.round(el.scrollLeft / cellWidth());
+      return waiting ?? Math.round(el.scrollLeft / wide());
     },
     show: (c, b, first) => {
+      const w = wide();
+      // Already there: a reader between two columns is not moved either
+      const there = table !== null && waiting === null && c.length === columns.length && Math.round(left / w) === first;
       columns = c;
       build = b;
-      const n = Math.ceil((el.clientWidth || 360) / cellWidth());
-      draw(dayRange(columns, first, first + n));
-      scrollToColumn(first);
+      draw(dayRange(columns, first, first + Math.ceil((width || el.clientWidth || 360) / w)));
+      if (there) return;
+      waiting = first;
+      soon();
     },
     clear: () => {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
+      waiting = null;
+      left = 0;
       build = null;
+      if (table) sizes?.unobserve(table);
       table = null;
       clear(el);
     },

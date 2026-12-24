@@ -236,7 +236,6 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
   const draw = () => {
     if (disposed || suspended) return;
     const at = keep;
-    wide.clear();
     clear(note);
     clear(provenance);
     clear(footer);
@@ -244,10 +243,12 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     const auto = choice.model === AUTO;
     const response = auto ? (data?.forecast ?? null) : (own.result?.data ?? null);
     if (!auto && own.error) {
+      wide.clear();
       scroller.append(errorState(ctx, own.error, () => void loadModel()));
       return;
     }
     if (!response?.hourly?.time?.length) {
+      wide.clear();
       scroller.append(skeleton(1));
       return;
     }
@@ -256,6 +257,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     const last = lastWithData(s);
     const model = models.find((m) => m.id === choice.model) ?? null;
     if (last < 0) {
+      wide.clear();
       note.append(L(`${model?.label ?? 'Ce modèle'} ne donne rien pour ce lieu. Choisissez-en un autre.`, `${model?.label ?? 'This model'} gives nothing for this place. Choose another.`));
       return;
     }
@@ -277,7 +279,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     if (data?.sea) (model ? note : provenance).append(L(` Mer : ${withRun(WAVE_MODEL.label, data.sources?.runs ?? {})}, modèle de vagues.`, ` Sea: ${withRun(WAVE_MODEL.label, data.sources?.runs ?? {})}, wave model.`));
 
     columns = buildColumns(s.time, choice.step, tz, last);
-    if (!columns.length) return;
+    if (!columns.length) return wide.clear();
     const now = nearest(Date.now() / 1000);
     // One column of the past stays visible, so « now » is not glued to the labels
     const first = at ?? Math.max(0, now - 1);
