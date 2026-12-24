@@ -38,7 +38,11 @@ for (const [name, width, height] of [['a phone', 390, 844], ['a narrow phone', 3
       await expect(night).toContainText('La prévision peut se tromper');
       expect(await night.locator('.scope__night-lines p').count()).toBeLessThanOrEqual(4);
       expect(await page.getByTestId('scope').evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
-      // One tap from the top of the tool
+      // Nothing typed yet: it starts on the first screen, with no line repeating it
+      await expect(night.getByRole('heading')).toBeInViewport();
+      await expect(page.getByTestId('scope-night-jump')).toBeHidden();
+      for (const [id, v] of [['depth', '5'], ['bow', '1,2'], ['length', '10'], ['draught', '1,8']]) await page.getByTestId(`scope-${id}`).fill(v);
+      // Pushed down by the answer: one tap from the top of the tool
       await page.getByTestId('scope-night-jump').click();
       await expect(night.getByRole('heading')).toBeInViewport();
       const axe = await new AxeBuilder({ page }).include('.scope').analyze();
