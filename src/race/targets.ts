@@ -118,10 +118,13 @@ export interface Performance {
   percent: number | null;
 }
 
+/** No boat sails this close to the wind: she is tacking, motoring, or the wind entered is wrong. */
+export const NO_SAIL_DEG = 25;
+
 export function performance(polar: Polar, sail: SailSettings, twsKn: number, t: Targets, boat: Motion2, twd: number): Performance {
   const twa = Math.abs(angleDiff(boat.dir, twd));
   const up = boat.kn * Math.cos(rad(twa));
   const vmgKn = t.mode === 'run' ? -up : t.mode === 'beat' ? up : Math.abs(up);
   const target = t.vmgKn ?? polarSpeed(adjustPolar(polar, sail.minTwa), twa, twsKn) * totalEfficiency(twa, twsKn, sail);
-  return { twa, vmgKn, percent: target > 0.1 ? ((t.vmgKn === null ? boat.kn : vmgKn) / target) * 100 : null };
+  return { twa, vmgKn, percent: twa >= NO_SAIL_DEG && target > 0.1 ? ((t.vmgKn === null ? boat.kn : vmgKn) / target) * 100 : null };
 }

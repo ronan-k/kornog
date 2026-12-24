@@ -62,6 +62,32 @@ describe('« Bord » without a mark', () => {
     expect(p.cell('race-layline').hidden).toBe(true);
   });
 
+  it('closer to the wind than any boat sails: no praise, and the wind to check once it lasts', async () => {
+    const p = mount('forecast');
+    // Long enough for a tack: nothing is said
+    await p.sail(12);
+    expect(p.text('race-twa')).toMatch(/^Angle au vent prévu12/);
+    expect(p.text('race-percent')).toMatch(/^De la cible—/);
+    expect(p.cell('race-percent').dataset.tone ?? 'plain').toBe('plain');
+    expect(p.note()).toMatch(/^Aucun parcours/);
+    await p.sail(12, 20);
+    expect(p.note()).toBe('À 12° du vent, on n’avance pas à la voile : au moteur, ou vent à corriger (onglet Vent).');
+    await p.sail(45, 20);
+    expect(p.note()).toMatch(/^Aucun parcours/);
+    expect(p.text('race-percent')).toMatch(/^De la cible\d+ ?%/);
+  });
+
+  it('« Effacer la ligne » is there once a line has an end', async () => {
+    const p = mount();
+    const erase = () => [...document.querySelectorAll<HTMLElement>('.race-view--start button')].find((b) => b.textContent!.includes('Effacer la ligne'))!;
+    p.$('race-tab-start').click();
+    await p.sail(45);
+    expect(erase().hidden).toBe(true);
+    p.$('race-ping-pin').click();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(erase().hidden).toBe(false);
+  });
+
   it('away from the wind the VMG is the downwind one', async () => {
     const p = mount();
     await p.sail(150);

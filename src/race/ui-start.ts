@@ -204,7 +204,8 @@ export function createStartView(ui: RaceUi): RaceView {
       return more;
     });
   }, { testId: 'race-place-line' });
-  const lineRow = h('div.race-row', null, ui.hasMap ? place : null, holdButton(L('Effacer la ligne', 'Clear the line'), () => session.clearLine()));
+  const erase = holdButton(L('Effacer la ligne', 'Clear the line'), () => session.clearLine());
+  const lineRow = h('div.race-row', null, ui.hasMap ? place : null, erase);
   /** Over the line or not depends on it: said, its setting being folded. */
   const bowNote = h('p.race-note', { 'data-testid': 'race-bow' });
   const { settings: usual } = emptyRace();
@@ -372,6 +373,7 @@ export function createStartView(ui: RaceUi): RaceView {
       settings.sync();
       sound.sync();
       buzz.sync();
+      erase.hidden = !session.data.line.pin && !session.data.line.committee;
       for (const end of ['pin', 'committee'] as const) {
         const e = session.data.line[end];
         pings[end].replaceChildren(h('strong', null, END_NAMES[end]), h('span', null, e ? (e.by === 'gps' ? `±${num(e.acc)} m` : L('carte', 'map')) : L('toucher ici', 'tap here')));

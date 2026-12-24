@@ -6,12 +6,15 @@ import { boatButton } from '../tools/boat-picker';
 import { loadPolarPrefs, MAX_EFFICIENCY, MIN_EFFICIENCY, savePolarPrefs } from '../tools/polars';
 import { MARK_KINDS, markTarget } from './course';
 import type { Snapshot } from './session';
+import { NO_SAIL_DEG } from './targets';
 import { block, button, clockTime, deg3, distance, distanceText, duration, holdButton, note, num, readout, stepper, type Tone } from './ui-parts';
 import type { RaceUi, RaceView } from './ui-types';
 
 const TACK_NAMES = { starboard: L('Tribord amure', 'Starboard tack'), port: L('Bâbord amure', 'Port tack') } as const;
 /** A lift or a header under this is within what a phone can tell. */
 const SHIFT_NOISE_DEG = 4;
+/** Longer than a tack: head to wind for this long, the boat is not sailing or the wind is wrong. */
+const HEAD_TO_WIND_MS = 15_000;
 
 /** What the course says of the wind, and what it cannot tell from the helm. Null when there is nothing to say. */
 function shiftText(s: Snapshot): { text: string; tone: Tone } | null {
@@ -87,6 +90,15 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
   const el = h('div.race-view.race-view--leg', null, head, key, h('div.race-leg__say', null, need, shift, arrival, tacks), h('div.race-row', null, finish), polar, advanced.root);
   const sayShare = () => (share.textContent = L(`Cible\u00a0: ${num(prefs().efficiency * 100)}\u00a0% de la polaire.`, `Target: ${num(prefs().efficiency * 100)}% of the polar.`));
 
+  let headSince: number | null = null;
+  function headToWind(s: Snapshot): string {
+    const twa = (s.leg?.perf ?? s.free)?.twa;
+    if (s.stale || twa === undefined || twa >= NO_SAIL_DEG) headSince = null;
+    else headSince ??= s.now;
+    if (headSince === null || s.now - headSince < HEAD_TO_WIND_MS) return '';
+    return L(`À ${num(twa!)}° du vent, on n’avance pas à la voile : au moteur, ou vent à corriger (onglet Vent).`, `At ${num(twa!)}° to the wind, no boat sails: under engine, or the wind needs correcting (Wind tab).`);
+  }
+
   function why(s: Snapshot): string {
     if (s.stale) return L('GPS muet : les chiffres reviendront avec la position.', 'GPS silent: the numbers will come back with the position.');
     if (!s.boat) return L('En attente du GPS.', 'Waiting for the GPS.');
@@ -111,7 +123,7 @@ export function createLegView(ui: RaceUi, onPolar: () => void): RaceView {
       const p = l?.perf ?? free;
       const mark = session.data.course.marks[session.data.leg];
       target.textContent = mark ? `${session.data.leg + 1}/${session.data.course.marks.length} ${MARK_KINDS[mark.kind]}` : L('Pas de marque', 'No mark');
-      const text = why(s);
+      const text = headToWind(s) || why(s);
       if (need.textContent !== text) need.textContent = text;
       need.hidden = text === '';
 
