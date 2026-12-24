@@ -154,8 +154,24 @@ test.describe('sheet of a place while the map is on its way', () => {
   });
 });
 
+test.describe('phone on the time of the place', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the time zone is not told, and the word of the legend is clear of its unit', async ({ page }) => {
+    await page.goto('./?c=47.5,-3,8');
+    const [word, unit] = [page.locator('.legend__title'), page.locator('.legend__unit')];
+    await expect(unit).toBeVisible();
+    const gap = (await unit.boundingBox())!.x - ((await word.boundingBox())!.x + (await word.boundingBox())!.width);
+    expect(gap).toBeGreaterThanOrEqual(3);
+    await page.goto('./?c=47.5,-3,8&pt=47.58,-3.02,forecast');
+    await expect(page.locator('.today__speed').first()).toContainText('nd');
+    await expect(page.locator('.point-panel__zone')).toBeEmpty();
+  });
+});
+
 test.describe('very narrow screen', () => {
-  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
+  // A phone left on the time of another place: the zone is told
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true, timezoneId: 'Atlantic/Azores' });
 
   test('the line under the name of a place is read whole, time zone included', async ({ page }) => {
     await page.goto('./?c=47.5,-3,8&pt=47.58,-3.02,forecast');

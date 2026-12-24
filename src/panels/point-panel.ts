@@ -4,6 +4,7 @@
  * Four tabs over seven views (see place-tabs.ts), each view fetched only when first shown (the free
  * quota is shared by every visitor's IP). Visible when `state.point` is set.
  */
+import { clockGap } from '../data/day';
 import { L } from '../i18n';
 import '../styles/forecast.css';
 import type { AppContext } from '../app';
@@ -331,6 +332,8 @@ export class PointPanel {
       kept: kept && { is: () => kept.is(place.lat, place.lon), subscribe: kept.subscribe },
       onZone: (tz, abbreviation) => {
         if (this.place !== place) return;
+        // The clock of the device is the clock of the place: nothing to say
+        if (!clockGap(tz, Date.now())) return void (this.zone.textContent = '');
         this.zone.textContent = L(`Heure locale : ${tz.replace(/_/g, ' ')}${abbreviation && abbreviation !== tz ? ` (${abbreviation})` : ''}`, `Local time: ${tz.replace(/_/g, ' ')}${abbreviation && abbreviation !== tz ? ` (${abbreviation})` : ''}`);
       }
     };

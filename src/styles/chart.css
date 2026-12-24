@@ -237,7 +237,7 @@
 :root[data-compact] .bottom:not(.is-expanded) .legend__head {
   grid-row: 1 / span 2;
   align-items: center;
-  gap: 0;
+  gap: var(--space-1);
 }
 :root[data-compact] .legend__unit {
   min-width: var(--touch-target);
