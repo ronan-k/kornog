@@ -51,6 +51,8 @@ async function open(page: Page, o: Options = {}) {
   await page.goto('./?c=48.2,-5.1,9');
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
   const tools = page.getByRole('button', { name: /^(Outils|Tools)$/ });
+  // The buttons come a moment after the map
+  await expect(tools.or(page.locator('.toolbar [data-tool]')).filter({ visible: true }).first()).toBeVisible();
   if (await tools.isVisible()) await tools.click();
   await page.getByTestId('live-position').click();
   const toggle = page.getByTestId('live-toggle');

@@ -47,6 +47,8 @@ async function open(page: Page, points: TrackPoint[], o: { network?: boolean; la
 async function picker(page: Page) {
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
   const tools = page.getByRole('button', { name: /^(Outils|Tools)$/ });
+  // The buttons come a moment after the map
+  await expect(tools.or(page.locator('.toolbar [data-tool]')).filter({ visible: true }).first()).toBeVisible();
   if (await tools.isVisible()) await tools.click();
   await page.locator('.toolbar [data-tool="route"]').click();
   await page.getByTestId('my-boat').click();
