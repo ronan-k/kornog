@@ -552,6 +552,7 @@ export function createAnchorLogControls(ctx: AppContext, live: LivePosition, map
     wasRunning = running;
     if (s.fix && s.fix !== lastFix) {
       lastFix = s.fix;
+      if (fresh(s.fix.t)) dropNote = '';
       if (watch.anchor) {
         watch.update(s.fix, Date.now());
         if (Date.now() - savedSeenAt >= SEEN_SAVE_MS) saveSeen();

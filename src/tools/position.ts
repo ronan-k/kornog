@@ -23,6 +23,8 @@ export const MOVING_MS = 0.5;
 /** A phone at rest may send nothing more: past this age the position is asked for again. */
 const QUIET_MS = 8000;
 const ASK_TIMEOUT_MS = 10_000;
+/** A watch opened again for nothing is left alone longer than its own timeout, or it could never say the GPS is lost. */
+const REOPEN_MS = 30_000;
 
 export interface Fix {
   lat: number;
@@ -146,6 +148,9 @@ export class LivePosition {
   private quietTimer: ReturnType<typeof setInterval> | undefined;
   /** When the position was last asked for, while the answer is awaited. */
   private askedAt = 0;
+  /** This phone lets questions go unanswered while the watch is open. */
+  private deaf = false;
+  private reopenedAt = 0;
   /** An anchor is down: ending a navigation or a race must not stop its watch. */
   anchored = false;
   /** « Rentrer avant », set by the live controls: one goal, shown by each screen used under way. */
@@ -253,16 +258,30 @@ export class LivePosition {
     const now = Date.now();
     // A question the phone dropped, in the background for instance, must not block the next ones
     if (now - this.askedAt < ASK_TIMEOUT_MS + 2000 || this.coarse || !fix || now - fix.t < QUIET_MS) return;
+    if (this.deaf) return this.reopen(now);
     this.askedAt = now;
     navigator.geolocation.getCurrentPosition(
       (p) => {
         this.askedAt = 0;
         if (this.watchId !== null && this.state.fix && p.timestamp > this.state.fix.t) this.onFix(p);
       },
-      // The open watch reports the errors
-      () => undefined,
+      // The open watch reports the errors. Safari on iPhone may answer no question while it watches a phone at rest
+      () => {
+        this.askedAt = 0;
+        if (this.watchId === null || this.coarse || this.state.fix !== fix) return;
+        this.deaf = true;
+        this.reopen(Date.now());
+      },
       { enableHighAccuracy: true, maximumAge: 0, timeout: ASK_TIMEOUT_MS }
     );
+  }
+
+  /** A watch opened anew gives the position of the moment, which a phone at rest no longer sends by itself. */
+  private reopen(now: number): void {
+    const useful = (this.state.fix?.t ?? 0) >= this.reopenedAt;
+    if (!useful && now - this.reopenedAt < REOPEN_MS) return;
+    this.reopenedAt = now;
+    this.watch(true);
   }
 
   /** `byUser`: asked on the position panel itself, the only way to stop it while an anchor is watched. */
@@ -280,6 +299,7 @@ export class LivePosition {
     this.preciseTimer = undefined;
     clearInterval(this.quietTimer);
     this.askedAt = 0;
+    this.reopenedAt = 0;
     this.map?.off('movestart', this.onMoveStart);
     this.map?.off('zoom', this.onZoom);
     this.map?.off('rotate', this.onRotate);

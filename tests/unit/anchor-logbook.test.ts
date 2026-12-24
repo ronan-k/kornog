@@ -431,6 +431,18 @@ describe('anchor and logbook controls', () => {
     expect(q('anchor-health').textContent).toMatch(/non surveillé/i);
   });
 
+  it('a position too old to anchor on is said until a recent one comes', () => {
+    audio();
+    const el = createAnchorLogControls(ctx, live, null);
+    push({ status: 'active', fix: fixAt(0, 0, Date.now() - 40_000) });
+    const q = byId(el);
+    q('anchor-drop').click();
+    expect(live.anchored).toBe(false);
+    expect(q('anchor-status').textContent).toMatch(/Position trop ancienne/);
+    push({ status: 'active', fix: fixAt(0, 0, Date.now()) });
+    expect(q('anchor-status').textContent).not.toMatch(/trop ancienne/);
+  });
+
   it('says « surveillé » only while it really watches with sound', () => {
     const made = audio();
     const el = createAnchorLogControls(ctx, live, null);

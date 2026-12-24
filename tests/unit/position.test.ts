@@ -247,4 +247,60 @@ describe('freeOffset', () => {
   it('ignores a panel beside the centre and one that is not shown', () => {
     expect(freeOffset(view, [{ left: 0, right: 150, top: 300, bottom: 800 }, { left: 0, right: 0, top: 0, bottom: 0 }])).toBe(0);
   });
+
+  /** Safari on iPhone, seen with a phone that does not move: one position when the watch opens, then nothing, and no answer to a question. */
+  function safari(gps: () => boolean) {
+    const opened: number[] = [];
+    let id = 0;
+    const answer = () => ({ timestamp: Date.now(), coords: { latitude: 47.5, longitude: -3, accuracy: 5, speed: 0, heading: null } }) as unknown as GeolocationPosition;
+    const watchPosition = (ok: PositionCallback) => {
+      opened.push(Date.now());
+      setTimeout(() => gps() && ok(answer()), 300);
+      return ++id;
+    };
+    const getCurrentPosition = vi.fn((_ok: PositionCallback, ko: PositionErrorCallback, o: PositionOptions) => void setTimeout(() => ko({ code: 3 } as GeolocationPositionError), o.timeout));
+    vi.stubGlobal('navigator', { geolocation: { watchPosition, clearWatch: vi.fn(), getCurrentPosition } });
+    const live = new LivePosition({ announce: vi.fn(), settings: { reducedMotion: () => true } } as never, null);
+    live.start();
+    return { live, opened };
+  }
+
+  it('a phone that answers no question while it watches: the watch is opened again, and the position stays recent', () => {
+    vi.useFakeTimers();
+    try {
+      const { live } = safari(() => true);
+      vi.advanceTimersByTime(25_000);
+      let oldest = 0;
+      for (let k = 0; k < 600; k++) {
+        vi.advanceTimersByTime(1000);
+        oldest = Math.max(oldest, Date.now() - live.state.fix!.t);
+      }
+      // « Mouiller ici » asks for a position under 15 s
+      expect(oldest).toBeLessThan(15_000);
+      live.stop();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('a GPS really lost is not asked so often that the phone never has the time to say so', () => {
+    vi.useFakeTimers();
+    try {
+      let on = true;
+      const { live, opened } = safari(() => on);
+      vi.advanceTimersByTime(60_000);
+      on = false;
+      const from = Date.now();
+      vi.advanceTimersByTime(300_000);
+      const after = opened.filter((t) => t > from);
+      expect(after.length).toBeGreaterThan(2);
+      for (let k = 1; k < after.length; k++) expect(after[k] - after[k - 1]).toBeGreaterThan(20_000);
+      expect(Date.now() - live.state.fix!.t).toBeGreaterThan(280_000);
+      live.stop();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 });
