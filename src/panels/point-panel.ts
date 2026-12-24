@@ -24,6 +24,7 @@ import { createForecastTab } from './meteogram';
 import { createModelsChoice } from './models-choice';
 import { PLACE_TABS, tabOf, type PlaceTab } from './place-tabs';
 import { formatLatLon } from '../tools/geo';
+import { parseCoordinates } from '../tools/search';
 import { createWindowTab } from './window-tab';
 
 /** What is drawn in one piece: the air is folded inside the forecast. */
@@ -294,7 +295,9 @@ export class PointPanel {
 
   private renderHeader(point: PointState): void {
     const coords = formatLatLon(point.lat, point.lon);
-    const name = point.name ?? this.nameNear(point.lat, point.lon);
+    // A position typed in the search is named by itself: written once
+    const own = point.name && parseCoordinates(point.name) ? undefined : point.name;
+    const name = own ?? this.nameNear(point.lat, point.lon);
     this.title.textContent = name ?? coords;
     this.title.classList.toggle('is-coords', !name);
     // « Saint-Malo » exists on several coasts: say which one was found

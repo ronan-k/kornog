@@ -71,6 +71,13 @@ describe('name of a place opened on the map', () => {
     expect(text(panel.el.querySelector('h2'))).toBe('Près de Brest');
     expect(text(panel.el.querySelector('.point-panel__coords'))).toMatch(/48°23,40′/);
   });
+  it('a position typed in the search is not written twice', async () => {
+    const panel = new PointPanel(ctx);
+    document.body.replaceChildren(panel.el);
+    await open('48°23,40′ N, 4°29,40′ O');
+    expect(text(panel.el.querySelector('h2'))).toMatch(/48°23,40′/);
+    expect(panel.el.querySelector<HTMLElement>('.point-panel__coords')!.hidden).toBe(true);
+  });
   it('is the one the star keeps', async () => {
     const favs = new Favourites(memory());
     const b = createFavouriteToggle(ctx, favs, near);
