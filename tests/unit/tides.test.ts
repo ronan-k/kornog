@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TIDE_PORTS } from '../../src/data/tide-ports';
-import { brestCoefficients, coefficientAt, enclosedWater, nearestPort, placeTides, portExtremes, tidalLevel } from '../../src/data/tides';
+import { brestCoefficients, coefficientAt, enclosedWater, wavesOutside, nearestPort, placeTides, portExtremes, tidalLevel } from '../../src/data/tides';
 
 const paris = (local: string, summer = false) => Date.parse(`${local}:00${summer ? '+02:00' : '+01:00'}`) / 1000;
 const port = (name: string) => TIDE_PORTS.find((p) => p.name === name)!;
@@ -126,4 +126,14 @@ describe('which tide a place gets', () => {
     expect(tides.kind).toBe('port');
     expect(placeTides(36, -20, time, null, t0, t0 + 48 * H).kind).toBe('none');
   });
+});
+
+describe('wavesOutside: waters the wave model does not enter', () => {
+  it('the roads of Brest, Arcachon, Thau, Berre, the Morbihan and the Rance', () => {
+    for (const [lat, lon] of [[48.39, -4.49], [48.33, -4.42], [48.29, -4.27], [44.68, -1.15], [44.66, -1.17], [43.4, 3.62], [43.45, 5.1], [47.5687, -2.875], [48.53, -1.98]]) expect(wavesOutside(lat, lon), `${lat},${lon}`).toMatch(/large/);
+  });
+  it('not the sea in front of them', () => {
+    for (const [lat, lon] of [[48.28, -4.6], [48.33, -4.75], [48.22, -4.49], [44.62, -1.27], [44.7, -1.27], [44.58, -1.24], [43.36, 3.66], [43.3, 3.55], [43.32, 5.1], [43.38, 4.93], [48.65, -2.03], [47.54, -2.91]]) expect(wavesOutside(lat, lon), `${lat},${lon}`).toBeNull();
+  });
+  it('the tide of Brest is still that of its gauge', () => expect(enclosedWater(48.39, -4.49)).toBeNull());
 });

@@ -150,7 +150,7 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
   const at = picked ?? now;
   const i = picked === null ? present : currentIndex(s.time, wind, picked);
 
-  el.append(h('div.today__now', null, windTile(ctx, s, i, d, tz, picked === null ? null : dayWord(picked, now, tz)), facts(s, i, d, prefs, at, !!wavesOutside(place.lat, place.lon))));
+  el.append(h('div.today__now', null, windTile(ctx, s, i, d, tz, picked === null ? null : dayWord(picked, now, tz)), facts(s, i, d, prefs, at, !!d.sea && !!wavesOutside(place.lat, place.lon))));
 
   // « Et dans trois heures ? » is answered on the card itself; the place panel has its hours
   const later = options.compact && d.wind === 'ready' ? laterLine(s, i, tz, prefs) : null;
@@ -191,7 +191,8 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
   // The hours of the day on screen: the present and what follows, or the day picked from its midnight
   const first = focus === null ? present : s.time.findIndex((t) => t >= focus);
   if (first >= 0 && !options.compact) el.append(ribbon(ctx, s, first, tz, picked === null ? -1 : i));
-  const outside = d.sea && wavesOutside(place.lat, place.lon);
+  // On the small card the label says it; the panel says why
+  const outside = d.sea && !options.compact && wavesOutside(place.lat, place.lon);
   if (outside) el.append(h('p.today__outside', null, outside));
   if (d.sea) el.append(caveat());
   if (outing) more.append(limitsLine(ctx));

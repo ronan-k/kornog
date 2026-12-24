@@ -233,9 +233,24 @@ export function enclosedWater(lat: number, lon: number): string | null {
   return ENCLOSED.find((b) => lat >= b.south && lat <= b.north && lon >= b.west && lon <= b.east)?.why ?? null;
 }
 
-/** The wave model does not enter these waters: what it gives there is the sea outside. Null elsewhere. */
+/** Waters the swell hardly enters, though their tide is that of the coast. Boxes drawn short of the open shore. */
+const SHELTERED: { south: number; west: number; north: number; east: number }[] = [
+  // Roads of Brest, from the narrows eastwards
+  { south: 48.27, west: -4.535, north: 48.43, east: -4.2 },
+  // Arcachon basin, east of the Cap Ferret
+  { south: 44.64, west: -1.235, north: 44.79, east: -1.0 },
+  // Lagoons of Thau and Berre
+  { south: 43.385, west: 3.53, north: 43.46, east: 3.67 },
+  { south: 43.39, west: 4.98, north: 43.56, east: 5.25 }
+];
+
+/**
+ * The cells of the wave model are kilometres wide: on these waters it answers with the sea outside,
+ * 2 m in the roads of Brest. Null where it can be read as it is.
+ */
 export function wavesOutside(lat: number, lon: number): string | null {
-  return enclosedWater(lat, lon) && L('Vagues au large : dans ces eaux abritées, la mer est bien plus petite et Kornog n’en a pas la prévision.', 'Waves outside: in these sheltered waters the sea is much smaller, and Kornog has no forecast of it.');
+  const inside = enclosedWater(lat, lon) || SHELTERED.some((b) => lat >= b.south && lat <= b.north && lon >= b.west && lon <= b.east);
+  return inside ? L('Vagues au large : la houle n’entre guère ici, et Kornog n’a pas de prévision du clapot. Vos limites comptent la mer du large.', 'Waves outside: the swell hardly comes in here, and Kornog has no forecast of the chop. Your limits count the sea outside.') : null;
 }
 
 export type PlaceTides =

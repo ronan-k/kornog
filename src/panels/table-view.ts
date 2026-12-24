@@ -358,7 +358,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
       row(L('Vent', 'Wind'), speed, s.wind, notGiven, coloured('wind', 'speed', (k) => s.wind![columns[k].i])),
       row(L('Rafales', 'Gusts'), speed, s.gust, notGiven, coloured('wind', 'speed', (k) => gustAt(s.gust!, columns[k]))),
       row('Direction', '', s.dir, notGiven, arrow(s.dir)),
-      row(wavesOutside(place.lat, place.lon) ? L('Mer au large', 'Sea outside') : L('Mer', 'Sea'), unitLabel('waveHeight', prefs), wave, seaAbsent, coloured('waves', 'waveHeight', (k) => wave![columns[k].i])),
+      row(wave && wavesOutside(place.lat, place.lon) ? L('Mer au large', 'Sea outside') : L('Mer', 'Sea'), unitLabel('waveHeight', prefs), wave, seaAbsent, coloured('waves', 'waveHeight', (k) => wave![columns[k].i])),
       wave && period ? row(L('Période', 'Period'), 's', period, seaAbsent, (k) => {
         const v = period[columns[k].i];
         return h('td', { class: cls(k) }, v === null ? missing() : String(Math.round(v)));

@@ -73,9 +73,11 @@ describe('today', () => {
     const t = createToday(context().ctx, { lat: 47.5687, lon: -2.875 });
     t.update({ forecast: forecast(), sea, seaSettled: true, rest: 'ready', wind: 'ready' } as never);
     expect(text(t.el.querySelector('.today__facts'))).toMatch(/^Au large1,4/);
-    expect(text(t.el)).toContain('la mer est bien plus petite');
+    expect(text(t.el)).toContain('la houle n’entre guère ici');
     expect(text(t.el)).toContain('bulletin marine officiel');
-    expect(text(show({}))).not.toContain('Au large');
+    const open = createToday(context().ctx, { lat: 48.33, lon: -4.75 });
+    open.update({ forecast: forecast(), sea, seaSettled: true, rest: 'ready', wind: 'ready' } as never);
+    expect(text(open.el.querySelector('.today__facts'))).toMatch(/^Mer1,4/);
   });
 
   it('says what is missing, and never a zero in its place', () => {
