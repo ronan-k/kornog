@@ -69,7 +69,7 @@ describe('name of a place opened on the map', () => {
     document.body.replaceChildren(panel.el);
     await open();
     expect(text(panel.el.querySelector('h2'))).toBe('Près de Brest');
-    expect(text(panel.el.querySelector('.point-panel__coords'))).toMatch(/48,39/);
+    expect(text(panel.el.querySelector('.point-panel__coords'))).toMatch(/48°23,40′/);
   });
   it('is the one the star keeps', async () => {
     const favs = new Favourites(memory());
