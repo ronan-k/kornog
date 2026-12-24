@@ -186,6 +186,19 @@ for (const [width, height, large] of [[390, 844, false], [320, 568, false], [844
     await expect.poll(seen, { timeout: 8000 }).toEqual([null, null]);
     await shot(page, `anchor-alarm-${width}x${height}${large ? '-200' : ''}`);
 
+    if (width === 390 && !large) {
+      // Silenced, the panels come back over the map: the boat still drags and stays in sight
+      await page.getByRole('button', { name: 'Couper l’alarme' }).click();
+      await expect(alarm).toBeHidden();
+      // Unfolded, the position panel pushes the bar of buttons above the middle of the screen
+      await page.getByTestId('live-toggle').click();
+      await context.setGeolocation({ ...START, latitude: 47.60122 });
+      await page.waitForTimeout(1500);
+      await expect.poll(seen, { timeout: 8000 }).toEqual([null, null]);
+      await shot(page, 'anchor-alarm-silenced');
+      await page.getByTestId('live-toggle').click();
+    }
+
     // A hand on the map: it is the sailor's, the next positions leave it alone
     const at = (await page.locator('.map').boundingBox())!;
     const [x, y] = [at.width * 0.75, height * (height < 500 ? 0.6 : 0.42)];

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Framing, sideOf } from '../../src/map/frame-points';
+import { Framing, freePart } from '../../src/map/frame-points';
 
 const MAP = { left: 0, top: 0, right: 390, bottom: 844 };
 const rect = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
@@ -34,13 +34,21 @@ const B = { lat: 0.5, lon: 0.5 };
 
 beforeEach(() => document.body.replaceChildren());
 
-describe('the side of the map a panel takes', () => {
-  it('is the one that costs the least of it', () => {
-    expect(sideOf(MAP, rect(0, 0, 390, 350))).toBe('top');
-    expect(sideOf(MAP, rect(0, 780, 390, 844))).toBe('bottom');
-    expect(sideOf({ left: 0, top: 0, right: 844, bottom: 390 }, rect(0, 0, 304, 390))).toBe('left');
+describe('freePart', () => {
+  it('one panel: the map keeps the larger side', () => {
+    expect(freePart(MAP, [rect(0, 0, 390, 350)])).toMatchObject({ top: 350, bottom: 844 });
+    expect(freePart(MAP, [rect(0, 780, 390, 844)])).toMatchObject({ top: 0, bottom: 780 });
+    expect(freePart({ left: 0, top: 0, right: 844, bottom: 390 }, [rect(0, 0, 304, 390)])).toMatchObject({ left: 304, right: 844 });
     // A small box, high on the left of an upright phone
-    expect(sideOf(MAP, rect(12, 68, 152, 132))).toBe('top');
+    expect(freePart(MAP, [rect(12, 68, 152, 132)])).toMatchObject({ top: 132, left: 0 });
+    expect(freePart(MAP, [])).toEqual(MAP);
+  });
+
+  it('an iPhone once the drag alarm is silenced: between the search and the bar of buttons', () => {
+    const panels = [rect(11, 7, 390, 52), rect(11, 223, 379, 267), rect(11, 275, 351, 655), rect(11, 662, 379, 701), rect(11, 709, 379, 836)];
+    expect(freePart(MAP, panels)).toMatchObject({ top: 52, bottom: 223 });
+    // A notice under the search: less room, the same place, and not the thin strip beside the panel
+    expect(freePart(MAP, [...panels, rect(11, 68, 379, 128)])).toMatchObject({ top: 128, bottom: 223 });
   });
 });
 

@@ -1,6 +1,5 @@
 /**
- * Keep a few places in the free part of the map while someone needs to see them together: a person in
- * the water and the boat, an anchor and the boat that drags. Framed when asked, then again only when
+ * Keep a few places in the free part of the map while someone needs to see them together: an anchor and the boat that drags. Framed when asked, then again only when
  * one of them leaves that part, and no more once the sailor has put a hand on the map.
  */
 import type { Map as MapLibreMap } from 'maplibre-gl';
@@ -18,16 +17,27 @@ interface Place {
   lon: number;
 }
 
-/** The side of the map a panel takes: where giving it up costs the least. */
-export function sideOf(map: Box, panel: Box): Cover['side'] {
-  const [w, h] = [map.right - map.left, map.bottom - map.top];
-  const cost: [Cover['side'], number][] = [
-    ['top', (panel.bottom - map.top) / h],
-    ['bottom', (map.bottom - panel.top) / h],
-    ['left', (panel.right - map.left) / w],
-    ['right', (map.right - panel.left) / w]
-  ];
-  return cost.reduce((a, b) => (b[1] < a[1] ? b : a))[0];
+/** The part of the map no panel hides where a few places fit best: the roomiest rectangle, never a thin strip. */
+export function freePart(map: Box, panels: readonly Box[]): Box {
+  const over = panels.filter((p) => p.left < map.right && p.right > map.left && p.top < map.bottom && p.bottom > map.top);
+  const tops = [map.top, ...over.map((p) => p.bottom)];
+  const lefts = [map.left, ...over.map((p) => p.right)];
+  const rights = [map.right, ...over.map((p) => p.left)];
+  let best = map;
+  let most = 0;
+  for (const top of tops) {
+    for (const left of lefts) {
+      for (const right of rights) {
+        // The first panel met on the way down closes the rectangle
+        const under = over.filter((p) => p.left < right && p.right > left && p.bottom > top);
+        const bottom = Math.min(map.bottom, ...under.map((p) => p.top));
+        const [w, h] = [right - left, bottom - top];
+        const room = w <= 0 || h <= 0 ? 0 : Math.min(w, h) ** 2 * Math.max(w, h);
+        if (room > most) [best, most] = [{ left, top, right, bottom }, room];
+      }
+    }
+  }
+  return best;
 }
 
 export class Framing {
@@ -71,10 +81,19 @@ export class Framing {
 
   private padding(margin: number): Padding {
     const map = this.map.getContainer().getBoundingClientRect();
-    const covers = [...document.querySelectorAll<HTMLElement>(PANELS)].flatMap((el) => {
+    const boxes = [...document.querySelectorAll<HTMLElement>(PANELS)].flatMap((el) => {
       const box = el.getBoundingClientRect();
-      return box.width * box.height === 0 || getComputedStyle(el).visibility === 'hidden' ? [] : [{ box, side: sideOf(map, box) }];
+      return box.width * box.height === 0 || getComputedStyle(el).visibility === 'hidden' ? [] : [box];
     });
+    const free = freePart(map, boxes);
+    const whole = { left: map.left, top: map.top, right: map.right, bottom: map.bottom };
+    // Told as one cover on each side: the air around the places is shared out there
+    const covers: Cover[] = [
+      { side: 'top', box: { ...whole, bottom: free.top } },
+      { side: 'bottom', box: { ...whole, top: free.bottom } },
+      { side: 'left', box: { ...whole, right: free.left } },
+      { side: 'right', box: { ...whole, left: free.right } }
+    ];
     return visiblePadding(map, covers, margin);
   }
 
