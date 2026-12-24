@@ -140,6 +140,52 @@ describe('Navigator after the final arrival', () => {
   });
 });
 
+describe('Navigator started away from the route', () => {
+  const said = (nav: Navigator) => nav.el.querySelector('[data-testid="nav-alerts"]')!.textContent!;
+  const wait = (nav: Navigator) => nav.el.querySelector<HTMLElement>('[data-testid="nav-xte-wait"]')!;
+  const off = (nm: number) => nmFrom(nmFrom(A, 0, 1), 90, nm);
+
+  it('raises no cross-track alarm before the boat has been on the route, and says so beside the figure', () => {
+    const { nav, fix } = setup();
+    nav.start(POINTS);
+    fix(off(1));
+    expect(said(nav)).toBe('');
+    expect(nav.el.querySelector('[data-testid="nav-xte"]')!.textContent).toMatch(/^1,00 NM à tribord/);
+    expect(wait(nav).textContent).toBe('L’alerte commencera une fois sur la route.');
+    fix(off(0.1));
+    expect(wait(nav).textContent).toBe('');
+    fix(off(0.5));
+    expect(said(nav)).toMatch(/^Écart de route de 0,50 NM/);
+  });
+  it('waits again after a point chosen by hand', () => {
+    const { nav, fix, priv } = setup();
+    nav.start(POINTS);
+    fix(off(0));
+    priv.manual(1);
+    fix(off(0.5));
+    expect(said(nav)).toBe('');
+  });
+  it('is not on the route on the line drawn beyond its ends', () => {
+    const { nav, fix } = setup();
+    nav.start(POINTS);
+    fix(nmFrom(A, 180, 3));
+    fix(nmFrom(nmFrom(A, 180, 3), 90, 0.5));
+    expect(said(nav)).toBe('');
+  });
+  it('taken up again after the page closed, a boat that was on its route is still warned', () => {
+    const { nav, fix } = setup();
+    nav.start(POINTS);
+    fix(off(0));
+    vi.advanceTimersByTime(120_000);
+    fix(off(0.05));
+    const left = loadSession(Date.now())!;
+    const again = setup();
+    again.nav.start(left.points, left.plan, left.onRoute);
+    again.fix(off(0.5));
+    expect(said(again.nav)).toMatch(/^Écart de route de 0,50 NM/);
+  });
+});
+
 describe('Navigator on a route that rounds the coast', () => {
   // The user placed two points; three turns were added between them
   const T1 = { ...nmFrom(A, 90, 2), turn: true };
@@ -153,10 +199,10 @@ describe('Navigator on a route that rounds the coast', () => {
     const { nav, fix } = setup();
     nav.start(ROUTE);
     fix(nmFrom(A, 90, 1));
-    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 2');
-    expect(text(nav, 'nav-turn')).toBe('Virage 1 sur 3 avant ce point');
+    expect(text(nav, 'nav-wp')).toBe('Vers l’arrivée');
+    expect(text(nav, 'nav-turn')).toBe('D’abord un virage, puis 2 autres');
     fix(nmFrom(T3, 270, 1));
-    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 2');
+    expect(text(nav, 'nav-wp')).toBe('Vers l’arrivée');
   });
 
   it('a boat sailing it: bearing, distance and cross-track to the next turn, time and distance to the waypoint along the way', () => {
@@ -175,15 +221,15 @@ describe('Navigator on a route that rounds the coast', () => {
     // 1 + 2 + 2 + 2 = 7 NM by the turns, not the straight line
     expect(text(nav, 'nav-to-end')).toMatch(/7,0\d NM/);
     sail(T1, 0);
-    expect(text(nav, 'nav-turn')).toBe('Virage 2 sur 3 avant ce point');
+    expect(text(nav, 'nav-turn')).toBe('D’abord un virage, puis un autre');
     expect(text(nav, 'nav-bearing')).toBe('000°');
-    expect(text(nav, 'nav-alerts')).toMatch(/Virage 1 passé : cap au 000°/);
+    expect(text(nav, 'nav-alerts')).toMatch(/Virage passé : cap au 000°/);
     sail(T2, 0);
     sail(T3, 270);
     expect(text(nav, 'nav-turn')).toBe('');
     sail(END, 270);
-    expect(text(nav, 'nav-wp')).toBe('Arrivée (point 2)');
-    expect(text(nav, 'nav-alerts')).toMatch(/Arrivée au point 2/);
+    expect(text(nav, 'nav-wp')).toBe('Arrivée');
+    expect(text(nav, 'nav-alerts')).toMatch(/^Vous êtes à l’arrivée/);
   });
 
   it('« Suivant » steps through the turns: it never aims across the land they avoid', () => {
@@ -192,7 +238,7 @@ describe('Navigator on a route that rounds the coast', () => {
     fix(nmFrom(A, 90, 0.5));
     priv.manual(1);
     expect(priv.next).toBe(2);
-    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 2');
+    expect(text(nav, 'nav-wp')).toBe('Vers l’arrivée');
   });
 });
 
@@ -428,16 +474,16 @@ describe('Navigator at a glance', () => {
     expect(text(nav, 'nav-glance-when')).toBe('Vent prévu 10:00, hors ligne');
   });
 
-  it('names the next point, with its number under it', () => {
+  it('names the next point, with what follows under it', () => {
     const { nav, fix, priv } = setup();
     nav.start(POINTS, trip(['Camaret-sur-Mer', undefined, 'Île de Sein', 'Audierne']));
     fix(nmFrom(A, 0, 1));
-    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 4');
-    expect(text(nav, 'nav-turn')).toBe('');
+    expect(text(nav, 'nav-wp')).toBe('Vers le point 2');
+    expect(text(nav, 'nav-turn')).toBe('Ensuite, encore 2 points');
     fix(P1);
-    expect(nav.el.textContent).toContain('vers Île de Sein (point 3)');
+    expect(nav.el.textContent).toContain('vers Île de Sein.');
     expect(text(nav, 'nav-wp')).toBe('Île de Sein');
-    expect(text(nav, 'nav-turn')).toBe('Point 3 sur 4');
+    expect(text(nav, 'nav-turn')).toBe('Ensuite, l’arrivée');
     priv.manual(1);
     expect(text(nav, 'nav-wp')).toBe('Audierne');
   });
@@ -447,7 +493,7 @@ describe('Navigator at a glance', () => {
     nav.start(POINTS, trip([undefined, 'Près de Kerleo', 'Près du Palais', undefined]));
     fix(nmFrom(A, 0, 1));
     expect(text(nav, 'nav-wp')).toBe('Près de Kerleo');
-    expect(text(nav, 'nav-turn')).toBe('Point 2 sur 4');
+    expect(text(nav, 'nav-turn')).toBe('Ensuite, encore 2 points');
     fix(P1);
     expect(text(nav, 'nav-alerts')).toMatch(/^Point 2 atteint\. Cap au \d{3}° vers le point 3\.$/);
   });
@@ -458,10 +504,10 @@ describe('Navigator at a glance', () => {
     nav.start([A, turn, P2], trip(['Camaret-sur-Mer', 'Audierne'], [A, P2]));
     fix(nmFrom(A, 90, 1));
     expect(text(nav, 'nav-wp')).toBe('Audierne');
-    expect(text(nav, 'nav-turn')).toBe('Point 2 sur 2, virage 1 sur 1 avant');
+    expect(text(nav, 'nav-turn')).toBe('D’abord un virage');
     nav.start(POINTS, trip(['Camaret-sur-Mer', 'Audierne'], [A, P2]));
     fix(nmFrom(A, 0, 1));
-    expect(text(nav, 'nav-wp')).toBe('Point 2 sur 4');
+    expect(text(nav, 'nav-wp')).toBe('Vers le point 2');
   });
 });
 

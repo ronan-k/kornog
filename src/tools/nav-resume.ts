@@ -23,7 +23,7 @@ export function keepRouteAtSea(ctx: AppContext, nav: Navigator): void {
       actions: [{ label: L('Reprendre la route', 'Resume the route'), run: () => {
         closeTool();
         ctx.notices.dismiss(CLOSED_NOTICE);
-        nav.start(s.points, s.plan);
+        nav.start(s.points, s.plan, s.onRoute);
       } }]
     });
   nav.onStop = (s) => {

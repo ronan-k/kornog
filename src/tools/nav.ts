@@ -23,9 +23,10 @@ import { NextEvent, type RouteAhead } from '../ui/next-event';
 import { densify, type LatLon } from './geo';
 import { arrival, arrivalSource, arrivalWords, Progress } from './nav-eta';
 import { clockText } from './nav-events';
-import { advanceLegs, bearingDeg, crossTrack, distanceNm, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint, startLeg } from './nav-math';
+import { advanceLegs, bearingDeg, crossTrack, distanceNm, legDistanceNm, remainingRouteNm, shouldRefetchWind, smoothAngle, vmgKn, waypointAhead, xteSide, type NavPoint, type WindPoint, startLeg } from './nav-math';
 import { clearSession, saveSession, type NavPlan, type NavSession } from './nav-session';
 import { activeAlerts, DEFAULT_NAV, loadNavSettings, saveNavSettings, type AlertKind, type NavSettings } from './nav-settings';
+import { nextTurns, nextWords, pointWords } from './nav-words';
 import { keepOuting, startOuting, windAlertText, windAt, windRule, type OwnWind, type WindNow, type WindRule, type WindSeries } from './nav-wind';
 import { createWindAlert } from './nav-wind-ui';
 import { formatCog, formatSog, type LivePosition, type LiveState } from './position';
@@ -107,6 +108,8 @@ export class Navigator {
   private points: NavPoint[] = [];
   private next = 1;
   private finished = false;
+  /** The boat has been on its route: from then on, leaving it raises the alarm. */
+  private onRoute = false;
   private ignoreIdx = -1;
   /** After « Précédent »: true once the boat has left the arrival circle of the waypoint chosen by hand. */
   private ignoreArmed = false;
@@ -159,7 +162,8 @@ export class Navigator {
 
   /* ---------------------------------------------------------------- lifecycle */
 
-  start(points: NavPoint[], plan: NavPlan | null = null): void {
+  /** `onRoute`: taken up again, and the boat was on its route already. */
+  start(points: NavPoint[], plan: NavPlan | null = null, onRoute = false): void {
     if (points.length < 2) return;
     // A restart keeps the ownership of a GPS watch this navigation started
     const ownsGps = this.active && this.startedGps;
@@ -175,6 +179,7 @@ export class Navigator {
     this.next = 1;
     this.placed = false;
     this.finished = false;
+    this.onRoute = onRoute;
     this.ignoreIdx = -1;
     this.ignoreArmed = false;
     this.heading = null;
@@ -235,7 +240,7 @@ export class Navigator {
     this.teardown(true);
     clearSession();
     this.ctx.announce(L('Navigation arrêtée.', 'Navigation stopped.'));
-    if (!this.finished) this.onStop?.({ points: this.points, plan: this.plan });
+    if (!this.finished) this.onStop?.(this.session());
   }
 
   private teardown(final: boolean): void {
@@ -310,6 +315,7 @@ export class Navigator {
         this.finished = adv.finished;
       }
     }
+    if (!this.finished && legDistanceNm(boat, this.points[this.next - 1], this.points[this.next]) <= this.settings.xteNm) this.setOnRoute(true);
     if (!this.finished) this.progress.add(Date.now(), remainingRouteNm(this.points, this.next, distanceNm(boat, this.points[this.next])));
     this.maybeFetchWind(fix.lat, fix.lon);
     this.updateMap(boat);
@@ -319,15 +325,13 @@ export class Navigator {
     const at = waypointAhead(this.points, idx);
     const course = last ? '' : deg3(bearingDeg(this.points[idx], this.points[idx + 1]));
     const name = this.properName(at.number);
-    const here = this.pointText(at.number);
-    const there = this.pointText(at.number + 1);
     const msg = last
       ? name
-        ? L(`Arrivée : ${here}. Navigation terminée.`, `Arrived: ${here}. Navigation finished.`)
-        : L(`Arrivée au point ${at.number} : navigation terminée.`, `Arrived at waypoint ${at.number}: navigation finished.`)
+        ? L(`Arrivée : ${name}. Navigation terminée.`, `Arrived: ${name}. Navigation finished.`)
+        : L('Vous êtes à l’arrivée. Navigation terminée.', 'You are at the destination. Navigation finished.')
       : at.turn !== null
-        ? L(`Virage ${at.turn} passé : cap au ${course}.`, `Turn ${at.turn} passed: steer ${course}.`)
-        : L(`${name ? here : `Point ${at.number}`} atteint. Cap au ${course} vers ${there}.`, `${name ? here : `Waypoint ${at.number}`} reached. Steer ${course} to ${there}.`);
+        ? L(`Virage passé : cap au ${course}.`, `Turn passed: steer ${course}.`)
+        : L(`${name ?? `Point ${at.number}`} atteint. Cap au ${course} vers ${this.pointText(at.number + 1)}.`, `${name ?? `Waypoint ${at.number}`} reached. Steer ${course} to ${this.pointText(at.number + 1)}.`);
     this.event = msg;
     this.eventAt = Date.now();
     this.ctx.announce(msg);
@@ -346,19 +350,16 @@ export class Navigator {
     return name && !/^(Près d|Near )/.test(name) ? name : null;
   }
 
-  /** « Audierne (point 4) », « le point 4 ». */
+  /** « Audierne », « le point 4 », « l’arrivée ». */
   private pointText(number: number): string {
-    const name = this.properName(number);
-    return name ? L(`${name} (point ${number})`, `${name} (waypoint ${number})`) : L(`le point ${number}`, `waypoint ${number}`);
+    return this.properName(number) ?? pointWords(number, waypointAhead(this.points, this.points.length - 1).total);
   }
 
-  /** « vers le point 2 sur 3, virage 1 sur 4 ». */
+  /** « vers Audierne. D’abord un virage, puis 3 autres ». */
   private aim(): string {
     const w = waypointAhead(this.points, this.next);
-    const name = this.properName(w.number);
-    const turn = w.turn === null ? '' : L(`, virage ${w.turn} sur ${w.turns}`, `, turn ${w.turn} of ${w.turns}`);
-    if (name) return L(`vers ${name} (point ${w.number} sur ${w.total})${turn}`, `to ${name} (waypoint ${w.number} of ${w.total})${turn}`);
-    return L(`vers le point ${w.number} sur ${w.total}${turn}`, `to waypoint ${w.number} of ${w.total}${turn}`);
+    const turns = nextTurns(w);
+    return `${L('vers', 'to')} ${this.pointText(w.number)}${turns && `. ${turns}`}`;
   }
 
   private manual(delta: 1 | -1): void {
@@ -375,6 +376,8 @@ export class Navigator {
       this.ignoreArmed = false;
     }
     this.event = '';
+    // Another leg, which the boat may be far from
+    this.setOnRoute(false);
     this.progress.reset();
     this.ctx.announce(L(`Cap ${this.aim()}.`, `Heading ${this.aim()}.`));
     const fix = this.state?.fix;
@@ -505,6 +508,17 @@ export class Navigator {
     return { points: this.points.slice(this.next), waypoint: !a || a.pointMs === null ? null : { number: w.number, total: w.total, name: this.properName(w.number) ?? undefined, etaMs: a.pointMs, source: arrivalSource(a, Date.now(), this.tz) } };
   }
 
+  /** Kept at once: a page that closes now must know it. */
+  private setOnRoute(on: boolean): void {
+    if (on === this.onRoute) return;
+    this.onRoute = on;
+    this.keptAt = 0;
+  }
+
+  private session(): NavSession {
+    return { points: this.points, plan: this.plan, ...(this.onRoute ? { onRoute: true } : {}) };
+  }
+
   /** The route stays on the device as long as it is not sailed to its end. */
   private keep(): void {
     const now = Date.now();
@@ -513,7 +527,7 @@ export class Navigator {
       this.keptAt = 0;
     } else if (now - this.keptAt >= KEEP_MS) {
       this.keptAt = now;
-      saveSession({ points: this.points, plan: this.plan }, now);
+      saveSession(this.session(), now);
       this.store(keepOuting(this.settings, now));
     }
   }
@@ -533,11 +547,10 @@ export class Navigator {
     };
     const w = waypointAhead(this.points, this.next);
     const turning = w.turn !== null && !this.finished;
-    const count = L(`Point ${w.number} sur ${w.total}`, `Waypoint ${w.number} of ${w.total}`);
-    const name = this.finished ? null : this.nameOf(w.number);
-    const turn = turning ? L(`Virage ${w.turn} sur ${w.turns} avant ce point`, `Turn ${w.turn} of ${w.turns} before this waypoint`) : '';
-    text('wp', this.finished ? L(`Arrivée (point ${w.number})`, `Arrival (waypoint ${w.number})`) : (name ?? count));
-    text('turn', !name ? turn : turning ? L(`${count}, virage ${w.turn} sur ${w.turns} avant`, `${count}, turn ${w.turn} of ${w.turns} before it`) : count);
+    const said = nextWords(w, this.nameOf(w.number));
+    text('wp', this.finished ? L('Arrivée', 'Arrival') : said.title);
+    text('turn', this.finished ? '' : said.then);
+    text('xteWait', c && !this.finished && !this.onRoute ? L('L’alerte commencera une fois sur la route.', 'The alert will start once you are on the route.') : '');
     text('bearingLabel', turning ? L('Cap au virage', 'Bearing to turn') : L('Relèvement', 'Bearing'));
     text('distLabel', turning ? L('Au virage', 'To the turn') : L('Distance', 'Distance'));
     // On the way to the last point there is one hour, not two
@@ -597,7 +610,7 @@ export class Navigator {
     this.windAlert.update();
     this.advanced.sync();
     // Alerts: a new condition signals once, a standing one stays displayed
-    const now = new Set(activeAlerts({ xteNm: this.finished ? 0 : (c?.xte ?? 0), fixAgeMs: fixAge, wind: wind }, this.settings, rule));
+    const now = new Set(activeAlerts({ xteNm: this.finished || !this.onRoute ? 0 : (c?.xte ?? 0), fixAgeMs: fixAge, wind: wind }, this.settings, rule));
     const fresh = [...now].filter((k) => !this.alerts.has(k));
     this.alerts = now;
     if (fresh.length) this.signal();
@@ -712,6 +725,7 @@ export class Navigator {
     r.from = h('span.nav-hud__sub', { 'data-testid': 'nav-eta-from' });
     r.toEnd = h('span.nav-hud__sub', { 'data-testid': 'nav-to-end' });
     r.xte = h('span.nav-hud__xte-text', { 'data-testid': 'nav-xte' });
+    r.xteWait = h('span.nav-hud__sub', { 'data-testid': 'nav-xte-wait' });
     r.marker = h('span.nav-hud__xte-marker', { 'aria-hidden': 'true' });
     r.bar = h('div.nav-hud__xte-bar', { 'aria-hidden': 'true' }, h('span.nav-hud__xte-centre'), r.marker);
     r.wind = h('p.nav-hud__wind', { 'data-testid': 'nav-wind' });
@@ -801,7 +815,7 @@ export class Navigator {
       r.windNote,
       this.nextEvent.el,
       this.live.turnBack?.view('nav-turn-back'),
-      h('div.nav-hud__xte', null, h('span.nav-hud__label', null, L('Écart de route', 'Cross-track error')), r.xte, h('div.nav-hud__xte-row', null, h('span', null, L('Bâbord', 'Port')), r.bar, h('span', null, L('Tribord', 'Starboard')))),
+      h('div.nav-hud__xte', null, h('span.nav-hud__label', null, L('Écart de route', 'Cross-track error')), r.xte, h('div.nav-hud__xte-row', null, h('span', null, L('Bâbord', 'Port')), r.bar, h('span', null, L('Tribord', 'Starboard'))), r.xteWait),
       h('div.nav-hud__row', null, headingBtn, followBtn, nightBtn),
       h('p.nav-hud__note', null, NAV_SCREEN_NOTE),
       h('p.nav-hud__disclaimer', { 'data-testid': 'nav-disclaimer' }, NAV_DISCLAIMER),

@@ -190,7 +190,7 @@ export function outlook(o: OutlookInput): Outlook {
   const set = sunEvents(nowSec, LIST_H, place.lat, place.lon).find((e) => e.kind === 'set');
   if (set) events.push({ kind: 'sunset', atMs: set.t * 1000, text: L(`Coucher du soleil à ${at(set.t * 1000)}`, `Sunset at ${at(set.t * 1000)}`), source: L('calculé pour votre position', 'computed for your position') });
   const w = o.waypoint;
-  if (w) events.push({ kind: 'waypoint', atMs: w.etaMs, text: w.name ? L(`${w.name} (point ${w.number} sur ${w.total}) vers ${at(w.etaMs)}`, `${w.name} (waypoint ${w.number} of ${w.total}) around ${at(w.etaMs)}`) : L(`Point ${w.number} sur ${w.total} vers ${at(w.etaMs)}`, `Waypoint ${w.number} of ${w.total} around ${at(w.etaMs)}`), source: w.source });
+  if (w) events.push({ kind: 'waypoint', atMs: w.etaMs, text: w.name ? L(`${w.name} vers ${at(w.etaMs)}`, `${w.name} around ${at(w.etaMs)}`) : w.number === w.total ? L(`Arrivée vers ${at(w.etaMs)}`, `Arrival around ${at(w.etaMs)}`) : L(`Point ${w.number} vers ${at(w.etaMs)}`, `Waypoint ${w.number} around ${at(w.etaMs)}`), source: w.source });
   events.sort((a, b) => a.atMs - b.atMs);
 
   /* ---- the line */

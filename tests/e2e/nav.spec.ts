@@ -36,7 +36,7 @@ test('navigation: HUD shows bearing and distance, then the boat arrives at the l
   // A real GPS fix gives a bearing in degrees and a distance in NM
   await expect(page.getByTestId('nav-bearing')).toHaveText(/^\d{3}°$/);
   await expect(page.getByTestId('nav-dist')).toContainText('NM');
-  await expect(hud.locator('.nav-hud__where')).toContainText('Point 2 sur 2');
+  await expect(hud.locator('.nav-hud__where')).toContainText('Vers l’arrivée');
   // The boat reaches the waypoint
   await context.setGeolocation({ latitude: wp2.lat + 0.0002, longitude: wp2.lon, accuracy: 5 });
   await expect(page.getByTestId('nav-wp')).toContainText('Arrivée');
@@ -61,7 +61,7 @@ test('navigation: reaching a middle waypoint advances to the next leg', async ({
   }
   const pts = (await page.locator('.tool__point .tool__coords').allTextContents()).map(parse);
   await page.getByTestId('route-navigate').click();
-  await expect(page.locator('.nav-hud__where')).toContainText('Point 2 sur 3');
+  await expect(page.locator('.nav-hud__where')).toContainText('Vers le point 2');
   await context.setGeolocation({ latitude: pts[1].lat, longitude: pts[1].lon, accuracy: 5 });
-  await expect(page.locator('.nav-hud__where')).toContainText('Point 3 sur 3');
+  await expect(page.locator('.nav-hud__where')).toContainText('Vers l’arrivée');
 });

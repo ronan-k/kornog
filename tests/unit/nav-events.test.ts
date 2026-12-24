@@ -62,7 +62,7 @@ describe('the next event', () => {
 
   it('gives the line to the waypoint when nothing else comes, and still tells the forecast', () => {
     const o = run({ waypoint: { number: 2, total: 4, etaMs: NOW + 0.5 * H, source: 'd’après le plan (19:00), à l’heure' } });
-    expect(o.line).toBe('Point 2 sur 4 vers 11:50');
+    expect(o.line).toBe('Point 2 vers 11:50');
     expect(o.detail).toMatch(/^D’après le plan \(19:00\), à l’heure/);
     expect(o.detail).toContain('sinon rien dans les 3 prochaines heures, selon AROME de 06 h UTC');
   });
@@ -151,7 +151,7 @@ describe('the next event', () => {
 
   it('names the next waypoint when it has a name', () => {
     const o = run({ waypoint: { number: 2, total: 4, name: 'Audierne', etaMs: NOW + 0.5 * H, source: 'd’après le plan (19:00), à l’heure' } });
-    expect(o.line).toBe('Audierne (point 2 sur 4) vers 11:50');
+    expect(o.line).toBe('Audierne vers 11:50');
   });
 
   it('says when a narrows has no figures', () => {

@@ -35,6 +35,8 @@ export const navHours = (etasMs: readonly (number | null)[] | null | undefined):
 export interface NavSession {
   points: NavPoint[];
   plan: NavPlan | null;
+  /** The boat has been on this route: leaving it is worth an alarm at once. */
+  onRoute?: boolean;
 }
 
 const isPlace = (p: unknown): boolean => {
@@ -97,5 +99,5 @@ export function loadSession(now: number): NavSession | null {
   }
   const v = parseStoredObject(raw) as Partial<NavSession> & { seenMs?: unknown };
   if (!arePlaces(v.points) || typeof v.seenMs !== 'number' || now - v.seenMs > SESSION_KEPT_MS) return null;
-  return { points: v.points!, plan: readPlan(v.plan, v.points!.length) };
+  return { points: v.points!, plan: readPlan(v.plan, v.points!.length), ...(v.onRoute === true ? { onRoute: true } : {}) };
 }
