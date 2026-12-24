@@ -314,3 +314,26 @@ at([[320, 568, true], [390, 844, true], [844, 390, true], [320, 568]], (size) =>
     expect(broken).toEqual([]);
   });
 });
+
+/* ---------------------------------------------------------------- the arrival in the reduced navigation */
+
+test('navigation reduced: no hour of arrival is given when a stream makes it unreliable, and the full view says why', async ({ page }) => {
+  // Neap tides of 17 December 2026: the Raz de Sein is reached against the stream
+  const now = Date.UTC(2026, 11, 17, 5, 30);
+  await page.clock.setFixedTime(now);
+  await page.context().setGeolocation({ latitude: 48.13, longitude: -4.75, accuracy: 8 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`./?c=48,-4.7,9&trajet=${encodeURIComponent('48.13,-4.75,Nord;48.05,-4.785,Raz;47.9,-4.8,Sud')}`);
+  await expect(page.getByTestId('route-gates')).toContainText('arrivée non fiable');
+  await page.getByTestId('route-navigate').evaluate((e: HTMLElement) => e.click());
+  const hud = page.getByTestId('nav-hud');
+  await expect(page.getByTestId('nav-dist')).toContainText('NM');
+  await shot(page, 'arrival-reduced');
+  await expect(hud.getByText('Arrivée', { exact: true })).toBeHidden();
+  // An hour near « arrivée » only with the doubt beside it
+  for (const line of (await hud.innerText()).split('\n').filter((l) => /arrivée.*\d\d:\d\d/i.test(l))) expect(line).toContain('non fiable');
+  await hud.locator('[aria-expanded="false"]').first().evaluate((e: HTMLElement) => e.click());
+  await expect(hud.getByText('Arrivée', { exact: true })).toBeVisible();
+  await expect(hud.getByText(/Arrivée non fiable/)).toBeVisible();
+  await shot(page, 'arrival-full');
+});
