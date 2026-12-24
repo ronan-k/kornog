@@ -249,7 +249,7 @@ describe('freeOffset', () => {
   });
 
   /** Safari on iPhone, seen with a phone that does not move: one position when the watch opens, a second old, then nothing but a timeout, and no answer to a question. */
-  function safari(gps: () => boolean) {
+  function safari(gps: () => boolean, onWatch?: (ko: PositionErrorCallback) => void) {
     const opened: number[] = [];
     let id = 0;
     let failing = false;
@@ -257,6 +257,7 @@ describe('freeOffset', () => {
     const watchPosition = (ok: PositionCallback, ko: PositionErrorCallback, o: PositionOptions) => {
       opened.push(Date.now());
       const mine = ++id;
+      onWatch?.(ko);
       // Opened while the phone is still telling that a question failed: Safari gives this watch nothing
       const ignored = failing;
       setTimeout(() => gps() && !ignored && mine === id && ok(answer()), 300);
@@ -310,6 +311,26 @@ describe('freeOffset', () => {
       expect(after.length).toBeGreaterThan(2);
       for (let k = 1; k < after.length; k++) expect(after[k] - after[k - 1]).toBeGreaterThan(20_000);
       expect(Date.now() - live.state.fix!.t).toBeGreaterThan(280_000);
+      expect(live.state.error).toBeTruthy();
+      live.stop();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('one « unavailable » just after a good position says nothing; a lasting one does', () => {
+    vi.useFakeTimers();
+    try {
+      let on = true;
+      let fail: PositionErrorCallback = () => undefined;
+      const { live } = safari(() => on, (ko) => (fail = ko));
+      vi.advanceTimersByTime(60_000);
+      fail({ code: 2 } as GeolocationPositionError);
+      expect(live.state.error).toBeNull();
+      on = false;
+      vi.advanceTimersByTime(45_000);
+      fail({ code: 2 } as GeolocationPositionError);
       expect(live.state.error).toBeTruthy();
       live.stop();
     } finally {

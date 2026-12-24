@@ -118,6 +118,8 @@
   position: relative;
   max-height: min(45dvh, 100dvh - 22rem);
   overflow-y: auto;
+  /* The code holds the scroll when a message comes or goes above: not twice */
+  overflow-anchor: none;
   overscroll-behavior: contain;
 }
 .live[hidden] {

@@ -229,3 +229,32 @@ test.describe('how much chain in the Mediterranean', () => {
     await expect(page.getByTestId('anchor-drop')).toBeVisible();
   });
 });
+
+test.describe('a message above the buttons', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('a lost position is said without moving « Mouiller ici » under the finger', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { fail: () => void };
+      const g = Object.getPrototypeOf(navigator.geolocation) as Geolocation;
+      g.watchPosition = (ok, ko) => {
+        w.fail = () => ko?.({ code: 2 } as GeolocationPositionError);
+        // A position already old: the loss is said at once
+        setTimeout(() => ok({ timestamp: Date.now() - 60_000, coords: { latitude: 48.39, longitude: -4.49, accuracy: 8, speed: 0, heading: null } } as unknown as GeolocationPosition), 50);
+        return 1;
+      };
+      g.getCurrentPosition = () => undefined;
+      // Safari does not hold the scroll by itself as Chromium does
+      document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '* { overflow-anchor: none !important }' })));
+    });
+    await page.goto('./?c=48.39,-4.49,15');
+    await page.getByRole('button', { name: 'Outils', exact: true }).click();
+    await page.getByRole('button', { name: 'Mouillage : chaîne et alarme' }).click();
+    await page.getByTestId('scope-alarm-only').click();
+    await expect(page.locator('.live__status')).toHaveText('Position active');
+    const drop = page.getByTestId('anchor-drop');
+    const before = (await drop.boundingBox())!.y;
+    await page.evaluate(() => (window as unknown as { fail: () => void }).fail());
+    await expect(page.locator('.live__error')).toContainText('Position indisponible');
+    expect(Math.abs((await drop.boundingBox())!.y - before)).toBeLessThan(2);
+  });
+});

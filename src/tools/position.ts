@@ -382,8 +382,8 @@ export class LivePosition {
   private onError(e: GeolocationPositionError) {
     const message = errorMessage(e.code);
     const said = this.state.error;
-    // At rest the watch times out for want of news: a position this recent is not a lost GPS
-    if (e.code === 3 && this.state.fix && Date.now() - this.state.fix.t < REOPEN_MS) return;
+    // At rest the watch times out for want of news, and a phone may miss one position: after one this recent, the GPS is not lost
+    if (e.code !== 1 && this.state.fix && Date.now() - this.state.fix.t < REOPEN_MS) return;
     if (e.code !== 1 && !this.coarse && !this.gpsSeen) {
       this.watch(false);
       return;
@@ -527,8 +527,14 @@ export function createLiveControls(ctx: AppContext, live: LivePosition): { butto
     sog.textContent = formatSog(s.motion);
     cog.textContent = s.motion?.cogDeg == null ? '—' : `${formatCog(s.motion)} ${compass(s.motion.cogDeg)}`;
     accuracy.textContent = s.fix ? L(`Précision environ ${Math.round(s.fix.accuracy)} m`, `Accuracy about ${Math.round(s.fix.accuracy)} m`) : '';
-    error.hidden = !s.error;
-    error.textContent = s.error ?? '';
+    if (error.textContent !== (s.error ?? '')) {
+      // What is being read or touched below stays where it is: Safari does not hold the scroll by itself
+      const below = error.nextElementSibling as HTMLElement;
+      const at = below.offsetTop;
+      error.hidden = !s.error;
+      error.textContent = s.error ?? '';
+      if (readout.scrollTop > at) readout.scrollTop += below.offsetTop - at;
+    }
     follow.setAttribute('aria-pressed', String(s.following));
     follow.hidden = !s.fix;
     retry.hidden = s.status !== 'error';
