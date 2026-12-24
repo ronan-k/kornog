@@ -1556,6 +1556,8 @@ html[data-race='on'] .loadbar {
     font-size: min(var(--font-size-lg), 7cqi);
   }
   .race-tab {
+    /* Three then two, never one alone under the others */
+    flex-basis: 30%;
     min-height: 48px;
     font-size: min(var(--font-size-md), 6.5cqi);
   }

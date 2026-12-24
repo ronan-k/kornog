@@ -475,6 +475,8 @@ for (const width of [390, 320]) {
       await tab(id);
       await look(`empty-${id}`);
     }
+    const rows = await page.locator('.race-tab').evaluateAll((all) => Object.values(all.reduce<Record<string, number>>((n, t) => ({ ...n, [Math.round(t.getBoundingClientRect().top)]: (n[Math.round(t.getBoundingClientRect().top)] ?? 0) + 1 }), {})));
+    expect(rows, 'no tab alone on its row').not.toContain(1);
     await tab('start');
     await pingLine(page);
     await look('line');
