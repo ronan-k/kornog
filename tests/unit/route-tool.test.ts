@@ -911,7 +911,7 @@ describe('departure, arrival, go', () => {
     const n = asked.length;
     t.settings.update({ window: { ...t.settings.get().window, gustMax: 12 / KN_PER_MS } });
     expect(t.text('[data-testid="route-over-limits"]')).toMatch(/hors? .*limites|sort des limites : rafales/);
-    expect(t.text('[data-choice="short"]')).toContain('hors limites');
+    expect(t.text('[data-choice="short"]')).toContain('hors limites : ');
     expect(asked).toHaveLength(n);
     t.close();
   });

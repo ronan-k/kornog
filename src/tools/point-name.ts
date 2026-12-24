@@ -13,7 +13,7 @@ export interface Around {
   mine: readonly Named[];
   ports: readonly Named[];
   places: readonly Named[];
-  marks: readonly Named[];
+  marks: readonly (Named & { kind?: string })[];
 }
 
 const NEAR_KM = 2;
@@ -25,6 +25,7 @@ const AT_MARK_KM = 0.3;
 function near(name: string): string {
   const en = `Near ${name}`;
   if (/^Le /.test(name)) return L(`Près du ${name.slice(3)}`, en);
+  if (/^[ÎI]le /i.test(name)) return L(`Près de l’île ${name.slice(4)}`, en);
   if (/^Les /.test(name)) return L(`Près des ${name.slice(4)}`, en);
   return /^[aeiouyhàâäéèêëîïôöùûü]/i.test(name) ? L(`Près d’${name}`, en) : L(`Près de ${name}`, en);
 }
@@ -43,7 +44,9 @@ function closest(p: LatLon, list: readonly Named[], maxKm: number): { at: Named;
 export function nameNear(p: LatLon, around: Around): string | null {
   const own = closest(p, around.mine, NEAR_KM);
   if (own && own.km < SAME_KM) return own.at.name;
-  const found = closest(p, around.marks, AT_MARK_KM) ?? closest(p, [...around.mine, ...around.ports], NEAR_KM) ?? closest(p, around.places, NEAR_KM) ?? closest(p, around.marks, NEAR_KM);
+  // A yellow buoy marks a cable, a farm or a mooring: « EDF 1 » says nothing of the place
+  const marks = around.marks.filter((m) => m.kind !== 'special');
+  const found = closest(p, marks, AT_MARK_KM) ?? closest(p, [...around.mine, ...around.ports], NEAR_KM) ?? closest(p, around.places, NEAR_KM) ?? closest(p, marks, NEAR_KM);
   return found && near(found.at.name);
 }
 

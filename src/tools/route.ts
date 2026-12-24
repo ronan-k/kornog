@@ -83,7 +83,7 @@ import { openShore } from './shore-view';
 import { gateCrossings, gateMissed, gatesOn } from './routing/gates';
 import { passHours, steadySail } from './routing/pass-hours';
 import { fittingDeparture, latestDeparture, MIN_MARGIN_PCT, type Sail } from './routing/timing';
-import { calmText, departureLead, limitsText, planLimitsText, renderDepartures, trackNote } from './departure-view';
+import { BREACH_WORDS, calmText, departureLead, limitsText, planLimitsText, renderDepartures, trackNote } from './departure-view';
 import { keepInSight, type Sight } from '../map/keep-in-sight';
 import type { Padding } from '../map/fit-padding';
 import '../styles/route-board.css';
@@ -1566,8 +1566,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const steps = id === 'fast' && wp.points.length > 2 ? L('sans vos étapes', 'without your stops') : undefined;
       if (o.state !== 'ready' || !o.result) return { id, title: TITLE[id], state: o.state, main: o.state === 'failed' ? L('Impossible', 'Not possible') : L('À calculer', 'To calculate'), detail: o.state === 'failed' ? L('voir pourquoi', 'see why') : steps };
       const judged = o.met ? judge(o.met, limits()) : null;
-      const known = judged?.breaches.some((b) => b !== 'gustUnknown' && b !== 'waveUnknown');
-      const note = !judged ? undefined : !judged.breaches.length ? (judged.calm ? L('possible, trop calme', 'possible, too calm') : L('dans les limites', 'within limits')) : known ? L('hors limites', 'outside limits') : L('limites non vérifiables', 'limits cannot be checked');
+      const why = judged?.breaches.filter((b) => b !== 'gustUnknown' && b !== 'waveUnknown').map((b) => BREACH_WORDS[b]).join(', ');
+      const note = !judged ? undefined : !judged.breaches.length ? (judged.calm ? L('possible, trop calme', 'possible, too calm') : L('dans les limites', 'within limits')) : why ? L(`hors limites : ${why}`, `outside limits: ${why}`) : L('limites non vérifiables', 'limits cannot be checked');
       const unknown = judged && !judged.breaches.length && unknownStreams(judged.passages).length ? { short: L('courant non connu dans un passage', 'stream not known in a passage') } : null;
       const drift = judged && !judged.breaches.length ? driftOf(judged.passages, units()) : null;
       const wary = unknown ?? (drift ? { short: drift } : null) ?? (judged && !judged.breaches.length ? portsAt(judged.departureMs, judged.etaMs)?.caution : null);
@@ -1575,7 +1575,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const title = !even ? TITLE[id] : id === 'fast' ? L('Route optimisée', 'Optimised route') : o.doubt ? TITLE.short : L('Au plus court et au plus rapide', 'Shortest and fastest');
       if (even && id === 'fast' && chosenId() !== 'fast') return { id, title, state: 'ready', line: o.doubt ? L('Route optimisée : sans gain.', 'Optimised route: no gain.') : L(`Route optimisée : ${formatDuration(o.result.durationH)}, sans gain.`, `Optimised route: ${formatDuration(o.result.durationH)}, no gain.`) };
       if (o.doubt) return { id, title, state: 'ready', main: o.doubt.blocked ? L('Pas à cette heure', 'Not at this time') : L('Arrivée non fiable', 'Arrival not reliable'), detail: [o.doubt.blocked ? L(`courant trop fort ${o.doubt.where}`, `stream too strong ${o.doubt.where}`) : L(`${formatDuration(o.result.durationH)} sans le courant contraire ${o.doubt.where}`, `${formatDuration(o.result.durationH)} without the foul stream ${o.doubt.where}`), formatNauticalMiles(o.result.distKm), steps ?? ''].filter(Boolean).join(' · '), note, fits: judged ? false : undefined };
-      return { id, title, state: 'ready', main: formatDuration(o.result.durationH), detail: [L(`arr. ${clock(o.result.etaMs)}`, `arr. ${clock(o.result.etaMs)}`), formatNauticalMiles(o.result.distKm), steps ?? (even && id === 'fast' ? L('pas plus rapide ici', 'no faster here') : '')].filter(Boolean).join(' · '), note: wary?.short ?? note, fits: wary || (judged?.calm && !judged.breaches.length) ? undefined : !judged || (judged.breaches.length && !known) ? undefined : !judged.breaches.length };
+      return { id, title, state: 'ready', main: formatDuration(o.result.durationH), detail: [L(`arr. ${clock(o.result.etaMs)}`, `arr. ${clock(o.result.etaMs)}`), formatNauticalMiles(o.result.distKm), steps ?? (even && id === 'fast' ? L('pas plus rapide ici', 'no faster here') : '')].filter(Boolean).join(' · '), note: wary?.short ?? note, fits: wary || (judged?.calm && !judged.breaches.length) ? undefined : !judged || (judged.breaches.length && !why) ? undefined : !judged.breaches.length };
     });
     const best = bestChoice();
     choices.show(best ? [...list, best] : list, chosenId());

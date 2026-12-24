@@ -53,6 +53,13 @@ describe('the name of a point tapped on the map', () => {
     expect(nameNear({ lat: 47.35, lon: -3.15 }, { ...none, ports: [fav], marks: [mark] })).toBe('Près de Taillefer');
     expect(nameNear({ lat: 47.35, lon: -3.165 }, { ...none, ports: [fav], marks: [mark] })).toBe('Près du Palais');
   });
+  it('is never a cable or a mooring buoy, and an island has its article', () => {
+    const cable = { name: 'EDF 1', lat: 47.34456, lon: -2.88155, kind: 'special' };
+    const light = { name: 'Ile de Hoedic', lat: 47.34438, lon: -2.87471, kind: 'light' };
+    const p = { lat: 47.34, lon: -2.88 };
+    expect(nameNear(p, { ...none, marks: [cable, light] })).toBe('Près de l’île de Hoedic');
+    expect(nameNear(p, { ...none, marks: [cable] })).toBeNull();
+  });
   it('is nothing at sea', () => {
     expect(nameNear({ lat: 46, lon: -6 }, { ...none, ports: [fav], marks: [{ ...fav, name: 'x' }] })).toBeNull();
   });
