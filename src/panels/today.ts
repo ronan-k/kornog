@@ -9,7 +9,7 @@ import type { AppContext } from '../app';
 import { placeTides, wavesOutside } from '../data/tides';
 import { beaufort, convert, formatNumber, formatValue, unitLabel, type UnitPrefs } from '../data/units';
 import { clear, h, token } from '../ui/dom';
-import { dayKey } from '../data/day';
+import { clockGap, dayKey } from '../data/day';
 import { dayStart } from './time-window';
 import { cellColours } from './cell-colour';
 import { formatDay } from './charts';
@@ -152,6 +152,9 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
 
   el.append(h('div.today__now', null, windTile(ctx, s, i, d, tz, picked === null ? null : dayWord(picked, now, tz)), facts(s, i, d, prefs, at, !!d.sea && !!wavesOutside(place.lat, place.lon))));
 
+  const gap = clockGapWords(clockGap(tz, at));
+  if (gap) el.append(h('p.today__outside', { 'data-testid': 'clock-gap' }, gap));
+
   // « Et dans trois heures ? » is answered on the card itself; the place panel has its hours
   const later = options.compact && d.wind === 'ready' ? laterLine(s, i, tz, prefs) : null;
   if (later) el.append(later);
@@ -225,6 +228,15 @@ function dayWord(t: number, now: number, tz: string): string {
   if (day === dayKey(now + 24 * HOUR, tz)) return L('Demain', 'Tomorrow');
   const label = formatDay(t, tz);
   return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/** The panel keeps the clock of the place, the timeline the one of the device: said when they differ. */
+export function clockGapWords(minutes: number): string | null {
+  if (!minutes) return null;
+  const abs = Math.abs(minutes);
+  const [hours, rest] = [Math.floor(abs / 60), abs % 60];
+  const span = `${hours}\u00a0h${rest ? `\u00a0${String(rest).padStart(2, '0')}` : ''}`;
+  return L(`Heures du lieu : ${span} de ${minutes < 0 ? 'moins' : 'plus'} que sur la frise.`, `Hours of the place: ${span} ${minutes < 0 ? 'behind' : 'ahead of'} the timeline.`);
 }
 
 /** `pickedDay`: the day of the hour chosen on the timeline, null for the present hour. */
