@@ -293,3 +293,24 @@ for (const where of ['navigation', 'race', 'cockpit'] as const)
     await shot(page, `warning-${where}-night`);
     expect(await dazzle(page, page.locator('#probe'))).toBeLessThan(0.002);
   });
+
+/* ---------------------------------------------------------------- the cockpit in large text */
+
+at([[320, 568, true], [390, 844, true], [844, 390, true], [320, 568]], (size) => {
+  test(`the cockpit keeps its way out and its figures whole, ${named(size)}`, async ({ page }) => {
+    await map(page, size);
+    await page.waitForTimeout(500);
+    await page.keyboard.press('c');
+    const cockpit = page.getByTestId('cockpit');
+    await expect(cockpit.locator('.cockpit__tile--gust .cockpit__fit')).toBeVisible();
+    await page.waitForTimeout(600);
+    await shot(page, `cockpit-${named(size)}`);
+    for (const name of ['Quitter', 'Mode nuit']) expect(await free(cockpit.getByRole('button', { name })), name).toBe(true);
+    // Nothing sticks out of the screen, nor out of its own frame
+    const out = await cockpit.evaluate((e) => [e, ...e.querySelectorAll('.cockpit__source, .cockpit__tile, .cockpit__btn, .cockpit__strip')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => `${x.className} ${x.textContent!.slice(0, 40)} +${x.scrollWidth - x.clientWidth}`));
+    expect(out).toEqual([]);
+    // A figure on two lines reads as two figures
+    const broken = await cockpit.locator('.cockpit__fit').evaluateAll((all) => all.filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const s = parseFloat(getComputedStyle(e).fontSize); return r.getBoundingClientRect().height > 1.9 * s; }).map((e) => e.textContent));
+    expect(broken).toEqual([]);
+  });
+});

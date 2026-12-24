@@ -231,10 +231,10 @@
 /* Lying phone: the buttons stand at the top right, the line beside them */
 @media (orientation: landscape) and (max-height: 500px) {
   .cockpit > .next-event:not(.turn-back) {
-    margin-right: 21rem;
+    margin-right: calc(min(21.25rem, 45vw) + 0.5rem);
   }
   .cockpit > .next-event[hidden] ~ .cockpit__source {
-    margin-right: 21rem;
+    margin-right: calc(min(21.25rem, 45vw) + 0.5rem);
   }
   .cockpit > .cockpit__source ~ .cockpit__body > .cockpit__meta {
     max-width: none;

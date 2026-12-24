@@ -282,7 +282,8 @@ html[data-cockpit='on'] body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: min(var(--space-3), 12px);
+  container: cockpit-bar / inline-size;
 }
 .cockpit__title {
   margin: 0;
@@ -311,6 +312,30 @@ html[data-cockpit='on'] body {
   font-weight: var(--font-weight-bold);
   cursor: pointer;
 }
+/* A narrow phone, or large text: both ways out stay whole on the screen */
+@container cockpit-bar (max-width: 21rem) {
+  .cockpit__btn {
+    padding: 0 min(var(--space-2), 10px);
+    gap: var(--space-1);
+    font-size: var(--font-size-md);
+  }
+}
+@container cockpit-bar (max-width: 16rem) {
+  .cockpit__title {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .cockpit__actions {
+    flex: 1;
+  }
+  .cockpit__btn {
+    flex: 1 1 auto;
+    font-size: var(--font-size-sm);
+  }
+  .cockpit__btn .icon {
+    display: none;
+  }
+}
 .cockpit__btn[aria-pressed='true'] {
   background: var(--cockpit-fg);
   color: var(--cockpit-bg);
@@ -325,7 +350,7 @@ html[data-cockpit='on'] body {
 }
 .cockpit__body {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   align-content: start;
 }
@@ -342,7 +367,8 @@ html[data-cockpit='on'] body {
 .cockpit__row {
   display: grid;
   gap: var(--space-2);
-  grid-template-columns: 1fr 1fr;
+  /* Two by two; one by one in large text, whose words need the width */
+  grid-template-columns: repeat(auto-fit, minmax(max(7rem, 40%), 1fr));
 }
 .cockpit__tile {
   min-width: 0;
@@ -369,9 +395,16 @@ html[data-cockpit='on'] body {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-/* A half-width tile shrinks its figure rather than parting « 1 029 hPa » inside the unit */
-.cockpit__row .cockpit__tile {
+/* A half-width tile shrinks its figure rather than parting « 1 029 hPa » inside the unit, or « 10 » in two */
+:is(.cockpit__row, .cockpit__hero) .cockpit__tile {
   container-type: inline-size;
+}
+.cockpit__hero .cockpit__fit {
+  font-size: min(1em, 52cqi);
+  white-space: nowrap;
+}
+.cockpit__hero .cockpit__tile--dir .cockpit__fit {
+  font-size: min(1em, 31cqi);
 }
 .cockpit__row .cockpit__fit {
   font-size: min(1em, 15cqi);
@@ -501,6 +534,7 @@ html[data-cockpit='on'] body {
     top: var(--space-1);
     right: var(--space-3);
     z-index: 1;
+    width: min(21.25rem, 45vw);
   }
   .cockpit__meta {
     max-width: 55%;
