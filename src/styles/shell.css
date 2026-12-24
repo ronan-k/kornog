@@ -691,9 +691,9 @@
   position: absolute;
   left: calc(var(--space-3) + var(--rail-width) + var(--space-2));
   /* Leaves the MapLibre attribution visible between the tool and the timeline */
-  bottom: calc(var(--timeline-height) + 3 * var(--space-3) + var(--attribution-clearance));
+  bottom: calc(var(--foot-h) + 3 * var(--space-3) + var(--attribution-clearance));
   width: min(380px, calc(100% - 2 * var(--space-3)));
-  max-height: calc(100% - var(--timeline-height) - 9 * var(--space-3) - var(--attribution-clearance));
+  max-height: calc(100% - var(--foot-h) - 9 * var(--space-3) - var(--attribution-clearance));
   overflow: auto;
 }
 /* The tool scrolls, not its frame: « Terminer » holds at the foot of what is seen. A phone has its sheet */
@@ -1032,10 +1032,22 @@
 }
 
 /* MapLibre controls in tokens */
+/* Where the credits stand: over the row at the foot of the map, clear of what is at its left */
+:root {
+  --foot-h: var(--timeline-height);
+  --credits-left: calc(var(--rail-width) + 2 * var(--space-3) + var(--nav-x, 0px) + var(--live-x, 0px));
+}
+/* « Ma position » and the logbook stand on the timeline, at the left */
+:root:has(.live:not([hidden])):is(:not([data-navigating='on']), :has(.live.is-anchored)) {
+  --live-x: 340px;
+}
 /* Above the timeline row (not behind it), clear of the rail. Higher specificity than MapLibre's own rule. */
 #app .maplibregl-ctrl-bottom-left {
-  bottom: calc(var(--timeline-height) + 4 * var(--space-3));
-  left: calc(var(--rail-width) + 2 * var(--space-3));
+  bottom: calc(var(--foot-h) + 4 * var(--space-3));
+  left: var(--credits-left);
+}
+:root:has(.has-point-panel) #app .maplibregl-ctrl-bottom-left {
+  max-width: max(10rem, 100vw - var(--credits-left) - var(--panel-width) - 2 * var(--space-3));
 }
 /* .btn sets its own display, which beats the hidden attribute */
 .btn[hidden] {

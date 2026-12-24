@@ -162,3 +162,67 @@ at([[320, 568, true], [320, 640, true], [390, 844, true]], (size) => {
     expect(await free(page.getByTestId('chart-key-toggle'))).toBe(true);
   });
 });
+
+/* ---------------------------------------------------------------- the credits of the map */
+
+at([[1400, 900], [1000, 700]], (size) => {
+  test(`the key of the depths and an open place do not cross, ${named(size)}`, async ({ page }) => {
+    await map(page, size, `${CHART}&pt=47.5,-3,forecast,Large`);
+    await expect(page.locator('.point-panel')).toBeVisible();
+    await page.waitForTimeout(500);
+    await shot(page, `key-place-${named(size)}`);
+    expect(gap(await box(page.locator('.chart-key')), await box(page.locator('.point-panel')))).toBeGreaterThanOrEqual(0);
+  });
+});
+
+test('under way in a small window, the wind of the chart keeps its bar on the screen', async ({ page }) => {
+  await sail(page, [1000, 700]);
+  await page.locator('.chart-key input').evaluate((e: HTMLElement) => e.click());
+  await expect(page.locator('.timeline')).toBeVisible();
+  await page.waitForTimeout(400);
+  await shot(page, 'nav-wind-1000');
+  for (const l of ['.chart-key', '.timeline', '.model-chip']) expect((await box(page.locator(l))).right, l).toBeLessThanOrEqual(1000);
+  for (const l of ['.chart-key', '.timeline', '.toolbar']) expect(gap(await box(page.locator('.maplibregl-ctrl-attrib')), await box(page.locator(l))), l).toBeGreaterThanOrEqual(0);
+});
+
+const credits = (page: Page) => box(page.locator('.maplibregl-ctrl-attrib'));
+at([[1400, 900], [1000, 700], [1400, 900, true]], (size) => {
+  test(`the credits of the map are whole beside the navigation, ${named(size)}`, async ({ page }) => {
+    await sail(page, size);
+    await page.waitForTimeout(600);
+    const clear = async (what: string) => {
+      const c = await credits(page);
+      for (const l of ['.nav-hud', '.rail', '.chart-key', '.toolbar']) expect(gap(c, await box(page.locator(l))), `${what} ${l}`).toBeGreaterThanOrEqual(0);
+      expect(c.right, what).toBeLessThanOrEqual(size[0]);
+      expect(c.width, what).toBeGreaterThan(180);
+    };
+    await shot(page, `credits-nav-${named(size)}`);
+    await clear('chart');
+    if (size[2]) return;
+    await page.locator('.toolbar [data-tool="route"]').click();
+    await page.waitForTimeout(400);
+    await shot(page, `credits-nav-tool-${named(size)}`);
+    expect(gap(await credits(page), await box(page.locator('.tool-host')))).toBeGreaterThanOrEqual(0);
+    await clear('tool');
+  });
+});
+at([[1400, 900], [1000, 700]], (size) => {
+  test(`the credits of the map are whole beside « Ma position » and its logbook, ${named(size)}`, async ({ page }) => {
+    await map(page, size);
+    await page.locator('.toolbar [data-testid="live-position"]').click();
+    await expect(page.getByTestId('live-sog')).toBeVisible();
+    await page.locator('summary', { hasText: 'Journal de bord' }).click();
+    await page.waitForTimeout(400);
+    await shot(page, `credits-live-${named(size)}`);
+    const c = await credits(page);
+    expect(gap(c, await box(page.locator('.live')))).toBeGreaterThanOrEqual(0);
+    expect(gap(c, await box(page.locator('.timeline')))).toBeGreaterThanOrEqual(0);
+  });
+  test(`the credits of the map are whole beside an open place, ${named(size)}`, async ({ page }) => {
+    await map(page, size, './?c=47.565,-3.01,11&pt=47.5,-3,forecast,Large');
+    await expect(page.locator('.point-panel')).toBeVisible();
+    await page.waitForTimeout(600);
+    await shot(page, `credits-place-${named(size)}`);
+    expect(gap(await credits(page), await box(page.locator('.point-panel')))).toBeGreaterThanOrEqual(0);
+  });
+});

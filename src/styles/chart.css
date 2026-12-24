@@ -182,10 +182,24 @@
   font-weight: var(--font-weight-medium);
 }
 
-/* The attribution goes down into the room the timeline leaves */
+/* The key is higher than the timeline (its size is measured, see ui/chart-key.ts): what stands above does so above it */
+:root[data-chart-wind] {
+  --foot-h: max(var(--timeline-height), var(--chart-foot-h, 0px));
+}
+:root[data-chart]:not([data-compact]) .point-panel {
+  bottom: calc(var(--chart-foot-h, var(--timeline-height)) + 3 * var(--space-3));
+}
+/* The attribution goes down into the room the timeline leaves, beside the key; above it when that is too narrow */
+:root[data-chart]:not([data-chart-wind]):not([data-compact]) {
+  --live-x: 0px;
+  --room: calc(100vw - var(--credits-left) - var(--chart-key-w, 340px) - 3 * var(--space-3));
+  /* Nothing as long as there is room, then at once more than any height */
+  --lack: max(0px, (12rem - var(--room)) * 999);
+  --foot-h: max(var(--timeline-height), min(var(--lack), var(--chart-foot-h, 0px)));
+}
 :root[data-chart]:not([data-chart-wind]):not([data-compact]) #app .maplibregl-ctrl-bottom-left {
-  bottom: var(--space-3);
-  max-width: calc(100% - 340px - var(--rail-width) - 5 * var(--space-3));
+  bottom: calc(var(--space-3) + min(var(--lack), var(--chart-foot-h, 0px) + var(--space-2)));
+  max-width: calc(var(--room) + min(var(--lack), var(--chart-key-w, 340px) + var(--space-3)));
 }
 
 /* Phones */

@@ -389,6 +389,24 @@
   :root[data-navigating='on'] .chrome {
     left: var(--nav-w);
   }
+  :root[data-navigating='on'] {
+    --nav-x: var(--nav-w);
+  }
+  /* On two rows, the foot of the map lifts the credits up to the tools: they stay at their left */
+  :root[data-navigating='on'][data-chart-wind] #app .maplibregl-ctrl-bottom-left {
+    max-width: max(10rem, 100vw - var(--credits-left) - 5rem - 2 * var(--space-3));
+  }
+  /* Less room for the hours, the model and the key of the depths: on two rows when they need it */
+  :root[data-navigating='on'] .bottom__row {
+    flex-wrap: wrap-reverse;
+  }
+  :root[data-navigating='on'] .timeline {
+    flex: 1 1 22rem;
+  }
+  :root[data-navigating='on'] .chart-key {
+    flex: 1 1 15rem;
+    max-width: 21.25rem;
+  }
 }
 /* Phones: figures on one line */
 @media (max-width: 899px) {
