@@ -40,6 +40,21 @@ a {
   box-shadow: var(--focus-halo);
 }
 
+/* A box that scrolls sideways holds the words for screen readers inside it: they are placed in an
+   absolute way, and outside it they would widen the sheet around the box */
+.tabs,
+.ribbon,
+.day-strip,
+.chart__table-scroll,
+.race-scroll,
+.race-brief__table,
+.skewt__table,
+.route__table,
+.polar__scroll,
+.plan__scroll {
+  position: relative;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
