@@ -105,6 +105,8 @@ export function refusalText(why: Refusal): string {
       return L('Pas de vent connu pour cette date et cet endroit.', 'No known wind for that date and place.');
     case 'quota':
       return L('Le quota gratuit du service météo est épuisé pour le moment. La trace reste ici\u00a0: réessayez plus tard.', 'The weather service’s free quota is used up for now. The track stays here: try again later.');
+    case 'slow':
+      return L('Le service météo n’a pas répondu. La trace reste ici\u00a0: réessayez dans une minute.', 'The weather service did not answer. The track stays here: try again in a minute.');
     case 'offline':
       return L('Il faut une connexion pour lire le vent de ce jour-là.', 'It takes a connection to read the wind of that day.');
     case 'no-route':

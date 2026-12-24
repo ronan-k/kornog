@@ -3,7 +3,7 @@
  * race and a few places round it, rounded to the tenth of a degree. The forecast service answers for
  * the last three months, the historical one (same questions, same answers) for what is older.
  */
-import { API, buildUrl, estimateCost, NetworkError, RateLimitedError, type PointClient } from '../../data/point-client';
+import { API, buildUrl, estimateCost, NetworkError, RateLimitedError, UpstreamError, type PointClient } from '../../data/point-client';
 import type { LatLon } from '../geo';
 import { currentSeriesFromBlock, type CurrentGridData } from '../routing/current';
 import { seriesFromBlock, type HourlyBlockLike, type WindGridData } from '../routing/wind';
@@ -50,7 +50,7 @@ function request(base: string, hourly: string[], g: Grid, from: number, to: numb
 export const windRequest = (g: Grid, from: number, to: number, now: number) => request(now - from < RECENT_MS ? API.forecast : API.pastForecast, ['wind_speed_10m', 'wind_direction_10m'], g, from, to, { cell_selection: 'sea' });
 export const streamRequest = (g: Grid, from: number, to: number) => request(API.marine, ['ocean_current_velocity', 'ocean_current_direction'], g, from, to);
 
-export type PastRefusal = 'no-wind' | 'quota' | 'offline';
+export type PastRefusal = 'no-wind' | 'quota' | 'offline' | 'slow';
 export type Past = { ok: true; wind: WindGridData; stream: CurrentGridData | null } | { ok: false; why: PastRefusal };
 
 type Block = { hourly?: HourlyBlockLike & Parameters<typeof currentSeriesFromBlock>[0] };
@@ -72,8 +72,10 @@ export async function readPast(client: PointClient, g: Grid, from: number, to: n
     winds = await ask(wind);
   } catch (e) {
     signal?.throwIfAborted();
-    if (e instanceof RateLimitedError) return { ok: false, why: 'quota' };
-    return { ok: false, why: e instanceof NetworkError ? 'offline' : 'no-wind' };
+    // The archive answers late at times, and refuses several questions at once: neither the quota nor the network
+    if (e instanceof RateLimitedError) return { ok: false, why: e.until !== undefined || e.retryAfterSeconds > 60 ? 'quota' : 'slow' };
+    if (e instanceof NetworkError) return { ok: false, why: navigator.onLine ? 'slow' : 'offline' };
+    return { ok: false, why: e instanceof UpstreamError && e.status >= 500 ? 'slow' : 'no-wind' };
   }
   const series = winds.map((b) => seriesFromBlock(b?.hourly, 1));
   if (series.length !== n || series.some((s) => !s)) return { ok: false, why: 'no-wind' };

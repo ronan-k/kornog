@@ -56,10 +56,20 @@ describe('the past', () => {
   });
   it.each([
     ['quota', new RateLimitedError(3600)],
+    // The quota of the day, refused without a delay: the client counts 60 s
+    ['quota', new RateLimitedError(60, false, NOW + 6 * 3_600_000)],
     ['offline', new NetworkError('x')],
-    ['no-wind', new UpstreamError(400, 'x')]
+    ['no-wind', new UpstreamError(400, 'x')],
+    // Down, or « too many concurrent requests »: a minute later it answers
+    ['slow', new UpstreamError(503, 'x')],
+    ['slow', new RateLimitedError(60)]
   ])('says why it has no wind: %s', async (why, e) => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(why !== 'offline');
     expect(await readPast(client(() => { throw e; }), GRID, NOW - DAY, NOW, NOW)).toEqual({ ok: false, why });
+  });
+  it('does not blame the connection for a service that is silent', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    expect(await readPast(client(() => { throw new NetworkError('x'); }), GRID, NOW - DAY, NOW, NOW)).toEqual({ ok: false, why: 'slow' });
   });
   it('has none before the archive, and asks nothing', async () => {
     const c = client(served);
