@@ -35,6 +35,8 @@ function forecast(url: string) {
   const value = (v: string, i: number) => {
     const evening = i % 24 >= 18;
     if (v === 'wave_height') return waves;
+    // No current: it would carry the boat through the calm
+    if (/^ocean_current/.test(v)) return null;
     if (/direction/.test(v)) return 45;
     if (/gusts/.test(v)) return (evening ? 31 : 14) / KN_PER_MS;
     if (/wind_speed/.test(v) && day0 + i * H >= calmFrom && day0 + i * H < calmFrom + 12 * H) return 0;
