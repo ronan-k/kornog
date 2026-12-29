@@ -20,10 +20,13 @@ import { LOAD_PRIORITY, LoadGate } from './load-priority';
 import { prefetchAllowed, StepPrefetcher, type PrefetchTarget } from './prefetch';
 import { colorScalesFor } from './palettes';
 import { lightMode } from '../boot-guard';
-import { LAND_VEIL } from '../map/basemap';
+import { LAND_VEIL, veilOpacity } from '../map/basemap';
 import { particleLook } from './particle-look';
 import { getLayer, isChart, layerVariable, type LayerDef } from './registry';
 import { WeatherLayer, type FirstViewSource } from './weather-layer';
+
+/** Layers whose land figures matter: rain, temperature and the chance of rain. */
+const SOFT_VEIL = new Set<LayerDef['category']>(['temperature', 'precipitation', 'probability']);
 
 export type MapStatusKind = 'resolving' | 'loading' | 'ready' | 'unavailable' | 'error';
 
@@ -469,6 +472,7 @@ export class WeatherController {
     this.prefetchPlan = null;
     const s = this.ctx.store.get();
     const layer = getLayer(s.layer)!;
+    if (this.map.getLayer(LAND_VEIL)) this.map.setPaintProperty(LAND_VEIL, 'raster-opacity', veilOpacity(SOFT_VEIL.has(layer.category)));
     const chosen = this.modelFor(s);
     const variable = layerVariable(layer, s.level);
     const chart = isChart(layer.id);

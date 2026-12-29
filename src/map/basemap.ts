@@ -4,7 +4,7 @@
  * readable over any colour, and labels get a halo strong enough for vivid backgrounds.
  */
 import { L } from '../i18n';
-import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import type { BasemapRecord } from '../offline/regions';
 import { DEPTH_MAX_ZOOM, DEPTH_MIN_ZOOM } from '../layers/depth/grid';
 import { token } from '../ui/dom';
@@ -25,7 +25,7 @@ export const COASTLINE = 'kornog-coastline';
  */
 export const COAST_SOURCE = 'kornog-coast-5';
 export const POLE_FADE = 'kornog-pole-fade';
-/** Land drawn over the weather field at close zoom, so that the coast separates two surfaces and not two halves of one colour. */
+/** Land drawn over the weather field, so that the coast separates two surfaces and not two halves of one colour. */
 export const LAND_VEIL = 'kornog-land';
 /** Depth colours and figures of the chart view. */
 export const CHART_DEPTHS = 'kornog-depth';
@@ -34,8 +34,15 @@ export const CHART_SOUNDINGS = 'kornog-soundings';
 export const CHART_UNREAD = 'kornog-unread';
 /** Seamarks go before this last layer: over every label, under what the tools draw. */
 export const SEAMARKS_ANCHOR = 'kornog-seamarks-anchor';
-/** Zooms over which the land veil comes in. */
+/** The land veil: light on wide views, where the weather over land is read too, then nearly opaque close in. */
 export const VEIL_ZOOMS = [10, 11.5] as const;
+export const VEIL_OPACITY = [0.6, 0.86] as const;
+/** Wide views of rain and temperature: they are read over land as much as at sea, so the veil hides less of them. */
+export const VEIL_OPACITY_SOFT = 0.3;
+/** The `raster-opacity` of the land veil. */
+export function veilOpacity(soft = false): ExpressionSpecification {
+  return ['interpolate', ['linear'], ['zoom'], VEIL_ZOOMS[0], soft ? VEIL_OPACITY_SOFT : VEIL_OPACITY[0], VEIL_ZOOMS[1], VEIL_OPACITY[1]];
+}
 /** Where the weather field stops (Web Mercator limit): the polar cap starts here. */
 const MERCATOR_LIMIT = 85.0511;
 /** The blend into the cap starts this far south of the limit, in degrees of latitude. */
@@ -173,9 +180,8 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
     id: LAND_VEIL,
     type: 'raster',
     source: LAND_VEIL,
-    minzoom: VEIL_ZOOMS[0],
     layout: shownIf(!chart),
-    paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], VEIL_ZOOMS[0], 0, VEIL_ZOOMS[1], 0.86], 'raster-fade-duration': 0 }
+    paint: { 'raster-opacity': veilOpacity(), 'raster-fade-duration': 0 }
   } as unknown as LayerSpecification;
   const depths = chart && view.depths !== false;
   const depthShade = {
@@ -205,7 +211,7 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
   } as unknown as LayerSpecification;
   const drawn = (name: string, zooms: { minzoom: number; maxzoom: number }, attribution?: string) => ({ type: 'raster', tiles: [`${name}://${theme}/{z}/{x}/{y}`], tileSize: 512, ...zooms, ...(attribution ? { attribution } : {}) });
   const chartSources = {
-    [LAND_VEIL]: drawn(LAND_VEIL, { minzoom: VEIL_ZOOMS[0], maxzoom: 16 }),
+    [LAND_VEIL]: drawn(LAND_VEIL, { minzoom: 0, maxzoom: 16 }),
     [CHART_DEPTHS]: drawn(CHART_DEPTHS, { minzoom: DEPTH_MIN_ZOOM, maxzoom: DEPTH_MAX_ZOOM - 1 }, DEPTH_ATTRIBUTION),
     [CHART_SOUNDINGS]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     [CHART_UNREAD]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
