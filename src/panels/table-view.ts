@@ -14,7 +14,7 @@ import { POINT_MODELS } from '../data/catalogue';
 import { parseStoredObject, safeStorage } from '../state/storage';
 import { solarElevation } from '../timeline/sun';
 import { clear, h, token, uid } from '../ui/dom';
-import { cellColours } from './cell-colour';
+import { cellColours, spreadOver } from './cell-colour';
 import { errorState, formatDay, formatDayHour, mapTime, skeleton, staleBanner } from './charts';
 import { fromCompass } from './sailing';
 import type { MarineResponse } from './marine';
@@ -288,6 +288,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     keep = first;
     footer.append(
       choice.step === 3 ? L('Pas de 3 h : vent à l’heure dite, rafale la plus forte et pluie totale des 3 h précédentes. ', '3 h step: wind at the time shown, strongest gust and total rain of the previous 3 h. ') : L('Pluie et rafales : dans l’heure qui précède. ', 'Rain and gusts: over the hour before. '),
+      L('Si une ligne varie peu, ses couleurs sont écartées pour montrer les différences : elles ne sont alors plus celles de la carte. ', 'When a row varies little, its colours are spread apart to show the differences: they are then no longer those of the chart. '),
       L('Touchez une colonne pour caler la carte sur cette heure.', 'Tap a column to set the chart to that time.')
     );
   };
@@ -319,11 +320,17 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     /** A row of values, or one line of text when there is no series behind it. */
     const row = (label: string, unit: string, series: Values | null, absent: string | (() => Node), cell: (k: number) => HTMLElement) =>
       line(head(label, unit), series ? view.map(cell) : [h('td.is-absent', { colSpan: view.length }, h('span', null, typeof absent === 'string' ? absent : absent()))]);
-    const coloured = (palette: string, kind: UnitKind, value: (k: number) => number | null) => (k: number) => {
-      const v = value(k);
-      if (v === null) return h('td', { class: cls(k) }, missing());
-      const c = cellColours(palette, mode, v, surface);
-      return h('td', { class: cls(k, 'is-coloured'), style: `background: ${c.background}; color: ${c.color}` }, formatNumber(v, kind, prefs));
+    const coloured = (palette: string, kind: UnitKind, value: (k: number) => number | null) => {
+      // Over the whole row, not the part in the page: colours must not change while it scrolls.
+      // Read with the first cell: a row without data has none
+      let spread: ((v: number) => number) | null = null;
+      return (k: number) => {
+        const v = value(k);
+        if (v === null) return h('td', { class: cls(k) }, missing());
+        spread ??= spreadOver(palette, columns.map((_, i) => value(i)));
+        const c = cellColours(palette, mode, spread(v), surface);
+        return h('td', { class: cls(k, 'is-coloured'), style: `background: ${c.background}; color: ${c.color}` }, formatNumber(v, kind, prefs));
+      };
     };
     const arrow = (series: Values | null) => (k: number) => {
       const v = series?.[columns[k].i] ?? null;
@@ -351,6 +358,12 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
     const again = data?.retrySea;
     const seaAbsent = !data?.seaSettled ? L('Chargement…', 'Loading…') : again ? () => h('span', null, L('Mer non chargée. ', 'Sea not loaded. '), h('button.table-retry', { type: 'button', onclick: again }, L('Réessayer', 'Try again'))) : L('Pas de données de mer ici', 'No sea data here');
 
+    // Dry hours are left out of the range: they have no colour
+    const rainCell = coloured('precipitation', 'precipitation', (k) => {
+      const v = rainAt(s.rain!, columns[k]);
+      return v !== null && v < 0.05 ? null : v;
+    });
+
     const speed = unitLabel('speed', prefs);
     const body = h(
       'tbody',
@@ -367,7 +380,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
       row(L('Pluie', 'Rain'), unitLabel('precipitation', prefs), s.rain, restAbsent, (k) => {
         const v = rainAt(s.rain!, columns[k]);
         if (v !== null && v < 0.05) return h('td', { class: cls(k, 'is-zero') }, '0');
-        return coloured('precipitation', 'precipitation', () => v)(k);
+        return rainCell(k);
       }),
       row('Air', unitLabel('temperature', prefs), s.temp, restAbsent, coloured('temperature', 'temperature', (k) => s.temp![columns[k].i])),
       row(L('Nuages', 'Cloud'), '%', s.cloudLow ?? s.cloudMid ?? s.cloudHigh, restAbsent, (k) => {
@@ -409,6 +422,8 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
       if (compared.error) return h('tbody', null, message(h('span', null, L('La comparaison n’a pas pu être chargée. ', 'The comparison could not be loaded. '), h('button.btn', { type: 'button', onclick: () => void loadCompare() }, L('Réessayer', 'Try again')))));
       if (!compared.result) return h('tbody', null, message(L('Chargement de la comparaison…', 'Loading the comparison…')));
       const rows = compared.result.data;
+      // One range for all the models: the same wind has the same colour on each row
+      const spread = spreadOver('wind', rows.flatMap((r) => columns.map((x) => r.wind.get(x.t))));
       const title = h('tr.wg__group', null, h('th', { scope: 'rowgroup', colSpan: view.length + 3 }, h('span', null, L(`Vent (et rafales) par modèle, en ${speed}`, `Wind (and gusts) by model, in ${speed}`))));
       return h(
         'tbody.wg__compare',
@@ -426,7 +441,7 @@ export function createForecastTable(ctx: AppContext, place: { lat: number; lon: 
               cells.push(h('td', { class: c(k) }, none()));
               continue;
             }
-            const col = cellColours('wind', mode, v, surface);
+            const col = cellColours('wind', mode, spread(v), surface);
             const g = gusts.length ? Math.max(...gusts) : null;
             cells.push(h('td', { class: c(k, 'is-coloured is-pair'), style: `background: ${col.background}; color: ${col.color}` }, h('b', null, formatNumber(v, 'speed', prefs)), h('small', null, g === null ? '–' : formatNumber(g, 'speed', prefs))));
           }

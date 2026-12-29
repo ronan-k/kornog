@@ -6,7 +6,7 @@ import { L } from '../i18n';
 import type { AppContext } from '../app';
 import { compass, formatNumber, unitLabel } from '../data/units';
 import { h, token } from '../ui/dom';
-import { cellColours } from './cell-colour';
+import { cellColours, spreadOver } from './cell-colour';
 import { formatDay, formatDayHour, lastIndex, mapTime, type Values } from './charts';
 import { fromCompass } from './sailing';
 import { buildColumns } from './table-model';
@@ -92,6 +92,8 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
   const ahead = all.filter((c) => c.t > now - 3600);
   const columns = ahead.length ? ahead : all;
   const unit = unitLabel('speed', prefs);
+  // One range for all the models: the same wind has the same colour on each row
+  const spread = spreadOver('wind', models.flatMap((m) => columns.map((c) => m.wind[c.i])));
 
   let notes: string[] = [];
   const noteOf = (mi: number) => (notes[mi] ? h('small.model-wind__note', null, notes[mi]) : null);
@@ -131,7 +133,7 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
           cells.push(h('td', null, h('span', { 'aria-hidden': 'true' }, '–'), h('span.sr-only', null, L('donnée manquante', 'no data'))));
           continue;
         }
-        const col = cellColours('wind', mode, v, surface);
+        const col = cellColours('wind', mode, spread(v), surface);
         cells.push(
           h(
             'td.is-coloured.is-trio',
@@ -181,7 +183,7 @@ export function modelWindTable(ctx: AppContext, time: number[], tz: string, mode
     h(
       'p.forecast-table__legend',
       null,
-      L('Dans chaque case : vent moyen, rafales, provenance du vent. Open-Meteo interpole les heures des modèles dont le pas est de 3 h ou plus. Touchez une colonne pour caler la carte sur cette heure.', 'In each cell: mean wind, gusts, where the wind comes from. Open-Meteo fills in the hours of models with a step of 3 h or more. Tap a column to set the chart to that time.')
+      L('Dans chaque case : vent moyen, rafales, provenance du vent. Open-Meteo interpole les heures des modèles dont le pas est de 3 h ou plus. Si le vent varie peu, les couleurs sont écartées pour montrer les différences : elles ne sont alors plus celles de la carte. Touchez une colonne pour caler la carte sur cette heure.', 'In each cell: mean wind, gusts, where the wind comes from. Open-Meteo fills in the hours of models with a step of 3 h or more. When the wind varies little, the colours are spread apart to show the differences: they are then no longer those of the chart. Tap a column to set the chart to that time.')
     )
   );
   const note = (line: HTMLElement, each: string[]) => {
