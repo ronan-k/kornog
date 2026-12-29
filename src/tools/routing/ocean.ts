@@ -17,9 +17,11 @@ export const OCEAN_NM = 1000;
 /** Each place asked costs a look at its shores: with more of them the ordinary search serves. */
 const MAX_PLACES = 8;
 
-/** Whether a route is long enough to be planned as an ocean crossing. */
-export const isOcean = (points: readonly LatLon[]): boolean =>
-  points.length > 1 && points.length <= MAX_PLACES && points.every((p) => p.lat < 70 && p.lat > -57) && pathLength(points as LatLon[]) >= OCEAN_NM * KM_PER_NM;
+/** Whether the search across the oceans can take these places. */
+export const oceanCan = (points: readonly LatLon[]): boolean => points.length > 1 && points.length <= MAX_PLACES && points.every((p) => p.lat < 70 && p.lat > -57);
+
+/** Whether a route is long enough to be planned as an ocean crossing, whatever the land between its points. */
+export const isOcean = (points: readonly LatLon[]): boolean => oceanCan(points) && pathLength(points as LatLon[]) >= OCEAN_NM * KM_PER_NM;
 
 const BASE_ZOOM = 1;
 /** Coastline true to a kilometre or so, small islands included. */

@@ -77,7 +77,8 @@ const CROSSINGS: Crossing[] = [
   { name: 'Houat – Horta', trajet: `${HOUAT};38.533,-28.62,Horta`, nm: [1230, 1290], says: [], silent: 'canal' },
   { name: 'Cannes – Miami', trajet: '43.545,7.02,Cannes;25.765,-80.14,Miami', nm: [4500, 4750], says: ['détroit de Gibraltar'], silent: 'canal' },
   { name: 'Houat – Oakland', trajet: `${HOUAT};37.797,-122.33,Oakland`, nm: [7600, 8100], says: ['canal de Panama', 'transit à réserver'] },
-  { name: 'Houat – Auckland', trajet: `${HOUAT};-36.835,174.78,Auckland`, nm: [10_900, 11_400], says: ['canal de Panama', 'transit à réserver'] }
+  { name: 'Houat – Auckland', trajet: `${HOUAT};-36.835,174.78,Auckland`, nm: [10_900, 11_400], says: ['canal de Panama', 'transit à réserver'] },
+  { name: 'Carnac – Tunis, near in a straight line and a crossing by water', trajet: '47.57,-3.03,Carnac;36.82,10.32,Tunis', nm: [1700, 1900], says: ['détroit de Gibraltar'], silent: 'canal' }
 ];
 
 for (const c of CROSSINGS)
