@@ -1,7 +1,7 @@
 /**
  * Map tiles painted in the browser, each under its own URL scheme:
  * - kornog-depth: depth colours, cut at the drawn coastline;
- * - kornog-land: land alone, laid over the weather field at close zoom;
+ * - kornog-land: land alone, laid over the weather field;
  * - kornog-seamarks: OpenSeaMap marks with a pale edge, readable on any water; when OpenSeaMap does
  *   not answer, the marks of the files on the device (marks/), drawn here.
  */

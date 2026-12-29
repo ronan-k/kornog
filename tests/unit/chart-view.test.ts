@@ -49,6 +49,12 @@ describe('chart basemap', () => {
     expect(ids.at(-1)).toBe(SEAMARKS_ANCHOR);
   });
 
+  it('veils the land at every zoom of the weather views, lightly on wide ones', () => {
+    const veil = layerOf(prepared(false), LAND_VEIL) as unknown as { minzoom?: number; paint: Record<string, unknown> };
+    expect(veil.minzoom).toBeUndefined();
+    expect(veil.paint['raster-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.6, 11.5, 0.86]);
+  });
+
   it('has the same layers in the same order in both views, so that a switch only repaints', () => {
     expect(prepared(true).layers.map((l) => l.id)).toEqual(prepared(false).layers.map((l) => l.id));
   });
