@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { followPixelRatio, leaveLightMode, lightMode, mapPixelRatio, startBootGuard } from '../../src/boot-guard';
+import { leaveLightMode, lightMode, startBootGuard } from '../../src/boot-guard';
 
 const T = 1_800_000_000_000;
 let visibility = 'visible';
@@ -83,52 +83,5 @@ describe('boot guard', () => {
 
   it('works without storage', () => {
     expect(startBootGuard(undefined)).toEqual({ crashed: false, light: false });
-  });
-});
-
-describe('drawing scale of the map', () => {
-  const screen = (width: number, height: number, ratio: number) => {
-    vi.stubGlobal('innerWidth', width);
-    vi.stubGlobal('innerHeight', height);
-    vi.stubGlobal('devicePixelRatio', ratio);
-  };
-  beforeEach(() => void startBootGuard(localStorage, () => T));
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('is as fine as before on a phone and a small window', () => {
-    screen(390, 844, 3);
-    expect(mapPixelRatio()).toBe(2);
-    screen(1280, 800, 2);
-    expect(mapPixelRatio()).toBe(2);
-  });
-
-  it('draws no more pixels on a large Retina window than a fluid map can', () => {
-    screen(1920, 1080, 2);
-    expect(1920 * 1080 * mapPixelRatio() ** 2).toBeCloseTo(4_500_000, -1);
-  });
-
-  it('never goes under the pixels of the page, where labels would blur', () => {
-    screen(3840, 2160, 1);
-    expect(mapPixelRatio()).toBe(1);
-    screen(3840, 2160, 2);
-    expect(mapPixelRatio()).toBe(1);
-  });
-
-  it('follows the window, and settles at once', () => {
-    screen(1280, 800, 2);
-    let ratio = mapPixelRatio();
-    let resized = () => undefined as void;
-    const setPixelRatio = vi.fn((r: number) => {
-      ratio = r;
-      // As MapLibre does
-      resized();
-    });
-    followPixelRatio({ getPixelRatio: () => ratio, setPixelRatio, on: (_, then) => (resized = then) });
-    resized();
-    expect(setPixelRatio).not.toHaveBeenCalled();
-    screen(1920, 1080, 2);
-    resized();
-    expect(setPixelRatio).toHaveBeenCalledTimes(1);
-    expect(ratio).toBe(mapPixelRatio());
   });
 });

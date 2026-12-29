@@ -78,32 +78,6 @@ export function leaveLightMode(storage: Storage | undefined): void {
 }
 
 /**
- * Pixels the map may draw at each picture. The cost of a moving map follows them, hardly the number
- * of particles: on a Mac, a large Retina window (8 million) at times took longer than a 60 Hz screen allows.
- */
-const MAX_PIXELS = 4_500_000;
-
-/**
- * Drawing scale of the map: capped, close to one device pixel per CSS pixel in light mode, and lower
- * on a large window so that it stays fluid; never under one, where the labels would blur. It is
- * taken from the window, not from the map: two maps side by side share the same pixels.
- */
-export function mapPixelRatio(): number {
-  const fine = Math.min(window.devicePixelRatio || 1, lightMode() ? 1.25 : 2);
-  const fluid = Math.sqrt(MAX_PIXELS / Math.max(1, window.innerWidth * window.innerHeight));
-  return Math.min(fine, Math.max(1, fluid));
-}
-
-/** Keep the drawing scale of a map right when its window changes size. */
-export function followPixelRatio(map: { getPixelRatio(): number; setPixelRatio(ratio: number): void; on(event: 'resize', then: () => void): unknown }): void {
-  map.on('resize', () => {
-    const ratio = mapPixelRatio();
-    // Setting it resizes the map again, which comes back here; a hair's breadth is not worth it
-    if (Math.abs(map.getPixelRatio() - ratio) > 0.02) map.setPixelRatio(ratio);
-  });
-}
-
-/**
  * Multisampling keeps four copies of the picture in memory (about 50 MB measured in Safari). A
  * phone's pixels are too small for the difference to show.
  */
