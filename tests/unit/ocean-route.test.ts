@@ -132,6 +132,14 @@ describe('canals', () => {
     expect(new Set(OCEAN_PASSAGES.map((p) => p.id)).size).toBe(OCEAN_PASSAGES.length);
     for (const p of OCEAN_PASSAGES.filter((x) => x.canal)) expect(canalsOn(p.track).map((x) => x.id)).toEqual([p.id]);
   });
+  it('leads into Istanbul though the sea of Marmara is cut west of where its straits meet', async () => {
+    const cut = { s: 30, w: 27.45, n: 50, e: 27.6 };
+    // No way back from the Black Sea either
+    const north = { s: 41.15, w: 25, n: 50, e: 40 };
+    const { path, passages } = await solve([at(38, 24), at(40.9, 28.9)], [cut, north]);
+    expect(passages).toContain('dardanelles');
+    expect(nm(path)).toBeLessThan(500);
+  }, 60_000);
   it('are told on a short route too, and not by who only calls at the entrance', () => {
     expect(canalsOn([at(53.89, 9.13), at(54.29, 9.68), at(54.37, 10.14)]).map((p) => p.id)).toEqual(['kiel']);
     expect(canalsOn([at(9.7, -79.95), at(9.4, -79.92)])).toEqual([]);
