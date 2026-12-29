@@ -115,6 +115,8 @@ type SweepDays = (typeof SWEEP_CHOICES)[number];
 const SWEEP_KEY = 'kornog.route.days';
 /** Past this, the coast is reported unchecked rather than waited for. */
 const COAST_TIMEOUT_MS = 30_000;
+/** From this length on, NM, a route the hourly calculation cannot finish is told as a crossing. */
+const LONG_NM = 300;
 /** The files of marks are small and usually stored: past this, the way round is looked for without them, and says so. */
 const MARKS_TIMEOUT_MS = 6_000;
 /** Times the optimised route is recomputed when finer tiles show land on it. */
@@ -495,7 +497,11 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return wp.points.length === 2 && f.result !== null && s.result !== null && noGain({ ...f.result, doubt: f.doubt }, { ...s.result, doubt: s.doubt });
   };
   /** Long enough to be planned as an ocean crossing: one route, and a period of arrival instead of an hour. */
-  const ocean = () => mode.id === 'boat' && isOcean(wp.points);
+  const ocean = () => mode.id === 'boat' && (isOcean(wp.points) || outOfForecast || wayIsOcean());
+  /** Two places near each other across a land may be an ocean apart by water: known once the way is found. */
+  const wayIsOcean = () => goRound && !!followed?.answer?.ok && followed.answer.passages !== undefined;
+  /** A long route the forecast does not carry hour by hour to its end (a calm, the end of the forecast): it is told as a crossing. */
+  let outOfForecast = false;
   const chosenId = (): RouteChoice => (isoMode() && !ocean() && (pressed || !notFaster()) ? 'fast' : 'short');
   const chosen = () => options[chosenId()];
   let autoTimer = 0;
@@ -1157,6 +1163,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     return followed!;
   }
 
+  let widened = '';
   /** A plan carries the dangers of its own track, and what describes it with the limits of its calculation: they are not said a second time under it. */
   function sayHazardsOnce() {
     for (const p of coastBox.querySelectorAll<HTMLElement>('.route__hazard, .route__track-note')) p.hidden = !!chosen().board || (!!chosen().ocean && p.classList.contains('route__track-note'));
@@ -1182,7 +1189,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (!f.answer || (f.answer.ok && f.answer.marksUnread)) coastBox.append(h('button.btn', { type: 'button', onclick: () => { refreshCoast(); redo(); } }, icon(ICONS.refresh), L('Vérifier à nouveau', 'Check again')));
     renderSummaryLine();
     refreshExport();
-    if (ocean()) bringInSight();
+    if (ocean()) {
+      // The way found goes where the straight line did not: shown whole, once
+      const key = keyOf(wp.points);
+      if (!isOcean(wp.points) && widened !== key) shownAll = false;
+      widened = key;
+      bringInSight();
+    }
   }
 
   /** Forget the path followed and look for it again shortly. */
@@ -1458,7 +1471,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       return;
     }
     if (ocean()) {
-      totalLine.textContent = L(`Trajet : ${formatNauticalMiles(len)}, traversée océanique.`, `Route: ${formatNauticalMiles(len)}, ocean crossing.`);
+      totalLine.textContent = L(`Trajet : ${formatNauticalMiles(len)}, longue traversée.`, `Route: ${formatNauticalMiles(len)}, long crossing.`);
       capNote.textContent = L('Météo relevée en 25 points au plus, jusqu’où porte la prévision (environ 15 jours).', 'Weather read at 25 points at most, as far as the forecast reaches (about 15 days).');
       return;
     }
@@ -1491,6 +1504,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     clearTimeout(autoTimer);
     latestAbort?.abort();
     tooLate = false;
+    outOfForecast = false;
     for (const o of Object.values(options)) reset(o);
     wp.setHover(null);
     overlay.clear();
@@ -1646,9 +1660,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       showChosen();
       return false;
     };
-    if (ocean()) return none(L('Sur une traversée océanique, la prévision s’arrête avant l’arrivée : aucun dernier départ ne peut être calculé. Choisissez un départ, la période d’arrivée sera donnée.', 'On an ocean crossing the forecast ends before the arrival: no latest departure can be worked out. Choose a departure, the period of arrival will be given.'));
+    const tooFar = () => none(L('Sur une longue traversée, la prévision s’arrête avant l’arrivée : aucun dernier départ ne peut être calculé. Choisissez un départ, la période d’arrivée sera donnée.', 'On a long crossing the forecast ends before the arrival: no latest departure can be worked out. Choose a departure, the period of arrival will be given.'));
+    if (ocean()) return tooFar();
     try {
       const { points } = await followedNow();
+      if (ctrl.signal.aborted) return false;
+      if (ocean()) return tooFar();
       if (!polarMode()) {
         const leave = Math.floor((byMs - (pathLength(points) / speed) * HOUR) / 60_000) * 60_000;
         if (ctrl.signal.aborted) return false;
@@ -1939,6 +1956,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   /** At a constant speed: the weather along the way, no passage plan. */
   async function computeSimple(o: RouteOption, ctrl: AbortController) {
     const route = await followedFor(o.body, ctrl);
+    if (ocean()) return computeOcean(o, ctrl);
     const samples = planRoute(route.points, departure, speed);
     o.body.append(h('div.state', { role: 'status' }, h('div.skeleton.route__skeleton'), L(`Chargement de la météo en ${samples.length} points…`, `Loading the weather at ${samples.length} points…`)));
     const forecast = await fetchRouteForecast(ctx.client, samples, Date.now(), ctrl.signal);
@@ -2037,6 +2055,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     ctx.loading.begin('route-polar');
     try {
       const route = await followedFor(results, ctrl);
+      if (ocean()) return await computeOcean(o, ctrl);
       const { points, names } = route;
       const coast = coastOf(route);
       const total = pathLength(points);
@@ -2054,6 +2073,12 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const way = { nodes: trackNodes(points, res.track), wind };
       await askHazards(res.ok ? points : points.slice(0, res.legs.length + 1));
       if (ctrl.signal.aborted) return;
+      if (!res.ok && res.error.kind !== 'current' && total >= LONG_NM * KM_PER_NM) {
+        // Days at sea do not stop at the first calm: the boat waits for the wind, and the arrival is a period
+        outOfForecast = true;
+        clear(results);
+        return await computeOcean(o, ctrl);
+      }
       clear(results);
       staleNote(results, hourly);
       const source = { fetchedAt: hourly.fetchedAt, stale: hourly.stale };

@@ -4,13 +4,13 @@
  * Workers do not exist, the same service runs inline.
  */
 import { L } from '../../i18n';
-import type { LatLon } from '../geo';
+import { KM_PER_NM, pathLength, type LatLon } from '../geo';
 import type { LandInput } from './isochrone';
 import type { Reduced } from './clearance';
 import { keepOuts, type PlacedMark } from './keep-out';
 import { LAND, cellsWhere, segmentClear } from './land-grid';
 import { COAST_MARGIN_KM, LandUnavailableError, routeByWater, type ReadTile, type TileSource, type WaterRoute, type WaterRouteOk } from './land-tiles';
-import { isOcean, oceanRoute, type OceanStage } from './ocean';
+import { isOcean, OCEAN_NM, oceanCan, oceanRoute, type OceanStage } from './ocean';
 import type { Snap, WaterPathFail, WaterPoint } from './water-path';
 
 export interface WaterAnswerOk {
@@ -34,7 +34,7 @@ export interface WaterAnswerOk {
   direct: Reduced[];
   cellKm: number;
   fineZoom: number;
-  /** Set on an ocean crossing: the canals and straits it takes, in order (ids of ocean-passages.ts). */
+  /** Set on an ocean crossing, and only there: the canals and straits it takes, in order (ids of ocean-passages.ts). */
   passages?: string[];
 }
 export type WaterAnswer = WaterAnswerOk | WaterPathFail;
@@ -52,6 +52,9 @@ export interface CheckAnswer {
   checked: boolean;
   reduced: Reduced[];
 }
+
+/** From this length on, in a straight line, places no water joins in the area round them are looked for by the oceans, NM. */
+const DETOUR_NM = 100;
 
 export interface WaterService {
   handle(call: WaterCall): Promise<unknown>;
@@ -97,14 +100,35 @@ export function createWaterService(readTile?: ReadTile, onStage?: (stage: OceanS
         const own = (ctl = new AbortController());
         route = null;
         const zones = call.marks?.length ? keepOuts(call.marks) : undefined;
-        if (isOcean(call.points)) {
-          // No mask is kept: the search by isochrones is for shorter routes
-          const marginKm = call.marginKm ?? COAST_MARGIN_KM;
-          const far = await oceanRoute(call.points, call.source, { signal: own.signal, readTile, marginKm, zones, onStage });
-          own.signal.throwIfAborted();
+        const marginKm = call.marginKm ?? COAST_MARGIN_KM;
+        const near = { signal: own.signal, readTile, marginKm, zones };
+        /** By the oceans. No mask is kept: the search by isochrones is for shorter routes. */
+        const byOceans = async (): Promise<WaterAnswer> => {
+          const far = await oceanRoute(call.points, call.source, { ...near, onStage });
           return far.ok ? { ...far, straightUnknown: false, marginKm, direct: [] } : far;
+        };
+        let r: WaterRoute | null = null;
+        if (isOcean(call.points)) {
+          const far = await byOceans();
+          own.signal.throwIfAborted();
+          if (far.ok || far.reason === 'inland') return far;
+          // An inner sea may be closed at the scale of the world: the ordinary search has a look too
+        } else if (oceanCan(call.points)) {
+          // Two places on either side of a land: their way by water may be an ocean crossing, though the straight line is not
+          const first = await routeByWater(call.points, call.source, { ...near, farKm: OCEAN_NM * KM_PER_NM });
+          own.signal.throwIfAborted();
+          if (first.ok || first.reason !== 'far') r = first;
+          if (!first.ok && (first.reason === 'far' || (first.reason === 'no-way' && pathLength(call.points) >= DETOUR_NM * KM_PER_NM))) {
+            const far = await byOceans().catch((e: unknown) => {
+              // Offline, the map of the world may be missing where the waters of the route are saved
+              if (e instanceof LandUnavailableError) return null;
+              throw e;
+            });
+            own.signal.throwIfAborted();
+            if (far?.ok) return far;
+          }
         }
-        const r = await routeByWater(call.points, call.source, { signal: own.signal, readTile, marginKm: call.marginKm, zones });
+        r ??= await routeByWater(call.points, call.source, near);
         own.signal.throwIfAborted();
         const answer = await plain(r);
         own.signal.throwIfAborted();

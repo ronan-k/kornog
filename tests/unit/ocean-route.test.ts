@@ -151,6 +151,36 @@ describe('the water service', () => {
   }, 60_000);
 });
 
+describe('two places a land apart', () => {
+  // A long wall from the north down to 30: 325 NM across it, more than a thousand round its end
+  const wall = { s: 30, w: -10.4, n: 70, e: -9.6 };
+  const ends = [at(46, -14), at(46, -6)];
+  const ask = async (points: LatLon[], read: ReturnType<typeof sea>) => (await createWaterService(read).handle({ op: 'solve', points, source })) as WaterAnswer;
+
+  it('far by water, are an ocean crossing though the straight line is short', async () => {
+    expect(isOcean(ends)).toBe(false);
+    const a = await ask(ends, sea([wall]));
+    if (!a.ok) throw new Error('no way');
+    expect(a.passages).toEqual([]);
+    expect(nm(a.path)).toBeGreaterThan(1900);
+    expect(touches(a.path, wall)).toBe(false);
+  }, 60_000);
+
+  it('joined by a short way stay an ordinary route', async () => {
+    const a = await ask(ends, sea([{ ...wall, s: 44 }]));
+    if (!a.ok) throw new Error('no way');
+    expect(a.passages).toBeUndefined();
+  }, 60_000);
+
+  it('keep their ordinary way when the map of the world cannot be read, as offline in a saved area', async () => {
+    // Ends farther apart and a shorter wall, so that the widest area of the ordinary search holds its end
+    const a = await ask([at(46, -16), at(46, -4)], sea([{ ...wall, s: 37 }], [], (z) => z === 1));
+    if (!a.ok) throw new Error('no way');
+    expect(a.passages).toBeUndefined();
+    expect(nm(a.path)).toBeGreaterThan(1000);
+  }, 60_000);
+});
+
 describe('what is told of a canal on an ordinary route', () => {
   const kiel = [at(53.89, 9.13), at(54.29, 9.68), at(54.37, 10.14)];
   const answer = (over: Partial<Extract<WaterAnswer, { ok: true }>> = {}): WaterAnswer => ({ ok: true, path: kiel.map((p, user) => ({ ...p, user })), snaps: [], unknown: false, crossed: [], straightUnknown: false, marginKm: 0.5, zoneLegs: [], reduced: [], direct: [], cellKm: 0.1, fineZoom: 12, ...over });

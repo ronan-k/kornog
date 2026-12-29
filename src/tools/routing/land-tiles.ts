@@ -12,7 +12,7 @@ import { L } from '../../i18n';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { withTimeout } from '../../data/timeout';
-import { KM_PER_NM, samplePolyline, type LatLon } from '../geo';
+import { pathLength, KM_PER_NM, samplePolyline, type LatLon } from '../geo';
 import { cellKm, cellsWhere, createGrid, LAND, mercX, mercY, pathClear, UNKNOWN, WATER, type LandGrid } from './land-grid';
 import { reducedStretches, type Reduced } from './clearance';
 import type { KeepOut } from './keep-out';
@@ -306,6 +306,8 @@ export interface WaterRouteOptions {
   /** Ground of charted dangers to keep off where there is another way. */
   zones?: readonly KeepOut[];
   limits?: MaskLimits;
+  /** Give up on a way longer than this, km, before its fine tiles are read: another search takes over. */
+  farKm?: number;
   signal?: AbortSignal;
 }
 
@@ -327,22 +329,29 @@ export interface WaterRouteOk extends WaterPathOk {
   again: () => Promise<WaterRoute>;
 }
 
+/** There is a way, longer than `farKm`. */
+export interface WaterTooFar {
+  ok: false;
+  reason: 'far';
+}
 export type WaterRoute = WaterRouteOk | WaterPathFail;
 
 /**
  * The user's points joined by water. Throws LandUnavailableError when no tile can be read, an
  * AbortError when aborted.
  */
-export async function routeByWater(points: LatLon[], source: TileSource, opts: WaterRouteOptions = {}): Promise<WaterRoute> {
-  let result: WaterRoute | null = null;
+export async function routeByWater(points: LatLon[], source: TileSource, opts: WaterRouteOptions & { farKm: number }): Promise<WaterRoute | WaterTooFar>;
+export async function routeByWater(points: LatLon[], source: TileSource, opts?: WaterRouteOptions & { farKm?: undefined }): Promise<WaterRoute>;
+export async function routeByWater(points: LatLon[], source: TileSource, opts: WaterRouteOptions = {}): Promise<WaterRoute | WaterTooFar> {
+  let result: WaterRoute | WaterTooFar | null = null;
   for (const spread of SPREADS) {
     result = await routeInArea(points, source, planMask(points, source.maxZoom, spread, opts.limits), opts);
-    if (result.ok || result.reason === 'inland') break;
+    if (result.ok || result.reason !== 'no-way') break;
   }
   return result!;
 }
 
-async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan, opts: WaterRouteOptions): Promise<WaterRoute> {
+async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan, opts: WaterRouteOptions): Promise<WaterRoute | WaterTooFar> {
   const { signal } = opts;
   const readTile = opts.readTile ?? tileReader(source);
   const { grid } = plan;
@@ -412,6 +421,10 @@ async function routeInArea(points: LatLon[], source: TileSource, plan: MaskPlan,
       return { ...last, unknown: last.unknown || !checked(last.path), grid, cellKm: km, fineZoom: Math.max(fineZoom, plan.tileZoom), check, checked, marginKm, reduced: (path) => reducedStretches(grid, path, marginKm), again: solve };
     }
   };
+  if (opts.farKm !== undefined) {
+    const first = followWater(grid, points, follow);
+    if (first.ok && pathLength(first.path) >= opts.farKm) return { ok: false, reason: 'far' };
+  }
   return solve();
 }
 
