@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Mark, MarkKind } from '../../src/layers/marks/marks';
 import { destination, haversine, pathLength, type LatLon } from '../../src/tools/geo';
 import { routeHazards } from '../../src/tools/route-hazards';
-import { cellIndex, cellKm, createGrid, WATER } from '../../src/tools/routing/land-grid';
+import { cellIndex, cellKm, connected, createGrid, WATER } from '../../src/tools/routing/land-grid';
 import { DANGER_M, keepOuts, keepTable, OFF_GROUND, warningMarks } from '../../src/tools/routing/keep-out';
 import { followWater } from '../../src/tools/routing/water-path';
 import { BOX, box, syntheticGrid } from './land-helpers';
@@ -73,6 +73,18 @@ describe('the way round and charted dangers', () => {
   it('goes round two rocks in open water rather than between them', () => {
     const rocks = [mark('rock', destination(MID, 0, 0.2)), mark('rock', destination(MID, 180, 0.2))];
     expect(routeHazards(follow(rocks).path, rocks)).toEqual([]);
+  });
+
+  it('leaves the water of its way whole when dangers border a slanting channel', () => {
+    // Coarse cells, a channel that only goes on by diagonal moves, a rock on each side of it
+    const slope = (47.3 - 47.1) / (-3.55 + 3.85);
+    const g = syntheticGrid(BOX, (p) => p.lon > -3.82 && p.lon < -3.6 && Math.abs(p.lat - (47.1 + slope * (p.lon + 3.85))) > 0.0015);
+    const from = { lat: 47.1, lon: -3.85 };
+    const to = { lat: 47.3, lon: -3.55 };
+    const at = { lat: 47.16, lon: -3.76 };
+    const r = follow([mark('rock', destination(at, 135, 0.05)), mark('rock', destination(at, 315, 0.05))], [from, to], g);
+    // The search by isochrones moves in this water: the two ends must still be joined in it
+    expect(connected(g, r.passable, cellIndex(g, from), cellIndex(g, to))).toBe(true);
   });
 
   it('tells which legs were bent for a danger rather than for the coast', () => {
