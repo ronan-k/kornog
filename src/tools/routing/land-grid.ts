@@ -254,6 +254,23 @@ export function fieldAt(g: LandGrid, field: Float32Array, p: LatLon): number | n
 }
 
 /**
+ * The same distance freed from the grid. The field counts moves along rows, columns and diagonals, up to
+ * 8 % more than the straight line between them, and more on some bearings than on others: two places as
+ * far from the destination would not rank alike. The straight distance is taken instead, lengthened by
+ * what the way round land really adds.
+ */
+export function waterKm(g: LandGrid, field: Float32Array, p: LatLon, target: LatLon): number | null {
+  const byCells = fieldAt(g, field, p);
+  if (byCells === null) return null;
+  const straight = haversine(p, target);
+  const [a, b] = [cellIndex(g, p), cellIndex(g, target)];
+  const dx = Math.abs((a % g.w) - (b % g.w));
+  const dy = Math.abs(Math.floor(a / g.w) - Math.floor(b / g.w));
+  const open = (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)) * cellKm(g, (p.lat + target.lat) / 2);
+  return open > 0 ? straight * Math.max(1, byCells / open) : straight;
+}
+
+/**
  * The next cell on the way down the field, -1 at the bottom. With the `weight` the field was built
  * with, the cell the shortest way really goes through; without, the lowest neighbour, which is the
  * same thing when every cell costs the same.

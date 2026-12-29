@@ -60,7 +60,7 @@ import { runIsochrone } from './routing/runner';
 import { WaterRouter, type WaterAnswer } from './routing/water-router';
 import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/timestep';
 import { alongRouteGust, alongRouteWind, gridAround, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
-import { CurrentGrid, currentGridRequest, fetchCurrentGrid } from './routing/current';
+import { CurrentGrid, currentGridRequest, fetchCurrentGrid, type CurrentFn } from './routing/current';
 import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
 import { departureCandidates, departureLimits, evaluateDeparture, evaluatePlan, judge, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type DepartureOk, type GustFn, type JudgedOk } from './routing/departures';
 import { isDark, legNodes, lightSentence, passageLight } from './routing/daylight';
@@ -318,7 +318,7 @@ function formatDuration(hours: number): string {
 
 /** Mandatory caution shown with every polar or optimised result; `seaJudged`: the waves were compared to a limit. */
 export function routingCaution(polar: PolarOrigin | boolean, withCurrent = false, coast: CoastStatus = 'unchecked', seaJudged = false): string {
-  const sea = seaJudged ? L('pas de courant, vagues sans effet sur la durée', 'no current, waves with no effect on the duration') : withCurrent ? L('courant modèle (pas un atlas de marée), pas de vagues', 'model current (not a tidal stream atlas), no waves') : L('pas de courant ni de vagues', 'no current and no waves');
+  const sea = seaJudged ? (withCurrent ? L('courant modèle (pas un atlas de marée), vagues sans effet sur la durée', 'model current (not a tidal stream atlas), waves with no effect on the duration') : L('pas de courant, vagues sans effet sur la durée', 'no current, waves with no effect on the duration')) : withCurrent ? L('courant modèle (pas un atlas de marée), pas de vagues', 'model current (not a tidal stream atlas), no waves') : L('pas de courant ni de vagues', 'no current and no waves');
   return L(`Routage indicatif : ${polar === 'model' ? 'polaire ORC du modèle' : polar === true || polar === 'imported' ? 'polaire importée, non vérifiée' : 'polaires génériques'}, vent modèle, ${sea} ; ${COAST_CAUTION[coast]}. Ne remplace pas la préparation de navigation.`, `Routing for guidance only: ${polar === 'model' ? 'ORC polar of the model' : polar === true || polar === 'imported' ? 'imported polar, not verified' : 'generic polars'}, model wind, ${sea}; ${COAST_CAUTION[coast]}. It does not replace passage planning.`);
 }
 
@@ -1676,17 +1676,33 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     }
   }
 
+  /**
+   * The model's current over a route, asked as the optimiser asks it: every duration shown counts the same
+   * water, or the gain of one route on another would be the current's. Optional: null when the free
+   * tier would make it wait, when the request fails, or when no current is forecast there.
+   */
+  async function streamOver(points: LatLon[], fromMs: number, toMs: number, signal: AbortSignal, client: typeof ctx.client = ctx.client): Promise<CurrentGrid | null> {
+    const grid = gridAround(points, ROUTING_MAX_LOCATIONS);
+    if (ctx.client.budget.waitFor(currentGridRequest(grid, fromMs, toMs, Date.now()).cost) > 0) return null;
+    const data = await fetchCurrentGrid(client, grid, fromMs, toMs, Date.now(), signal);
+    const stream = data && new CurrentGrid(data);
+    return stream && (stream.endMs ?? -Infinity) > fromMs ? stream : null;
+  }
+  const currentFrom = (stream: CurrentGrid | null): CurrentFn | undefined => (stream ? (p, t) => stream.at(p, t) : undefined);
+
   /** The route ready to be sailed from any departure between two times, with the wind, gusts and waves of the forecast. */
   async function sailOver(points: LatLon[], fromMs: number, toMs: number, signal: AbortSignal): Promise<{ sail: Sail }> {
     const samples = planRoute(points, fromMs, 4 * KM_PER_NM);
     const [hourly, waves] = await Promise.all([fetchRouteHourly(ctx.client, samples, fromMs, toMs, Date.now(), signal), fetchRouteWaves(ctx.client, samples, fromMs, toMs, Date.now(), signal)]);
     if (signal.aborted || learnClock(hourly.zones)) throw new DOMException('Another hour', 'AbortError');
     const wind = alongRouteWind(samples, hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS)));
+    const current = currentFrom(await streamOver(points, fromMs, toMs, signal));
+    if (signal.aborted) throw new DOMException('Another hour', 'AbortError');
     const gustAt: GustFn = (i, t) => {
       const g = pickHour(hourly.blocks[i], t).gusts;
       return g === null ? null : g * KN_PER_MS;
     };
-    const input = { points, polar: resolvePolar(prefs), efficiency: prefs.efficiency, settings: sailSettings(prefs), wind, windText: (kn: number) => windText(kn, units()) };
+    const input = { points, polar: resolvePolar(prefs), efficiency: prefs.efficiency, settings: sailSettings(prefs), wind, current, windText: (kn: number) => windText(kn, units()) };
     return { sail: (t) => evaluateDeparture(input, t, gustAt, samples.map((sm) => sm.distKm), waves?.at) };
   }
 
@@ -2050,20 +2066,25 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       if (ctrl.signal.aborted || learnClock(hourly.zones)) return;
       const series: (HourlySeries | undefined)[] = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
       const wind = alongRouteWind(samples, series);
-      const res = timeStepRoute({ points, departureMs: departure, polar, efficiency: eff, settings: sail, wind, windText: (kn) => windText(kn, units()) });
+      // Over the same days as the optimiser: it then finds the answer already there
+      const stream = await streamOver(points, departure, departure + Math.max(horizonMs, ROUTING_MAX_DAYS * DAY), ctrl.signal, client);
+      if (ctrl.signal.aborted) return;
+      const current = currentFrom(stream);
+      const res = timeStepRoute({ points, departureMs: departure, polar, efficiency: eff, settings: sail, wind, current, windText: (kn) => windText(kn, units()) });
       const way = { nodes: trackNodes(points, res.track), wind };
       await askHazards(res.ok ? points : points.slice(0, res.legs.length + 1));
       if (ctrl.signal.aborted) return;
       clear(results);
       staleNote(results, hourly);
       const source = { fetchedAt: hourly.fetchedAt, stale: hourly.stale };
+      const met = stream && res.ok ? { maxKn: res.maxCurrentKn, endMs: stream.endMs } : null;
       if (!res.ok) {
         results.append(
           // Not sailed as far as the pass: its hours are still told
           ...(gateCrossings(way.nodes).length ? [] : [gatesNode(o, steadyNodes(points))]).filter((x) => x !== null),
           h('div.state.state--error', { role: 'alert' }, res.error.message),
-          ...(res.legs.length ? [h('h3.route__heading', null, L('Tronçons calculés avant l’arrêt', 'Legs calculated before it stopped')), planNode(o, legsFromTimeStep(points, res.legs, names), 'polar', source, coast, undefined, way)] : []),
-          cautionNode(polarOrigin(prefs), route.status)
+          ...(res.legs.length ? [h('h3.route__heading', null, L('Tronçons calculés avant l’arrêt', 'Legs calculated before it stopped')), planNode(o, legsFromTimeStep(points, res.legs, names), 'polar', source, coast, stream ? { maxKn: 0, endMs: stream.endMs } : null, way)] : []),
+          cautionNode(polarOrigin(prefs), route.status, stream !== null)
         );
         ctx.announce(res.error.message);
         return;
@@ -2085,7 +2106,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         const g = pickHour(hourly.blocks[i], t).gusts;
         return g === null ? null : g * KN_PER_MS;
       };
-      const input = { points, polar, efficiency: eff, settings: sail, wind, windText: (kn: number) => windText(kn, units()) };
+      const input = { points, polar, efficiency: eff, settings: sail, wind, current, windText: (kn: number) => windText(kn, units()) };
       const leaving: Sail = (t) => evaluateDeparture(input, t, gustAt, samples.map((sm) => sm.distKm), waves?.at);
       const judged = leaving(departure);
       o.met = judged.ok ? judged : null;
@@ -2094,7 +2115,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       await named();
       if (ctrl.signal.aborted) return;
       o.plan = { points: points.slice(), names, etasMs: [departure, ...legs.map((l) => l.endMs)], legs, distUnit: 'NM', coast: route.status };
-      renderResults(o, rows, route, hourly.stale ? hourly.fetchedAt : null, polarExtra(res, polar, eff, total, legs, planNode(o, legs, 'polar', source, coast, undefined, { ...way, sail: leaving }, [...coastParts(route).filter((x) => x.note).map((x) => h('p.small', null, x.text)), cautionNode(polarOrigin(prefs), route.status, false, waves !== null)]), o.doubt));
+      renderResults(o, rows, route, hourly.stale ? hourly.fetchedAt : null, polarExtra(res, polar, eff, total, legs, planNode(o, legs, 'polar', source, coast, met, { ...way, sail: leaving }, [h('p.small', null, currentSentence(met, res.etaMs)), ...coastParts(route).filter((x) => x.note).map((x) => h('p.small', null, x.text)), cautionNode(polarOrigin(prefs), route.status, stream !== null, waves !== null)]), o.doubt));
     } finally {
       ctx.loading.end('route-polar');
     }
@@ -2151,8 +2172,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       barText.textContent = L('Chargement des vagues…', 'Loading the waves…');
       const waves = await fetchRouteWaves(ctx.client, samples, first, last + horizonMs, Date.now(), ctrl.signal);
       if (ctrl.signal.aborted) return;
+      const current = currentFrom(await streamOver(points, first, last + horizonMs, ctrl.signal));
+      if (ctrl.signal.aborted) return;
       barText.textContent = L(`Calcul de ${candidates.length} départs…`, `Calculating ${candidates.length} departures…`);
-      const input = { points, polar, efficiency: prefs.efficiency, settings: sailSettings(prefs), wind: alongRouteWind(samples, series), windText: (kn: number) => windText(kn, units()) };
+      const input = { points, polar, efficiency: prefs.efficiency, settings: sailSettings(prefs), wind: alongRouteWind(samples, series), current, windText: (kn: number) => windText(kn, units()) };
       const evals = await sweepDepartures(
         input,
         candidates,
@@ -2195,7 +2218,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const node = departuresNode(verdict, waves !== null, period(start), track, futures.root);
       clear(results);
       staleNote(results, source);
-      results.append(h('div.route__days', null, daysGroup.root), node, cautionNode(polarOrigin(prefs), route.status, false, true));
+      results.append(h('div.route__days', null, daysGroup.root), node, cautionNode(polarOrigin(prefs), route.status, current !== undefined, true));
       shownSweep = { evals, days: asked, node, wavesKnown: waves !== null, from: start, track, futures };
       renderChoices();
       results.scrollIntoView?.({ block: 'nearest' });
@@ -2374,13 +2397,13 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         });
         return waves.at(near, t);
       };
-      renderIsochroneResults(o, seaAt, result, direct, route, field, { ...coastInfo, notes: [...snaps.filter((x) => x.note), ...close.filter((x) => x.note)].map((x) => x.text), warn: [...snaps, ...close].filter((x) => !x.note).map((x) => x.text) }, polar, eff, { fetchedAt: wind.fetchedAt, stale: wind.stale }, currents ? { maxKn: result.maxCurrentKn, endMs: currents.endMs } : null);
+      renderIsochroneResults(o, seaAt, result, direct, route, field, { ...coastInfo, notes: [...snaps.filter((x) => x.note), ...close.filter((x) => x.note)].map((x) => x.text), warn: [...snaps, ...close].filter((x) => !x.note).map((x) => x.text) }, polar, eff, { fetchedAt: wind.fetchedAt, stale: wind.stale }, currents ? { maxKn: result.maxCurrentKn, endMs: currents.endMs, at: currentFrom(currents) } : null);
     } finally {
       ctx.loading.end('route-isochrone');
     }
   }
 
-  function renderIsochroneResults(o: RouteOption, seaAt: (p: LatLon, t: number) => number | null, res: Extract<Awaited<ReturnType<typeof runIsochrone>>, { ok: true }>, direct: TimeStepResult, route: FollowedRoute, field: WindGrid, coast: { status: CoastStatus; cellKm?: number; clearanceNm?: number; notes: string[]; warn: string[] }, polar: Polar, eff: number, source: { fetchedAt: number; stale: boolean }, current: { maxKn: number; endMs: number | null } | null) {
+  function renderIsochroneResults(o: RouteOption, seaAt: (p: LatLon, t: number) => number | null, res: Extract<Awaited<ReturnType<typeof runIsochrone>>, { ok: true }>, direct: TimeStepResult, route: FollowedRoute, field: WindGrid, coast: { status: CoastStatus; cellKm?: number; clearanceNm?: number; notes: string[]; warn: string[] }, polar: Polar, eff: number, source: { fetchedAt: number; stale: boolean }, current: { maxKn: number; endMs: number | null; at?: CurrentFn } | null) {
     const results = o.body;
     const step = stepMin();
     const mi = imperial(ctx);
@@ -2407,7 +2430,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     if (res.path.some((p) => p.mode)) parts.push(L('Dans les passages resserrés face au vent ou vent arrière, la durée compte les bords à tirer mais le tracé reste au milieu : ces bords ne sont pas vérifiés contre la côte.', 'In narrow passages into the wind or running, the duration counts the tacks or gybes needed but the track stays in the middle: they are not checked against the coast.'));
     // Another departure along the way found: near enough to choose an hour, computed again once chosen
     const seen = planRoute(res.path, departure, 6 * KM_PER_NM);
-    const sail: Sail = (t) => evaluateDeparture({ points: res.path, polar, efficiency: eff, settings: sailSettings(prefs), wind }, t, (i, x) => field.gustAt(seen[i], x), seen.map((x) => x.distKm), (i, x) => seaAt(seen[i], x));
+    const sail: Sail = (t) => evaluateDeparture({ points: res.path, polar, efficiency: eff, settings: sailSettings(prefs), wind, current: current?.at }, t, (i, x) => field.gustAt(seen[i], x), seen.map((x) => x.distKm), (i, x) => seaAt(seen[i], x));
     o.seaKnown = o.met.maxWaveM !== null;
     o.result = { etaMs: res.etaMs, durationH: optH, distKm: res.distKm };
     o.plan = { points: res.path.map((p) => ({ lat: p.lat, lon: p.lon })), names, etasMs: res.path.map((p) => p.tMs), legs, distUnit: 'NM', coast: coast.status };

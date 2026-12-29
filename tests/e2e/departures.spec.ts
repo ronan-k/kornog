@@ -17,6 +17,7 @@ async function mockForecast(page: Page, { waveM = 0.5, calmEnd = CALM_END } = {}
     const vars = (url.searchParams.get('hourly') ?? '').split(',').filter(Boolean);
     const time = Array.from({ length: HOURS }, (_, i) => T0 + i * H);
     const value = (name: string, t: number) => {
+      if (/ocean_current/.test(name)) return null;
       const calm = t < calmEnd;
       if (/direction/.test(name)) return 45; // from the north-east: abeam of a route heading south-east
       if (/gusts/.test(name)) return calm ? 2 : 8;
@@ -102,7 +103,7 @@ test('departure planner: 31 kn gusts by night are never recommended to a careful
     const n = (q.get('latitude') ?? '0').split(',').length;
     const time = Array.from({ length: HOURS }, (_, i) => T0 + i * H);
     const night = (t: number) => (t / H) % 24 >= 16 || (t / H) % 24 < 8;
-    const value = (name: string, t: number) => (/direction/.test(name) ? 45 : /gusts/.test(name) ? (night(t) ? 16 : 7) : /wind_speed/.test(name) ? (night(t) ? 8.7 : 5) : /wave/.test(name) ? 0.5 : 9);
+    const value = (name: string, t: number) => (/ocean_current/.test(name) ? null : /direction/.test(name) ? 45 : /gusts/.test(name) ? (night(t) ? 16 : 7) : /wind_speed/.test(name) ? (night(t) ? 8.7 : 5) : /wave/.test(name) ? 0.5 : 9);
     const one = { latitude: 47, longitude: -3, utc_offset_seconds: 0, hourly: Object.fromEntries([['time', time], ...(q.get('hourly') ?? '').split(',').filter(Boolean).map((v) => [v, time.map((t) => value(v, t))])]) };
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(n > 1 ? Array(n).fill(one) : one) });
   });

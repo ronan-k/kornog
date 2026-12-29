@@ -30,7 +30,7 @@ function answer(url: string) {
   const q = new URL(url).searchParams;
   const n = q.get('latitude')!.split(',').length;
   const time = Array.from({ length: 17 * 24 }, (_, i) => (day0 + i * H) / 1000);
-  const value = (v: string) => (/wave/.test(v) ? 0.5 : /direction/.test(v) ? 45 : /gusts/.test(v) ? 14 / KN_PER_MS : /wind_speed/.test(v) ? 10 / KN_PER_MS : 9);
+  const value = (v: string) => (/ocean_current/.test(v) ? null : /wave/.test(v) ? 0.5 : /direction/.test(v) ? 45 : /gusts/.test(v) ? 14 / KN_PER_MS : /wind_speed/.test(v) ? 10 / KN_PER_MS : 9);
   const hourly = Object.fromEntries([['time', time], ...q.get('hourly')!.split(',').map((v) => [v, time.map(() => value(v))])]);
   return Array.from({ length: n }, (_, i) => ({ timezone: q.get('timezone') === 'auto' ? zones[i === n - 1 ? 1 : 0] : 'GMT', hourly }));
 }

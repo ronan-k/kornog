@@ -18,7 +18,7 @@ async function open(page: Page, points: Place[]) {
     const lats = (url.searchParams.get('latitude') ?? '0').split(',');
     const vars = (url.searchParams.get('hourly') ?? '').split(',').filter(Boolean);
     const time = Array.from({ length: 16 * 24 }, (_, i) => T0 + i * H);
-    const value = (name: string) => (/direction/.test(name) ? 270 : /gusts/.test(name) ? 8 : /wind_speed/.test(name) ? 6 : /wave/.test(name) ? 0.5 : 9);
+    const value = (name: string) => (/ocean_current/.test(name) ? null : /direction/.test(name) ? 270 : /gusts/.test(name) ? 8 : /wind_speed/.test(name) ? 6 : /wave/.test(name) ? 0.5 : 9);
     const one = { utc_offset_seconds: 0, hourly: Object.fromEntries([['time', time], ...vars.map((v) => [v, time.map(() => value(v))])]) };
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(lats.length > 1 ? lats.map(() => one) : one) });
   });
