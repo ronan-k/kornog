@@ -3,7 +3,7 @@
  * interpolated in space, and the along-the-route variant. Pure functions and plain data, so the
  * isochrone search can run in a Web Worker. A missing value is null, never a calm.
  */
-import { rad, type LatLon } from '../geo';
+import { haversine, rad, type LatLon } from '../geo';
 
 export interface WindAt {
   /** True wind speed, knots. */
@@ -117,6 +117,13 @@ export class WindGrid {
   get bounds() {
     const { lats, lons } = this.data;
     return { south: lats[0], north: lats[lats.length - 1], west: lons[0], east: lons[lons.length - 1] };
+  }
+
+  /** About how far apart the places are, km, at the middle latitude. */
+  get spacingKm(): number {
+    const { lats, lons } = this.data;
+    const mid = (lats[0] + lats[lats.length - 1]) / 2;
+    return (haversine({ lat: lats[0], lon: lons[0] }, { lat: lats[1], lon: lons[0] }) + haversine({ lat: mid, lon: lons[0] }, { lat: mid, lon: lons[1] })) / 2;
   }
 
   /** The four series around a point and its place between them; null outside the grid. */

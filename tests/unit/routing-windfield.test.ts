@@ -3,7 +3,7 @@ import { MemoryCache } from '../../src/data/cache';
 import { PointClient } from '../../src/data/point-client';
 import { KM_PER_NM } from '../../src/tools/geo';
 import { currentGridRequest } from '../../src/tools/routing/current';
-import { fetchWindGrid, routingLimitMessage, ROUTING_MAX_DAYS, ROUTING_MAX_NM, windGridRequest } from '../../src/tools/routing/windfield';
+import { fetchWindGrid, routingLimitMessage, ROUTING_MAX_NM, routingDays, routingLocations, windGridRequest } from '../../src/tools/routing/windfield';
 
 const H = 3_600_000;
 const DAY = 24 * H;
@@ -89,15 +89,26 @@ describe('routingLimitMessage', () => {
   it('accepts a regatta-size route', () => {
     expect(routingLimitMessage(120 * KM_PER_NM, DEP, NOW)).toBeNull();
   });
-  it('refuses more than 300 NM, saying so', () => {
+  it('accepts a passage of some hundreds of miles', () => {
+    expect(routingLimitMessage(481 * KM_PER_NM, DEP, NOW)).toBeNull();
+  });
+  it('refuses a crossing, saying how far it goes', () => {
     const m = routingLimitMessage((ROUTING_MAX_NM + 1) * KM_PER_NM, DEP, NOW);
-    expect(m).toMatch(/300 NM/);
+    expect(m).toMatch(/1000 NM/);
   });
   it('refuses a departure too far ahead for the forecast window', () => {
     const m = routingLimitMessage(50 * KM_PER_NM, NOW + 14 * DAY, NOW);
     expect(m).toMatch(/prévision/i);
   });
-  it('states the 5 day horizon', () => {
-    expect(ROUTING_MAX_DAYS).toBe(5);
+  it('plans more days for a longer passage, at no more cost a place', () => {
+    expect(routingDays(150 * KM_PER_NM)).toBe(5);
+    expect(routingDays(300 * KM_PER_NM)).toBe(5);
+    expect(routingDays(481 * KM_PER_NM)).toBe(7);
+    expect(routingDays(ROUTING_MAX_NM * KM_PER_NM)).toBe(13);
+    const grid = { lats: Array.from({ length: 5 }, (_, i) => i), lons: Array.from({ length: 10 }, (_, i) => i) };
+    const longest = windGridRequest(grid, DEP, DEP + routingDays(ROUTING_MAX_NM * KM_PER_NM) * DAY, DEP);
+    expect(routingLocations(481 * KM_PER_NM)).toBe(50);
+    expect(routingLocations(300 * KM_PER_NM)).toBe(25);
+    expect(longest.cost).toBe(50);
   });
 });

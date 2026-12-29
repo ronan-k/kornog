@@ -61,7 +61,7 @@ import { WaterRouter, type WaterAnswer } from './routing/water-router';
 import { timeAtDistance, timeStepRoute, type TimeStepResult } from './routing/timestep';
 import { alongRouteGust, alongRouteWind, gridAround, seriesFromBlock, WindGrid, type HourlySeries } from './routing/wind';
 import { CurrentGrid, currentGridRequest, fetchCurrentGrid, type CurrentFn } from './routing/current';
-import { fetchWindGrid, routingLimitMessage, windGridRequest, ROUTING_MAX_DAYS, ROUTING_MAX_NM, RoutingDataError } from './routing/windfield';
+import { fetchWindGrid, routingDays, routingLimitMessage, routingLocations, windGridRequest, ROUTING_MAX_NM, ROUTING_SHORT_NM, RoutingDataError } from './routing/windfield';
 import { departureCandidates, departureLimits, evaluateDeparture, evaluatePlan, judge, judgeDepartures, passageHorizonMs, sweepDepartures, takeOlderLimit, type DepartureEval, type DepartureOk, type GustFn, type JudgedOk } from './routing/departures';
 import { isDark, legNodes, lightSentence, passageLight } from './routing/daylight';
 import { arrivalDoubt, lightInDoubt, WITHOUT_STREAM, type ArrivalDoubt } from './arrival';
@@ -99,8 +99,6 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const MAX_FORECAST_DAYS = 16;
 const MAX_PAST_DAYS = 92;
-/** Locations of the wind grid for the optimiser (one call). */
-const ROUTING_MAX_LOCATIONS = 25;
 /** The way round is looked for this long after the last change of the points. */
 const COAST_DEBOUNCE_MS = 500;
 /** The result is computed this long after the last change: after the coast has been asked about. */
@@ -117,6 +115,8 @@ const SWEEP_KEY = 'kornog.route.days';
 const COAST_TIMEOUT_MS = 30_000;
 /** From this length on, NM, a route the hourly calculation cannot finish is told as a crossing. */
 const LONG_NM = 300;
+/** A result that ends later than this from now is told with what its forecast is worth. */
+const LONG_MS = 2 * 24 * 3_600_000;
 /** The files of marks are small and usually stored: past this, the way round is looked for without them, and says so. */
 const MARKS_TIMEOUT_MS = 6_000;
 /** Times the optimised route is recomputed when finer tiles show land on it. */
@@ -1483,7 +1483,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         ? L(`Trajet : ${formatNauticalMiles(len)}, environ ${formatDuration(len / speed)} à ${(speed / KM_PER_NM).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} nœuds.`, `Route: ${formatNauticalMiles(len)}, about ${formatDuration(len / speed)} at ${(speed / KM_PER_NM).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} knots.`)
         : L(`Trajet : ${formatDistance(len, mi)}, environ ${formatDuration(len / speed)} à ${numFmt.format(speed)} km/h.`, `Route: ${formatDistance(len, mi)}, about ${formatDuration(len / speed)} at ${numFmt.format(speed)} km/h.`);
     const sampled = L(`Météo relevée tous les ${dstr(step, mi)} (${n} points ; 100 points au plus).`, `Weather read every ${dstr(step, mi)} (${n} points; 100 points at most).`);
-    capNote.textContent = polarMode() ? L(`${sampled} « Au plus rapide » joint le départ et l’arrivée sans vos étapes, sur une grille de vent de ${ROUTING_MAX_LOCATIONS} points au plus ; ${ROUTING_MAX_NM} NM et 5 jours au plus.`, `${sampled} “Fastest” joins the departure and the arrival without your stops, on a wind grid of ${ROUTING_MAX_LOCATIONS} points at most; ${ROUTING_MAX_NM} NM and 5 days at most.`) : sampled;
+    capNote.textContent = polarMode() ? L(`${sampled} « Au plus rapide » joint le départ et l’arrivée sans vos étapes, sur une grille de vent ; ${ROUTING_MAX_NM} NM au plus, et au-delà de ${ROUTING_SHORT_NM} NM seulement quand vous la demandez.`, `${sampled} “Fastest” joins the departure and the arrival without your stops, on a wind grid; ${ROUTING_MAX_NM} NM at most, and beyond ${ROUTING_SHORT_NM} NM only when you ask for it.`) : sampled;
   }
 
   function renderList() {
@@ -1699,7 +1699,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
    * tier would make it wait, when the request fails, or when no current is forecast there.
    */
   async function streamOver(points: LatLon[], fromMs: number, toMs: number, signal: AbortSignal, client: typeof ctx.client = ctx.client): Promise<CurrentGrid | null> {
-    const grid = gridAround(points, ROUTING_MAX_LOCATIONS);
+    const grid = gridAround(points, routingLocations(pathLength(points)));
     if (ctx.client.budget.waitFor(currentGridRequest(grid, fromMs, toMs, Date.now()).cost) > 0) return null;
     const data = await fetchCurrentGrid(client, grid, fromMs, toMs, Date.now(), signal);
     const stream = data && new CurrentGrid(data);
@@ -1761,9 +1761,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
   function fastComesFree(): boolean {
     if (wp.points.length !== 2 || navigator.onLine === false) return false;
     const [a, b] = wp.points;
-    if (routingLimitMessage(pathLength([a, b]), departure, Date.now())) return false;
-    const grid = gridAround([a, b], ROUTING_MAX_LOCATIONS);
-    const { cost } = windGridRequest(grid, departure, departure + ROUTING_MAX_DAYS * DAY, Date.now());
+    const km = pathLength([a, b]);
+    if (km > ROUTING_SHORT_NM * KM_PER_NM || routingLimitMessage(km, departure, Date.now())) return false;
+    const grid = gridAround([a, b], routingLocations(km));
+    const { cost } = windGridRequest(grid, departure, departure + routingDays(km) * DAY, Date.now());
     const { budget } = ctx.client;
     return budget.waitFor(cost) === 0 && budget.usage().hour + cost < CEILINGS.hour * AUTO_QUOTA_SHARE;
   }
@@ -1957,6 +1958,16 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     );
   }
 
+  /**
+   * Said at the head of a result that ends days from now: what such a forecast is worth, and where its
+   * wind comes from. `gridKm`: the spacing of the wind places of an optimised route.
+   */
+  function longNote(etaMs: number, gridKm?: number): HTMLElement | null {
+    if (etaMs - Date.now() <= LONG_MS) return null;
+    const grid = gridKm ? L(` La route optimisée ne relève le vent que tous les ${formatNauticalMiles(gridKm)} environ.`, ` The optimised route reads the wind only every ${formatNauticalMiles(gridKm)} or so.`) : '';
+    return h('p.route__caution', { role: 'note', 'data-testid': 'route-long-note' }, icon(ICONS.info), L(`Trajet de plusieurs jours, à prendre avec prudence : la prévision est la plus sûre aujourd’hui et demain, une tendance du 3ᵉ au 5ᵉ jour, une idée générale ensuite. Le vent vient des modèles les plus fins au début, puis de modèles mondiaux à plus longue échéance, moins précis. Refaites le calcul en route.${grid}`, `A passage of several days, to be taken with caution: the forecast is surest today and tomorrow, a trend from day 3 to day 5, a general idea beyond. The wind comes from the finest models at first, then from global models that reach further, less precise. Work it out again on the way.${grid}`));
+  }
+
   const coastOf = (f: FollowedRoute) => ({ status: f.status, ...(f.answer?.ok ? { cellKm: f.answer.cellKm, clearanceNm: clearance } : {}) });
 
   /** The path followed, with a word on the wait while the coast is being checked. */
@@ -2055,7 +2066,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       o.plan = { points: points.slice(), names, etasMs: points.map(() => null), legs: [], distUnit: 'NM', coast: route.status };
       clear(o.body);
       if (source) staleNote(o.body, source);
-      o.body.append(oceanNode(told));
+      o.body.append(...[longNote(estimate.end.ms), oceanNode(told)].filter((x) => x !== null));
       ctx.announce(oceanLead(told));
     } finally {
       ctx.loading.end('route-ocean');
@@ -2086,7 +2097,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       const series: (HourlySeries | undefined)[] = hourly.blocks.map((b) => seriesFromBlock(b, KN_PER_MS));
       const wind = alongRouteWind(samples, series);
       // Over the same days as the optimiser: it then finds the answer already there
-      const stream = await streamOver(points, departure, departure + Math.max(horizonMs, ROUTING_MAX_DAYS * DAY), ctrl.signal, client);
+      const stream = await streamOver(points, departure, departure + Math.max(horizonMs, routingDays(total) * DAY), ctrl.signal, client);
       if (ctrl.signal.aborted) return;
       const current = currentFrom(stream);
       const res = timeStepRoute({ points, departureMs: departure, polar, efficiency: eff, settings: sail, wind, current, windText: (kn) => windText(kn, units()) });
@@ -2335,8 +2346,10 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
       }
       const area = way ? way.path : ends;
       // The wind is needed all along the way round, which may leave the box of the two ends
-      const grid = gridAround(area, ROUTING_MAX_LOCATIONS);
-      const toMs = departure + ROUTING_MAX_DAYS * DAY;
+      const grid = gridAround(area, routingLocations(directKm));
+      // The way round may be longer than the straight line, and the forecast has an end
+      const days = routingDays(pathLength(area));
+      const toMs = departure + days * DAY;
       const request = windGridRequest(grid, departure, toMs, Date.now());
       // The free tier is shared: refuse rather than queue a request that can never fit
       if (!Number.isFinite(ctx.client.budget.waitFor(request.cost))) {
@@ -2369,7 +2382,7 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
         if (sailed?.ok && !land) throw new DOMException('Mask replaced', 'AbortError');
         const [from, to] = sailed?.ok ? [sailed.path[0], sailed.path[sailed.path.length - 1]] : ends;
         result = await runIsochrone(
-          { start: { lat: from.lat, lon: from.lon }, end: { lat: to.lat, lon: to.lon }, departureMs: departure, polar, efficiency: eff, settings: sail, stepMs: step * 60_000, maxMs: ROUTING_MAX_DAYS * DAY, grid: wind.data, current: currentData, land },
+          { start: { lat: from.lat, lon: from.lon }, end: { lat: to.lat, lon: to.lon }, departureMs: departure, polar, efficiency: eff, settings: sail, stepMs: step * 60_000, maxMs: days * DAY, grid: wind.data, current: currentData, land },
           {
             signal: ctrl.signal,
             onProgress: (p) => {
@@ -2459,7 +2472,9 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
     o.seaKnown = o.met.maxWaveM !== null;
     o.result = { etaMs: res.etaMs, durationH: optH, distKm: res.distKm };
     o.plan = { points: res.path.map((p) => ({ lat: p.lat, lon: p.lon })), names, etasMs: res.path.map((p) => p.tMs), legs, distUnit: 'NM', coast: coast.status };
+    const note = longNote(res.etaMs, field.spacingKm);
     results.append(
+      ...(note ? [note] : []),
       h('h3.route__heading', null, L('Plan de passage', 'Passage plan')),
       planNode(o, legs, 'isochrone', source, coast, current, { nodes: res.path, wind, sail }, [cautionNode(polarOrigin(prefs), coast.status, current !== null, o.seaKnown), notesList(parts.slice(1)), h('p.muted.small', null, L(`Distance directe ${dstr(pathLength([wp.points[0], wp.points[wp.points.length - 1]]), mi)}. La météo détaillée (pluie, températures) s’obtient avec « Au plus court ».`, `Direct distance ${dstr(pathLength([wp.points[0], wp.points[wp.points.length - 1]]), mi)}. For the detailed weather (rain, temperatures), use “Shortest”.`))]),
       coast.warn.length ? h('div.route__coast.route__coast--warn', null, ...coast.warn.map((t) => h('p', null, t))) : '',
@@ -2585,7 +2600,8 @@ export function startRoute(ctx: AppContext, host: HTMLElement, initial?: LatLon[
 
     const chartHost = h('div.route__chart', { role: 'img', 'aria-label': L(`Graphique du vent, des rafales, des précipitations et de la température le long du trajet. ${parts.join(' ')}`, `Chart of wind, gusts, precipitation and temperature along the route. ${parts.join(' ')}`) });
     const weather = [summary, chartHost, tableBtn, h('div.route__table', null, table)];
-    results.append(h('h3.route__heading', null, extra ? L('Plan de passage', 'Passage plan') : L('Météo le long du trajet', 'Weather along the route')), ...(extra?.nodes ?? []));
+    const note = longNote(last.etaMs);
+    results.append(...(note ? [note] : []), h('h3.route__heading', null, extra ? L('Plan de passage', 'Passage plan') : L('Météo le long du trajet', 'Weather along the route')), ...(extra?.nodes ?? []));
     // With a plan the curves are for whoever wants them, and drawn only then
     if (extra) {
       const fold = h('details.route__fold', { 'data-testid': 'route-weather' }, h('summary', null, L('Météo détaillée et notes', 'Detailed weather and notes')), ...weather);

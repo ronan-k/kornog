@@ -314,6 +314,13 @@ export function followWater(g: LandGrid, points: LatLon[], opts: FollowOptions):
         // Never a cell deeper in a ground than both ends of the move
         if (!keep || keep[n] >= Math.min(keep[leaning[k + 1]], keep[leaning[k + 2]])) passable[n] = 1;
       }
+    // Still cut, beside marks on coarse cells: each move that stays closed gets the cell the farther from its danger
+    if (keep && !connected(g, passable, from, cellIndex(g, b)))
+      for (let k = 0; k < leaning.length; k += 6) {
+        const x = leaning[k];
+        const y = leaning[k + 3];
+        if (!passable[x] && !passable[y]) passable[keep[x] >= keep[y] ? x : y] = 1;
+      }
     // The last cell holds the destination: its exact position replaces the centre
     if (way.length > 1) way.pop();
     way.push(b);

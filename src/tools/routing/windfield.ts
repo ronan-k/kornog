@@ -8,10 +8,17 @@ import { API, buildUrl, estimateCost, type PointClient } from '../../data/point-
 import { KM_PER_NM } from '../geo';
 import { lonWithin180, seriesFromBlock, type HourlyBlockLike, type WindGridData } from './wind';
 
-/** Longest route the optimiser accepts, nautical miles. */
-export const ROUTING_MAX_NM = 300;
-/** Longest passage the optimiser plans, days after departure. */
-export const ROUTING_MAX_DAYS = 5;
+/** Longest route the optimiser accepts, nautical miles: beyond, a route is told as a crossing (ocean.ts). */
+export const ROUTING_MAX_NM = 1000;
+/** Up to this length the optimised route is computed without being asked: longer ones take time and battery, NM. */
+export const ROUTING_SHORT_NM = 300;
+/**
+ * Days planned after departure: five for a short passage, more for a long one, never past two weeks,
+ * up to which a place of the grid costs the free tier no more.
+ */
+export const routingDays = (distKm: number): number => Math.min(13, Math.max(5, Math.ceil(distKm / KM_PER_NM / 90) + 1));
+/** Places of the wind grid: twice as many over a long passage, so that they are not twice as far apart. */
+export const routingLocations = (distKm: number): number => (distKm / KM_PER_NM > ROUTING_SHORT_NM ? 50 : 25);
 const DAY = 86_400_000;
 const MAX_FORECAST_DAYS = 16;
 const MAX_PAST_DAYS = 92;
@@ -26,7 +33,7 @@ const dayStart = (ms: number) => Math.floor(ms / DAY) * DAY;
 /** A French refusal when the route is too long or too far ahead, else null. */
 export function routingLimitMessage(distKm: number, departureMs: number, nowMs: number): string | null {
   if (distKm / KM_PER_NM > ROUTING_MAX_NM) return L(`Trajet trop long pour le routage optimisé : ${ROUTING_MAX_NM} NM au plus (ici ${Math.round(distKm / KM_PER_NM)} NM), afin de rester dans le quota gratuit des prévisions.`, `Passage too long for optimised routing: ${ROUTING_MAX_NM} NM at most (here ${Math.round(distKm / KM_PER_NM)} NM), to stay within the free forecast quota.`);
-  const endMs = departureMs + ROUTING_MAX_DAYS * DAY;
+  const endMs = departureMs + routingDays(distKm) * DAY;
   if (Math.round((dayStart(endMs) - dayStart(nowMs)) / DAY) + 1 > MAX_FORECAST_DAYS) return L('Départ trop éloigné : la prévision ne couvre pas assez de jours après cette date.', 'Departure too far ahead: the forecast does not cover enough days after that date.');
   return null;
 }
