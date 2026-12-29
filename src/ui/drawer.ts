@@ -139,7 +139,7 @@ export class LayerDrawer {
     };
     const comparing = () => this.compare.setAttribute('aria-pressed', String(Boolean(s().split)));
     // What the view shown can change
-    const inView = (): (keyof AppState)[] => (isChart(s().layer) ? ['depths', 'chartSeamarks', 'arrows', 'projection'] : ['particles', 'arrows', 'isolines', 'seamarks', 'palette', 'projection']);
+    const inView = (): (keyof AppState)[] => (isChart(s().layer) ? ['depths', 'chartSeamarks', 'arrows'] : ['particles', 'arrows', 'isolines', 'seamarks', 'palette']);
     const levelMoved = () => !this.levelField.hidden && s().level !== DEFAULT_STATE.level;
     const advanced = advancedFold(
       {
@@ -147,7 +147,7 @@ export class LayerDrawer {
         changed: () => differing(s(), DEFAULT_STATE, inView()) + Number(levelMoved()),
         reset: () => ctx.store.update({ ...Object.fromEntries(inView().map((k) => [k, DEFAULT_STATE[k]])), ...(levelMoved() ? { level: DEFAULT_STATE.level } : {}) })
       },
-      this.levelField, depths.el, particles.el, arrows.el, iso.el, seamarks.el, seaNote, cvd.el, globe.el
+      this.levelField, depths.el, particles.el, arrows.el, iso.el, seamarks.el, seaNote, cvd.el
     );
     this.syncers.push(advanced.sync, comparing, perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync, observed.sync);
 
@@ -158,7 +158,7 @@ export class LayerDrawer {
       h('div.drawer__head', null, this.heading, close),
       categories,
       this.list,
-      h('div.drawer__section', null, h('h3.drawer__subtitle', null, L('Sur la carte', 'On the map')), observed.el, obs.el),
+      h('div.drawer__section', null, h('h3.drawer__subtitle', null, L('Sur la carte', 'On the map')), observed.el, obs.el, globe.el),
       advanced.root
     );
     this.mobileButton = h('button.btn.layers-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => this.setOpen(!this.open) }, icon(ICONS.layers), L('Couches', 'Layers'));
