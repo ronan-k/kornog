@@ -803,7 +803,8 @@ export class WeatherController {
     if (isChart(s.layer) || !s.particles || lightMode() || this.ctx.settings.reducedMotion()) return undefined;
     const look = particleLook(getLayer(s.layer)!, dark(this.ctx));
     if (!look) return undefined;
-    const usual = Math.min(24000, Math.max(2500, 9000 * this.room * this.ctx.settings.get().particleDensity));
+    // The floor comes before the user's own choice, which would otherwise change nothing on a phone
+    const usual = Math.min(24000, Math.max(2500, 9000 * this.room) * this.ctx.settings.get().particleDensity);
     return { from: look.from, config: { ...look.config, count: Math.round(usual * look.density) } };
   }
 

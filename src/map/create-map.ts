@@ -11,7 +11,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { omProtocol } from '@openmeteo/weather-map-layer';
 import { detectGpuSupport } from '@openmeteo/weather-map-layer/gpu';
-import { lightMode, mapPixelRatio, smoothEdges } from '../boot-guard';
+import { lightMode, smoothEdges } from '../boot-guard';
+import { followPixelRatio, mapPixelRatio, watchFluidity } from './drawing-scale';
 import type { Store } from '../state/store';
 import { addChartProtocols } from '../layers/chart-tiles';
 import { basemapView } from './chart-view';
@@ -60,6 +61,8 @@ export async function createMap(container: HTMLElement, store: Store, dark: bool
     canvasContextAttributes: { antialias: smoothEdges() },
     ...(lightMode() ? { maxTileCacheSize: 20 } : {})
   });
+  followPixelRatio(map);
+  watchFluidity(map);
   rememberMapGlState(map);
   watchBasemapTiles(map);
   setWaterMap(map);

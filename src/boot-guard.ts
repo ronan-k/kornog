@@ -77,11 +77,6 @@ export function leaveLightMode(storage: Storage | undefined): void {
   write(storage, LIGHT_KEY, null);
 }
 
-/** Drawing scale of the map: capped, and close to one device pixel per CSS pixel in light mode. */
-export function mapPixelRatio(): number {
-  return Math.min(window.devicePixelRatio || 1, lightMode() ? 1.25 : 2);
-}
-
 /**
  * Multisampling keeps four copies of the picture in memory (about 50 MB measured in Safari). A
  * phone's pixels are too small for the difference to show.

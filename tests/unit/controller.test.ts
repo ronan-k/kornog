@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type SetUrl = (id: string, url: string, signal?: AbortSignal) => Promise<void>;
-const h = vi.hoisted(() => ({ setUrl: vi.fn() as unknown as { (...a: Parameters<SetUrl>): ReturnType<SetUrl>; mockImplementation(f: SetUrl): void; mockReset(): void } }));
+const h = vi.hoisted(() => ({ setUrl: vi.fn() as unknown as { (...a: Parameters<SetUrl>): ReturnType<SetUrl>; mockImplementation(f: SetUrl): void; mockReset(): void }, particles: [] as ({ count: number } | undefined)[], density: 1 }));
 
 vi.mock('@openmeteo/weather-map-layer/gpu', () => ({
   WeatherGpuLayer: class {
@@ -15,7 +15,9 @@ vi.mock('@openmeteo/weather-map-layer/gpu', () => ({
     setFadeMs() {}
     setOpacity() {}
     setSettings() {}
-    setParticles() {}
+    setParticles(config: { count: number } | undefined) {
+      if (this.id === 'wx-field') h.particles.push(config);
+    }
     setArrows() {}
     setContours() {}
   }
@@ -73,7 +75,7 @@ function build(opts: { fetcher: (url: string) => Promise<Response>; state?: Part
   const fetcher = { mode: opts.fetcher };
   const ctx = {
     store,
-    settings: { dark: () => false, reducedMotion: () => false, get: () => ({ particleDensity: 1 }), subscribe: () => () => undefined },
+    settings: { dark: () => false, reducedMotion: () => false, get: () => ({ particleDensity: h.density }), subscribe: () => () => undefined },
     runs: new RunResolver((u) => fetcher.mode(u), opts.offline && storedRunsProvider(opts.offline)),
     offline: opts.offline,
     connectivity: opts.connectivity,
@@ -496,5 +498,38 @@ describe('WeatherController offline', () => {
     await settled(hn, 'unavailable');
     expect(hn.controller.status.reason).toContain('La prévision téléchargée s’arrête le');
     expect(removedCount(hn, 'wx-field')).toBeGreaterThan(cleared);
+  });
+});
+
+describe('number of particles', () => {
+  beforeEach(() => {
+    h.setUrl.mockReset();
+    h.setUrl.mockImplementation(() => Promise.resolve());
+    vi.stubGlobal('navigator', { connection: { saveData: true }, hardwareConcurrency: 4 });
+    vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => undefined, removeEventListener: () => undefined });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+  });
+  afterEach(() => {
+    current?.controller.dispose();
+    current = null;
+    h.density = 1;
+    vi.unstubAllGlobals();
+  });
+
+  it('follows the choice of the user on a small screen too', async () => {
+    const count = async (density: number) => {
+      h.density = density;
+      h.particles.length = 0;
+      const hn = build({ fetcher: published(), state: { layer: 'wind' } });
+      await settled(hn, 'ready');
+      const last = h.particles.filter(Boolean).at(-1)!.count;
+      hn.controller.dispose();
+      return last;
+    };
+    const usual = await count(1);
+    expect(await count(0.5)).toBe(usual / 2);
+    expect(await count(2)).toBe(usual * 2);
   });
 });
