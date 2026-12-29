@@ -124,18 +124,18 @@ describe('Layers', () => {
     drawer.hidden = false;
     return { store, drawer };
   };
-  it('shows the layers, the observed wind and the radar; the rest is folded', async () => {
+  it('shows the layers, the observed wind, the radar and the globe; the rest is folded', async () => {
     const { store, drawer } = build({ layer: 'wind' });
-    expect(inSight(drawer)).toEqual(['Vent', 'Vent observé (stations)', 'Observations']);
+    expect(inSight(drawer)).toEqual(['Vent', 'Vent observé (stations)', 'Observations', 'Globe 3D']);
     const f = fold(drawer);
     expect(drawer.lastElementChild).toBe(f);
     expect(title(f)).toBe('Réglages avancés');
     store.update({ projection: 'globe', particles: false, level: '850hPa' });
     await Promise.resolve();
-    expect(title(f)).toBe('Réglages avancés · 3 modifiés');
+    expect(title(f)).toBe('Réglages avancés · 2 modifiés');
     reset(f);
     await Promise.resolve();
-    expect(store.get()).toMatchObject({ projection: 'mercator', particles: true, level: 'surface', layer: 'wind' });
+    expect(store.get()).toMatchObject({ projection: 'globe', particles: true, level: 'surface', layer: 'wind' });
     expect(title(f)).toBe('Réglages avancés');
   });
   it('counts only what the view shown can change', async () => {
