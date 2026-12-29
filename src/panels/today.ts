@@ -11,7 +11,7 @@ import { beaufort, convert, formatNumber, formatValue, unitLabel, type UnitPrefs
 import { clear, h, token } from '../ui/dom';
 import { clockGap, dayKey } from '../data/day';
 import { dayStart } from './time-window';
-import { cellColours } from './cell-colour';
+import { cellColours, spreadOver } from './cell-colour';
 import { formatDay } from './charts';
 import { currentIndex, daySentence, nextTides, seaState, summaryScope, sunEvents, WET_MM } from './day-summary';
 import { dayOutlooks, daySamples, type DayOutlook } from './day-outlook';
@@ -306,14 +306,18 @@ function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picke
   const mode = ctx.store.get().palette ?? 'default';
   const surface = token('--color-surface-solid') || '#ffffff';
   const idx = Array.from({ length: RIBBON_H }, (_, k) => from + k).filter((k) => k < s.time.length);
-  const cell = (v: number | null | undefined) => {
+  const row = (name: string, cells: HTMLElement[]) => h('div', { class: `ribbon__row ribbon__row--${name}` }, cells);
+  const speeds = (series: (number | null)[] | null) => {
+    const spread = spreadOver('wind', idx.map((k) => series?.[k]));
+    return idx.map((k) => cell(series?.[k], spread));
+  };
+  const cell = (v: number | null | undefined, spread: (v: number) => number) => {
     if (v === null || v === undefined) return h('span.ribbon__cell', null, '?');
-    const c = cellColours('wind', mode, v, surface);
+    const c = cellColours('wind', mode, spread(v), surface);
     return h('span.ribbon__cell', { style: `background: ${c.background}; color: ${c.color}` }, String(Math.round(convert(v, 'speed', prefs))));
   };
   const winds = idx.map((k) => s.wind?.[k]).filter((v): v is number => typeof v === 'number');
   const label = winds.length ? L(`Vent heure par heure sur ${idx.length} heures, de ${formatValue(Math.min(...winds), 'speed', prefs)} à ${formatValue(Math.max(...winds), 'speed', prefs)}. Le tableau plus bas donne chaque valeur.`, `Wind hour by hour over ${idx.length} hours, from ${formatValue(Math.min(...winds), 'speed', prefs)} to ${formatValue(Math.max(...winds), 'speed', prefs)}. The table below gives every value.`) : L('Vent heure par heure : données manquantes.', 'Wind hour by hour: data missing.');
-  const row = (name: string, cells: HTMLElement[]) => h('div', { class: `ribbon__row ribbon__row--${name}` }, cells);
   return h(
     'div.ribbon',
     { role: 'img', 'aria-label': label },
@@ -324,8 +328,8 @@ function ribbon(ctx: AppContext, s: TableSeries, from: number, tz: string, picke
         return h('span.ribbon__hour', { class: [s.isDay?.[k] === 0 ? 'is-night' : '', k === picked ? 'is-picked' : ''].filter(Boolean).join(' ') || undefined }, hour % 3 === 0 ? h('span', null, String(hour)) : null);
       })
     ),
-    row('wind', idx.map((k) => cell(s.wind?.[k]))),
-    row('gust', idx.map((k) => cell(s.gust?.[k]))),
+    row('wind', speeds(s.wind)),
+    row('gust', speeds(s.gust)),
     s.rain
       ? row(
           'rain',
