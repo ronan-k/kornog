@@ -6,7 +6,7 @@ import { L } from '../i18n';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppContext } from '../app';
-import { mapPixelRatio, smoothEdges } from '../boot-guard';
+import { followPixelRatio, mapPixelRatio, smoothEdges } from '../boot-guard';
 import { recoverContext } from './context-recovery';
 import { ChartOverlays } from '../layers/chart-overlays';
 import { MODELS, servingModel } from '../data/catalogue';
@@ -146,6 +146,7 @@ export class SplitView {
       pixelRatio: mapPixelRatio(),
       canvasContextAttributes: { antialias: smoothEdges() }
     });
+    followPixelRatio(mapB);
     rememberMapGlState(mapB);
     watchBasemapTiles(mapB);
     try {
