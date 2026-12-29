@@ -17,7 +17,7 @@ async function open(page: Page, route: string, wave = 0.5) {
     const lons = (url.searchParams.get('longitude') ?? '0').split(',');
     const vars = (url.searchParams.get('hourly') ?? '').split(',').filter(Boolean);
     const time = Array.from({ length: 16 * 24 }, (_, i) => T0 + i * 3600);
-    const value = (name: string) => (/direction/.test(name) ? 270 : /gusts/.test(name) ? 8 : /wind_speed/.test(name) ? 6 : /wave/.test(name) ? wave : 9);
+    const value = (name: string) => (/ocean_current/.test(name) ? null : /direction/.test(name) ? 270 : /gusts/.test(name) ? 8 : /wind_speed/.test(name) ? 6 : /wave/.test(name) ? wave : 9);
     const one = (i: number) => ({ latitude: Number(lats[i]), longitude: Number(lons[i]), utc_offset_seconds: 0, hourly: Object.fromEntries([['time', time], ...vars.map((v) => [v, time.map(() => value(v))])]) });
     return r.fulfill({ contentType: 'application/json', body: JSON.stringify(lats.length > 1 ? lats.map((_, i) => one(i)) : one(0)) });
   });

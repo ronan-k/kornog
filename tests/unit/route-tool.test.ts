@@ -27,6 +27,8 @@ const B = { lat: 47.35, lon: -2.85 };
 const day0 = Date.UTC(2026, 11, 22);
 
 let waves: number | null = 0.5;
+/** The current of the marine forecast, knots, to the south-east. */
+let stream: number | null = null;
 const asked: string[] = [];
 function forecast(url: string) {
   asked.push(url);
@@ -34,12 +36,16 @@ function forecast(url: string) {
   const n = q.get('latitude')!.split(',').length;
   const vars = q.get('hourly')!.split(',');
   const time = Array.from({ length: 16 * 24 }, (_, i) => (day0 + i * H) / 1000);
+  // The optimiser asks for knots, the rest of the app for metres a second
+  const perKn = q.get('wind_speed_unit') === 'kn' ? 1 : 1 / KN_PER_MS;
   const value = (v: string, i: number) => {
     const evening = i % 24 >= 18;
     if (v === 'wave_height') return waves;
+    if (v === 'ocean_current_velocity') return stream;
+    if (v === 'ocean_current_direction') return stream === null ? null : 135;
     if (/direction/.test(v)) return 45;
-    if (/gusts/.test(v)) return (evening ? 31 : 14) / KN_PER_MS;
-    if (/wind_speed/.test(v)) return (evening ? 18 : 10) / KN_PER_MS;
+    if (/gusts/.test(v)) return (evening ? 31 : 14) * perKn;
+    if (/wind_speed/.test(v)) return (evening ? 18 : 10) * perKn;
     return 9;
   };
   const one = { hourly: Object.fromEntries([['time', time], ...vars.map((v) => [v, time.map((_, i) => value(v, i))])]) };
@@ -134,6 +140,31 @@ describe('« Partager » once the route is computed', () => {
     const t = open();
     expect(button(t, 'Partager').hasAttribute('aria-expanded')).toBe(false);
     t.close();
+  });
+});
+
+describe('the current of the marine forecast', () => {
+  afterEach(() => (stream = null));
+  const minutes = (card: string) => {
+    const m = /(?:(\d+) h )?(\d+)(?: min)?/.exec(card.replace(/^\D*/, ''))!;
+    return Number(m[1] ?? 0) * 60 + Number(m[2]);
+  };
+  it('is counted in both routes, so that the gain of one on the other is not its own', async () => {
+    const both = async () => {
+      const t = open();
+      const ready = (id: string) => t.host.querySelector<HTMLElement>(`.route-choices [data-choice="${id}"]`)?.dataset.state === 'ready';
+      await until(() => planOf(t.host) && ready('short') && ready('fast'));
+      const told = { short: minutes(t.text('[data-choice="short"]')), fast: minutes(t.text('[data-choice="fast"]')), plan: planOf(t.host)!.textContent!.replace(/\s/g, ' ') };
+      t.close();
+      return told;
+    };
+    const slack = await both();
+    stream = 1.5;
+    const carried = await both();
+    expect(slack.plan).toContain('Courant non pris en compte');
+    expect(carried.plan).toMatch(/Courant pris en compte.*jusqu’à 1,5 nd/);
+    expect(carried.short).toBeLessThan(slack.short - 5);
+    expect(Math.abs(carried.short - carried.fast)).toBeLessThanOrEqual(5);
   });
 });
 

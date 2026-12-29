@@ -23,10 +23,11 @@
 import { L } from '../../i18n';
 import { trueWindAngle } from '../../panels/sailing';
 import { bearing, deg, destination, haversine, KM_PER_NM, rad, type LatLon } from '../geo';
-import { adjustPolar, bestVmg, DEFAULT_SAIL, directSpeed, MAX_EFFICIENCY, sailSpeed, type LegSpeed, type Polar, type SailSettings } from '../polars';
+import { adjustPolar, bestVmg, DEFAULT_SAIL, directSpeed, MAX_EFFICIENCY, type Polar, type SailSettings } from '../polars';
 import { dayHm } from '../route-time';
-import { driftDestination, groundAlongKn, type CurrentAt, type CurrentFn } from './current';
-import { between, cellCentre, cellIndex, cellKm, distanceField, downhillOnce, fieldAt, nextInSight, segmentClear, STRAIGHT_KM, type LandGrid } from './land-grid';
+import { driftDestination, type CurrentAt, type CurrentFn } from './current';
+import { holdLine } from './hold-line';
+import { between, cellCentre, cellIndex, cellKm, distanceField, downhillOnce, waterKm, nextInSight, segmentClear, STRAIGHT_KM, type LandGrid } from './land-grid';
 import type { WindAt, WindFn } from './wind';
 
 const HOUR = 3_600_000;
@@ -40,7 +41,11 @@ const APPROACH_MS = 10 * 60_000;
 const USUAL_KN = 5;
 /** No stream on open water is expected to gain more than this within one step, knots. */
 const STREAM_GAIN_KN = 4;
-const SECTOR_DEG = 2;
+/**
+ * Width of a sector. Each step may shift the point kept by as much as one sector towards the destination:
+ * with wide ones the shifts add up, and a shorter step finds a slower route.
+ */
+const SECTOR_DEG = 1;
 /** Near the coast the step is halved at most this many times. */
 const MAX_HALVINGS = 2;
 /** With a mask, a point behind the best one by more than this share of the whole way is dropped. */
@@ -220,7 +225,7 @@ export function isochroneRoute(input: IsochroneInput): IsochroneResult {
   const field = land ? distanceField(land.grid, land.passable, end) : null;
   const down = land && field ? downhillOnce(land.grid, land.passable, field) : null;
   const clear: Clear = (a, b) => !land || segmentClear(land.grid, land.passable, a, b);
-  const toGo = (p: LatLon) => (land && field ? (fieldAt(land.grid, field, p) ?? Infinity) : haversine(p, end));
+  const toGo = (p: LatLon) => (land && field ? (waterKm(land.grid, field, p, end) ?? Infinity) : haversine(p, end));
   const totalKm = toGo(start);
   if (!Number.isFinite(totalKm)) return fail('no-way');
 
@@ -447,10 +452,7 @@ function followStep(env: Env, from: Node, dtMs: number): { last: Node | null; ar
     const w = env.wind(node, midMs);
     if (!w) return { ...stuck, gap: true };
     const cur = env.current(node, midMs);
-    const heading = bearing(node, aim);
-    const twa = trueWindAngle(heading, w.twd);
-    const ls = sailSpeed(polar, twa, w.twsKn, sail);
-    const sog = groundAlongKn(ls.alongKn, heading, cur);
+    const { heading, twa, ls, sogKn: sog } = holdLine(polar, sail, bearing(node, aim), w, cur);
     if (sog < MIN_SPEED_KN) return stuck;
     const side = sideOf(w.twd, heading);
     const lostMs = turnMs(sail, node, side, twa);
@@ -473,23 +475,6 @@ function followStep(env: Env, from: Node, dtMs: number): { last: Node | null; ar
 }
 
 const sinDeg = (d: number) => Math.sin((d * Math.PI) / 180);
-
-/** A boat held on a line over the ground: it heads up into the cross set. Null when the stream does not let it. */
-function holdLine({ polar, sail }: Env, course: number, w: WindAt, cur: CurrentAt | null): { heading: number; ls: LegSpeed; sogKn: number } | null {
-  let heading = course;
-  let ls = sailSpeed(polar, trueWindAngle(course, w.twd), w.twsKn, sail);
-  if (cur && cur.kn > 0) {
-    const crossKn = cur.kn * sinDeg(cur.to - course);
-    // Heading and speed depend on each other: a few passes agree
-    for (let k = 0; k < 4; k++) {
-      if (Math.abs(crossKn) >= ls.alongKn) return null;
-      heading = norm360(course - deg(Math.asin(crossKn / ls.alongKn)));
-      ls = sailSpeed(polar, trueWindAngle(heading, w.twd), w.twsKn, sail);
-    }
-  }
-  const sogKn = groundAlongKn(ls.alongKn, course, cur);
-  return sogKn < MIN_SPEED_KN ? null : { heading, ls, sogKn };
-}
 
 /** A mean of directions and strengths, each for the time it lasted. */
 class VectorMean {
@@ -537,9 +522,9 @@ function sailLine(env: Env, from: Node, to: LatLon, untilMs: number): Line | nul
     const w = env.wind(at, t + half);
     if (!w) return null;
     const cur = env.current(at, t + half);
-    const held = holdLine(env, course, w, cur);
-    if (!held) return null;
-    const twa = trueWindAngle(held.heading, w.twd);
+    const held = holdLine(env.polar, env.sail, course, w, cur);
+    if (held.sogKn < MIN_SPEED_KN) return null;
+    const { twa } = held;
     if (ms === 0) {
       side = sideOf(w.twd, held.heading);
       lostMs = turnMs(env.sail, from, side, twa);
@@ -591,8 +576,8 @@ function approach(env: Env, node: Node, remainKm: number, dtMs: number): Node | 
   if (!line.zigzag) return line.node;
   // Laid out for the mean wind and stream of the approach, then sailed in the real ones
   const { wind, current, ms } = line;
-  const mean = holdLine(env, bearing(node, end), wind, current);
-  if (!mean || mean.ls.mode === 'direct') return line.node;
+  const mean = holdLine(polar, env.sail, bearing(node, end), wind, current);
+  if (mean.sogKn < MIN_SPEED_KN || mean.ls.mode === 'direct') return line.node;
   const { upwind, downwind } = bestVmg(polar, wind.twsKn);
   const angle = mean.ls.mode === 'tack' ? upwind.twa : downwind.twa;
   const heads = [norm360(wind.twd + angle), norm360(wind.twd - angle)];

@@ -155,7 +155,7 @@ describe('passages with a stream', () => {
     expect(text(node.querySelector('table tbody tr'))).toContain('courant non connu');
   });
   it('says that the duration ignores the stream, and credits the Shom', () => {
-    expect(text(view([ok(0, 4, { passages: [RAZ] })]).node)).toMatch(/n’entre pas dans la durée.*Shom/);
+    expect(text(view([ok(0, 4, { passages: [RAZ] })]).node)).toMatch(/n’entrent pas dans la durée.*Shom/);
   });
 });
 

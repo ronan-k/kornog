@@ -20,7 +20,7 @@ async function open(page: Page, points: number[][], query = '') {
     const vars = (url.searchParams.get('hourly') ?? '').split(',').filter(Boolean);
     const time = Array.from({ length: 16 * 24 }, (_, i) => T0 + i * H);
     // 12 kn from the west, gusts 16 kn, half a metre of sea
-    const value = (name: string) => (/direction/.test(name) ? 270 : /gusts/.test(name) ? 8 : /wind_speed/.test(name) ? 6 : /wave/.test(name) ? 0.5 : 9);
+    const value = (name: string) => (/ocean_current/.test(name) ? null : /direction/.test(name) ? 270 : /gusts/.test(name) ? 8 : /wind_speed/.test(name) ? 6 : /wave/.test(name) ? 0.5 : 9);
     const one = (i: number) => ({ latitude: Number(lats[i]), longitude: Number(lons[i]), utc_offset_seconds: 0, hourly: Object.fromEntries([['time', time], ...vars.map((v) => [v, time.map(() => value(v))])]) });
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(lats.length > 1 ? lats.map((_, i) => one(i)) : one(0)) });
   });

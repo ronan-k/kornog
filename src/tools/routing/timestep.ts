@@ -1,15 +1,17 @@
 /**
  * ETA along a fixed polyline by stepping through time: at each step the wind at the boat's position
- * and time gives the angle to the wind on the current leg, the polar gives the speed made good
- * along it (tacking or gybing where the leg is inside the no-go zone), and the boat advances at
- * that speed plus the current along the leg (the cross set is steered out: see groundAlongKn).
+ * and time gives the angle to the wind on the heading steered, the polar gives the speed made good
+ * along the leg (tacking or gybing where it is inside the no-go zone), and the boat advances at
+ * that speed plus the current along the leg. The cross set is steered out, which changes the angle to
+ * the wind: see holdLine.
  */
 import { L } from '../../i18n';
-import { pointOfSail, trueWindAngle, type PointOfSail } from '../../panels/sailing';
+import { pointOfSail, type PointOfSail } from '../../panels/sailing';
 import { bearing, destination, haversine, KM_PER_NM, type LatLon } from '../geo';
-import { adjustPolar, DEFAULT_SAIL, sailSpeed, type LegSpeed, type Polar, type SailSettings } from '../polars';
+import { adjustPolar, DEFAULT_SAIL, type LegSpeed, type Polar, type SailSettings } from '../polars';
 import { dayHm } from '../route-time';
-import { groundAlongKn, type CurrentFn } from './current';
+import type { CurrentFn } from './current';
+import { holdLine } from './hold-line';
 import type { WindFn } from './wind';
 
 const HOUR = 3_600_000;
@@ -86,7 +88,7 @@ export type TimeStepError = {
 };
 
 export type TimeStepResult =
-  | { ok: true; etaMs: number; totalKm: number; legs: TimeStepLeg[]; track: TrackPoint[] }
+  | { ok: true; etaMs: number; totalKm: number; legs: TimeStepLeg[]; track: TrackPoint[]; /** Strongest current met on the way, knots (0 without current). */ maxCurrentKn: number }
   | { ok: false; error: TimeStepError; legs: TimeStepLeg[]; track: TrackPoint[] };
 
 
@@ -103,6 +105,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
   let t = departureMs;
   let travelled = 0;
   let cur = points[0];
+  let maxCurrentKn = 0;
 
   const fail = (kind: TimeStepError['kind'], message: string): TimeStepResult => ({ ok: false, error: { kind, message, atMs: t, distKm: travelled }, legs, track });
 
@@ -118,6 +121,8 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
     const headingDeg = bearing(points[i], end);
     let side: 'babord' | 'tribord' = 'tribord';
     let first = true;
+    /** The wind may cross the bow or the stern on the way: the next leg is entered from there. */
+    let lastSide: 'babord' | 'tribord' = side;
     let lostS = 0;
     const maneuvers = { tacks: 0, gybes: 0 };
     while (haversine(cur, end) > 1e-6) {
@@ -126,11 +131,14 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       if (!w) return fail('no-wind', L(`Pas de données de vent le ${dayHm.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : calcul arrêté, aucune vitesse n’est supposée.`, `No wind data on ${dayHm.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: calculation stopped, no speed is assumed.`));
       met(w.twsKn);
       const heading = bearing(cur, end);
-      const twa = trueWindAngle(heading, w.twd);
-      const ls = sailSpeed(polar, twa, w.twsKn, sail);
+      const stream = input.current?.(cur, t) ?? null;
+      maxCurrentKn = Math.max(maxCurrentKn, stream?.kn ?? 0);
+      const { heading: steered, twa, ls, sogKn: sog } = holdLine(polar, sail, heading, w, stream);
+      const now = (((w.twd - steered) % 360) + 540) % 360 - 180 >= 0 ? 'tribord' : 'babord';
+      lastSide = now;
       if (first) {
         first = false;
-        side = (((w.twd - heading) % 360) + 540) % 360 - 180 >= 0 ? 'tribord' : 'babord';
+        side = now;
         // Changing tack at a waypoint costs time: a tack close to the wind, a gybe away from it
         if (prevSide && side !== prevSide && !ls.motor) {
           const gybe = twa >= 90;
@@ -141,7 +149,6 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
         }
       }
       if (ls.alongKn < sail.minAlongKn) return fail('calm', L(`Vent trop faible (${windText(w.twsKn)}) le ${dayHm.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus, calcul arrêté.`, `Too little wind (${windText(w.twsKn)}) on ${dayHm.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: the boat makes no more way, calculation stopped.`));
-      const sog = groundAlongKn(ls.alongKn, heading, input.current?.(cur, t) ?? null);
       if (sog < sail.minAlongKn) return fail('current', L(`Le courant empêche le voilier d’avancer sur le fond le ${dayHm.format(t)} après ${(travelled / KM_PER_NM).toFixed(1)} NM : le voilier n’avance plus sur le fond, calcul arrêté.`, `The current keeps the boat from making way over the ground on ${dayHm.format(t)} after ${(travelled / KM_PER_NM).toFixed(1)} NM: the boat no longer moves over the ground, calculation stopped.`));
       const kmh = sog * KM_PER_NM;
       const remain = haversine(cur, end);
@@ -178,7 +185,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       t += n * each * 1000;
     }
     if (acc.tack > 0 || acc.gybe > 0) track.push({ distKm: travelled, tMs: t });
-    prevSide = side;
+    prevSide = lastSide;
     const w = acc.w || 1e-9;
     const twa = acc.twa / w;
     legs.push({
@@ -204,7 +211,7 @@ export function timeStepRoute(input: TimeStepInput): TimeStepResult {
       lostS
     });
   }
-  return { ok: true, etaMs: t, totalKm: travelled, legs, track };
+  return { ok: true, etaMs: t, totalKm: travelled, legs, track, maxCurrentKn };
 }
 
 /** Time at which the boat passes `distKm` along the route, interpolated on the recorded track. */
