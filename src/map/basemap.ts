@@ -4,7 +4,7 @@
  * readable over any colour, and labels get a halo strong enough for vivid backgrounds.
  */
 import { L } from '../i18n';
-import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import type { BasemapRecord } from '../offline/regions';
 import { DEPTH_MAX_ZOOM, DEPTH_MIN_ZOOM } from '../layers/depth/grid';
 import { token } from '../ui/dom';
@@ -37,6 +37,12 @@ export const SEAMARKS_ANCHOR = 'kornog-seamarks-anchor';
 /** The land veil: light on wide views, where the weather over land is read too, then nearly opaque close in. */
 export const VEIL_ZOOMS = [10, 11.5] as const;
 export const VEIL_OPACITY = [0.6, 0.86] as const;
+/** Wide views of rain and temperature: they are read over land as much as at sea, so the veil hides less of them. */
+export const VEIL_OPACITY_SOFT = 0.3;
+/** The `raster-opacity` of the land veil. */
+export function veilOpacity(soft = false): ExpressionSpecification {
+  return ['interpolate', ['linear'], ['zoom'], VEIL_ZOOMS[0], soft ? VEIL_OPACITY_SOFT : VEIL_OPACITY[0], VEIL_ZOOMS[1], VEIL_OPACITY[1]];
+}
 /** Where the weather field stops (Web Mercator limit): the polar cap starts here. */
 const MERCATOR_LIMIT = 85.0511;
 /** The blend into the cap starts this far south of the limit, in degrees of latitude. */
@@ -175,7 +181,7 @@ export function prepareStyle(style: StyleSpecification, dark = false, view: Base
     type: 'raster',
     source: LAND_VEIL,
     layout: shownIf(!chart),
-    paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], VEIL_ZOOMS[0], VEIL_OPACITY[0], VEIL_ZOOMS[1], VEIL_OPACITY[1]], 'raster-fade-duration': 0 }
+    paint: { 'raster-opacity': veilOpacity(), 'raster-fade-duration': 0 }
   } as unknown as LayerSpecification;
   const depths = chart && view.depths !== false;
   const depthShade = {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StyleSpecification } from 'maplibre-gl';
-import { CHART_DEPTHS, CHART_SOUNDINGS, LAND_VEIL, SEAMARKS_ANCHOR, WEATHER_ANCHOR, prepareStyle, restyle } from '../../src/map/basemap';
+import { CHART_DEPTHS, CHART_SOUNDINGS, LAND_VEIL, SEAMARKS_ANCHOR, WEATHER_ANCHOR, prepareStyle, restyle, veilOpacity } from '../../src/map/basemap';
 import { seamarksShown, showChartForNavigation } from '../../src/map/chart-view';
 import { insideWater, tileFor } from '../../src/map/water-tiles';
 import { getLayer, isChart, LAYERS, CATEGORY_ORDER } from '../../src/layers/registry';
@@ -53,6 +53,10 @@ describe('chart basemap', () => {
     const veil = layerOf(prepared(false), LAND_VEIL) as unknown as { minzoom?: number; paint: Record<string, unknown> };
     expect(veil.minzoom).toBeUndefined();
     expect(veil.paint['raster-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.6, 11.5, 0.86]);
+  });
+
+  it('veils rain and temperature less on wide views, as much close in', () => {
+    expect(veilOpacity(true)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.3, 11.5, 0.86]);
   });
 
   it('has the same layers in the same order in both views, so that a switch only repaints', () => {
