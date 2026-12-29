@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cellColours, contrast } from '../../src/panels/cell-colour';
+import { cellColours, contrast, spreadOver } from '../../src/panels/cell-colour';
 import { buildColumns, compareRows, compareUrl, compareModels, gustAt, lastWithData, rainAt, tableModels, tableSeries, tableUrl } from '../../src/panels/table-model';
-import { paletteIds, paletteStops } from '../../src/layers/palettes';
+import { labDistance, paletteIds, paletteStops } from '../../src/layers/palettes';
 
 const H = 3600;
 const TZ = 'Europe/Paris';
@@ -100,5 +100,45 @@ describe('cell colours', () => {
             expect(contrast(c.background, c.color)).toBeGreaterThanOrEqual(4.5);
           }
       }
+  });
+});
+
+describe('colours follow the range of the row', () => {
+  const KN = 0.514444;
+  const linear = (c: string) => c.match(/\d+/g)!.map((x) => (Number(x) / 255) ** 2.2) as [number, number, number];
+  const apart = (id: string, mode: 'default' | 'cvd', values: number[], spread: (v: number) => number) => {
+    const [a, b] = [Math.min(...values), Math.max(...values)].map((v) => linear(cellColours(id, mode, spread(v), '#ffffff').background));
+    return labDistance(a, b);
+  };
+
+  it('tells 1 from 4 in wind, waves, rain and temperature, in both palettes', () => {
+    for (const mode of ['default', 'cvd'] as const)
+      for (const [id, unit] of [['wind', KN], ['wind', 1], ['waves', 1], ['precipitation', 1], ['temperature', 1]] as const) {
+        const values = [1, 2, 3, 4].map((v) => v * unit);
+        expect(apart(id, mode, values, spreadOver(id, values)), `${id} ${mode}`).toBeGreaterThan(30);
+      }
+    const kn = [1 * KN, 4 * KN];
+    expect(apart('wind', 'default', kn, spreadOver('wind', kn))).toBeGreaterThan(2 * apart('wind', 'default', kn, (v) => v));
+  });
+  it('keeps the order of the values', () => {
+    const f = spreadOver('temperature', [14, 17]);
+    expect(f(14)).toBeLessThan(f(15));
+    expect(f(15)).toBeLessThan(f(17));
+  });
+  it('never shows a wind weaker than it is', () => {
+    for (const [lo, hi] of [[0, 1], [1, 3], [14, 16], [20, 24], [36, 44], [44, 60]]) {
+      const f = spreadOver('wind', [lo, hi]);
+      for (let v = lo; v <= Math.min(hi, 45); v += 0.25) expect(f(v)).toBeGreaterThanOrEqual(v - 1e-9);
+    }
+  });
+  it('leaves a wide, flat or empty row on the colours of the map', () => {
+    for (const values of [[1, 5, 20], [7, 7, 7], [null, null], []]) {
+      const f = spreadOver('wind', values);
+      for (const v of [1, 7, 20]) expect(f(v)).toBe(v);
+    }
+  });
+  it('does not turn a tenth of a degree into two seasons', () => {
+    const f = spreadOver('temperature', [12, 12.1]);
+    expect(f(12.1) - f(12)).toBeLessThan(1);
   });
 });

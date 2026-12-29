@@ -129,6 +129,11 @@ export function paletteStops(id: string, mode: PaletteMode): ResolvedStop[] {
   }));
 }
 
+/** Whether both ends of the palette stand out (temperatures), rather than only the high one (wind, waves, rain). */
+export function isDiverging(id: string): boolean {
+  return (P[id] ?? P.temperature).cvd === 'diverging';
+}
+
 export function paletteIds(): string[] {
   return Object.keys(P);
 }
