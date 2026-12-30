@@ -25,6 +25,7 @@ Carte météo animée pour la voile, libre et gratuite : **https://ronan-k.githu
 | Pour | Faites |
 |---|---|
 | voir la prévision d'un lieu | cherchez son nom, ou touchez la carte |
+| aller vers une bouée ou une balise | cherchez son nom (« cardinale … », « balise … »), dans la recherche ou les champs de l’itinéraire |
 | changer d'heure | faites glisser la frise du bas, ou touchez ses flèches |
 | changer ce que montre la carte | **Couches** sur téléphone, colonne de gauche sur ordinateur |
 | savoir quand sortir | l'onglet **Quand sortir ?** d'un lieu |

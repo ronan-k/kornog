@@ -2,6 +2,7 @@
  * Place search: an ARIA 1.2 combobox over the Open-Meteo geocoding API (French names), which
  * also accepts typed coordinates, plus a « Ma position » button.
  */
+import { asksForMark, marksNamed, wantsMarks } from '../data/mark-search';
 import { L } from '../i18n';
 import { LANG } from '../i18n';
 import type { AppContext } from '../app';
@@ -27,6 +28,8 @@ interface GeoResult {
 }
 
 interface Option {
+  /** Map zoom on picking it; 9 by default. */
+  zoom?: number;
   name: string;
   /** Region and country, shown under the name so that namesakes are told apart. */
   region?: string;
@@ -35,6 +38,8 @@ interface Option {
   detail: string;
 }
 
+/** Close enough to see the mark among its neighbours. */
+const MARK_ZOOM = 13;
 const DEBOUNCE_MS = 250;
 const NUM = String.raw`(-?\d{1,3}(?:[.,]\d+)?)`;
 const COORDS = new RegExp(String.raw`^\s*${NUM}\s*[,;\s]\s*${NUM}\s*$`);
@@ -262,7 +267,7 @@ export function createSearch(ctx: AppContext, options: SearchOptions = {}): HTML
     input.value = o.name;
     close();
     if (options.onPick) return options.onPick(o);
-    flyTo(ctx, o.lon, o.lat, 9);
+    flyTo(ctx, o.lon, o.lat, o.zoom ?? 9);
     ctx.store.update({ point: { lat: o.lat, lon: o.lon, tab: 'forecast', name: o.name, region: o.region } });
     ctx.announce(L(`${o.name} : prévisions ouvertes.`, `${o.name}: forecast open.`));
     // Keyboard users land on the forecast: the panel renders after the store update
@@ -282,6 +287,12 @@ export function createSearch(ctx: AppContext, options: SearchOptions = {}): HTML
       return;
     }
     const passages = passagesNamed(text);
+    // Without a map, rank as if it showed France
+    const centre = () => ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
+    const markOptions = async (): Promise<Option[]> => {
+      const c = centre();
+      return (await marksNamed(text, { lat: c.lat, lon: c.lng })).map((m) => ({ name: m.name, lat: m.lat, lon: m.lon, detail: m.detail, zoom: MARK_ZOOM }));
+    };
     const ctrl = new AbortController();
     abort = ctrl;
     try {
@@ -297,19 +308,30 @@ export function createSearch(ctx: AppContext, options: SearchOptions = {}): HTML
           break;
         }
       }
-      // Without a map, rank as if it showed France
-      const c = ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
-      places = passages.concat(rankGeocoding<GeoResult>(withHarbours(text, found), { lat: c.lat, lon: c.lng }).map((r) => ({
+      const c = centre();
+      const listed = withHarbours(text, found);
+      places = passages.concat(rankGeocoding<GeoResult>(listed, { lat: c.lat, lon: c.lng }).map((r) => ({
         name: r.name,
         lat: r.latitude,
         lon: r.longitude,
         region: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? ''].filter(Boolean).join(', ') || undefined,
         detail: [r.admin1 && r.admin1 !== r.name ? r.admin1 : '', r.country ?? ''].filter(Boolean).join(', ')
       })));
+      if (wantsMarks(text, listed)) {
+        const marks = await markOptions();
+        if (mySeq !== seq) return;
+        places = asksForMark(text) ? [...passages, ...marks, ...places.slice(passages.length)] : places.concat(marks);
+        // A mark bears the name typed: no « nothing for » above it
+        if (marks.length) other = undefined;
+      }
       render(!places.length ? L('Aucun lieu trouvé.', 'No place found.') : other && !passages.length ? L(`Rien pour « ${text.trim()} ». Lieux proches :`, `Nothing for “${text.trim()}”. Similar places:`) : undefined);
     } catch (e) {
       if (mySeq !== seq || (e as { name?: string })?.name === 'AbortError') return;
-      places = passages;
+      // The marks are on the device: without a network the one asked for is still found
+      const marks = asksForMark(text) ? await markOptions() : [];
+      if (mySeq !== seq) return;
+      places = passages.concat(marks);
+      if (marks.length) return render();
       render(L('La recherche n’a pas abouti. Vérifiez la connexion puis réessayez.', 'The search failed. Check the connection, then try again.'));
     }
   };

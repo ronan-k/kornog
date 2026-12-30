@@ -27,6 +27,7 @@ The screenshots show the French interface; the app switches to English according
 | To | Do this |
 |---|---|
 | see the forecast for a place | search for its name, or tap the map |
+| steer for a buoy or a beacon | search for its name ("cardinal …", "buoy …"), in the search box or the route fields |
 | change the time | drag the timeline at the bottom, or tap its arrows |
 | change what the map shows | **Layers** on a phone, left-hand column on a computer |
 | know when to go out | the **When to go?** tab of a place |

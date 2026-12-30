@@ -1,5 +1,6 @@
 /** What a departure or arrival field offers: my position, my places, then the places found by name. */
 import type { AppContext } from '../app';
+import { asksForMark, marksNamed, wantsMarks } from '../data/mark-search';
 import { API, buildUrl } from '../data/point-client';
 import { L, LANG } from '../i18n';
 import type { RoutePoint } from '../state/route-link';
@@ -63,17 +64,25 @@ export async function findPlaces(ctx: Pick<AppContext, 'client' | 'map'>, text: 
   if (coords) return [{ kind: 'place', point: coords, detail: L('Coordonnées', 'Coordinates') }];
   const passages = passagesNamed(text).map((p): PlaceOption => ({ kind: 'place', point: { lat: p.lat, lon: p.lon, name: p.name }, detail: p.detail }));
   let found: GeoResult[] = [];
-  for (const name of [text.trim(), ...fallbackQueries(text)]) {
-    const res = await ctx.client.get<{ results?: GeoResult[] }>(buildUrl(API.geocoding, { name, count: 10, language: LANG, format: 'json' }), { cost: 0, signal, ttlMs: WEEK_MS });
-    found = res.data.results ?? [];
-    if (found.length) break;
+  let failed: unknown = null;
+  try {
+    for (const name of [text.trim(), ...fallbackQueries(text)]) {
+      const res = await ctx.client.get<{ results?: GeoResult[] }>(buildUrl(API.geocoding, { name, count: 10, language: LANG, format: 'json' }), { cost: 0, signal, ttlMs: WEEK_MS });
+      found = res.data.results ?? [];
+      if (found.length) break;
+    }
+  } catch (e) {
+    if (signal.aborted || !asksForMark(text)) throw e;
+    failed = e;
   }
   // Without a map, rank as if it showed France
   const c = ctx.map?.getCenter() ?? { lat: 46.6, lng: 2.5 };
-  return [
-    ...passages,
-    ...rankGeocoding<GeoResult>(withHarbours(text, found), { lat: c.lat, lon: c.lng }).map((r): PlaceOption => ({ kind: 'place', point: { lat: r.latitude, lon: r.longitude, name: r.name }, detail: [r.admin1 !== r.name ? r.admin1 : '', r.country].filter(Boolean).join(', ') }))
-  ];
+  const listed = withHarbours(text, found);
+  const marks = wantsMarks(text, listed) ? (await marksNamed(text, { lat: c.lat, lon: c.lng })).map((m): PlaceOption => ({ kind: 'place', point: { lat: m.lat, lon: m.lon, name: m.name }, detail: m.detail })) : [];
+  // The marks are on the device: without a network the one asked for is still found
+  if (failed && !marks.length) throw failed;
+  const places = rankGeocoding<GeoResult>(listed, { lat: c.lat, lon: c.lng }).map((r): PlaceOption => ({ kind: 'place', point: { lat: r.latitude, lon: r.longitude, name: r.name }, detail: [r.admin1 !== r.name ? r.admin1 : '', r.country].filter(Boolean).join(', ') }));
+  return asksForMark(text) ? [...passages, ...marks, ...places] : [...passages, ...places, ...marks];
 }
 
 /** The position of the device, asked for once. Rejects with the browser's error, or null where there is none. */
