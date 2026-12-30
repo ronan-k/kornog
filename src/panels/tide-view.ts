@@ -36,7 +36,7 @@ export function streamSpeed(ms: number, prefs: UnitPrefs): string {
 /** The next eight high and low waters; null when the place has none to show. */
 export function tideList(tides: PlaceTides, place: { lat: number; lon: number }, tz: string, prefs: UnitPrefs): HTMLElement | null {
   if (tides.kind === 'none' || !tides.extremes.length) return null;
-  const reference = tides.kind === 'port' ? L('au-dessus du zéro des cartes', 'above chart datum') : L('par rapport au niveau moyen, pas au zéro des cartes', 'relative to mean level, not to chart datum');
+  const reference = tides.kind === 'port' ? (tides.port.computed ? L('au-dessus de la plus basse mer calculée', 'above the computed lowest tide') : L('au-dessus du zéro des cartes', 'above chart datum')) : L('par rapport au niveau moyen, pas au zéro des cartes', 'relative to mean level, not to chart datum');
   return h(
     'ol.tide-list',
     { 'aria-label': L(`Prochaines pleines et basses mers, hauteurs ${reference}`, `Next high and low waters, heights ${reference}`) },
@@ -66,6 +66,11 @@ export function tideTitle(tides: PlaceTides): string {
 
 export function tideNotes(tides: PlaceTides): string {
   if (tides.kind === 'none') return L(`${tides.why ?? 'Pas de niveau de la mer pour ce lieu.'} Kornog n’y donne pas d’heure de marée.`, `${tides.why ?? 'No sea level for this place.'} Kornog gives no tide times there.`);
+  if (tides.kind === 'port' && tides.port.computed) {
+    const name = tides.port.name.replace(/ \(.*/, '');
+    const weak = tides.small ? L('Marée faible ici : le vent et la pression font varier le niveau autant qu’elle. ', 'Weak tide here: wind and pressure change the level as much as the tide does. ') : '';
+    return L(`${weak}Marée calculée à ${name}, non comparée à l’annuaire : heures et hauteurs sont indicatives. Les hauteurs partent de la plus basse mer astronomique calculée, qui peut différer du zéro des cartes de plusieurs dizaines de centimètres : ne pas s’en servir pour calculer une profondeur.`, `${weak}Tide calculated at ${name}, not checked against the tide tables: times and heights are a guide only. Heights start from the computed lowest astronomical tide, which can differ from chart datum by several tens of centimetres: do not use them to work out a depth.`);
+  }
   if (tides.kind === 'port' && tides.km >= NEIGHBOUR_KM) {
     // Camaret is 14 km from Brest: high water 12 min earlier and 0.5 m lower there
     const minutes = Math.ceil((tides.port.minutes + tides.km) / 5) * 5;
@@ -90,7 +95,7 @@ export function tideSource(tides: PlaceTides, withCoefficient: boolean): HTMLEle
     '.',
     withCoefficient ? L(' Coefficient calculé pour Brest, à 3 points près.', ' Coefficient (French scale, 20 to 120) calculated for Brest, to within 3 points.') : null,
     tides.kind === 'port'
-      ? [L(' Constantes harmoniques : ', ' Harmonic constants: '), outside('https://doi.org/10.17882/109129', 'TICON-4'), L(' (CC BY 4.0) ; niveau moyen : Shom, Références altimétriques maritimes (Licence Ouverte 2.0).', ' (CC BY 4.0); mean level: Shom, maritime vertical references (Licence Ouverte 2.0).')]
+      ? [L(' Constantes harmoniques : ', ' Harmonic constants: '), outside('https://doi.org/10.17882/109129', 'TICON-4'), tides.port.computed ? ' (CC BY 4.0).' : L(' (CC BY 4.0) ; niveau moyen : Shom, Références altimétriques maritimes (Licence Ouverte 2.0).', ' (CC BY 4.0); mean level: Shom, maritime vertical references (Licence Ouverte 2.0).')]
       : null
   );
 }

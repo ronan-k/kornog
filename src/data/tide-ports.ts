@@ -15,6 +15,8 @@ export interface TidePort {
   meanLevel: number;
   /** Largest error seen against published times over a week (27 tides), rounded up, minutes. */
   minutes: number;
+  /** Mean level computed rather than the Shom's, nothing checked against a table: see tide-ports-more.ts. */
+  computed?: boolean;
   /** « name amplitude(mm) phase(° behind Greenwich) », comma separated. */
   harmonics: string;
 }

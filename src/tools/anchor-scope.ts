@@ -157,7 +157,8 @@ const NEIGHBOUR_KM = 3;
 
 /** `sea`: the model's sea level, needed away from the ports only. */
 export function stayTide(lat: number, lon: number, sea: { time: number[]; level: Values } | null, from: number, to: number): StayTide {
-  const found = placeTides(lat, lon, sea?.time ?? [], sea?.level ?? null, from, to);
+  // Chain and water under the keel count on the verified ports only
+  const found = placeTides(lat, lon, sea?.time ?? [], sea?.level ?? null, from, to, nearestPort);
   if (found.kind === 'none') return { kind: 'ask', why: found.why };
   if (found.kind === 'port') {
     const { port, km } = nearestPort(lat, lon)!;
