@@ -18,6 +18,7 @@
     "@mapbox/vector-tile": "^3.0.0",
     "@openmeteo/file-reader": "0.0.21",
     "@openmeteo/weather-map-layer": "0.3.4",
+    "@openwaters/almanac": "^0.16.1",
     "d3-scale": "4.0.3",
     "d3-shape": "3.2.1",
     "idb": "8.0.4",

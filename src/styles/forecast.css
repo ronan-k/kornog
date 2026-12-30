@@ -532,6 +532,12 @@
   color: var(--color-text-muted);
 }
 
+.today__moon {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-muted);
+}
+
 .today__sill {
   font-size: var(--font-size-sm);
   line-height: var(--line-height-tight);
