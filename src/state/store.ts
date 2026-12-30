@@ -50,6 +50,8 @@ export interface AppState {
   seamarks: boolean;
   /** Same, in the chart view, where they are on unless switched off. */
   chartSeamarks: boolean;
+  /** Wherever marks show, the detailed ones of Open Waters instead: on trial, off unless asked for. */
+  seamarksDetail: boolean;
   /** Depths in the chart view. */
   depths: boolean;
   split: SplitState | null;
@@ -76,6 +78,7 @@ export const DEFAULT_STATE: AppState = {
   obs: 'none',
   seamarks: true,
   chartSeamarks: true,
+  seamarksDetail: false,
   depths: true,
   split: null
 };

@@ -171,6 +171,7 @@ Ce que Kornog ne propose pas, faute de source ouverte utilisable depuis un navig
 | Vitesses des modèles de bateaux | certificats publics de l'[ORC](https://orc.org/) (2019 à 2024) ; médianes par modèle calculées par Kornog avec `scripts/build-boats.py`, sans nom de bateau ni de propriétaire | source citée ; ce n'est pas un produit de l'ORC |
 | Profondeurs | [EMODnet Bathymetry Consortium](https://emodnet.ec.europa.eu/en/bathymetry) (2024) | CC BY 4.0 |
 | Marées de 26 ports français vérifiés, et de 56 autres ports indicatifs (Méditerranée, outre-mer) | constantes harmoniques [TICON-4](https://doi.org/10.17882/109129) (Hart-Davis et al., 2025) ; niveaux de référence du [Shom](https://doi.org/10.17183/MAREE_COURANTS_RAM) pour les 26 premiers | CC BY 4.0 ; Licence Ouverte 2.0 |
+| Balises détaillées, à l’essai | [Open Waters: Seamap](https://openwaters.io/charts/seamap), données [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL, usage non commercial du service |
 | Lune | bibliothèque [Almanac](https://openwaters.io/sky/) (Open Water Software), calculée sur l’appareil | MIT |
 | Courants de marée dans les passages | [Shom](https://doi.org/10.17183/ATLASCOURANTS2D_NETCDF), atlas de courants de marée 2D (2026) | Licence Ouverte 2.0 |
 

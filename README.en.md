@@ -172,6 +172,7 @@ What Kornog does not offer, for lack of an open source usable from a browser: we
 | Speeds of the boat models | public certificates of the [ORC](https://orc.org/) (2019 to 2024); medians per model calculated by Kornog with `scripts/build-boats.py`, with no boat or owner name | source credited; not an ORC product |
 | Depths | [EMODnet Bathymetry Consortium](https://emodnet.ec.europa.eu/en/bathymetry) (2024) | CC BY 4.0 |
 | Tides for 26 checked French ports, and 56 more as a guide (Mediterranean, overseas) | [TICON-4](https://doi.org/10.17882/109129) harmonic constants (Hart-Davis et al., 2025); [Shom](https://doi.org/10.17183/MAREE_COURANTS_RAM) reference levels for the first 26 | CC BY 4.0; Licence Ouverte 2.0 |
+| Detailed marks, on trial | [Open Waters: Seamap](https://openwaters.io/charts/seamap), [OpenStreetMap](https://www.openstreetmap.org/copyright) data | ODbL, non-commercial use of the service |
 | Moon | [Almanac](https://openwaters.io/sky/) library (Open Water Software), computed on the device | MIT |
 | Tidal streams in passages | [Shom](https://doi.org/10.17183/ATLASCOURANTS2D_NETCDF), 2D tidal stream atlas (2026) | Licence Ouverte 2.0 |
 
