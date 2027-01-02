@@ -56,7 +56,7 @@ describe('« Bord » without a mark', () => {
     // 5 kn x cos 45
     expect(p.text('race-vmg')).toMatch(/^VMG au vent3,5 ?nd/);
     expect(p.text('race-percent')).toMatch(/^De la cible\d+ ?%/);
-    expect(p.note()).toBe('Aucun parcours : chiffres par rapport au vent. Posez les marques dans l’onglet Parcours.');
+    expect(p.note()).toBe('Aucun parcours : chiffres par rapport au vent. Donnez la prochaine bouée ci-dessous.');
     // Nothing leads to a mark: no empty cells for it
     expect(p.cell('race-to-mark').hidden).toBe(true);
     expect(p.cell('race-layline').hidden).toBe(true);
@@ -99,7 +99,7 @@ describe('« Bord » without a mark', () => {
     const p = mount('forecast');
     await p.sail(45);
     expect(p.text('race-twa')).toMatch(/^Angle au vent prévu45/);
-    expect(p.note()).toBe('Aucun parcours : chiffres par rapport au vent prévu, non mesuré. Posez les marques dans l’onglet Parcours.');
+    expect(p.note()).toBe('Aucun parcours : chiffres par rapport au vent prévu, non mesuré. Donnez la prochaine bouée ci-dessous.');
   });
 
   it('no strength: angle and VMG, no target; no wind: only the speed, and what to do', async () => {

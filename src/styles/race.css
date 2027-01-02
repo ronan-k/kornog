@@ -1155,6 +1155,20 @@ html[data-race-night] .race-boat--other path {
   display: grid;
   gap: var(--space-3);
 }
+.race-next-block,
+.race-next {
+  display: grid;
+  gap: var(--space-3);
+}
+.race-next[hidden] {
+  display: none;
+}
+.race-leg__after {
+  color: var(--race-fg);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  text-align: center;
+}
 .race-leg__mark {
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);

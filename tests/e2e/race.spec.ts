@@ -528,3 +528,29 @@ test('the clock long after the gun keeps to one row', async ({ page }) => {
     expect((await page.locator('.race-bar').boundingBox())!.height, `${s} s`).toBeLessThan(80);
   }
 });
+
+test('the next mark is given from the leg screen, and rounding it does not end the race', async ({ page }) => {
+  await toTheGun(page, [0, -40]);
+  await sail(page, [0, -40], [0, 30], 5);
+  await page.getByTestId('race-tab-leg').click();
+  await page.getByTestId('race-next-set').click();
+  // A bearing alone: shown as such, with no distance or arrival time
+  await page.getByTestId('race-next-bearing').locator('..').getByRole('button').nth(3).click();
+  await expect(page.getByTestId('race-to-mark')).toHaveText('010°');
+  await expect(page.getByTestId('race-arrival')).toBeHidden();
+  await page.getByTestId('race-next-undo').click();
+  expect((await stored(page)).course.marks).toHaveLength(0);
+
+  await page.getByTestId('race-next-set').click();
+  await page.getByTestId('race-next-map').click();
+  await page.touchscreen.tap(195, 250);
+  await expect(page.getByTestId('race-pick')).toBeHidden();
+  await page.getByTestId('race-next-done').click();
+  await expect(page.getByTestId('race-after')).toContainText('À laisser à bâbord');
+  const mark = (await stored(page)).course.marks[0];
+  expect(mark).toMatchObject({ kind: 'waypoint', open: true });
+  expect(mark.at).toBeTruthy();
+  await page.getByTestId('race-next-mark').click();
+  await expect(page.getByTestId('race-leg-mark')).toHaveText('Prochaine bouée ?');
+  expect((await stored(page)).finishedAt).toBeNull();
+});

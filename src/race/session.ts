@@ -7,7 +7,7 @@ import type { LatLon } from '../tools/geo';
 import { angleDiff, smoothAngle } from '../tools/nav-math';
 import type { Polar, SailSettings } from '../tools/polars';
 import type { Fix, Motion } from '../tools/position';
-import { courseOptions, hasTwoEnds, markTarget, midpoint, otherSide, requiredSide, sideLeft, template, trackRounding, type Course, type CourseMark, type Rounding, type Side, type TemplateId, type TemplateInput } from './course';
+import { courseOptions, hasTwoEnds, lastLeg, newMark, patchMark, markTarget, midpoint, otherSide, requiredSide, sideLeft, template, trackRounding, type Course, type CourseMark, type Rounding, type Side, type TemplateId, type TemplateInput } from './course';
 import { timeToLayline, solveLaylines, type LaylineInput, type LaylineSolution, type ToLayline } from './laylines';
 import { behindM, crossingFraction, lineBias, lineGeometry, startStatus, toLine, type LineBias, type LineEndId, type LineGeometry, type StartLine, type StartStatus, type ToLine } from './line';
 import { OwnSailing, type Steady } from './own-sailing';
@@ -344,7 +344,38 @@ export class RaceSession {
   /** `laid` when it is a standard course, as laid. */
   setCourse(course: Course, laid: LaidCourse | null = null): void {
     this.newLeg();
-    this.set({ course, laid, leg: Math.min(this.data.leg, Math.max(0, course.marks.length - 1)) });
+    this.set({ course, laid, leg: Math.min(this.data.leg, lastLeg(course.marks)) });
+  }
+
+  /** The course as it was before the next mark was last given, to take that back. */
+  private before: Pick<RaceData, 'course' | 'laid' | 'leg'> | null = null;
+
+  /**
+   * The mark she is sailing to, said when it is known: a position, or a bearing alone, and its side.
+   * With no mark there yet, one is added that does not end the course.
+   */
+  setNextMark(patch: Pick<Partial<CourseMark>, 'at' | 'brg' | 'side'>): void {
+    const { course, laid, leg } = this.data;
+    this.before ??= { course, laid, leg };
+    const old = course.marks[leg];
+    const mark = old ?? { ...newMark('waypoint'), open: true };
+    const marks = old ? course.marks : [...course.marks.slice(0, leg), mark];
+    const change = patch.brg !== undefined ? { ...patch, at: null } : patch;
+    // A side alone leaves the marks where they are
+    this.setCourse({ name: course.name, marks: patchMark(marks, mark.id, change) }, change.at === undefined ? laid : null);
+  }
+
+  /** The next mark is agreed: nothing left to take back. */
+  keepNextMark(): void {
+    this.before = null;
+  }
+
+  undoNextMark(): void {
+    const b = this.before;
+    if (!b) return;
+    this.before = null;
+    this.newLeg();
+    this.set(b);
   }
 
   setNotes(notes: string): void {
@@ -428,7 +459,8 @@ export class RaceSession {
 
   /** Next or previous mark by hand. */
   moveLeg(delta: 1 | -1): void {
-    const leg = Math.max(0, Math.min(this.data.course.marks.length - 1, this.data.leg + delta));
+    const leg = Math.max(0, Math.min(lastLeg(this.data.course.marks), this.data.leg + delta));
+    this.before = null;
     const reopen = this.data.finishedAt !== null && delta === -1;
     this.newLeg();
     // A finish taken back is no longer one, even when there is no mark before it
@@ -858,7 +890,8 @@ export class RaceSession {
 
   private passed(mark: CourseMark, t: number, last: boolean): void {
     this.newLeg();
-    const kind = mark.kind === 'finish' || last ? 'finish' : 'mark';
+    this.before = null;
+    const kind = mark.kind === 'finish' || (last && !mark.open) ? 'finish' : 'mark';
     const events = [...this.data.events, { t, kind, label: mark.kind } as const];
     if (kind === 'finish') {
       this.set({ events, finishedAt: t });

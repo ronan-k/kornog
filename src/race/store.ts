@@ -3,7 +3,7 @@ import { L } from '../i18n';
 import { parseStoredObject, type KeyValueStorage } from '../state/storage';
 import { MAX_ACCURACY_M, type TrackPoint } from '../tools/logbook';
 import type { Fix } from '../tools/position';
-import { MARK_KINDS, parseCourse, TEMPLATES, type Course, type MarkKind, type TemplateId } from './course';
+import { MARK_KINDS, parseCourse, lastLeg, TEMPLATES, type Course, type MarkKind, type TemplateId } from './course';
 import type { Current } from './laylines';
 import type { LineEnd, LineEndId } from './line';
 import type { RaceTimer, SequenceId } from './timer';
@@ -180,7 +180,7 @@ export function loadRace(storage: KeyValueStorage | undefined): RaceData {
     laid: Object.hasOwn(TEMPLATES, String(d.id)) && finite(d.beatM) && finite(d.laps) ? { id: d.id as TemplateId, beatM: clamp(d.beatM, 50, 50_000, 1500), laps: Math.round(clamp(d.laps, 1, 20, 1)), twd: orNull(d.twd), onLine: d.onLine === true, ...(finite(d.kept) ? { kept: d.kept } : {}), ...(d.pending === true ? { pending: true } : {}) } : null,
     notes: typeof o.notes === 'string' ? o.notes.slice(0, 280) : '',
     shared: finite(sh.rev) && finite(sh.at) && typeof sh.key === 'string' ? { rev: sh.rev, at: sh.at, key: sh.key } : null,
-    leg: Math.round(clamp(o.leg, 0, Math.max(0, course.marks.length - 1), 0)),
+    leg: Math.round(clamp(o.leg, 0, lastLeg(course.marks), 0)),
     wind: finite(w.twd) && isSource(w.source) ? { twd: w.twd, twsKn: orNull(w.twsKn), sigma: clamp(w.sigma, 1, 90, 10), source: w.source, at: orNull(w.at) ?? 0, ...(finite(w.for) ? { for: w.for } : {}) } : null,
     log: list(o.log).flatMap((e) => (finite(e.t) && finite(e.twd) && isSource(e.source) ? [{ t: e.t, twd: e.twd, twsKn: orNull(e.twsKn), source: e.source }] : [])),
     tackAngle: orNull(o.tackAngle),

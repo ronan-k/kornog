@@ -67,7 +67,7 @@ Sur iPhone, Safari et l'app de l'écran d'accueil ne partagent pas leurs donnée
 - **Régate.** Un écran à cinq onglets, à lire sur le pont :
   - **Départ** : compte à rebours, pavillons, ligne et temps pour la rejoindre ;
   - **Parcours** : marques, sens de passage, parcours enregistrés ;
-  - **Bord** : vitesse par rapport à la cible, angle, laylines ;
+  - **Bord** : prochaine bouée donnée au moment d'y aller (sur la carte, ou par son cap), vitesse par rapport à la cible, angle, laylines ;
   - **Vent** : vent mesuré sur vos deux bords, bascules, prévision ;
   - **Analyse** : la course relue après l'arrivée.
 

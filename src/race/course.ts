@@ -17,6 +17,10 @@ export interface CourseMark {
   at: LatLon | null;
   /** Second end of a gate or of a finish line. */
   at2?: LatLon | null;
+  /** True bearing announced for a mark whose distance nobody knows. Only while `at` is null. */
+  brg?: number;
+  /** Given during the race as the next mark only: another one follows, rounding it ends nothing. */
+  open?: boolean;
 }
 
 export interface Course {
@@ -45,6 +49,32 @@ export const newMark = (kind: MarkKind, at: LatLon | null = null, at2?: LatLon |
 });
 
 export const midpoint = (a: LatLon, b: LatLon): LatLon => offset(a, bearingTo(a, b), distanceM(a, b) / 2);
+
+/** Index a boat can be sailing to: one past the last mark while the next is not given yet. */
+export const lastLeg = (marks: CourseMark[]): number => Math.max(0, marks.length - (marks[marks.length - 1]?.open ? 0 : 1));
+
+/** The same buoy of the same kind: a lap rounds it again where it was laid. */
+const sameBuoy = (a: CourseMark, b: CourseMark): boolean => {
+  const same = (p: LatLon | null | undefined, q: LatLon | null | undefined) => (p && q ? distanceM(p, q) < 1 : !p && !q);
+  // With no position at all, only the named buoys of a standard course are known to be one and the same
+  const named = Boolean(a.at || a.at2) || a.kind !== 'waypoint';
+  return a.kind === b.kind && named && same(a.at, b.at) && same(a.at2, b.at2);
+};
+
+/** Changes a mark. When it moves, the later laps that round the same buoy move with it. */
+export function patchMark(marks: CourseMark[], id: string, patch: Partial<CourseMark>): CourseMark[] {
+  const i = marks.findIndex((m) => m.id === id);
+  if (i < 0) return marks;
+  const old = marks[i];
+  const moved = 'at' in patch || 'at2' in patch;
+  const place: Partial<CourseMark> = { ...('at' in patch ? { at: patch.at } : {}), ...('at2' in patch ? { at2: patch.at2 } : {}) };
+  return marks.map((m, k) => {
+    const next = k === i ? { ...m, ...patch } : moved && k > i && sameBuoy(old, m) ? { ...m, ...place } : m;
+    // A position answers the question the bearing alone left open
+    if (next.at && next.brg !== undefined) delete next.brg;
+    return next;
+  });
+}
 
 /** Where the leg to this mark ends: the mark, or the middle of a gate or line. */
 export const markTarget = (m: CourseMark): LatLon | null => (m.at && m.at2 ? midpoint(m.at, m.at2) : (m.at ?? m.at2 ?? null));
@@ -178,7 +208,8 @@ export function parseCourse(v: unknown): Course | null {
     const at = parsePlace(m.at);
     const at2 = parsePlace(m.at2);
     if (at === undefined || at2 === undefined) return null;
-    marks.push({ id: m.id, kind: m.kind!, side: m.side, at, ...(m.at2 !== undefined ? { at2 } : {}) });
+    const brg = at === null && typeof m.brg === 'number' && Number.isFinite(m.brg) ? { brg: norm360(m.brg) } : {};
+    marks.push({ id: m.id, kind: m.kind!, side: m.side, at, ...(m.at2 !== undefined ? { at2 } : {}), ...brg, ...(m.open === true ? { open: true } : {}) });
   }
   return { name: String(c.name ?? ''), marks };
 }
