@@ -17,6 +17,7 @@ import { seamarkFeed, type MarkSource } from './marks/feed';
 import { markStore } from './marks/store';
 import { Reachability } from '../offline/reachability';
 import { SEAMARKS_MIN_ZOOM, SEAMARKS_SOURCE, SeamarksOverlay } from './seamarks';
+import { DetailedSeamarks } from './seamarks-detail';
 
 /** `far` and `close`: the scale does not suit the source. `none`: the source has nothing there. */
 export type DepthKind = 'off' | 'far' | 'close' | 'loading' | 'ok' | 'none' | 'error';
@@ -39,6 +40,9 @@ const WHOLE_MAP: FeedTile = { z: 0, x: 0, y: 0 };
 
 export class ChartOverlays {
   private seamarks: SeamarksOverlay;
+  private detail: DetailedSeamarks;
+  /** The detailed marks did not come: the plain ones stand in until the page is opened again. */
+  private detailFailed = false;
   private listeners = new Set<(s: DepthState) => void>();
   private state: DepthState = { kind: 'off', spacingM: 0 };
   private water = new Map<string, WaterTile | null>();
@@ -67,12 +71,20 @@ export class ChartOverlays {
     private view: BasemapView = basemapView(ctx.store.get())
   ) {
     this.seamarks = new SeamarksOverlay(map, SEAMARKS_ANCHOR, () => ctx.settings.dark());
-    this.unsubs.push(ctx.store.on(['layer', 'seamarks', 'chartSeamarks', 'depths'], () => this.sync()));
+    this.detail = new DetailedSeamarks(map, SEAMARKS_ANCHOR, () => {
+      this.detailFailed = true;
+      this.sync();
+    });
+    this.unsubs.push(ctx.store.on(['layer', 'seamarks', 'chartSeamarks', 'seamarksDetail', 'depths'], () => this.sync()));
     // Depth and land tiles that failed without a network are asked for again
     if (ctx.connectivity) {
       const reach = new Reachability(ctx.connectivity);
       this.reach = reach;
-      this.unsubs.push(ctx.connectivity.subscribe((s) => void (s === 'online' && this.retry())), () => reach.dispose());
+      // Without a network the detailed marks give way to the plain ones, which the device keeps
+      this.unsubs.push(ctx.connectivity.subscribe((s) => {
+        if (s === 'online') this.retry();
+        this.sync();
+      }), () => reach.dispose());
     }
     this.unsubs.push(
       seamarkFeed.subscribe((source) => {
@@ -105,6 +117,7 @@ export class ChartOverlays {
     this.gapsDrawn = '';
     this.sync();
     this.seamarks.rebuild();
+    this.detail.rebuild();
   }
 
   subscribe(l: (s: DepthState) => void): () => void {
@@ -141,7 +154,9 @@ export class ChartOverlays {
     const next = basemapView(s);
     setBasemapView(this.map, this.ctx.settings.dark(), this.view, next);
     this.view = next;
-    this.seamarks.set(seamarksShown(s));
+    const detail = seamarksShown(s) && s.seamarksDetail && !this.detailFailed && this.ctx.connectivity?.state !== 'offline';
+    this.seamarks.set(seamarksShown(s) && !detail);
+    this.detail.set(detail);
     void this.readView();
   }
 

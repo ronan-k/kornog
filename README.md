@@ -25,6 +25,7 @@ Carte météo animée pour la voile, libre et gratuite : **https://ronan-k.githu
 | Pour | Faites |
 |---|---|
 | voir la prévision d'un lieu | cherchez son nom, ou touchez la carte |
+| aller vers une bouée ou une balise | cherchez son nom (« cardinale … », « balise … »), dans la recherche ou les champs de l’itinéraire |
 | changer d'heure | faites glisser la frise du bas, ou touchez ses flèches |
 | changer ce que montre la carte | **Couches** sur téléphone, colonne de gauche sur ordinateur |
 | savoir quand sortir | l'onglet **Quand sortir ?** d'un lieu |
@@ -170,7 +171,9 @@ Ce que Kornog ne propose pas, faute de source ouverte utilisable depuis un navig
 | Balises et dangers enregistrés sur l'appareil, dangers le long d'un itinéraire | contributeurs [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL |
 | Vitesses des modèles de bateaux | certificats publics de l'[ORC](https://orc.org/) (2019 à 2024) ; médianes par modèle calculées par Kornog avec `scripts/build-boats.py`, sans nom de bateau ni de propriétaire | source citée ; ce n'est pas un produit de l'ORC |
 | Profondeurs | [EMODnet Bathymetry Consortium](https://emodnet.ec.europa.eu/en/bathymetry) (2024) | CC BY 4.0 |
-| Marées de 26 ports français | constantes harmoniques [TICON-4](https://doi.org/10.17882/109129) (Hart-Davis et al., 2025) ; niveaux de référence du [Shom](https://doi.org/10.17183/MAREE_COURANTS_RAM) | CC BY 4.0 ; Licence Ouverte 2.0 |
+| Marées de 26 ports français vérifiés, et de 56 autres ports indicatifs (Méditerranée, outre-mer) | constantes harmoniques [TICON-4](https://doi.org/10.17882/109129) (Hart-Davis et al., 2025) ; niveaux de référence du [Shom](https://doi.org/10.17183/MAREE_COURANTS_RAM) pour les 26 premiers | CC BY 4.0 ; Licence Ouverte 2.0 |
+| Balises détaillées, à l’essai | [Open Waters: Seamap](https://openwaters.io/charts/seamap), données [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL, usage non commercial du service |
+| Lune | bibliothèque [Almanac](https://openwaters.io/sky/) (Open Water Software), calculée sur l’appareil | MIT |
 | Courants de marée dans les passages | [Shom](https://doi.org/10.17183/ATLASCOURANTS2D_NETCDF), atlas de courants de marée 2D (2026) | Licence Ouverte 2.0 |
 
 Le code est sous licence GPL-2.0, imposée par la bibliothèque de rendu `@openmeteo/weather-map-layer`. La police Atkinson Hyperlegible Next est sous licence SIL Open Font License. Le détail est dans l'application : **Aide**, puis « Sources, licences et vie privée ».

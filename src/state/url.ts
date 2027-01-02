@@ -60,6 +60,7 @@ export function encodeState(s: AppState): string {
     if (!s.chartSeamarks) p.set('balises', '0');
     if (!s.depths) p.set('fonds', '0');
   } else if (!s.seamarks) p.set('balises', '0');
+  if (s.seamarksDetail) p.set('detail', '1');
   if (s.split) p.set('cmp', s.split.time ? `${s.split.model}@${compactTime(s.split.time)}` : s.split.model);
   if (s.route) p.set('trajet', encodeRoute(s.route));
   // Keep commas, semicolons and @ readable
@@ -159,6 +160,8 @@ export function decodeState(search: string, base: AppState = DEFAULT_STATE): Dec
     if (p.get('balises') === '0') s.chartSeamarks = false;
     if (p.get('fonds') === '0') s.depths = false;
   } else if (p.has('balises')) s.seamarks = p.get('balises') !== '0';
+
+  if (p.get('detail') === '1') s.seamarksDetail = true;
 
   const cmp = p.get('cmp');
   if (cmp !== null) {

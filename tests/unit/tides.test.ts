@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TIDE_PORTS } from '../../src/data/tide-ports';
-import { brestCoefficients, coefficientAt, enclosedWater, wavesOutside, nearestPort, placeTides, portExtremes, tidalLevel } from '../../src/data/tides';
+import { brestCoefficients, coefficientAt, enclosedWater, wavesOutside, nearestPort, placeTides, portExtremes, shownPort, tidalLevel } from '../../src/data/tides';
 
 const paris = (local: string, summer = false) => Date.parse(`${local}:00${summer ? '+02:00' : '+01:00'}`) / 1000;
 const port = (name: string) => TIDE_PORTS.find((p) => p.name === name)!;
@@ -116,7 +116,18 @@ describe('which tide a place gets', () => {
   it('says when the tide is too small to matter', () => {
     const time = Array.from({ length: 24 * 15 }, (_, i) => i * H);
     const level = time.map((t) => 0.1 * Math.cos((2 * Math.PI * t) / (12.42 * H)));
-    expect(placeTides(43.28, 5.35, time, level, 0, 24 * H)).toMatchObject({ kind: 'model', small: true });
+    // Minorca: no gauge, the model answers
+    expect(placeTides(39.9, 4.3, time, level, 0, 24 * H)).toMatchObject({ kind: 'model', small: true });
+    // Marseille has its own constants, and they say the same
+    expect(placeTides(43.28, 5.35, time, level, 0, 24 * H)).toMatchObject({ kind: 'port', small: true });
+  });
+
+  it('shows the tide of an unverified port without letting it judge a depth', () => {
+    expect(nearestPort(43.28, 5.35)).toBeNull();
+    expect(shownPort(43.28, 5.35)!.port).toMatchObject({ name: 'Marseille', computed: true });
+    expect(placeTides(43.28, 5.35, [], null, 0, 24 * H, nearestPort)).toMatchObject({ kind: 'none' });
+    // A verified port in reach wins over a nearer unverified one
+    expect(shownPort(43.389, -1.663)!.port.name).toBe('Saint-Jean-de-Luz');
   });
 
   it('gives a port tide even when the model has no sea level', () => {

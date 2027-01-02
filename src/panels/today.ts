@@ -6,6 +6,7 @@
  */
 import { L, LOCALE } from '../i18n';
 import type { AppContext } from '../app';
+import { moonAt } from '../data/moon';
 import { placeTides, wavesOutside } from '../data/tides';
 import { beaufort, convert, formatNumber, formatValue, unitLabel, type UnitPrefs } from '../data/units';
 import { clear, h, token } from '../ui/dom';
@@ -186,6 +187,7 @@ function draw(el: HTMLElement, more: HTMLElement, ctx: AppContext, place: { lat:
   if (sentence && !options.compact) el.append(sentence);
   if (options.changes && !options.compact) el.append(options.changes);
   el.append(events(d, place, now, tz));
+  if (!options.compact) el.append(moonLine(place, now, tz));
   if (sentence && options.compact) el.append(sentence);
   const sill = options.sill?.(tz);
   if (sill) el.append(sill);
@@ -392,6 +394,16 @@ function limitsLine(ctx: AppContext): HTMLElement {
   const { units: prefs, window: l, windowChosen } = ctx.settings.get();
   const speed = (v: number) => formatValue(v, 'speed', prefs);
   return h('p.today__my-limits', null, glue(L(`${windowChosen ? 'Vos limites' : 'Limites par défaut, pour un équipage habitué'} : vent ${formatNumber(l.windMin, 'speed', prefs)} à ${speed(l.windMax)}, rafales ${speed(l.gustMax)}, mer ${formatValue(l.waveMax, 'waveHeight', prefs)}.`, `${windowChosen ? 'Your limits' : 'Default limits, for an experienced crew'}: wind ${formatNumber(l.windMin, 'speed', prefs)} to ${speed(l.windMax)}, gusts ${speed(l.gustMax)}, sea ${formatValue(l.waveMax, 'waveHeight', prefs)}.`)));
+}
+
+/** « Lune : premier quartier, éclairée à 52 %, lever 12:03, coucher 02:14. » */
+function moonLine(place: { lat: number; lon: number }, now: number, tz: string): HTMLElement {
+  const moon = moonAt(place.lat, place.lon, now);
+  const times = [
+    moon.rise !== null ? { t: moon.rise, text: L(`lever ${clockLabel(moon.rise, tz)}`, `rises ${clockLabel(moon.rise, tz)}`) } : null,
+    moon.set !== null ? { t: moon.set, text: L(`coucher ${clockLabel(moon.set, tz)}`, `sets ${clockLabel(moon.set, tz)}`) } : null
+  ].filter((x) => x !== null).sort((a, b) => a.t - b.t).map((x) => x.text);
+  return h('p.today__moon', null, glue([L(`Lune\u00a0: ${moon.name}, éclairée à ${moon.lit}\u00a0%`, `Moon: ${moon.name}, ${moon.lit}% lit`), ...times].join(', ') + '.'));
 }
 
 function events(d: TodayData, place: { lat: number; lon: number }, now: number, tz: string): HTMLElement {

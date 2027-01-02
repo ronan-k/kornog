@@ -126,6 +126,7 @@ export class LayerDrawer {
       (v) => ctx.store.update({ obs: v })
     );
     const seamarks = toggle(L('Balises et phares (OpenSeaMap)', 'Marks and lights (OpenSeaMap)'), () => seamarksShown(s()), (v) => ctx.store.update(isChart(s().layer) ? { chartSeamarks: v } : { seamarks: v }));
+    const detail = toggle(L('Balises détaillées, à l’essai (Open Waters)', 'Detailed marks, on trial (Open Waters)'), () => s().seamarksDetail, (v) => ctx.store.update({ seamarksDetail: v }));
     const depths = toggle(L('Profondeurs (EMODnet)', 'Depths (EMODnet)'), () => s().depths, (v) => ctx.store.update({ depths: v }));
     const observed = toggle(L('Vent observé (stations)', 'Observed wind (stations)'), () => windObservedShown(s().zoom), setWindObserved);
     const seaNote = h('p.drawer__hint.small.muted', null, L('Elles s’affichent seules quand vous zoomez (à partir du zoom 9).', 'They appear by themselves as you zoom in (from zoom 9).'));
@@ -136,10 +137,11 @@ export class LayerDrawer {
       const layer = getLayer(s().layer)!;
       particles.el.lastElementChild!.textContent = particleLabel(layer) ?? L('Particules (aucune sur cette couche)', 'Particles (none on this layer)');
       for (const el of [particles.el, iso.el, cvd.el]) el.hidden = chart;
+      detail.el.hidden = !seamarksShown(s());
     };
     const comparing = () => this.compare.setAttribute('aria-pressed', String(Boolean(s().split)));
     // What the view shown can change
-    const inView = (): (keyof AppState)[] => (isChart(s().layer) ? ['depths', 'chartSeamarks', 'arrows'] : ['particles', 'arrows', 'isolines', 'seamarks', 'palette']);
+    const inView = (): (keyof AppState)[] => (isChart(s().layer) ? ['depths', 'chartSeamarks', 'seamarksDetail', 'arrows'] : ['particles', 'arrows', 'isolines', 'seamarks', 'seamarksDetail', 'palette']);
     const levelMoved = () => !this.levelField.hidden && s().level !== DEFAULT_STATE.level;
     const advanced = advancedFold(
       {
@@ -147,9 +149,9 @@ export class LayerDrawer {
         changed: () => differing(s(), DEFAULT_STATE, inView()) + Number(levelMoved()),
         reset: () => ctx.store.update({ ...Object.fromEntries(inView().map((k) => [k, DEFAULT_STATE[k]])), ...(levelMoved() ? { level: DEFAULT_STATE.level } : {}) })
       },
-      this.levelField, depths.el, particles.el, arrows.el, iso.el, seamarks.el, seaNote, cvd.el
+      this.levelField, depths.el, particles.el, arrows.el, iso.el, seamarks.el, detail.el, seaNote, cvd.el
     );
-    this.syncers.push(advanced.sync, comparing, perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync, observed.sync);
+    this.syncers.push(advanced.sync, comparing, perView, depths.sync, particles.sync, arrows.sync, globe.sync, cvd.sync, iso.sync, obs.sync, seamarks.sync, detail.sync, observed.sync);
 
     const close = h('button.btn.btn--icon.drawer__close', { type: 'button', 'aria-label': L('Fermer le choix des couches', 'Close the layer list'), onclick: () => this.setOpen(false) }, icon(ICONS.close));
     this.drawer = h(

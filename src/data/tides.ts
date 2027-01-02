@@ -9,6 +9,7 @@
  */
 import { L } from '../i18n';
 import { TIDE_PORTS, type TidePort } from './tide-ports';
+import { TIDE_PORTS_MORE } from './tide-ports-more';
 import { tideExtremes, type TideExtreme } from './turning-points';
 
 type Values = (number | null)[];
@@ -223,6 +224,20 @@ export function nearestPort(lat: number, lon: number): { port: TidePort; km: num
   return near.km <= PORT_KM ? near : null;
 }
 
+/**
+ * The port whose tide is shown for a place. A verified one in reach always wins; the others only fill
+ * the places that had the model alone. Passages over a sill keep to the verified ones (nearestPort).
+ */
+export function shownPort(lat: number, lon: number): { port: TidePort; km: number } | null {
+  const verified = nearestPort(lat, lon);
+  if (verified) return verified;
+  const near = TIDE_PORTS_MORE.map((port) => ({ port, km: distanceKm(lat, lon, port) })).reduce((a, b) => (b.km < a.km ? b : a));
+  return near.km <= PORT_KM ? near : null;
+}
+
+/** Rough range of a large tide at a port, metres: twice the sum of its four main waves. */
+const springRange = (port: TidePort) => 2 * terms(port).reduce((sum, x) => (['M2', 'S2', 'K1', 'O1'].includes(x.name) ? sum + x.amplitude : sum), 0);
+
 /** Waters whose tide lags far behind the open coast: neither the gauge nor the model holds there. */
 const ENCLOSED: { south: number; west: number; north: number; east: number; why: string }[] = [
   { south: 47.556, west: -2.985, north: 47.68, east: -2.68, why: L('Dans le golfe du Morbihan et la rivière d’Auray, la pleine mer arrive bien plus tard que sur la côte et la marée y est plus faible.', 'In the Gulf of Morbihan and the Auray river, high water comes much later than on the coast and the tide is weaker.') },
@@ -254,8 +269,8 @@ export function wavesOutside(lat: number, lon: number): string | null {
 }
 
 export type PlaceTides =
-  /** From a gauge's constants: metres above chart datum. */
-  | { kind: 'port'; port: TidePort; km: number; extremes: TideExtreme[]; level: Values; small: false }
+  /** From a gauge's constants: metres above chart datum (lowest astronomical tide if `port.computed`). */
+  | { kind: 'port'; port: TidePort; km: number; extremes: TideExtreme[]; level: Values; small: boolean }
   /** From the model: metres above the mean of the series. */
   | { kind: 'model'; extremes: TideExtreme[]; level: Values; small: boolean }
   | { kind: 'none'; why: string | null };
@@ -265,14 +280,17 @@ const isNumber = (v: number | null | undefined): v is number => typeof v === 'nu
 /** Under this range over the period, wind and pressure move the sea as much as the tide does. */
 const SMALL_RANGE_M = 0.5;
 
-/** `series` is the model's sea level on `time`; the level returned is on the same hours. */
-export function placeTides(lat: number, lon: number, time: number[], series: Values | null, from: number, to: number): PlaceTides {
+/**
+ * `series` is the model's sea level on `time`; the level returned is on the same hours. `ports` is
+ * `nearestPort` wherever a height is turned into chain or water under the keel.
+ */
+export function placeTides(lat: number, lon: number, time: number[], series: Values | null, from: number, to: number, ports = shownPort): PlaceTides {
   const why = enclosedWater(lat, lon);
   if (why) return { kind: 'none', why };
-  const near = nearestPort(lat, lon);
+  const near = ports(lat, lon);
   if (near) {
     const { port, km } = near;
-    return { kind: 'port', port, km, extremes: portExtremes(port, from, to), level: time.map((t) => tidalLevel(port, t) + port.meanLevel), small: false };
+    return { kind: 'port', port, km, extremes: portExtremes(port, from, to), level: time.map((t) => tidalLevel(port, t) + port.meanLevel), small: springRange(port) < SMALL_RANGE_M };
   }
   const known = (series ?? []).filter(isNumber);
   if (!series || !known.length) return { kind: 'none', why: null };
