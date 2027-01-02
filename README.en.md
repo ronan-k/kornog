@@ -69,7 +69,7 @@ On iPhone, Safari and the home screen app do not share their data: save your fav
 - **Race.** A screen with five tabs, made to be read on deck:
   - **Start**: countdown, flags, start line and time to reach it;
   - **Course**: marks, rounding direction, saved courses;
-  - **Leg**: speed against target, angle, laylines;
+  - **Leg**: next mark given when it is known (on the map, or by its bearing), speed against target, angle, laylines;
   - **Wind**: wind measured on both your tacks, shifts, forecast;
   - **Review**: the race replayed after the finish.
 

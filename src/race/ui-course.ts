@@ -4,7 +4,7 @@ import { safeStorage } from '../state/storage';
 import { h, icon } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { KM_PER_NM, type LatLon } from '../tools/geo';
-import { courseLegs, courseName, hasTwoEnds, MARK_KINDS, newMark, POINTS_OF_SAIL, sailHint, TEMPLATES, type CourseMark, type Leg, type MarkKind, type TemplateId } from './course';
+import { courseLegs, courseName, hasTwoEnds, MARK_KINDS, newMark, POINTS_OF_SAIL, sailHint, TEMPLATES, patchMark, type CourseMark, type Leg, type MarkKind, type TemplateId } from './course';
 import { offset } from './plane';
 import { deleteCourse, loadCourses, saveCourse } from './store';
 import { createRelay } from './ui-relay';
@@ -24,7 +24,7 @@ export function createCourseView(ui: RaceUi): RaceView {
 
   const course = () => session.data.course;
   const update = (marks: CourseMark[], name = course().name) => session.setCourse({ name, marks });
-  const change = (id: string, patch: Partial<CourseMark>) => update(course().marks.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  const change = (id: string, patch: Partial<CourseMark>) => update(patchMark(course().marks, id, patch));
 
   /* ---------- templates ---------- */
   /** Before the line is taken: 100 m square to the wind where the race is held. Only to lay a course, never kept as the line. */
@@ -98,7 +98,9 @@ export function createCourseView(ui: RaceUi): RaceView {
       return l && Number.isFinite(l.distM) ? { bearing: l.bearing, distM: l.distM } : null;
     };
     const move = (p: { bearing?: number; distM?: number }) => {
-      const at = { bearing: session.data.wind?.twd ?? 0, distM: beatNm * NM, ...now(), ...p };
+      // A bearing alone places nothing: no distance is made up
+      if (!m.at && p.bearing !== undefined) return change(m.id, { brg: p.bearing });
+      const at = { bearing: m.brg ?? session.data.wind?.twd ?? 0, distM: beatNm * NM, ...now(), ...p };
       if (from) change(m.id, { at: offset(from, at.bearing, at.distM) });
     };
     return h(
@@ -111,7 +113,7 @@ export function createCourseView(ui: RaceUi): RaceView {
         ? h(
             'div',
             null,
-            stepper({ label: L('Relèvement vrai depuis la marque d’avant', 'True bearing from the previous mark'), get: () => now()?.bearing ?? null, initial: () => session.data.wind?.twd ?? 0, set: (v) => move({ bearing: v }), step: 1, bigStep: 10, wrap: true, format: deg3 }).el,
+            stepper({ label: L('Relèvement vrai depuis la marque d’avant', 'True bearing from the previous mark'), get: () => now()?.bearing ?? course().marks.find((x) => x.id === m.id)?.brg ?? null, initial: () => session.data.wind?.twd ?? 0, set: (v) => move({ bearing: v }), step: 1, bigStep: 10, wrap: true, format: deg3 }).el,
             stepper({ label: L('Distance', 'Distance'), get: () => (now() ? now()!.distM / NM : null), initial: () => beatNm, set: (v) => move({ distM: v * NM }), step: 0.05, bigStep: 1, min: 0.05, max: 100, format: (v) => `${num(v, 2)} NM` }).el
           )
         : null,
@@ -132,7 +134,9 @@ export function createCourseView(ui: RaceUi): RaceView {
     const side = hasTwoEnds(m.kind) ? '' : m.side === 'port' ? L(', à bâbord', ', to port') : L(', à tribord', ', to starboard');
     const missingEnd = hasTwoEnds(m.kind) && Boolean(m.at) !== Boolean(m.at2);
     const what = !leg.to
-      ? L('À placer', 'To be placed')
+      ? m.brg !== undefined
+        ? L(`Cap ${deg3(m.brg)} vrai, distance inconnue`, `Bearing ${deg3(m.brg)} true, distance unknown`)
+        : L('À placer', 'To be placed')
       : missingEnd
         ? L('Un seul bout placé', 'Only one end placed')
         : Number.isFinite(leg.distM)
